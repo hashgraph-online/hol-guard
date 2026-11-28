@@ -7096,9 +7096,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # A target wholly inside one pair of quotes is read as the path it names,
+    # so the write reaches an approvable review instead of a refusal.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_redirection(
@@ -7132,9 +7133,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # The quoted target is read as the path it names. `/DEV/NULL` is not the
+    # null device by name, so it is still a write that needs review.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(

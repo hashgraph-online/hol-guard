@@ -359,7 +359,7 @@ def _saved_approval_response(
             }
         answer = request()
     if answer is None:
-        return fail_closed_pre_tool(harness)
+        return fail_closed_pre_tool(harness, guard_home=home, deadline=deadline)
     value = answer.get("value")
     return dict(value) if isinstance(value, dict) else None
 

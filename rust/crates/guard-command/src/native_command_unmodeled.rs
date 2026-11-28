@@ -13,7 +13,9 @@
 //! failure: wrappers, nested executors, command substitution that runs a
 //! program the text does not name or that a contributed extension owns (see
 //! `substitution`), redirects other
-//! than one input heredoc or to a literal path, redirects after a program
+//! than one input heredoc or to a literal path (a plain `~/` or `$HOME/`
+//! target counts as the absolute path it expands to; see `home`), redirects
+//! after a program
 //! that makes links, `PATH` overrides, interpreters and program names built
 //! from expansions or globs, as do signed or managed policy and global
 //! lockdown.
@@ -60,6 +62,8 @@ mod functions;
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
 mod heredoc_lead;
+#[path = "native_command_unmodeled_home.rs"]
+mod home;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
@@ -429,15 +433,20 @@ impl CompiledNativeCommandControls {
         if delegated.is_some() && self.external_source_names_a_program(&named) {
             return None;
         }
-        // A substitution's output becomes arguments of the command around it,
-        // and the extension rules never read the command it runs. A
-        // contributed extension that owns either judges text this one does not
-        // hold, so `gh pr view "$(cat id)"` and `echo $(gh pr list)` keep the
-        // evaluation failure, as `xargs gh` does. A required owner, such as
-        // the one for `git` or `kill`, still supplies its floor below.
+        // A substitution's output becomes arguments of the command around it.
+        // A contributed extension that owns that receiving command judges
+        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
+        // evaluation failure, as `xargs gh` does.
+        //
+        // The command a substitution runs is different: every word of
+        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
+        // among the names the floor below reads, so the owner's strongest
+        // rule floor applies to it exactly as it does to a loop body. Refusing
+        // it left a block with no approval to give, while a blocked
+        // permission still blocks through that floor.
         if bounded_substitutions(text)
             .or_else(|| reviewable_substitutions(text))
-            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.programs))
+            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
         {
             return None;
         }
@@ -915,8 +924,12 @@ fn plain_after_heredocs(shell: &str) -> bool {
 /// Every redirect names a literal path or is a quoted heredoc fed to `cat`,
 /// or to `python3 -` as a builtin-only program, and
 /// the rest substitutes nothing and, when a redirect names a file other than
-/// `/dev/null`, makes no link that redirect could follow.
+/// `/dev/null`, makes no link that redirect could follow. A plain home target
+/// such as `~/pr.json` names the literal path the shell expands it to (see
+/// `home`).
 fn literal_redirects_only(text: &str) -> bool {
+    let homed = home::with_plain_home_targets(text);
+    let text = homed.as_deref().unwrap_or(text);
     workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
         // `2>&1>log` keeps the descriptor copy in the projected text. That
         // copy is not a file write, so it does not by itself move data.

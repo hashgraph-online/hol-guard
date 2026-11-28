@@ -168,9 +168,11 @@ pub(super) fn explain_startup_shell(
     }
 }
 
-/// A redirect into the home folder names a path the shell expands when the
-/// command runs, so Guard cannot match it and keeps the block, inside a loop
-/// as well as on its own. The agent is told about that redirect rather than
+/// A redirect into a startup file, hidden or launch folder or credential name
+/// in the home folder names a path the shell expands when the command runs,
+/// so Guard cannot match it and keeps the block, inside a loop as well as on
+/// its own. A plain home target reviews instead; see
+/// `native_command_unmodeled_home`. The agent is told about that redirect rather than
 /// about a script it never ran, but only when the redirect is what stopped
 /// the match: `matches` evaluates the same command with each home redirect
 /// pointed at a project file, and a command that still fails that way, such
@@ -279,7 +281,7 @@ pub(super) const STARTUP_SHELL_REASON: &str = "HOL Guard blocked this because th
 
 /// A check that ran out of time inspected nothing, so Guard asks rather
 /// than deciding for the user. The card keeps Allow once and Always allow.
-pub(super) const TIMED_OUT_REVIEW_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it has not inspected the command and is asking you instead of deciding for you. This is usually temporary while the machine is busy, and running the same command again in a moment normally clears it. If it keeps happening, run each chained step as its own command, or run `hol-guard doctor`.";
+pub(crate) const TIMED_OUT_REVIEW_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it has not inspected the command and is asking you instead of deciding for you. This is usually temporary while the machine is busy, and running the same command again in a moment normally clears it. If it keeps happening, run each chained step as its own command, or run `hol-guard doctor`.";
 
 pub(super) const EXPIRED_DEADLINE_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it stays blocked. This is usually temporary while the machine is busy: run the same command again in a moment. If it keeps happening, run each chained step as its own command, or ask the user to run `hol-guard doctor`.";
 

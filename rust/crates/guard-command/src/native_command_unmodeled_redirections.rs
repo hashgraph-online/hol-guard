@@ -66,3 +66,40 @@ pub(super) fn without_redirections(shell: &str) -> String {
     }
     kept
 }
+
+/// `text` without each unquoted word that only discards or merges output,
+/// such as `2>/dev/null` or `2>&1`. Such a word writes nowhere a review would
+/// need to see and starts nothing. A word that carries any quote or escape,
+/// or is glued to an operator, is kept as written.
+pub(super) fn without_discarded_output(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for character in text.chars() {
+        if quote.is_none() && !escaped && character.is_whitespace() {
+            if !super::DISCARDED_OUTPUT.contains(&word.as_str()) {
+                kept.push_str(&word);
+            }
+            word.clear();
+            kept.push(character);
+            continue;
+        }
+        word.push(character);
+        if escaped {
+            escaped = false;
+        } else if quote == Some('\'') {
+            quote = (character != '\'').then_some('\'');
+        } else if character == '\\' {
+            escaped = true;
+        } else if let Some(open) = quote {
+            quote = (character != open).then_some(open);
+        } else if matches!(character, '\'' | '"') {
+            quote = Some(character);
+        }
+    }
+    if !super::DISCARDED_OUTPUT.contains(&word.as_str()) {
+        kept.push_str(&word);
+    }
+    kept
+}

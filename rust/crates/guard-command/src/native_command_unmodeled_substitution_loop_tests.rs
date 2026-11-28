@@ -252,3 +252,62 @@ fn only_an_escaped_backtick_is_read_as_a_plain_character() {
     let command = "for f in a; do v=$(cat f); echo \"`$v`\"; done";
     assert_eq!(decision(&controls, command).1, FAILED, "{command}");
 }
+
+/// A substitution that drops its errors with `2>/dev/null` or merges them
+/// with `2>&1` reaches the same review card as the one without, instead of an
+/// evaluation failure that leaves no approval to give.
+#[test]
+fn a_substitution_that_discards_its_errors_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for d in wt-*; do b=$(git -C $d branch --show-current 2>/dev/null); echo "$d $b"; done | grep fix"#,
+        r#"for d in wt-*; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done"#,
+        r#"for d in a b; do v=$(cat "$d/VERSION" 2>&1); echo "$d $v"; done"#,
+        r#"b=$(git branch --show-current 2>/dev/null); echo "$b""#,
+        r#"echo "$(git rev-parse --short HEAD 2>/dev/null)""#,
+        r#"n=$(wc -l notes.txt >/dev/null 2>&1); echo "$n""#,
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}\n{}", diagnose(command));
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+}
+
+/// Any redirect that writes somewhere, a quoted or glued spelling the shell
+/// could read differently, or a value handed to an interpreter keeps the
+/// failure.
+#[test]
+fn a_substitution_that_writes_or_runs_its_value_keeps_the_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for d in a; do b=$(git -C "$d" branch --show-current > out.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/tmp/err.log); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/dev/null >>notes.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/dev/null.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>"/dev/null" > out); echo "$b"; done"#,
+        r#"for d in a; do v=$(cat "$d" 2>/dev/null); bash -c "$v"; done"#,
+        r#"for d in a; do v=$(cat "$d" 2>/dev/null; sh x.sh); echo "$v"; done"#,
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn only_whole_unquoted_discarding_words_are_dropped() {
+    use super::redirections::without_discarded_output as quiet;
+    assert_eq!(quiet("git branch 2>/dev/null"), "git branch ");
+    assert_eq!(quiet("cat f 2>&1"), "cat f ");
+    assert_eq!(quiet("cat f >/dev/null 2>&1"), "cat f  ");
+    for kept in [
+        "grep 'a 2>/dev/null' f",
+        "grep \"a 2>&1\" f",
+        "cat f \\ 2>/dev/null",
+        "cat f;2>/dev/null",
+        "cat f 2>/dev/null.txt",
+        "cat f 2>\"/dev/null\"",
+        "cat f 2> /dev/null",
+        "cat f > out.txt",
+    ] {
+        assert_eq!(quiet(kept), kept, "{kept}");
+    }
+}
