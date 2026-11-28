@@ -372,7 +372,11 @@ pub fn run_lookup(
     // The provider answered, so the circuit closes whether or not the cache keeps this answer.
     let recorded = record(worker, ExchangeOutcome::Answered)?;
     let stored = if job.cache {
-        Some(cache_while_connected(connection, job.manifest_digest, &signal)?)
+        Some(cache_while_connected(
+            connection,
+            job.manifest_digest,
+            &signal,
+        )?)
     } else {
         None
     };
