@@ -11,6 +11,9 @@ use crate::provider_integration_store::{
     CapabilitySetting, ProviderConnection,
 };
 
+#[path = "mcp_tool_policy_provider_grant_tests.rs"]
+mod grants;
+
 const SITE: &str = "https://shop.example.com";
 const OBSERVED: u64 = 600_000;
 const EXPIRES: u64 = 1_200_000;
