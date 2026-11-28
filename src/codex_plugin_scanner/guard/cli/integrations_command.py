@@ -100,7 +100,7 @@ def _conformance(args: argparse.Namespace) -> dict[str, object]:
         error = error if isinstance(error, dict) else {}
         message = str(error.get("message") or "The conformance checks could not run.")
         raise IntegrationsCommandError(str(error.get("code") or "provider_conformance"), message)
-    return {key: value for key, value in reply.items() if key != "ok"}
+    return _safe_conformance_result(reply)
 
 
 def _secret_conformance(args: argparse.Namespace) -> dict[str, object]:
@@ -109,7 +109,46 @@ def _secret_conformance(args: argparse.Namespace) -> dict[str, object]:
     if reply.get("ok") is not True:
         error = str(reply.get("error") or "secret_provider_conformance")
         raise IntegrationsCommandError(error, "The secret-provider manifest could not be checked.")
-    return {key: value for key, value in reply.items() if key != "ok"}
+    return {
+        "passed": reply.get("passed") is True,
+        "local_enablement_required": reply.get("local_enablement_required") is True,
+        "problems": ["provider_manifest_validation_failed"]
+        if isinstance(reply.get("problems"), list) and reply.get("problems")
+        else [],
+    }
+
+
+def _safe_conformance_result(reply: dict[str, object]) -> dict[str, object]:
+    """Keep native conformance output metadata-only before it reaches a terminal or JSON."""
+    provider = reply.get("provider_id")
+    safe_provider = provider if isinstance(provider, str) and provider.startswith("provider.") else "The manifest"
+    checks: list[dict[str, object]] = []
+    raw_checks = reply.get("checks")
+    for raw_check in raw_checks if isinstance(raw_checks, list) else []:
+        if not isinstance(raw_check, dict):
+            continue
+        check_id = raw_check.get("id")
+        safe_id = (
+            check_id
+            if isinstance(check_id, str)
+            and check_id in {"compile", "recordings", "share-set", "no-added-prompt", "bounded-prompt"}
+            else "provider_check"
+        )
+        raw_problems = raw_check.get("problems")
+        problems = []
+        for problem in raw_problems if isinstance(raw_problems, list) else []:
+            if isinstance(problem, str) and "no recording answers unknown" in problem:
+                problems.append("no recording answers unknown")
+            elif isinstance(problem, str):
+                problems.append("provider response problem")
+        checks.append({"id": safe_id, "passed": raw_check.get("passed") is True, "problems": problems})
+    return {
+        "provider_id": safe_provider,
+        "passed": reply.get("passed") is True,
+        "recordings": int(reply.get("recordings", 0)) if isinstance(reply.get("recordings"), int) else 0,
+        "corpus_rows": int(reply.get("corpus_rows", 0)) if isinstance(reply.get("corpus_rows"), int) else 0,
+        "checks": checks,
+    }
 
 
 def _native_request(line: str, *, command: str = "provider-conformance") -> dict[str, object]:
@@ -134,7 +173,8 @@ def _native_request(line: str, *, command: str = "provider-conformance") -> dict
 
 
 def _print(result: dict[str, object], stream: TextIO) -> None:
-    provider = "Secret-provider manifest"
+    provider_value = result.get("provider_id")
+    provider = provider_value if isinstance(provider_value, str) else "Secret-provider manifest"
     if "local_enablement_required" in result or "problems" in result:
         verdict = "passes" if result.get("passed") is True else "fails"
         print(f"{provider} {verdict}.", file=stream)
