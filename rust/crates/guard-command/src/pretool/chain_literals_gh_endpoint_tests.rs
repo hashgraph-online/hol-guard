@@ -67,6 +67,13 @@ fn a_value_that_could_be_more_than_part_of_the_endpoint_stays_opaque() {
         "gh api \"/$(cat endpoint)\"",
         "gh api \"https://$(cat host)/repos\"",
         "gh api \"api.example.com:443/$(cat path)\"",
+        // A segment that opens with a dash is an option with an attached
+        // value: `-q.a/…` is a jq filter whose tail is the substituted text,
+        // and the next word becomes the endpoint.
+        "gh api \"-q.a/$(gh pr view 12 --json title --jq .title)\" repos/example-org/example-repo/pulls",
+        "gh api \"-Xrepos/$(cat n)\"",
+        "gh api \".a/$(cat n)\"",
+        "gh api \"_x/$(cat n)\"",
         // Not the first word after `gh api`, so maybe not the endpoint.
         "gh api -X DELETE \"repos/example-org/example-repo/git/refs/heads/$(cat b)\"",
         "gh api --paginate \"repos/example-org/example-repo/pulls/$(cat n)/comments\"",

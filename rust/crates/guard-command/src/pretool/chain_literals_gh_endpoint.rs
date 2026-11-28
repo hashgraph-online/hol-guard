@@ -23,6 +23,8 @@
 //!   (`repos/`): a value at the start could begin with `-` and be read as an
 //!   option, name `graphql`, whose request is a query of its own, or name a
 //!   full URL on another host;
+//! - the literal segment does not open with a letter or a digit: `"-q.a/…"`
+//!   is an option with an attached value, not an endpoint;
 //! - any other character of the word is not one a static endpoint may hold,
 //!   or another substitution or expansion shares the word;
 //! - grouping, a subshell or a redirection stands ahead of the slot, the
@@ -112,7 +114,11 @@ pub(in super::super) fn endpoint_slot(
     let Some(slash) = prefix.iter().position(|&c| c == '/') else {
         return false;
     };
+    // The segment opens with a letter or a digit: `"-q.a/$(...)"` passes
+    // every segment character, yet `gh` reads it as `-q` with an attached jq
+    // filter whose tail is the value, and the next word becomes the endpoint.
     if slash == 0
+        || !prefix[0].is_ascii_alphanumeric()
         || !prefix[..slash].iter().copied().all(segment_character)
         || !prefix.iter().copied().all(endpoint_character)
     {
