@@ -204,13 +204,21 @@ pub(crate) fn arguments_map(arguments: &McpToolArgumentsV1) -> Map<String, Value
     }
 }
 
+/// The projected action's facts a site grant keys on.
+struct SurfaceFacts {
+    element: Option<Value>,
+    input: Option<Value>,
+    verb: Option<Value>,
+}
+
 /// The element and input of the projected action, in the shape the
-/// eligibility check reads. `None` when no first-party profile classifies it.
+/// eligibility check reads, and its verb. `None` when no first-party profile
+/// classifies it.
 fn surface_facts(
     intent: &Map<String, Value>,
     arguments: &Map<String, Value>,
     harness: &str,
-) -> Option<(Option<Value>, Option<Value>)> {
+) -> Option<SurfaceFacts> {
     let tool_name = text(intent, "mcp_tool_name")?;
     let call = BrowserToolCallIdentity {
         harness_tool_name: tool_name,
@@ -234,7 +242,12 @@ fn surface_facts(
     let input = action
         .input
         .map(|input| json!({"preview_class": input.preview_class}));
-    Some((element, input))
+    let verb = serde_json::to_value(action.verb).ok();
+    Some(SurfaceFacts {
+        element,
+        input,
+        verb,
+    })
 }
 
 /// `intent` with the site-scope facts added. A driver hash is added only when
@@ -250,16 +263,22 @@ pub(crate) fn scoped_intent(
         return intent.clone();
     };
     let mut scoped = fields.clone();
+    // Only the projection below names the verb a durable allow binds.
+    scoped.remove("verb");
     if let Some(hash) = driver_identity_hash {
         scoped.insert("driver_identity_hash".to_owned(), json!(hash));
     }
     match surface_facts(fields, arguments, harness) {
-        Some((element, input)) => {
-            if let Some(element) = element {
-                scoped.insert("element".to_owned(), element);
-            }
-            if let Some(input) = input {
-                scoped.insert("input".to_owned(), input);
+        Some(facts) => {
+            let named = [
+                ("element", facts.element),
+                ("input", facts.input),
+                ("verb", facts.verb),
+            ];
+            for (key, value) in named {
+                if let Some(value) = value {
+                    scoped.insert(key.to_owned(), value);
+                }
             }
         }
         None => {

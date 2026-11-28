@@ -218,6 +218,59 @@ fn a_legacy_grant_still_covers_only_routine_calls() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// BP-T063: a durable "verb on site" allow covers the same verb in the same
+/// profile mode on the site, in any session, and nothing else.
+#[test]
+fn a_durable_verb_site_allow_covers_the_same_verb_and_profile_only() {
+    let own = |verb: &str, profile: &str| json!({"verb": verb, "profile_mode": profile});
+    let row = |id, intent| (id, "codex", "require-reapproval", intent);
+    let requests = vec![
+        row(
+            "v-source",
+            session_intent('5', &[CATEGORY], own("navigate", "isolated")),
+        ),
+        row(
+            "v-other-session",
+            session_intent('6', &[CATEGORY], own("navigate", "isolated")),
+        ),
+        row(
+            "v-other-verb",
+            session_intent('5', &[CATEGORY], own("tab_control", "isolated")),
+        ),
+        row(
+            "v-other-profile",
+            session_intent('5', &[CATEGORY], own("navigate", "dedicated")),
+        ),
+        row("v-no-verb", session_intent('5', &[CATEGORY], json!({}))),
+        row(
+            "v-secret-input",
+            session_intent(
+                '5',
+                &[CATEGORY],
+                json!({
+                    "verb": "navigate",
+                    "profile_mode": "isolated",
+                    "input": {"preview_class": "looks_like_secret"},
+                }),
+            ),
+        ),
+    ];
+    let home = seeded("site-verb", requests);
+    let reply = grant(&home, "v-source", "site-verb").unwrap();
+    assert_eq!(reply["result"]["resolved"], json!(true));
+    assert_eq!(covered(&reply), ["v-other-session"]);
+    assert_eq!(
+        pending(&home),
+        [
+            "v-no-verb",
+            "v-other-profile",
+            "v-other-verb",
+            "v-secret-input"
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn a_site_grant_filed_under_a_retired_driver_identity_covers_nothing_else() {
     let home = seeded("site-retired", requests());

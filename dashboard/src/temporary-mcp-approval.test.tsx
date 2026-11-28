@@ -148,6 +148,55 @@ assert(siteHtml.includes("at the latest"), "session duration shows its upper bou
 assert(siteHtml.includes("sm:grid-cols-5"), "five durations fit one row");
 assert(!siteHtml.includes("sha256-site-binding"), "site card never renders the server fingerprint");
 
+// BP-T063: the durable "Always allow <verb> on <site>" allow takes only `always`, and `always`
+// pairs with no other target.
+const durableRequest = {
+  ...siteRequest,
+  temporary_mcp_approval: {
+    ...siteRequest.temporary_mcp_approval,
+    verb: "click",
+    allowed_targets: ["exact", "session-site", "site-verb", "site-category", "site"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session", "always"],
+  },
+} as GuardApprovalRequest;
+const durableOptions = temporaryMcpApprovalOptions(durableRequest);
+if (durableOptions === null) throw new Error("durable options unexpectedly unavailable");
+assert(durableOptions.verb === "click", "the offered verb survives parsing");
+assert(defaultTemporaryMcpDuration(durableOptions) === "once", "a durable-capable card still starts on Allow once");
+assert(
+  JSON.stringify(temporaryMcpDurationsFor(durableOptions, "site-verb")) === JSON.stringify(["always"]),
+  "site-verb takes only always",
+);
+for (const target of ["exact", "session-site", "site-category", "site"] as const) {
+  assert(!temporaryMcpDurationsFor(durableOptions, target).includes("always"), `${target} never takes always`);
+}
+assert(validTemporaryMcpSelection(durableOptions, "site-verb", "once").duration === "always", "site-verb snaps to always");
+assert(
+  Object.keys(buildTemporaryMcpResolutionFields(durableOptions, "site", "always")).length === 0,
+  "always is never submitted with another target",
+);
+const durableFields = buildTemporaryMcpResolutionFields(durableOptions, "site-verb", "always");
+assert(durableFields.mcp_grant_target === "site-verb", "resolution binds the durable target");
+assert(durableFields.mcp_grant_duration === "always", "resolution binds the durable duration");
+assert(temporaryMcpTargetLabel("site-verb", durableOptions) === "Click on docs.example.test, always", "site-verb names verb and site");
+assert(temporaryMcpAllowButtonLabel("always") === "Always allow", "durable CTA says Always allow");
+assert(temporaryMcpExpiryLabel("always") === null, "a durable allow has no expiry preview");
+assert(
+  temporaryMcpSummary(durableOptions, "site-verb", "always") === "Allow · playwright · Click · docs.example.test · Always",
+  "the durable summary names the verb",
+);
+const durableHtml = renderToStaticMarkup(
+  <TemporaryMcpApprovalControls
+    options={durableOptions}
+    target="site-verb"
+    duration="always"
+    onTargetChange={() => undefined}
+    onDurationChange={() => undefined}
+  />,
+);
+assert(durableHtml.includes("until you remove it"), "site-verb explains it lasts until removed");
+assert(durableHtml.includes("Stays until you remove it"), "always explains it has no expiry");
+
 type GrantProbe = ReturnType<typeof useTemporaryMcpGrant>;
 function probeGrant(item: GuardApprovalRequest | null, suppressed: boolean): GrantProbe {
   let seen = null as GrantProbe | null;

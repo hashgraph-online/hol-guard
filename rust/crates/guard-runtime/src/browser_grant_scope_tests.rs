@@ -106,6 +106,35 @@ fn full_scope_lists_site_selectors_in_prd_order() {
         .all(|selector| selector.contains(&digest('a'))));
 }
 
+/// BP-T063: the projection names the verb, and in an own profile the durable
+/// "verb on site" selector is tried right after `session-site`.
+#[test]
+fn an_own_profile_call_also_tries_its_durable_verb_selector() {
+    let mut intent = filed("browser_click");
+    intent["verb"] = json!("upload");
+    intent["profile_mode"] = json!("isolated");
+    let mut scoped = scoped_intent(&intent, Some(&digest('a')), &element_arguments(), "codex");
+    assert_eq!(scoped["verb"], "click", "the projection names the verb");
+    scoped["session_ref_digest"] = json!(digest('b'));
+    let selectors = site_grant_selectors(&scoped, &ROUTINE);
+    assert_eq!(selectors.len(), 5, "{selectors:?}");
+    assert!(selectors[0].contains(":session:"));
+    assert!(selectors[1].ends_with(":category:browser_interaction:verb:click:profile:isolated"));
+    assert!(selectors[2].ends_with(":category:browser_interaction"));
+    scoped["profile_mode"] = json!("shared");
+    let selectors = site_grant_selectors(&scoped, &ROUTINE);
+    assert!(selectors
+        .iter()
+        .all(|selector| !selector.contains(":verb:")));
+    let unknown = scoped_intent(
+        &filed("example_unlisted_tool"),
+        Some(&digest('a')),
+        &element_arguments(),
+        "codex",
+    );
+    assert!(unknown.get("verb").is_none());
+}
+
 #[test]
 fn shared_profile_reaches_session_site_only() {
     let mut scoped = scoped_intent(

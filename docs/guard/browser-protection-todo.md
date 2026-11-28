@@ -424,12 +424,19 @@ transcript in the pull request (after BP-T052).
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
   tabs, cross-origin frames, and a command sent during a pending navigation.
-- [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
+- [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
   `mcp_tool_policy_grants.rs`, `approval_scope_contract.rs` and the saved-decision readers listed in
   the enforcement table of `docs/guard/approval-invariant.md`. The exact-action Always allow is
   unchanged. Update that document's "Scope choices" and regression-test list.
+  - Done as grant target `site-verb` with the single duration `always`, saved with no expiry under
+    `site:<origin>:category:<category>:verb:<verb>:profile:<profile_mode>` for the driver identity.
+    The verb is the projected browser action. It is offered for the routine verbs only (navigate,
+    read, click, type, key, select, scroll, screenshot, tab control), in an isolated or dedicated
+    profile, at the routine tier with a clean surface. It is tried through the same site-grant
+    lookup and store sweep as the other site targets, so the scope contract stays unchanged and the
+    grant rides beside the exact-action choices.
 - [ ] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
   durations `session` and `always`. Checked after R-SELF and before any grant. Agent sees a block with
   a clear reason. Removal is a protected settings mutation.
