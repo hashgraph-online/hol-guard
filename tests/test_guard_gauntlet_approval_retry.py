@@ -53,6 +53,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-environment-dump",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-home-redirect-write",
+        "approved-retry-quoted-home-redirect-write",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -114,6 +116,16 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # scan may not read it; the row it queues is what the lane proves can be
     # approved and retried.
     assert by_id["approved-retry-sourced-toolchain-init"].commands == ("source ~/.nvm/nvm.sh && nvm_latest_version",)
+    # A plain output redirect into the home folder reviews when it is spelled
+    # as an absolute path, but the `~/` spelling was refused outright with no
+    # row to approve. The lane proves the row it now queues can be approved
+    # and retried.
+    assert by_id["approved-retry-home-redirect-write"].commands == ("git log --oneline -3 > ~/recent-commits.txt",)
+    # The same write with its target in double quotes opens the same file and
+    # was refused the same way.
+    assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
+        'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
 
 
 def test_core_catalog_never_carries_the_lane_oracle():

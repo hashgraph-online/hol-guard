@@ -242,7 +242,6 @@ fn a_disabled_extension_blocks_unmodeled_commands_that_could_hide_its_program() 
 fn unmodeled_commands_that_move_data_or_hide_programs_keep_the_evaluation_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
-        "for x in a; do gh pr view 12 > ~/out.json; done",
         "while read id; do gh pr view $id; done < $FILE",
         "for x in a; do gh pr view 12 > >(tee out.json); done",
         "for x in a; do gh pr view 12 3> out.json; done",
