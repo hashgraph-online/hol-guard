@@ -426,12 +426,34 @@ fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
 /// the quoted root of a path, so `x=$SECRET` still moves data, as does any
 /// substitution. A command word built from the variable is refused wherever
 /// it stands, so the text still names every program it runs.
+///
+/// An uppercase name may already be exported, so a program could read the
+/// new value. It is set aside only when that value is a plain literal, such as
+/// the `H=/tmp/out` a copy loop writes into, and `ordinary_name` still refuses
+/// the names a shell, loader, package manager or credential reads. The same
+/// setting before a sequence without the loop already reached review through
+/// the chain-literal reading; inside a loop it blocked outright, with no
+/// approval left to give it. This floor only ever reaches review, so the user
+/// still sees the setting on the card.
 pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        name.chars().any(|character| character.is_ascii_lowercase())
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
-            && (!value.contains('$') || parameters_only_root_paths(value))
+        crate::pretool::generic::chain_literals::ordinary_name(name)
+            && if name.chars().any(|character| character.is_ascii_lowercase()) {
+                !value.contains('$') || parameters_only_root_paths(value)
+            } else {
+                plain_literal(value)
+            }
     })
+}
+
+/// A value of plain path or word characters: no expansion, quote, escape,
+/// glob or home shorthand.
+fn plain_literal(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '/' | '.' | '_' | '-' | ',' | ':' | '@' | '+')
+        })
 }
 
 #[cfg(test)]

@@ -692,3 +692,5 @@ fn a_stderr_merging_pipe_decides_like_the_pipeline_it_spells() {
 
 #[path = "native_command_compound_launch_tests.rs"]
 mod compound_launch;
+#[path = "native_command_loop_settings_tests.rs"]
+mod loop_settings;

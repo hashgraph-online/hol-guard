@@ -1560,11 +1560,14 @@ fn command_words(literal: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
-/// `kill $server` stops it. A number moves no data, unless the name is one the
-/// shell or loader reads.
+/// `kill $server` stops it. `rc=$?` saves the exit status of the command just
+/// run, so a polling loop can test it: `until gh pr checks 1; rc=$?; [ $rc
+/// -ne 8 ]; do sleep 60; done` blocked outright, with no approval left to give
+/// it, while the same loop without the saved status ran. A number moves no
+/// data, unless the name is one the shell or loader reads.
 fn saves_job_pid(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        value == "$!"
+        matches!(value, "$!" | "$?")
             && !matches!(
                 name,
                 "PATH" | "IFS" | "HOME" | "CDPATH" | "ENV" | "BASH_ENV" | "PS4" | "PROMPT_COMMAND"

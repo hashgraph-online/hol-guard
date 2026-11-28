@@ -26,12 +26,15 @@ fn only_quoted_parameters_that_are_path_segments_pass() {
 }
 
 #[test]
-fn only_plain_lowercase_shell_variables_are_set_aside() {
+fn only_plain_shell_variables_are_set_aside() {
     for word in [
         "nodepath=/x",
         "dir=\"$HOME/x\"",
         "widgets_dir=a",
         "artifact_path=\"$HOME/Downloads/w/$file\"",
+        "ROOT=/x",
+        "H=/tmp/out",
+        "OUT_DIR=build/a-1.2",
     ] {
         assert!(binds_a_shell_variable(word), "{word}");
     }
@@ -43,7 +46,16 @@ fn only_plain_lowercase_shell_variables_are_set_aside() {
         "node_options=--require=x",
         "http_proxy=http://x",
         "api_token=x",
-        "ROOT=/x",
+        "GIT_DIR=/x",
+        "TMPDIR=/x",
+        "API_TOKEN=x",
+        "ROOT=$X",
+        "ROOT=\"$HOME/x\"",
+        "ROOT=\"/x\"",
+        "ROOT=~/x",
+        "ROOT=/x/*",
+        "ROOT=a\\b",
+        "ROOT=",
     ] {
         assert!(!binds_a_shell_variable(word), "{word}");
     }
