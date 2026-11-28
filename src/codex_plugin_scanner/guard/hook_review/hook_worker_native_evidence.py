@@ -74,7 +74,7 @@ def _record_unavailable_native(
         guard_home=guard_home,
         deadline=deadline,
         record_post_tool_activity=False,
-        record_pre_tool_activity=event_name == "PreToolUse" and callable(submit),
+        record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
         reason_code=reason_code,
         reason=resolved_reason,
         prompt_reason=prompt_reason,
