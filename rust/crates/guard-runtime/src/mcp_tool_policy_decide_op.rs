@@ -46,12 +46,19 @@ const MAX_SCOPE_ANSWERS: usize = 4;
 
 /// Runs the flow, answering the resident's own `browser_driver_scope` needs
 /// in-process (BP-T065). Every other need goes back to the caller unchanged.
+/// A caller's own answer to a scope need is dropped, so the driver identity a
+/// grant is looked up under is always the resident's.
 fn decide(
     request: &McpToolPolicyDecideRequestV1,
     catalog: Option<&crate::contributed_mcp_decision_op::Catalog<'_>>,
     guard_home: Option<&Path>,
 ) -> Flow<Decision> {
-    let mut observations = request.observations.clone();
+    let mut observations: Vec<McpToolPolicyObservationV1> = request
+        .observations
+        .iter()
+        .filter(|observation| !is_scope_need(&observation.need))
+        .cloned()
+        .collect();
     for _ in 0..MAX_SCOPE_ANSWERS {
         match decide_pass(request, &observations, catalog) {
             Err(Stop::Need(need)) => {
@@ -64,6 +71,10 @@ fn decide(
         }
     }
     decide_pass(request, &observations, catalog)
+}
+
+fn is_scope_need(need: &Value) -> bool {
+    need.get("kind").and_then(Value::as_str) == Some(browser_grant_scope::NEED_KIND)
 }
 
 fn decide_pass(
