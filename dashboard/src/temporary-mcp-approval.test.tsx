@@ -9,6 +9,7 @@ import {
   defaultTemporaryMcpTarget,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
+  temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
   temporaryMcpTargetLabel,
@@ -38,7 +39,7 @@ const options = temporaryMcpApprovalOptions(request);
 assert(options !== null, "eligible backend metadata produces temporary approval options");
 if (options === null) throw new Error("options unexpectedly unavailable");
 assert(defaultTemporaryMcpTarget(options) === "category", "capability is the bounded default target");
-assert(defaultTemporaryMcpDuration(options) === "1h", "one hour is the bounded default duration");
+assert(defaultTemporaryMcpDuration(options) === "once", "the card starts on Allow once");
 assert(temporaryMcpAllowButtonLabel("5h") === "Allow for 5 hours", "CTA mirrors selected duration");
 assert(
   temporaryMcpSummary(options, "category", "5h") === "Allow · chrome-devtools · Inspect · hol.org · 5 hours",
@@ -88,7 +89,25 @@ if (siteOptions === null) throw new Error("site options unexpectedly unavailable
 assert(siteOptions.allowed_targets.length === 7, "site targets survive parsing");
 assert(siteOptions.allowed_durations.includes("session"), "session duration survives parsing");
 assert(defaultTemporaryMcpTarget(siteOptions) === "site-category", "a site card defaults to the capability on the site");
-assert(defaultTemporaryMcpDuration(siteOptions) === "15m", "a site card defaults to the shortest timed duration");
+assert(defaultTemporaryMcpDuration(siteOptions) === "once", "a site card starts on Allow once");
+assert(
+  !temporaryMcpDurationsFor(siteOptions, "site-category").includes("session"),
+  "session pairs only with the session-site target",
+);
+assert(temporaryMcpDurationsFor(siteOptions, "session-site").includes("session"), "session-site offers the session");
+assert(
+  validTemporaryMcpSelection(siteOptions, "site-category", "session").duration === "once",
+  "a session pick on another target falls back to Allow once",
+);
+assert(
+  Object.keys(buildTemporaryMcpResolutionFields(siteOptions, "site", "session")).length === 0,
+  "a session duration is never submitted with another target",
+);
+assert(
+  temporaryMcpSummary(siteOptions, "session-site", "session") ===
+    "Allow · playwright · Routine tools · docs.example.test · This session",
+  "the session-site summary names routine tools",
+);
 assert(temporaryMcpTargetLabel("site-category", siteOptions) === "Navigate on docs.example.test", "site-category names verb and site");
 assert(temporaryMcpTargetLabel("site", siteOptions) === "Routine calls on docs.example.test", "site names the site");
 assert(temporaryMcpTargetLabel("site-group", siteOptions).includes("related sites"), "site-group names the related sites");
@@ -141,9 +160,9 @@ function probeGrant(item: GuardApprovalRequest | null, suppressed: boolean): Gra
   return seen;
 }
 const siteGrant = probeGrant(siteRequest, false);
-assert(siteGrant.fields.mcp_grant_target === "site-category", "the review card submits the preselected site target");
-assert(siteGrant.fields.mcp_grant_duration === "15m", "the review card submits the preselected duration");
-assert(siteGrant.allowLabel === "Allow for 15 min", "the allow button names the grant");
+assert(siteGrant.target === "site-category", "the review card preselects the capability on the site");
+assert(Object.keys(siteGrant.fields).length === 0, "an untouched card submits no grant, so Allow stays once");
+assert(siteGrant.allowLabel === null, "an untouched card keeps the scope's own allow label");
 const suppressedGrant = probeGrant(siteRequest, true);
 assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");
 assert(suppressedGrant.allowLabel === null, "a suppressed grant keeps the scope's own allow label");

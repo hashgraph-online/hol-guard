@@ -38516,9 +38516,6 @@ const SITE_TARGETS = /* @__PURE__ */ new Set(["session-site", "site-category", "
 const TARGETS = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
 const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session"]);
 const SESSION_BOUND_MS = 5 * 60 * 6e4;
-function isSiteGrantTarget(target2) {
-  return SITE_TARGETS.has(target2);
-}
 function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -38562,17 +38559,20 @@ function defaultTemporaryMcpTarget(options) {
   }
   return options.allowed_targets[0];
 }
+function temporaryMcpDurationsFor(options, target2) {
+  return options.allowed_durations.filter((duration) => duration !== "session" || target2 === "session-site");
+}
+function fallbackDuration(durations) {
+  return durations.includes("once") ? "once" : durations[0] ?? "once";
+}
 function defaultTemporaryMcpDuration(options) {
-  const preferred = isSiteGrantTarget(defaultTemporaryMcpTarget(options)) ? "15m" : "1h";
-  if (options.allowed_durations.includes(preferred)) return preferred;
-  return options.allowed_durations[0];
+  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
 }
 function validTemporaryMcpSelection(options, target2, duration) {
   if (options === null) return { target: "exact", duration: "once" };
-  return {
-    target: options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options),
-    duration: options.allowed_durations.includes(duration) ? duration : defaultTemporaryMcpDuration(options)
-  };
+  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
+  const durations = temporaryMcpDurationsFor(options, pickedTarget);
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
 }
 function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
@@ -38614,11 +38614,11 @@ function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
   }).format(new Date(now2.getTime() + milliseconds));
 }
 function temporaryMcpSummary(options, target2, duration) {
-  const coverage = target2 === "server" || target2 === "site" || target2 === "site-group" ? "Routine tools" : browserCapabilityLabel(options.category);
+  const coverage = target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
   return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty).join(" · ");
 }
 function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
-  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !options.allowed_durations.includes(duration)) {
+  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
     return {};
   }
   return { mcp_grant_target: target2, mcp_grant_duration: duration };
@@ -38677,12 +38677,13 @@ function expiryNote(duration, expiry) {
 }
 function TemporaryMcpApprovalControls(props) {
   const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
-  const durationColumns = props.options.allowed_durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
+  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { "aria-describedby": descriptionId, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-blue", children: "How long should this choice last?" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `mt-2 grid grid-cols-2 gap-2 ${durationColumns}`, children: props.options.allowed_durations.map((duration) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `mt-2 grid grid-cols-2 gap-2 ${durationColumns}`, children: durations.map((duration) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "label",
         {
           className: `flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${props.duration === duration ? "border-brand-blue bg-brand-blue/[0.06] text-brand-dark" : "border-slate-200/70 bg-white text-brand-dark hover:bg-slate-50"}`,

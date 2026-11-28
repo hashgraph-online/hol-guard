@@ -73,11 +73,24 @@ export function defaultTemporaryMcpTarget(options: TemporaryMcpApprovalOptions):
   return options.allowed_targets[0];
 }
 
-/** A site grant defaults to the shortest timed choice; older targets keep one hour. */
+/** The durations the runtime accepts with `target`: `session` pairs only with `session-site`. */
+export function temporaryMcpDurationsFor(
+  options: TemporaryMcpApprovalOptions,
+  target: GuardTemporaryMcpGrantTarget,
+): GuardTemporaryMcpGrantDuration[] {
+  return options.allowed_durations.filter((duration) => duration !== "session" || target === "session-site");
+}
+
+function fallbackDuration(durations: GuardTemporaryMcpGrantDuration[]): GuardTemporaryMcpGrantDuration {
+  return durations.includes("once") ? "once" : (durations[0] ?? "once");
+}
+
+/**
+ * The card starts on Allow once: a timed grant is sent only after the reviewer picks a longer
+ * duration, so the primary Allow button and its shortcut never widen a single approval.
+ */
 export function defaultTemporaryMcpDuration(options: TemporaryMcpApprovalOptions): GuardTemporaryMcpGrantDuration {
-  const preferred = isSiteGrantTarget(defaultTemporaryMcpTarget(options)) ? "15m" : "1h";
-  if (options.allowed_durations.includes(preferred)) return preferred;
-  return options.allowed_durations[0];
+  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
 }
 
 export function validTemporaryMcpSelection(
@@ -86,10 +99,9 @@ export function validTemporaryMcpSelection(
   duration: GuardTemporaryMcpGrantDuration,
 ): { target: GuardTemporaryMcpGrantTarget; duration: GuardTemporaryMcpGrantDuration } {
   if (options === null) return { target: "exact", duration: "once" };
-  return {
-    target: options.allowed_targets.includes(target) ? target : defaultTemporaryMcpTarget(options),
-    duration: options.allowed_durations.includes(duration) ? duration : defaultTemporaryMcpDuration(options),
-  };
+  const pickedTarget = options.allowed_targets.includes(target) ? target : defaultTemporaryMcpTarget(options);
+  const durations = temporaryMcpDurationsFor(options, pickedTarget);
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
 }
 
 export function temporaryMcpTargetLabel(
@@ -148,7 +160,7 @@ export function temporaryMcpSummary(
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
   const coverage =
-    target === "server" || target === "site" || target === "site-group"
+    target === "server" || target === "site" || target === "site-group" || target === "session-site"
       ? "Routine tools"
       : browserCapabilityLabel(options.category);
   return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)]
@@ -167,7 +179,7 @@ export function buildTemporaryMcpResolutionFields(
     options === null ||
     duration === "once" ||
     !options.allowed_targets.includes(target) ||
-    !options.allowed_durations.includes(duration)
+    !temporaryMcpDurationsFor(options, target).includes(duration)
   ) {
     return {};
   }

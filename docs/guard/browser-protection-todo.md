@@ -455,7 +455,10 @@ transcript in the pull request (after BP-T052).
   eligible. "Block on this site" under More choices.
   - Partly done: the card options accept `session-site`, `site-category`, `site` and `site-group`
     and the `session` duration from the native payload and drop any other value. A card that offers
-    `site-category` preselects it for 15 minutes; older cards keep `category` for 1 hour. Labels
+    `site-category` preselects that target, and older cards preselect `category`. The duration
+    starts on Once, so the primary Allow button and its shortcut never send a timed grant; the
+    15-minute preselection waits for a separate grant button under More choices. `session` is
+    offered and submitted only with `session-site`. Labels
     name the verb and site, the session duration shows its 5-hour upper bound, and
     `buildTemporaryMcpResolutionFields` submits the picked site target.
   - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)

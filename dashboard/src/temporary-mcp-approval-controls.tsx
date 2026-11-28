@@ -2,6 +2,7 @@ import type { GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget } fro
 import {
   browserCapabilityLabel,
   temporaryMcpDurationLabel,
+  temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
   temporaryMcpTargetLabel,
@@ -49,7 +50,8 @@ function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | n
 
 export function TemporaryMcpApprovalControls(props: Props) {
   const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
-  const durationColumns = props.options.allowed_durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
+  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return (
     <div className="mt-6 space-y-5">
@@ -58,7 +60,7 @@ export function TemporaryMcpApprovalControls(props: Props) {
           How long should this choice last?
         </legend>
         <div className={`mt-2 grid grid-cols-2 gap-2 ${durationColumns}`}>
-          {props.options.allowed_durations.map((duration) => (
+          {durations.map((duration) => (
             <label
               key={duration}
               className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${
