@@ -24,6 +24,7 @@ from ..blocked_request_mode import BLOCKED_REASON, safe_alternative_reason
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
     native_render_accepted_allow,
+    native_render_fail_closed_response,
     native_render_fail_closed_verdict,
     native_render_pre_tool,
     native_render_recording_only_pre_tool,
@@ -95,8 +96,22 @@ def fail_closed_pre_tool(
     *,
     reason: str = RENDER_UNAVAILABLE_REASON,
     reason_code: str = RENDER_UNAVAILABLE_REASON_CODE,
+    guard_home: Path | None = None,
+    deadline: float | None = None,
 ) -> dict[str, object]:
     """A fixed PreToolUse deny in the harness envelope."""
+
+    if guard_home is not None:
+        rendered = native_render_fail_closed_response(
+            harness,
+            "PreToolUse",
+            reason=reason,
+            reason_code=reason_code,
+            guard_home=guard_home,
+            deadline=deadline,
+        )
+        if rendered is not None:
+            return rendered
 
     return _envelope("pre_tool", harness, reason=reason, reason_code=reason_code)
 
@@ -137,11 +152,18 @@ def _verdict_deny(
     if rendered is not None:
         return rendered
     if verdict.get("decision") == "allow" and verdict.get("minimum_action") in _ALLOW_FLOORS:
-        return fail_closed_pre_tool(harness, reason=RENDER_UNAVAILABLE_REASON)
+        return fail_closed_pre_tool(
+            harness,
+            reason=RENDER_UNAVAILABLE_REASON,
+            guard_home=guard_home,
+            deadline=deadline,
+        )
     return fail_closed_pre_tool(
         harness,
         reason=_verdict_text(verdict, "reason") or RENDER_UNAVAILABLE_REASON,
         reason_code=_verdict_text(verdict, "reason_code") or RENDER_UNAVAILABLE_REASON_CODE,
+        guard_home=guard_home,
+        deadline=deadline,
     )
 
 
@@ -198,7 +220,7 @@ def render_accepted_allow(
 
     rendered = native_render_accepted_allow(harness, allowed, guard_home=guard_home, **_deadline_kwargs(deadline))
     if rendered is None:
-        return fail_closed_pre_tool(harness)
+        return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
     return rendered
 
 
@@ -317,7 +339,7 @@ def render_recording_only_pre_tool(
         guard_home=guard_home,
         **_deadline_kwargs(deadline),
     )
-    return rendered or fallback or fail_closed_pre_tool(harness)
+    return rendered or fallback or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
 
 
 def _event_kind(event_name: str) -> str:
