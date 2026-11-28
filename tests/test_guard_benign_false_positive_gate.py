@@ -88,6 +88,8 @@ _FIXED_TOOLS = {
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
     "read_notifications": "ReadNotifications",
+    # Claude Code's roster of agents and sessions it can message: a cursor and short filters.
+    "list_agents": "ListAgents",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.

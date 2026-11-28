@@ -43063,6 +43063,33 @@
       "expect": "allow"
     },
     {
+      "id": "claude-list-agents-roster",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "list_agents",
+      "tool_input": {
+        "cursor": "page-2"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-list-agents-with-a-path",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "list_agents",
+      "tool_input": {
+        "q": "review",
+        "path": ".env"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "subagent-brief-under-a-host-envelope",
       "fix_area": "agent",
       "harnesses": [

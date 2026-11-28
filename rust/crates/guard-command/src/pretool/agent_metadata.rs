@@ -11,6 +11,7 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> boo
                 | "Skill"
                 | "AskUserQuestion"
                 | "ReadNotifications"
+                | "ListAgents"
         )
     ) {
         return false;
@@ -150,6 +151,14 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         // Claude Code's notification inbox for the session: it takes no
         // arguments and only returns what the host has queued for it.
         return input.is_empty();
+    }
+    if tool_name == Some("ListAgents") {
+        // Claude Code's roster of the agents and sessions this one can message.
+        // It only lists names the host already tracks; a page cursor and a
+        // filter are short text, and nothing it takes names a command or path.
+        return input.iter().all(|(key, value)| {
+            matches!(key.as_str(), "cursor" | "channel" | "q") && bounded_text(Some(value), 256)
+        });
     }
     if input.len() != 1 {
         return false;
