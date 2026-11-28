@@ -280,10 +280,11 @@ fn a_redirect_into_a_variable_path_stays_blocked_and_says_why() {
         );
     }
 
-    // `$HOME` keeps its own explanation, and a single-quoted `$` is a literal
-    // folder name, not a variable.
-    let result = evaluate(&root, "gh pr view 12 > \"$HOME/pr.json\"");
+    // A home target keeps its own explanation, and a single-quoted `$` is a
+    // literal folder name, not a variable.
+    let result = evaluate(&root, "echo x >> ~/.zshrc");
     assert!(result.reason.contains(HOME_TEXT), "{}", result.reason);
+    assert!(!result.reason.contains(VARIABLE_TEXT), "{}", result.reason);
     let result = evaluate(&root, "echo x > '$TMPDIR/notes.txt'");
     assert!(!result.reason.contains(VARIABLE_TEXT), "{}", result.reason);
 
