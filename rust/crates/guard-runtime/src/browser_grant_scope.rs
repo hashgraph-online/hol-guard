@@ -239,17 +239,26 @@ fn surface_facts(
 
 /// `intent` with the site-scope facts added. A driver hash is added only when
 /// known; a call the profile cannot classify is marked unclean, so no site
-/// grant covers it.
+/// grant covers it. A call with no URL of its own takes the origin of the page
+/// the relay reports (BP-T062).
 pub(crate) fn scoped_intent(
     intent: &Value,
     driver_identity_hash: Option<&str>,
     arguments: &Map<String, Value>,
     harness: &str,
+    page_url: Option<&str>,
 ) -> Value {
     let Some(fields) = intent.as_object() else {
         return intent.clone();
     };
     let mut scoped = fields.clone();
+    if let Some(origin) = crate::browser_page_scope::page_origin(fields, arguments, page_url) {
+        scoped.insert("target_origin".to_owned(), json!(origin));
+        scoped.insert(
+            "origin_source".to_owned(),
+            json!(crate::browser_page_scope::PAGE_ORIGIN_SOURCE),
+        );
+    }
     if let Some(hash) = driver_identity_hash {
         scoped.insert("driver_identity_hash".to_owned(), json!(hash));
     }
@@ -339,7 +348,13 @@ fn site_selectors_for(
         _ => return Err(Stop::Fail(ERR_OBSERVATION)),
     };
     let arguments = arguments_map(&subject.arguments);
-    let scoped = scoped_intent(&filed, Some(hash), &arguments, &subject.harness);
+    let scoped = scoped_intent(
+        &filed,
+        Some(hash),
+        &arguments,
+        &subject.harness,
+        ctx.page_url,
+    );
     Ok(site_grant_selectors(&scoped, risks))
 }
 

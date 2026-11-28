@@ -65,23 +65,33 @@ pub(super) fn project(
         &request.guard_home,
         &arguments,
         &request.build.harness,
+        request.browser_page.as_ref().map(|page| page.url.as_str()),
     );
     Ok(found)
 }
 
 /// BP-T065: file the intent with the facts its site grants key on, the
 /// driver's identity and the element and input of the action. Every row that
-/// files a browser intent goes through here, prompted or silent.
+/// files a browser intent goes through here, prompted or silent. `page_url`
+/// is the page the driver last reported (BP-T062), which gives a call
+/// without a URL of its own the site of its page; None files no page origin.
 pub(crate) fn scope_intent(
     projection: &mut Projection,
     guard_home: &str,
     arguments: &Map<String, Value>,
     harness: &str,
+    page_url: Option<&str>,
 ) {
     projection.browser_intent = projection.browser_intent.take().map(|intent| {
         let home = std::path::Path::new(guard_home);
         let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
-        crate::browser_grant_scope::scoped_intent(&intent, hash.as_deref(), arguments, harness)
+        crate::browser_grant_scope::scoped_intent(
+            &intent,
+            hash.as_deref(),
+            arguments,
+            harness,
+            page_url,
+        )
     });
 }
 

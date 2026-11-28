@@ -95,6 +95,7 @@ fn decide_pass(
         memo: None,
         catalog,
         provider_store: provider_store.as_ref(),
+        page_url: None,
     };
     match evaluate_pass(
         &ctx,
