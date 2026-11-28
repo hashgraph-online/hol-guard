@@ -6,6 +6,7 @@ use super::*;
 use crate::browser_session_store::{
     ensure_browser_session_schema, record_browser_session, BrowserSessionObservation,
 };
+use crate::provider_integration_proof::PROOF_TTL_MS;
 
 /// 2027-01-15T08:00:00Z.
 const NOW_UNIX: i64 = 1_800_000_000;

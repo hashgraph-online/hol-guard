@@ -10,7 +10,8 @@
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
-//! grant row and its selector, expires after [`PROOF_TTL_MS`] and is spent by
+//! grant row and its selector, expires after
+//! [`PROOF_TTL_MS`](crate::provider_integration_proof::PROOF_TTL_MS) and is spent by
 //! the first revoke that presents it, refused or not. The revoke itself is
 //! the edge's: it clears the row through the resident store, which re-signs
 //! the remaining policy rows, so this module only names the row to clear.
@@ -29,7 +30,7 @@ use sha2::{Digest, Sha256};
 
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
 use crate::guard_store_json::epoch_micros;
-pub use crate::provider_integration_proof::{ProofAction, ProofLedger, PROOF_TTL_MS};
+pub use crate::provider_integration_proof::{ProofAction, ProofLedger};
 pub use crate::provider_integration_routes::RouteAnswer;
 
 const SESSIONS: &str = "/v1/browser/sessions";
