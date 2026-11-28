@@ -315,6 +315,50 @@ fn a_saved_deny_blocks_another_spelling_of_its_origin() {
 }
 
 #[test]
+fn a_saved_deny_blocks_a_target_url_a_browser_loads_without_slashes() {
+    let site = deny_selectors(Some("https://docs.example.test"))[0].clone();
+    let observations = [observed(&site, block_row())];
+    let ctx = Ctx {
+        observations: &observations,
+        lookup: None,
+        memo: None,
+        catalog: None,
+        provider_store: None,
+    };
+    // The intent's own split finds no origin in these; a browser loads each
+    // one from https://docs.example.test.
+    for url in [
+        "https:docs.example.test/",
+        "https:/docs.example.test",
+        "https:\\docs.example.test",
+        "https:///docs.example.test/a",
+        "HTTPS:docs.example.test",
+    ] {
+        let mut call = intent(None);
+        call.target_url = Some(url.to_owned());
+        assert!(
+            matches!(
+                site_denied(&ctx, Phase::Initial, "codex", Some(&call)),
+                Ok(true)
+            ),
+            "{url}"
+        );
+    }
+    for url in [
+        "about:blank",
+        "file:///docs.example.test",
+        "data:text/html,x",
+    ] {
+        assert!(call_deny_selectors(None, Some(url)).is_empty(), "{url}");
+    }
+    assert_eq!(
+        call_deny_selectors(Some("https://docs.example.test"), Some("https:other.test")),
+        deny_selectors(Some("https://docs.example.test")),
+        "a written origin is the call's site"
+    );
+}
+
+#[test]
 fn an_origin_that_cannot_be_canonicalized_names_no_site() {
     for origin in [
         "https://docs.example.test:https",

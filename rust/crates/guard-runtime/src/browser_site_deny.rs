@@ -10,7 +10,8 @@
 //! | `deny-site`       | `browser-deny:v1:site:<origin_digest>`    |
 //! | `deny-site-group` | `browser-deny:v1:group:<group_digest>`    |
 //!
-//! The origin is read from the call's `target_origin`, and the group is the
+//! The origin is read from the call's `target_origin` or, when that names no
+//! site, from the origin a browser loads its `target_url` from, and the group is the
 //! origin host's registrable domain from the pinned public-suffix snapshot, so
 //! the card and the live lookup derive the same digest. A call without a web
 //! origin offers no deny and matches none.
@@ -128,6 +129,32 @@ pub(crate) fn deny_selectors(target_origin: Option<&str>) -> Vec<String> {
         .into_iter()
         .filter_map(|target| scope.selector(target))
         .collect()
+}
+
+/// The origin a browser loads a target URL from, parsed the WHATWG way. A
+/// browser reads `https:host`, `https:/host` and `https:\host` as
+/// `https://host/`, though the intent's own split finds no origin in them.
+fn loaded_origin(target_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(python_strip(target_url)).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    parsed.host()?;
+    Some(parsed.origin().ascii_serialization())
+}
+
+/// The selectors a live call is checked against: those of its origin or,
+/// when the written origin names no site, of the origin a browser loads its
+/// target URL from. So no spelling a browser loads escapes a saved block.
+pub(crate) fn call_deny_selectors(
+    target_origin: Option<&str>,
+    target_url: Option<&str>,
+) -> Vec<String> {
+    let selectors = deny_selectors(target_origin);
+    if !selectors.is_empty() {
+        return selectors;
+    }
+    deny_selectors(target_url.and_then(loaded_origin).as_deref())
 }
 
 /// The "Block on this site" choices for one filed intent, or none when it has

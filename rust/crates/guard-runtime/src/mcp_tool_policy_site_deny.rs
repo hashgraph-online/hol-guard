@@ -9,7 +9,7 @@ use guard_command::effect_decision::GuardAction;
 use guard_contracts::BrowserAutomationIntentV1;
 use serde_json::{json, Value};
 
-use crate::browser_site_deny::{deny_selectors, SITE_DENY_SOURCE, SITE_DENY_SUMMARY};
+use crate::browser_site_deny::{call_deny_selectors, SITE_DENY_SOURCE, SITE_DENY_SUMMARY};
 use crate::mcp_tool_policy_decision::{replaced, Current};
 use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase, Stop, ERR_OBSERVATION};
 
@@ -33,7 +33,11 @@ pub(crate) fn site_denied(
     let Some(intent) = intent else {
         return Ok(false);
     };
-    for selector in deny_selectors(intent.target_origin.as_deref()) {
+    let selectors = call_deny_selectors(
+        intent.target_origin.as_deref(),
+        intent.target_url.as_deref(),
+    );
+    for selector in selectors {
         let lookup = ctx.ask(json!({
             "kind": "grant_lookup",
             "phase": phase.as_str(),
