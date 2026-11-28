@@ -33,6 +33,12 @@ review. A supported review must retain both Allow once and Always allow under th
 A missing executable binding returns an unavailable or approval-required result and never presents an approval that
 cannot run.
 
+Provider connection material is stored under a native account derived from both the provider id and the Guard
+home scope. Reads migrate legacy encrypted-file entries only after a successful native write, and disconnect and
+device-forget remove both native and legacy entries. A native-store read failure is unavailable and never treated as
+an absent key. The bounded environment and stdin executor is implemented behind a resident-issued binding type,
+while the public `secrets exec` route remains unavailable until the resident approval route can issue that type.
+
 ## Compatibility
 
 Existing raw environment and sensitive-file reads remain reviewable floors. A `guard-secret://` reference never
