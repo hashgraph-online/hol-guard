@@ -41,7 +41,10 @@ fn fixture(name: &str) -> Fixture {
         home.join(MEMORY).join("MEMORY.md"),
         "- [Review flow](review-flow.md)\n",
     );
-    write(home.join(MEMORY).join("review-flow.md"), "---\nname: review-flow\n---\n");
+    write(
+        home.join(MEMORY).join("review-flow.md"),
+        "---\nname: review-flow\n---\n",
+    );
     write(
         home.join(".claude/projects/-work-example-app/session.jsonl"),
         "{}\n",
