@@ -761,10 +761,13 @@ transcript in the pull request (after BP-T052).
   behavior change.
 - [ ] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
-- [ ] **BP-T144** Write `docs/guard/provider-integrations.md` and
+- [x] **BP-T144** Write `docs/guard/provider-integrations.md` and
   `docs/guard/extensions/provider-integration-contributing.md`. Add a provider integration
   pull-request template section and a "Provider integration contributions" section to `AGENTS.md`.
   Leave `publisher.verified` as `false` in every contribution.
+  - The contributing guide and `.github/PULL_REQUEST_TEMPLATE/provider-integration.md` landed with
+    the conformance kit. `provider-integrations.md` covers connecting, what is shared, when answers
+    apply, saved approvals, settings, managed policy and disconnect.
 
 ### Phase 3 qualification
 
