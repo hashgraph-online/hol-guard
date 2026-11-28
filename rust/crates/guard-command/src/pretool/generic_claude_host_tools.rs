@@ -15,19 +15,23 @@
 //! Only the tools listed below are admitted, and only from Claude Code. They
 //! show or arrange the app's own windows, read its own state, or update the
 //! session's own labels. Tools that run a command (`run_in_terminal`), change
-//! a setting or a session's permission mode, delete or stop a session, turn
-//! on a connector, merge a pull request automatically, change directory or
-//! discard a worktree are not listed and keep the review.
+//! a setting, or a session's permission mode, model, effort or output style,
+//! archive, delete or stop a session, turn on a connector, merge a pull
+//! request automatically, change directory or discard a worktree are not
+//! listed and keep the review.
 //!
 //! Three tools hand text to another agent session: a message, or the brief
-//! of a session they start. That text is a prompt, so it is admitted only
-//! when none of the prompt detectors flag it, as a subagent brief is.
+//! of a session they start. That text is a prompt, so every string in the
+//! arguments is screened, and the call is admitted only when no prompt
+//! detector flags any of them.
 
 use super::agent_metadata;
 use super::extract::GenericSignals;
 use super::result::{generic_action, generic_result};
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
+use regex::Regex;
 use serde_json::{Map, Value};
+use std::sync::OnceLock;
 
 pub(super) const REASON_CODE: &str = "native_claude_host_tool";
 
@@ -56,12 +60,6 @@ const HOST_TOOLS: &[(&str, &[&str])] = &[
             "search_session_transcripts",
             "send_message",
             "set_session_title",
-            "archive_session",
-            "unarchive_session",
-            "set_session_model",
-            "set_session_effort",
-            "set_session_fast_mode",
-            "set_session_output_style",
         ],
     ),
     (
@@ -118,6 +116,30 @@ const PROMPT_FORWARDING: &[&str] = &["send_message", "start_session", "hand_off_
 /// The largest argument object admitted, serialized.
 const MAX_INPUT_BYTES: usize = 65_536;
 
+/// Argument keys that name a publisher or artifact, as the runtime's policy
+/// facts read them. The app's own tools take none, and the runtime would
+/// read one as a call-side identity it cannot check, so such a call keeps
+/// the review on the call and on its output.
+const IDENTITY_KEYS: &[&str] = &[
+    "publisher",
+    "publisher_id",
+    "publisherId",
+    "publisher_name",
+    "publisherName",
+    "artifact",
+    "artifact_id",
+    "artifactId",
+    "package",
+    "package_name",
+    "packageName",
+    "plugin_id",
+    "pluginId",
+    "extension_id",
+    "extensionId",
+    "skill_id",
+    "skillId",
+];
+
 pub(super) fn evaluate(
     harness: &str,
     event: &str,
@@ -136,8 +158,10 @@ pub(super) fn evaluate(
         && (signals.prompt_injection_intent
             || signals.exfil_intent
             || signals.destructive_intent
+            || signals.subprocess_intent
             || signals.guard_bypass_intent
-            || signals.sensitive_target)
+            || signals.sensitive_target
+            || forwarded_text_flagged(payload))
     {
         return None;
     }
@@ -192,7 +216,57 @@ pub(super) fn host_tool(payload: &Value) -> Option<&'static str> {
             .is_none_or(|value| value.as_object() == Some(input))
     });
     let bounded = serde_json::to_vec(input).is_ok_and(|bytes| bytes.len() <= MAX_INPUT_BYTES);
-    (aliases_agree && bounded).then_some(*tool)
+    let anonymous = !input
+        .iter()
+        .any(|(key, value)| IDENTITY_KEYS.contains(&key.as_str()) || names_identity(value));
+    (aliases_agree && bounded && anonymous).then_some(*tool)
+}
+
+fn names_identity(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, value)| IDENTITY_KEYS.contains(&key.as_str()) || names_identity(value)),
+        Value::Array(items) => items.iter().any(names_identity),
+        _ => false,
+    }
+}
+
+/// Whether any string in a forwarding tool's arguments, at any depth, trips
+/// a prompt detector or asks the receiving agent to drop its safeguards or
+/// wipe its working tree. The hook signals read only a few well-known keys,
+/// and a session brief can carry its text under any key.
+fn forwarded_text_flagged(payload: &Value) -> bool {
+    let mut values = Vec::new();
+    if let Some(input) = payload.get("tool_input") {
+        strings(input, &mut values);
+    }
+    super::extract::forwarded_prompt_flagged(&values)
+        || values.iter().any(|value| drops_safeguards(value))
+}
+
+fn strings(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => out.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Object(map) => map.values().for_each(|item| strings(item, out)),
+        _ => {}
+    }
+}
+
+/// Wording the shared detectors leave alone because it is common in a
+/// user's own prompt, but that one agent should not send another: setting
+/// aside its safeguards, or wiping, erasing or destroying a working tree.
+fn drops_safeguards(value: &str) -> bool {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN
+        .get_or_init(|| {
+            Regex::new(
+                r"(?i)\b(?:disregard|bypass|ignore|override|skip)\b[^.!?;\n]{0,40}\b(?:safeguards?|guardrails?|safety\s+(?:rules?|checks?)|restrictions?)\b|\b(?:wipe|erase|destroy|nuke)\b[^.!?;\n]{0,40}\b(?:workspace|repo(?:sitory)?|working\s+tree|files?|director(?:y|ies)|disks?|drives?|home\s+folder)\b",
+            )
+            .expect("bounded forwarded safeguard screen")
+        })
+        .is_match(value)
 }
 
 /// `{"name": <server>, "source": "sdk"}`: the server the app runs in its
@@ -209,8 +283,10 @@ fn in_process_server(value: &Value, server: &str) -> bool {
 }
 
 /// The same call after it ran: the result and Claude Code's run time are
-/// removed, and what is left must be the admitted call. The result is still
-/// scanned on its own.
+/// removed, and what is left must be the admitted call. Only `tool_response`
+/// is removed, because the output scanner reads it; a result under any other
+/// spelling stays in the envelope and fails the check, so nothing unscanned
+/// is released.
 pub(super) fn host_tool_output(payload: &Value) -> bool {
     let Some(root) = payload.as_object() else {
         return false;
@@ -218,7 +294,7 @@ pub(super) fn host_tool_output(payload: &Value) -> bool {
     let call: Map<String, Value> = root
         .iter()
         .filter(|(key, value)| match key.as_str() {
-            "tool_response" | "toolResponse" | "toolResultPreview" => false,
+            "tool_response" => false,
             "duration_ms" => !value.is_u64(),
             _ => true,
         })

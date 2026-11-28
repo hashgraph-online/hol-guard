@@ -259,6 +259,38 @@ fn claude_host_tool_output_is_released_only_for_the_apps_own_server() {
     }
 }
 
+fn claude_host_output(output: (&str, serde_json::Value)) -> String {
+    let mut payload = claude_host_call("sdk");
+    payload["hook_event_name"] = json!("PostToolUse");
+    payload[output.0] = output.1;
+    let mut request = post_request(payload);
+    request.harness = "claude-code".into();
+    apply_post_tool_policy(
+        &snapshot(policy("allow")),
+        &request,
+        GuardHookPayloadKindV2::Inline,
+        guard_hook_core::review_post_tool(&request),
+    )
+    .unwrap()
+    .decision
+}
+
+#[test]
+fn an_empty_claude_host_tool_result_is_released() {
+    assert_eq!(claude_host_output(("tool_response", json!(""))), "allow");
+}
+
+#[test]
+fn a_claude_host_tool_result_under_an_unscanned_key_keeps_the_floor() {
+    for key in ["toolResponse", "toolResultPreview"] {
+        assert_eq!(
+            claude_host_output((key, json!("Plan updated."))),
+            "deny",
+            "{key}"
+        );
+    }
+}
+
 #[test]
 fn constant_eval_with_an_object_publisher_keeps_the_unknown_publisher_floor() {
     for key in ["publisher", "artifact"] {

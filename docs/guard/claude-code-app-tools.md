@@ -24,7 +24,7 @@ Guard allows a call only when all of these hold:
 | --- | --- |
 | `ccd_turn` | `update_plan`, `wrap_up` |
 | `ccd_session` | `mark_chapter`, `read_widget_context`, `dismiss_task`, `list_start_targets`, `start_session`, `hand_off_to_session` |
-| `ccd_session_mgmt` | `list_sessions`, `get_session`, `list_events`, `get_usage`, `search_session_transcripts`, `send_message`, `set_session_title`, `archive_session`, `unarchive_session`, `set_session_model`, `set_session_effort`, `set_session_fast_mode`, `set_session_output_style` |
+| `ccd_session_mgmt` | `list_sessions`, `get_session`, `list_events`, `get_usage`, `search_session_transcripts`, `send_message`, `set_session_title` |
 | `ccd_view` | `show_pane`, `close_pane`, `get_layout`, `set_transcript_view` |
 | `ccd_window` | `open_session_in`, `close_split`, `get_window_layout`, `set_sidebar_collapsed` |
 | `ccd_sidebar` | `list_groups`, `list_sections`, `create_group`, `create_section`, `rename_group`, `rename_section`, `move_sessions`, `set_pinned`, `set_unread`, `set_view`, `mark_completed` |
@@ -36,19 +36,23 @@ Guard allows a call only when all of these hold:
 | `terminal` | `read_terminal`, `list_terminal_tabs` |
 
 These tools show, read or label the app's own state. Tools that run a command,
-change a setting or a permission mode, stop or delete a session, turn on a
-connector, merge a pull request automatically, change directory or discard a
-worktree are not on the list and keep their review. Examples are
-`run_in_terminal`, `set_setting`, `set_session_permission_mode`,
-`delete_session`, `set_auto_merge` and `discard_kept_worktree`.
+change a setting, or change a session's permission mode, model, effort or
+output style, archive, stop or delete a session, turn on a connector, merge a
+pull request automatically, change directory or discard a worktree are not on
+the list and keep their review. Examples are `run_in_terminal`, `set_setting`,
+`set_session_permission_mode`, `set_session_model`, `archive_session`,
+`delete_session`, `set_auto_merge` and `discard_kept_worktree`. A call whose
+arguments name a publisher or artifact also keeps its review.
 
 `send_message`, `start_session` and `hand_off_to_session` pass text to another
-agent session as its prompt. Guard screens that text as it screens a subagent
-brief: a message that asks to override instructions, turn Guard off, send data
-out, destroy files or reach a sensitive file keeps the review.
+agent session as its prompt. Guard screens every string in their arguments: a
+message or brief that asks to override instructions or set aside safeguards,
+turn Guard off, send data out, run a subprocess, delete or wipe files, or reach
+a sensitive file keeps the review.
 
-The output of an allowed call is still scanned. A result that holds a secret is
-withheld as usual.
+The output of an allowed call is still scanned, and an empty result counts as
+clean. A result that holds a secret is withheld as usual, and a result under a
+key the scanner does not read keeps the review.
 
 ## Tightening the defaults
 

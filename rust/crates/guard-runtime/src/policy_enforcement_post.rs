@@ -276,10 +276,11 @@ fn post_tool_policy(
         "output_scan_allow" | "source_full_scan_allow"
     );
     // The output of a Claude app tool its own in-process server served, as
-    // admitted on the call; the result itself was still scanned above.
+    // admitted on the call; the result itself was still scanned above. Many
+    // of these tools return nothing, so an empty result counts as clean.
     let claude_host_output = action_type == PreToolActionTypeV1::McpTool
         && inline_payload
-        && clean_output
+        && (clean_output || response.reason_code == "output_empty_allow")
         && !facts.sensitive_target
         && !facts.changed_hash
         && facts.publisher.is_none()

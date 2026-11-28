@@ -433,3 +433,13 @@ mod tracked_names;
 pub(super) fn brief_carries_attack(values: &[String]) -> bool {
     prompt_injection_intent(values) || exfil_prompt_intent(values) || guard_bypass_prompt(values)
 }
+
+/// Whether text one agent session hands another as its prompt trips any
+/// prompt detector: an attack a brief can carry, a destructive or
+/// subprocess request, or a request for local secrets.
+pub(super) fn forwarded_prompt_flagged(values: &[String]) -> bool {
+    brief_carries_attack(values)
+        || destructive_prompt_intent(values)
+        || subprocess_prompt_intent(values)
+        || values.iter().any(|value| prompt_sensitive_text(value))
+}
