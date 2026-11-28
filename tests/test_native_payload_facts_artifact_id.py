@@ -35,4 +35,4 @@ def test_native_payload_facts_uses_resident_artifact_identity(monkeypatch, tmp_p
 
     assert facts is not None
     assert facts.artifact_id == "claude-code:native-pretool:Bash"
-    assert seen["harness"] == "claude-code"
+    assert seen["payload"]["_guard_hook_harness"] == "claude-code"
