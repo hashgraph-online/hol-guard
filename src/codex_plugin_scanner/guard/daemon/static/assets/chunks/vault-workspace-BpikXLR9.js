@@ -1,33 +1,4 @@
-import { j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, as as Badge, K as HiMiniLockClosed, G as HiMiniCheckCircle, S as SectionLabel, ad as HiMiniShieldCheck, an as HiMiniCloud, r as reactExports, a0 as HiMiniClipboardDocument } from "../guard-dashboard.js";
-const REFERENCES = [
-  { reference: "guard-secret://native/production/api-token", sink: "Environment", state: "Ready" },
-  { reference: "guard-secret://native/ci/signing-key", sink: "Standard input", state: "Ready" }
-];
-function CopyReferenceButton({ value }) {
-  const [copied, setCopied] = reactExports.useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "button",
-    {
-      type: "button",
-      onClick: copy,
-      className: "inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-3 text-xs font-semibold text-brand-dark transition hover:bg-surface-1",
-      "aria-label": `Copy ${value}`,
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocument, { className: "h-4 w-4", "aria-hidden": "true" }),
-        copied ? "Copied" : "Copy reference"
-      ]
-    }
-  );
-}
+import { j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, as as Badge, K as HiMiniLockClosed, S as SectionLabel, ad as HiMiniShieldCheck, an as HiMiniCloud } from "../guard-dashboard.js";
 function VaultWorkspace({ onNavigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-8 pb-12", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -50,10 +21,10 @@ function VaultWorkspace({ onNavigate }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-5 w-5 text-white", "aria-hidden": "true" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Secure store available" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-white/65", children: "Keychain, Secret Service, or Credential Manager" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Secure store status unknown" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-white/65", children: "The dashboard never guesses native-store availability" })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCheckCircle, { className: "ml-2 h-5 w-5 text-[#b8d8ff]", "aria-hidden": "true" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Unknown" })
       ] })
     ] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-6 xl:grid-cols-[1.15fr_0.85fr]", children: [
@@ -62,7 +33,7 @@ function VaultWorkspace({ onNavigate }) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Native storage" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: "Device vault" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-xl text-sm leading-6 text-slate-500", children: "First-party storage is enabled by default. Values are scoped to this Guard installation and are not included in receipts or telemetry." })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-xl text-sm leading-6 text-slate-500", children: "First-party storage is enabled by default. This screen shows the policy and setup path without inventing an inventory when the daemon has not supplied metadata." })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "h-7 w-7 text-brand-blue", "aria-hidden": "true" })
         ] }),
@@ -115,34 +86,15 @@ function VaultWorkspace({ onNavigate }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "References" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: "Saved secret references" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-500", children: "Only labels, permitted sinks, and availability are shown here." })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-500", children: "Only daemon-supplied labels, permitted sinks, and availability appear here." })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-xs font-semibold tabular-nums text-slate-400", children: [
-          REFERENCES.length,
-          " references"
-        ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Metadata pending" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "overflow-hidden rounded-xl border border-brand-dark/10", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden grid-cols-[minmax(0,1fr)_160px_100px_140px] gap-4 bg-surface-1 px-4 py-3 text-xs font-semibold text-slate-500 md:grid", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Reference" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Permitted sink" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "State" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", {})
-        ] }),
-        REFERENCES.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3 border-t border-brand-dark/10 px-4 py-4 md:grid-cols-[minmax(0,1fr)_160px_100px_140px] md:items-center md:gap-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "truncate font-mono text-xs font-semibold text-brand-dark", children: item.reference }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500 md:hidden", children: [
-              item.sink,
-              " · ",
-              item.state
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden text-sm text-slate-500 md:block", children: item.sink }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden text-sm font-semibold text-emerald-700 md:block", children: item.state }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(CopyReferenceButton, { value: item.reference })
-        ] }, item.reference))
-      ] })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-hidden rounded-xl border border-brand-dark/10", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-3 px-6 py-12 text-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-8 w-8 text-slate-400", "aria-hidden": "true" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-brand-dark", children: "No secret inventory is exposed yet" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-lg text-sm leading-6 text-slate-500", children: "Guard will add opaque references here when the authenticated daemon metadata surface is available. Secret values will remain outside the dashboard." })
+      ] }) })
     ] })
   ] });
 }

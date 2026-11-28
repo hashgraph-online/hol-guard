@@ -1,9 +1,5 @@
-import { useState } from "react";
 import {
-  HiMiniCheckCircle,
-  HiMiniClipboardDocument,
   HiMiniCloud,
-  HiMiniKey,
   HiMiniLockClosed,
   HiMiniPlus,
   HiMiniShieldCheck,
@@ -15,37 +11,6 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 type VaultWorkspaceProps = {
   onNavigate: (pathname: string) => void;
 };
-
-const REFERENCES = [
-  { reference: "guard-secret://native/production/api-token", sink: "Environment", state: "Ready" },
-  { reference: "guard-secret://native/ci/signing-key", sink: "Standard input", state: "Ready" },
-];
-
-function CopyReferenceButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={copy}
-      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-3 text-xs font-semibold text-brand-dark transition hover:bg-surface-1"
-      aria-label={`Copy ${value}`}
-    >
-      <HiMiniClipboardDocument className="h-4 w-4" aria-hidden="true" />
-      {copied ? "Copied" : "Copy reference"}
-    </button>
-  );
-}
 
 export function VaultWorkspace({ onNavigate }: VaultWorkspaceProps) {
   return (
@@ -74,10 +39,10 @@ export function VaultWorkspace({ onNavigate }: VaultWorkspaceProps) {
           <div className="flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm">
             <HiMiniLockClosed className="h-5 w-5 text-white" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Secure store available</p>
-              <p className="text-xs text-white/65">Keychain, Secret Service, or Credential Manager</p>
+              <p className="font-semibold">Secure store status unknown</p>
+              <p className="text-xs text-white/65">The dashboard never guesses native-store availability</p>
             </div>
-            <HiMiniCheckCircle className="ml-2 h-5 w-5 text-[#b8d8ff]" aria-hidden="true" />
+            <Badge>Unknown</Badge>
           </div>
         </div>
       </section>
@@ -89,8 +54,8 @@ export function VaultWorkspace({ onNavigate }: VaultWorkspaceProps) {
               <SectionLabel>Native storage</SectionLabel>
               <h2 className="mt-2 text-xl font-semibold text-brand-dark">Device vault</h2>
               <p className="mt-1 max-w-xl text-sm leading-6 text-slate-500">
-                First-party storage is enabled by default. Values are scoped to this Guard installation and are not
-                included in receipts or telemetry.
+                First-party storage is enabled by default. This screen shows the policy and setup path without
+                inventing an inventory when the daemon has not supplied metadata.
               </p>
             </div>
             <HiMiniShieldCheck className="h-7 w-7 text-brand-blue" aria-hidden="true" />
@@ -153,25 +118,19 @@ export function VaultWorkspace({ onNavigate }: VaultWorkspaceProps) {
           <div>
             <SectionLabel>References</SectionLabel>
             <h2 className="mt-2 text-xl font-semibold text-brand-dark">Saved secret references</h2>
-            <p className="mt-1 text-sm text-slate-500">Only labels, permitted sinks, and availability are shown here.</p>
+            <p className="mt-1 text-sm text-slate-500">Only daemon-supplied labels, permitted sinks, and availability appear here.</p>
           </div>
-          <span className="font-mono text-xs font-semibold tabular-nums text-slate-400">{REFERENCES.length} references</span>
+          <Badge>Metadata pending</Badge>
         </div>
         <div className="overflow-hidden rounded-xl border border-brand-dark/10">
-          <div className="hidden grid-cols-[minmax(0,1fr)_160px_100px_140px] gap-4 bg-surface-1 px-4 py-3 text-xs font-semibold text-slate-500 md:grid">
-            <span>Reference</span><span>Permitted sink</span><span>State</span><span />
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <HiMiniLockClosed className="h-8 w-8 text-slate-400" aria-hidden="true" />
+            <p className="font-semibold text-brand-dark">No secret inventory is exposed yet</p>
+            <p className="max-w-lg text-sm leading-6 text-slate-500">
+              Guard will add opaque references here when the authenticated daemon metadata surface is available.
+              Secret values will remain outside the dashboard.
+            </p>
           </div>
-          {REFERENCES.map((item) => (
-            <div key={item.reference} className="grid gap-3 border-t border-brand-dark/10 px-4 py-4 md:grid-cols-[minmax(0,1fr)_160px_100px_140px] md:items-center md:gap-4">
-              <div className="min-w-0">
-                <p className="truncate font-mono text-xs font-semibold text-brand-dark">{item.reference}</p>
-                <p className="mt-1 text-xs text-slate-500 md:hidden">{item.sink} · {item.state}</p>
-              </div>
-              <span className="hidden text-sm text-slate-500 md:block">{item.sink}</span>
-              <span className="hidden text-sm font-semibold text-emerald-700 md:block">{item.state}</span>
-              <CopyReferenceButton value={item.reference} />
-            </div>
-          ))}
         </div>
       </section>
     </div>
