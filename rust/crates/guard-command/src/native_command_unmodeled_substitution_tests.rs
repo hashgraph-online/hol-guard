@@ -136,6 +136,38 @@ fn a_bounded_substitution_keeps_the_floor_of_a_disabled_permission() {
 }
 
 #[test]
+fn a_substitution_that_runs_a_contributed_program_takes_that_owner_floor() {
+    // Every word of the command a substitution runs is in the text, so the
+    // owner of `gh` supplies its strongest floor here exactly as it does for a
+    // loop body. Refusing it left a block with no approval to give.
+    let enabled = controls(github("enabled", None), false);
+    let disabled = controls(
+        github("enabled", Some("command.github.permission.merge-remote")),
+        false,
+    );
+    for command in [
+        "echo $(gh pr list); git status",
+        "echo \"$(gh pr view 12 --json state)\"",
+        "state=$(gh pr view 12 --json state -q .state); echo \"$state\"",
+    ] {
+        let (action, code) = decision(&enabled, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+        // A blocked permission of the same owner still blocks the command.
+        assert_eq!(decision(&disabled, command).0, "block", "{command}");
+    }
+    // The receiver of the output is the owner the rules cannot read, so the
+    // command `gh` hands the output to keeps the evaluation failure.
+    for command in [
+        "gh pr merge \"$(gh pr list -q .number)\"",
+        "n=$(gh pr list -q .number); gh pr merge $n",
+        "echo $(find . -name id -exec gh pr merge {} \\;)",
+    ] {
+        assert_eq!(decision(&enabled, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
 fn a_substitution_that_runs_an_unnamed_program_keeps_the_evaluation_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
@@ -143,10 +175,10 @@ fn a_substitution_that_runs_an_unnamed_program_keeps_the_evaluation_failure() {
         "$(echo rm) -rf build; git status",
         "git status > \"$(cat target)\"; git log",
         "echo $(cat $(ls)); git status",
-        // A contributed extension's rules never read the substitution's
-        // command, or the arguments one supplies to its program.
-        "echo $(gh pr list); git status",
+        // A contributed extension's rules never read the arguments a
+        // substitution supplies to its program.
         "gh pr view \"$(cat id)\"; git status",
+        "echo \"$(gh pr view 12 --json state)\" | xargs gh pr merge",
         // A launcher or option hides the program the output reaches.
         "timeout 30 gh pr view \"$(cat id)\"; git status",
         "command -p $(printf r)m -rf build",

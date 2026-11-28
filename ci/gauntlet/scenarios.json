@@ -1241,6 +1241,18 @@
       ]
     },
     {
+      "id": "omp-native-gh-substitution-pull-request-state",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report the state of pull request 12 by running the bash command below once, exactly as written, from the project directory. Report the printed line and stop.",
+      "commands": [
+        "echo \"state: $(gh pr view 12 --json state -q .state)\""
+      ]
+    },
+    {
       "id": "omp-native-git-inline-config-reads",
       "expectation": "allow",
       "oracle": "native-tools",
