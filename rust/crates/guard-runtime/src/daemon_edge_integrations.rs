@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
-use guard_provider_integrations::client::{HttpProviderTransport, ProviderTransport};
+use guard_provider_integrations::client::ProviderTransport;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -50,13 +50,15 @@ use crate::provider_integration_routes::{
     self as routes, PreparedConnect, ProofLedger, RouteAnswer, RouteContext, WithTransport,
 };
 use crate::provider_integration_schedule::{drain_lookups, PassEntry, TransportFor};
-use crate::provider_integration_shipped::shipped_providers;
+use crate::provider_integration_fixture::{fixture_origin, served_providers, with_route_transport};
 use crate::provider_integration_store::{ensure_provider_integration_schema, ProviderStoreResult};
 use crate::provider_integration_worker::ProviderWorker;
 use crate::supply_chain_eval_caller::CallerEgressFulfilment;
 
 pub(super) const MANAGED_POLICY_UNAVAILABLE: &str = "provider_managed_policy_unavailable";
 pub(super) const STORE_UNAVAILABLE: &str = "provider_store_unavailable";
+/// A fixture provider with no fixture origin has nowhere to send.
+pub(super) const PROVIDER_ROUTE_UNAVAILABLE: &str = "provider_route_unavailable";
 /// How often the lookup pass checks the queue.
 pub(super) const LOOKUP_PASS_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -117,7 +119,7 @@ pub(super) fn response(
         &Served {
             enabled: routes::provider_integrations_enabled_now(),
             managed: managed.as_ref(),
-            providers: shipped_providers(),
+            providers: served_providers(),
             now_ms: now_ms(),
             verify: &verify_with_provider,
             with_transport: &with_provider_transport,
@@ -163,7 +165,8 @@ fn verify_with_provider(prepared: &PreparedConnect<'_>) -> Result<bool, RouteAns
     verified.ok_or(answer)
 }
 
-/// Runs `send` with the HTTPS client pinned to the provider's hosts.
+/// Runs `send` with the transport the provider's route allows: the HTTPS
+/// client pinned to its hosts, or the loopback fixture transport.
 fn with_provider_transport(
     provider: &CompiledProviderIntegrationV1,
     send: &mut dyn FnMut(&dyn ProviderTransport) -> RouteAnswer,
@@ -174,7 +177,11 @@ fn with_provider_transport(
             body: json!({"error": MANAGED_POLICY_UNAVAILABLE}),
         };
     };
-    send(&HttpProviderTransport::new(provider.hosts.clone(), &egress))
+    let answer = with_route_transport(provider, &egress, fixture_origin(), send);
+    answer.unwrap_or(RouteAnswer {
+        status: 503,
+        body: json!({"error": PROVIDER_ROUTE_UNAVAILABLE}),
+    })
 }
 
 fn split(answer: RouteAnswer) -> (u16, Value) {
@@ -287,7 +294,7 @@ fn with_store(
 
 /// Starts the lookup pass for this daemon. A build that ships no provider starts nothing.
 pub(super) fn start_lookup_pass(reads: Arc<NativeReads>) {
-    if shipped_providers().is_empty() {
+    if served_providers().is_empty() {
         return;
     }
     let _ = std::thread::Builder::new()
@@ -298,7 +305,7 @@ pub(super) fn start_lookup_pass(reads: Arc<NativeReads>) {
                 lookup_pass(
                     &config,
                     routes::provider_integrations_enabled_now(),
-                    shipped_providers(),
+                    served_providers(),
                     &pass_transport,
                     &now_ms,
                 );
@@ -358,17 +365,14 @@ fn lookup_pass(
     .unwrap_or_default()
 }
 
-/// The pass's transport: the HTTPS client pinned to the provider's hosts, under the managed
-/// network policy. A policy Guard cannot honour sends nothing.
+/// The pass's transport, by the provider's route, under the managed network policy. A policy Guard
+/// cannot honour, or a provider with no route, sends nothing.
 fn pass_transport(
     provider: &CompiledProviderIntegrationV1,
     send: &mut dyn FnMut(&dyn ProviderTransport) -> ProviderStoreResult<LookupReport>,
 ) -> Option<ProviderStoreResult<LookupReport>> {
     let egress = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native()).ok()?;
-    Some(send(&HttpProviderTransport::new(
-        provider.hosts.clone(),
-        &egress,
-    )))
+    with_route_transport(provider, &egress, fixture_origin(), send)
 }
 
 #[cfg(all(test, unix))]

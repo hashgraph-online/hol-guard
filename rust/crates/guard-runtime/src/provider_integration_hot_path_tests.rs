@@ -51,10 +51,14 @@ const NETWORK_OR_WORKER_ITEMS: &[&str] = &[
 /// any other file apart from the module declarations in `MODULE_DECLARATIONS`.
 /// The connect route checks a key with the provider, so its route module and the daemon edge that
 /// runs it are owners too, and so is the daemon's lookup pass, which takes the queued requests off
-/// the decision path. A hook or relay module may queue a request but never joins this list.
+/// the decision path. The fixture module owns the choice between the pinned and the fixture route;
+/// the decision path asks it only for the served set. A hook or relay module may queue a request
+/// but never joins this list.
 const OWNERS: &[&str] = &[
     "daemon_edge_integrations.rs",
     "daemon_edge_integrations_tests.rs",
+    "provider_integration_fixture.rs",
+    "provider_integration_fixture_tests.rs",
     "provider_integration_hot_path_tests.rs",
     "provider_integration_lookup.rs",
     "provider_integration_lookup_tests.rs",

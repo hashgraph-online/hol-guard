@@ -180,7 +180,10 @@ place to put its cases.
     origin parser, the `provider.fixture-` route that never reroutes another provider and has no
     route without an origin, and a transport that always sends the literal fixture key (proven
     against a loopback stub). The compiler refusal under `contributions/` landed with the manifest
-    compiler. Still open: the resident wiring and the Integrations page mark.
+    compiler. The resident wiring landed in `guard-runtime/src/provider_integration_fixture.rs`: with
+    a valid origin in its environment, a process serves one embedded `provider.fixture-shield`
+    manifest beside the shipped set, and the lookup pass and the connect and test routes take the
+    fixture route for it only. Still open: the Integrations page mark.
   - The Gauntlet stub landed in `ci/gauntlet/provider_stub.py`, started by `start_provider_stub` in
     `ci/gauntlet/browser_fixtures.py`: a loopback server that answers as `provider.fixture-shield`
     from a per-case script a case can change between steps, and journals each request's method,
