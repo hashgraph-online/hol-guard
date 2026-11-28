@@ -2011,6 +2011,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .grid-cols-\[minmax\(0\,1fr\)_160px_100px_140px\] {
+    grid-template-columns: minmax(0, 1fr) 160px 100px 140px;
+  }
+
   .grid-cols-\[minmax\(5\.5rem\,auto\)_minmax\(0\,1fr\)\] {
     grid-template-columns: minmax(5.5rem, auto) minmax(0, 1fr);
   }
@@ -4643,9 +4647,20 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
+  .from-brand-dark {
+    --tw-gradient-from: var(--brand-dark);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
   .from-white {
     --tw-gradient-from: var(--color-white);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .via-\[\#4b4f88\] {
+    --tw-gradient-via: #4b4f88;
+    --tw-gradient-via-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-via) var(--tw-gradient-via-position), var(--tw-gradient-to) var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-via-stops);
   }
 
   .via-white {
@@ -4670,6 +4685,11 @@
   }
 
   .to-blue-50\/30 {
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .to-brand-blue {
+    --tw-gradient-to: var(--brand-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
@@ -5056,6 +5076,10 @@
     padding-bottom: calc(var(--spacing) * 10);
   }
 
+  .pb-12 {
+    padding-bottom: calc(var(--spacing) * 12);
+  }
+
   .pl-1 {
     padding-left: var(--spacing);
   }
@@ -5376,6 +5400,10 @@
 
   .whitespace-pre-wrap {
     white-space: pre-wrap;
+  }
+
+  .text-\[\#b8d8ff\] {
+    color: #b8d8ff;
   }
 
   .text-\[\#f4f7fb\] {
@@ -8250,6 +8278,14 @@
       padding: calc(var(--spacing) * 6);
     }
 
+    .sm\:p-7 {
+      padding: calc(var(--spacing) * 7);
+    }
+
+    .sm\:p-8 {
+      padding: calc(var(--spacing) * 8);
+    }
+
     .sm\:px-3 {
       padding-inline: calc(var(--spacing) * 3);
     }
@@ -8519,6 +8555,10 @@
       grid-template-columns: 320px minmax(0, 1fr);
     }
 
+    .md\:grid-cols-\[minmax\(0\,1fr\)_160px_100px_140px\] {
+      grid-template-columns: minmax(0, 1fr) 160px 100px 140px;
+    }
+
     .md\:grid-cols-\[minmax\(0\,1fr\)_200px\] {
       grid-template-columns: minmax(0, 1fr) 200px;
     }
@@ -8553,6 +8593,10 @@
 
     .md\:gap-1 {
       gap: var(--spacing);
+    }
+
+    .md\:gap-4 {
+      gap: calc(var(--spacing) * 4);
     }
 
     .md\:gap-x-2 {
@@ -8813,6 +8857,10 @@
       align-items: center;
     }
 
+    .lg\:items-end {
+      align-items: flex-end;
+    }
+
     .lg\:items-start {
       align-items: flex-start;
     }
@@ -8979,6 +9027,10 @@
 
     .xl\:grid-cols-7 {
       grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+
+    .xl\:grid-cols-\[1\.15fr_0\.85fr\] {
+      grid-template-columns: 1.15fr .85fr;
     }
 
     .xl\:grid-cols-\[360px_minmax\(0\,1fr\)\] {
