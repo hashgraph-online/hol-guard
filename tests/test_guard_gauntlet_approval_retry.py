@@ -46,6 +46,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-env-prefixed-command",
         "approved-retry-reworded-command",
         "approved-retry-unbindable-command",
+        "approved-retry-gh-substitution-pull-request-state",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
