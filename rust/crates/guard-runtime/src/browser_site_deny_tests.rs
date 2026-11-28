@@ -173,7 +173,6 @@ fn only_a_block_the_approval_gate_filed_is_a_deny() {
     for row in [
         json!({"action": "allow", "source": "approval-gate"}),
         json!({"action": "block", "source": "policy-bundle"}),
-        json!({"action": "block"}),
     ] {
         let observations = [observed(&site, row.clone()), observed(&group, Value::Null)];
         assert!(
@@ -211,12 +210,86 @@ fn the_deny_lookup_asks_for_the_site_first_and_skips_calls_without_an_origin() {
 fn a_malformed_lookup_answer_fails_closed() {
     let origin = "https://docs.example.test";
     let site = deny_selectors(Some(origin))[0].clone();
-    let observations = [McpToolPolicyObservationV1 {
-        need: lookup_need(&site),
-        result: json!({"decision": "block"}),
-    }];
+    for result in [
+        json!({"decision": "block"}),
+        json!({"decision": {"action": "block"}}),
+        json!({"decision": {"action": "block", "source": 7}}),
+        json!({"decision": {"source": "approval-gate"}}),
+    ] {
+        let observations = [McpToolPolicyObservationV1 {
+            need: lookup_need(&site),
+            result: result.clone(),
+        }];
+        assert!(
+            matches!(denied(&observations, Some(origin)), Err(Stop::Fail(_))),
+            "{result}"
+        );
+    }
+}
+
+#[test]
+fn every_spelling_of_one_origin_names_one_site() {
+    let filed = deny_selectors(Some("https://docs.example.test"));
+    for spelling in [
+        "https://docs.example.test:443",
+        "https://docs.example.test:0443",
+        "https://docs.example.test.",
+        "https://user@docs.example.test",
+        "https://user:secret@docs.example.test.:443",
+        "HTTPS://Docs.Example.Test",
+        "https://docs%2Eexample.test",
+        "https://%64ocs.example.test",
+    ] {
+        assert_eq!(deny_selectors(Some(spelling)), filed, "{spelling}");
+    }
+    let picked = select(
+        Some(&json!({"target_origin": "https://u@docs.example.test:443"})),
+        &pick("deny-site", "always"),
+    )
+    .expect("request")
+    .expect("pick");
+    assert_eq!(picked["artifact_id"], json!(filed[0]));
+    assert_eq!(
+        deny_scope(Some("http://docs.example.test:80")),
+        deny_scope(Some("http://docs.example.test"))
+    );
+    assert_ne!(
+        deny_selectors(Some("https://docs.example.test:8443"))[0],
+        filed[0],
+        "another port is another origin"
+    );
+    assert_eq!(
+        deny_scope(Some("http://[::1]:80"))
+            .expect("loopback")
+            .origin,
+        "http://[::1]"
+    );
+}
+
+#[test]
+fn a_saved_deny_blocks_another_spelling_of_its_origin() {
+    let site = deny_selectors(Some("https://docs.example.test"))[0].clone();
+    let observations = [observed(&site, block_row())];
     assert!(matches!(
-        denied(&observations, Some(origin)),
-        Err(Stop::Fail(_))
+        denied(&observations, Some("https://x@docs.example.test.:443")),
+        Ok(true)
     ));
+}
+
+#[test]
+fn an_origin_that_cannot_be_canonicalized_names_no_site() {
+    for origin in [
+        "https://docs.example.test:https",
+        "https://docs.example.test:99999",
+        "https://docs%2gexample.test",
+        "https://docs.example.test%2",
+        "https://docs%00.example.test",
+        "https://docs%3a1.example.test",
+        "https://[::1",
+        "https://[::1]x",
+        "https://user@",
+        "ftp://docs.example.test",
+    ] {
+        assert!(deny_scope(Some(origin)).is_none(), "{origin}");
+    }
 }

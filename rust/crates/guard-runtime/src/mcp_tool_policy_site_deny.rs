@@ -45,9 +45,13 @@ pub(crate) fn site_denied(
             Some(Value::Object(row)) => row,
             _ => return Err(Stop::Fail(ERR_OBSERVATION)),
         };
-        if row.get("action").and_then(Value::as_str) == Some("block")
-            && row.get("source").and_then(Value::as_str) == Some("approval-gate")
-        {
+        // A row without a string action and source is a malformed answer,
+        // never a miss.
+        let text = |key: &str| row.get(key).and_then(Value::as_str);
+        let (Some(action), Some(source)) = (text("action"), text("source")) else {
+            return Err(Stop::Fail(ERR_OBSERVATION));
+        };
+        if action == "block" && source == "approval-gate" {
             return Ok(true);
         }
     }
