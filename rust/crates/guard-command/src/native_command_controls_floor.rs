@@ -168,9 +168,11 @@ pub(super) fn explain_startup_shell(
     }
 }
 
-/// A redirect into the home folder names a path the shell expands when the
-/// command runs, so Guard cannot match it and keeps the block, inside a loop
-/// as well as on its own. The agent is told about that redirect rather than
+/// A redirect into a startup file, hidden or launch folder or credential name
+/// in the home folder names a path the shell expands when the command runs,
+/// so Guard cannot match it and keeps the block, inside a loop as well as on
+/// its own. A plain home target reviews instead; see
+/// `native_command_unmodeled_home`. The agent is told about that redirect rather than
 /// about a script it never ran, but only when the redirect is what stopped
 /// the match: `matches` evaluates the same command with each home redirect
 /// pointed at a project file, and a command that still fails that way, such

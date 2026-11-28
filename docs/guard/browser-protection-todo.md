@@ -179,8 +179,8 @@ place to put its cases.
   - Rust side landed in `guard-provider-integrations/src/fixture_origin.rs`: the loopback-only
     origin parser, the `provider.fixture-` route that never reroutes another provider and has no
     route without an origin, and a transport that always sends the literal fixture key (proven
-    against a loopback stub). Still open: the compiler refusal under `contributions/`, the
-    resident wiring, the Integrations page mark and the Gauntlet stub.
+    against a loopback stub). The compiler refusal under `contributions/` landed with the manifest
+    compiler. Still open: the resident wiring and the Integrations page mark.
   - The Gauntlet stub landed in `ci/gauntlet/provider_stub.py`, started by `start_provider_stub` in
     `ci/gauntlet/browser_fixtures.py`: a loopback server that answers as `provider.fixture-shield`
     from a per-case script a case can change between steps, and journals each request's method,
@@ -457,6 +457,18 @@ transcript in the pull request (after BP-T052).
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
   eligible. "Block on this site" under More choices.
+  - Partly done: the card options accept `session-site`, `site-category`, `site` and `site-group`
+    and the `session` duration from the native payload and drop any other value. A card that offers
+    `site-category` preselects that target, and older cards preselect `category`. The duration
+    starts on Once, so the primary Allow button and its shortcut never send a timed grant; the
+    15-minute preselection waits for a separate grant button under More choices. `session` is
+    offered and submitted only with `session-site`. Labels
+    name the verb and site, the session duration shows its 5-hour upper bound, and
+    `buildTemporaryMcpResolutionFields` submits the picked site target.
+  - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)
+    and the allow button submits the pick. Picking "Once", remembering the exact action, a broader
+    scope, or a Watch-only finding submits no grant, so Allow once and Always allow are unchanged.
+  - Open: "Block on this site", which needs the `deny-site` targets of BP-T064.
 - [x] **BP-T068** Public-suffix snapshot for `site-group` in `guard-command-catalog-data` with a
   refresh script and a pinned digest (D5). Until it lands, `site-group` is not offered.
   - Landed: the snapshot and its SHA-256 pin in `guard-command-catalog-data/public-suffix/` (the
@@ -600,6 +612,14 @@ transcript in the pull request (after BP-T052).
     `401`/`403`, `429` and every other failure go to `ProviderWorker::record`.
   - [ ] Daemon scheduling: a background loop that picks subjects from the hook path's queue and runs
     the executor with the pinned HTTPS client, off the decision path (with BP-T124).
+    - [x] Queue and pass: `provider_integration_queue.rs` keeps short-lived lookup requests apart
+      from the digest-only provider tables (public canonical origins only, one per provider and
+      subject, 5 minute lifetime, at most 256, dropped on disconnect and purge, digest re-checked
+      when taken). `provider_integration_schedule.rs` drains up to eight per pass through the
+      executor, skipping unshipped providers and subjects with a fresh answer. The hot-path test
+      lists the pass as an owner.
+    - [ ] Still open: the hook queues a request when it has no fresh answer, and a daemon thread
+      runs the pass with the HTTPS client under the managed network policy.
 - [x] **BP-T123** `provider_integration_decide.rs`: cache read only, applies PRD 6.6. Property test:
   for any signal set the decision is never weaker than the decision with no provider.
   - [x] Wire `decide` into the hook and relay decision paths (with BP-T124's hot-path proof).
