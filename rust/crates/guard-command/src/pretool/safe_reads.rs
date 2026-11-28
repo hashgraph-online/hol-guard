@@ -1,5 +1,7 @@
 #[path = "command_sequences.rs"]
 mod command_sequences;
+#[path = "entered_directory.rs"]
+mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
 mod head_tail;
 #[path = "safe_reads_jq.rs"]

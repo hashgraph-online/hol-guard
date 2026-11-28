@@ -940,7 +940,7 @@ fn sensitive_path_argument(value: &str) -> bool {
     sensitive_path_argument_with_credentials(value, false)
 }
 
-fn sensitive_read_path_argument(value: &str) -> bool {
+pub(crate) fn sensitive_read_path_argument(value: &str) -> bool {
     sensitive_path_argument_with_credentials(value, true)
 }
 

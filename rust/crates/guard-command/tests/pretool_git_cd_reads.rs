@@ -321,10 +321,15 @@ fn a_read_after_a_cd_chunk_is_proved_where_the_cd_left_the_shell() {
     let other = space.root.join("other");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("notes.txt"), "plain\n").unwrap();
+    // A folder that does not exist is one a `cd` fails to enter, for every
+    // user. A folder without search permission would still open for root.
+    let missing = space.root.join("missing");
+    assert!(!missing.exists());
+    let missing_word = shell_word(&missing);
     let other = shell_word(&other);
     for command in [
         format!("cd {repository} && ls; (cd {other} && ls); cat notes.txt"),
-        format!("cd {repository} && ls; cd {other} && ls; cat notes.txt"),
+        format!("cd {repository} && ls; cd {missing_word} && ls; cat notes.txt"),
     ] {
         let result = decide(&space, &space.root, &command);
         assert_ne!(
@@ -333,6 +338,15 @@ fn a_read_after_a_cd_chunk_is_proved_where_the_cd_left_the_shell() {
             result.decision
         );
     }
+    // A second `cd` into a folder the shell can enter does not fail, so the
+    // read runs there, and `other/notes.txt` is a plain file.
+    let command = format!("cd {repository} && ls; cd {other} && ls; cat notes.txt");
+    let result = decide(&space, &space.root, &command);
+    assert_eq!(
+        result.decision, "allow",
+        "{command}: {}",
+        result.reason_code
+    );
     let notes = shell_word(&space.root.join("notes.txt"));
     let command = format!("cd {repository} && ls; cat {notes}");
     let result = decide(&space, &space.root, &command);

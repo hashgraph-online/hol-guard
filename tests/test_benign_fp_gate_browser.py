@@ -64,8 +64,10 @@ def test_a_known_preset_that_is_not_wired_fails_its_row() -> None:
     for state in (state for state in BROWSER_STATES if state not in WIRED_STATES):
         reason = unwired_state(state)
         assert reason is not None and state in reason
-    case = McpCase("browser-row", "playwright", "browser_snapshot", {}, "setup", "site-grant")
-    assert mcp_failure(case, {"unwired_state": unwired_state("site-grant")}, [], "") == unwired_state("site-grant")
+    case = McpCase("browser-row", "playwright", "browser_snapshot", {}, "setup", "saved-verb-site")
+    reason = unwired_state("saved-verb-site")
+    assert reason is not None
+    assert mcp_failure(case, {"unwired_state": reason}, [], "") == reason
 
 
 def _block_row(dedupe_count: int) -> dict[str, object]:

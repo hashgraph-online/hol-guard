@@ -9,6 +9,10 @@ instead of a browser, and journals every executed call to ``output/browser-calls
   ``tests/fixtures/browser_drivers/playwright/tools.json``.
 - ``sitehand``: a driver no profile matches, with two routine tools.
 - ``chromium``: a stand-in on ``PATH`` that records its argv and exits, for launch-layer cases.
+- The provider stub (``provider_stub.py``): a loopback HTTP server that answers as the fixture
+  provider ``provider.fixture-shield`` from a per-case script and journals every request to
+  ``output/provider-requests.jsonl``. A case starts it with ``start_provider_stub`` and gives the
+  resident and the hooks ``ProviderStub.environment()``.
 """
 
 from __future__ import annotations
@@ -16,6 +20,9 @@ from __future__ import annotations
 import json
 import shutil
 import stat
+import subprocess
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +49,12 @@ BROWSER_BINARY = "chromium"
 CALL_JOURNAL = "browser-calls.jsonl"
 LAUNCH_JOURNAL = "browser-launches.jsonl"
 PAGE_NAMES = ("shop-basket", "shop-login", "docs-article", "partner-landing", "local-dev")
+
+PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")
+PROVIDER_FIXTURE_ORIGIN_ENV = "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"
+PROVIDER_FIXTURE_ID = "provider.fixture-shield"
+PROVIDER_SCRIPT = "provider-script.json"
+PROVIDER_JOURNAL = "provider-requests.jsonl"
 
 CHROMIUM_STANDIN = """#!/usr/bin/env python3
 # chromium: synthetic browser stand-in for Guard Gauntlet fixtures. Records argv, opens nothing.
@@ -190,6 +203,61 @@ def stage_browser_fixture(home: Path, output: Path, harness: str) -> BrowserFixt
         mcp_configs=write_mcp_configs(home, harness, servers),
         path_prefix=str(binary.parent),
     )
+
+
+@dataclass
+class ProviderStub:
+    """A running loopback provider stub and the files a case drives it with."""
+
+    process: subprocess.Popen[bytes]
+    origin: str
+    script: Path
+    journal: Path
+
+    def environment(self) -> dict[str, str]:
+        """The variable the resident and the hooks must start with to serve the fixture provider."""
+        return {PROVIDER_FIXTURE_ORIGIN_ENV: self.origin}
+
+    def set_script(self, script: dict[str, Any]) -> None:
+        """Replace the answers; the stub reads the script again for every request.
+
+        The new script is staged beside the old one and renamed over it, so a request never reads
+        a half-written script (which would parse as empty and answer `clean`).
+        """
+        staged = _write(self.script.with_name(self.script.name + ".tmp"), json.dumps(script, indent=2) + "\n")
+        staged.replace(self.script)
+
+    def stop(self) -> None:
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=5)
+
+
+def start_provider_stub(output: Path, script: dict[str, Any], *, timeout: float = 10.0) -> ProviderStub:
+    """Start the loopback provider stub for one case. The caller stops it."""
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    script_path = _write(output / PROVIDER_SCRIPT, json.dumps(script, indent=2) + "\n")
+    journal = output / PROVIDER_JOURNAL
+    port_file = output / "provider-stub.port"
+    port_file.unlink(missing_ok=True)
+    process = subprocess.Popen(  # noqa: S603 - fixed interpreter and repository script
+        [sys.executable, str(PROVIDER_STUB_SOURCE), str(script_path), str(journal), str(port_file)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    deadline = time.monotonic() + timeout
+    while not port_file.is_file():
+        if process.poll() is not None or time.monotonic() > deadline:
+            process.kill()
+            process.wait(timeout=5)
+            raise RuntimeError("the provider stub did not start")
+        time.sleep(0.02)
+    port = int(port_file.read_text(encoding="utf-8"))
+    return ProviderStub(process=process, origin=f"http://127.0.0.1:{port}", script=script_path, journal=journal)
 
 
 def read_journal(path: Path) -> list[dict[str, Any]]:

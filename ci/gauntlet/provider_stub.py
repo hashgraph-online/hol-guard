@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Loopback provider stub for Guard Gauntlet provider cases (PRD 8.3, BP-T179). Standard library only.
+
+It answers as the embedded fixture provider (``provider.fixture-shield``) that the resident serves
+when ``HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`` holds a loopback origin. It listens on 127.0.0.1 only,
+answers from a per-case script and appends every request to a journal, so a judge can check what
+Guard sent against the declared share set.
+
+Usage: provider_stub.py <script.json> <journal.jsonl> <port-file>
+
+The script is read again for every request, so a case can switch the provider from answering to
+down between steps. Its shape::
+
+    {
+      "verify": {"status": 200},
+      "origins": {"https://storefront.example.com": {"verdict": "malicious", "reasons": ["phishing"]}},
+      "default": {"verdict": "clean"},
+      "down": false
+    }
+
+An origin with no entry gets ``default``. ``"down": true`` answers 503 to everything, as does an
+entry with ``"status": 503``. Each journal line holds the method, the path, whether the request
+carried the literal fixture key, and the parsed body. The key value itself is never written.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+FIXTURE_KEY = "fixture-provider-key-not-a-secret"
+KEY_HEADER = "x-provider-key"
+ORIGIN_PATH = "/v1/guard/origin"
+VERIFY_PATH = "/v1/guard/key"
+MAX_BODY_BYTES = 16384
+DEFAULT_TTL_SECONDS = 600
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def answer(script: dict[str, Any], method: str, path: str, body: Any) -> tuple[int, dict[str, Any]]:
+    """The status and JSON body the stub returns for one request."""
+    if script.get("down"):
+        return 503, {"error": "unavailable"}
+    if method == "GET" and path == VERIFY_PATH:
+        verify = script.get("verify") or {}
+        return int(verify.get("status", 200)), {"ok": True}
+    if method != "POST" or path != ORIGIN_PATH:
+        return 404, {"error": "not_found"}
+    origin = body.get("origin") if isinstance(body, dict) else None
+    origins = script.get("origins") or {}
+    entry = origins.get(origin) if isinstance(origin, str) else None
+    entry = entry if isinstance(entry, dict) else script.get("default") or {"verdict": "clean"}
+    status = int(entry.get("status", 200))
+    if status != 200:
+        return status, {"error": "unavailable"}
+    return 200, {
+        "verdict": entry.get("verdict", "clean"),
+        "reasons": list(entry.get("reasons", [])),
+        "ttl": int(entry.get("ttl", DEFAULT_TTL_SECONDS)),
+    }
+
+
+def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _serve(self, method: str) -> None:
+            length = int(self.headers.get("content-length") or 0)
+            path = self.path
+            if length > MAX_BODY_BYTES:
+                # The body is never read; the journal still shows the request was made.
+                self._journal(method, path, {"too_large": True, "length": length})
+                # The unread body would be parsed as the next request on a kept-alive connection.
+                self.close_connection = True
+                self._send(413, {"error": "too_large"})
+                return
+            raw = self.rfile.read(length) if length else b""
+            try:
+                body = json.loads(raw) if raw else None
+            except ValueError:
+                body = {"unparsed": True}
+            self._journal(method, path, body)
+            status, payload = answer(_read_json(script_path), method, path, body)
+            self._send(status, payload)
+
+        def _journal(self, method: str, path: str, body: Any) -> None:
+            with journal_path.open("a", encoding="utf-8") as handle:
+                entry = {
+                    "method": method,
+                    "path": path,
+                    "fixture_key": self.headers.get(KEY_HEADER) == FIXTURE_KEY,
+                    "body": body,
+                }
+                handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+        def _send(self, status: int, payload: dict[str, Any]) -> None:
+            data = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            if self.close_connection:
+                self.send_header("connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802 - http.server naming
+            self._serve("GET")
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server naming
+            self._serve("POST")
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - http.server signature
+            return
+
+    return Handler
+
+
+def serve(script_path: Path, journal_path: Path, port_file: Path) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(script_path, journal_path))
+    # Written whole and renamed, so a reader never sees a half-written port.
+    staged = port_file.with_name(port_file.name + ".tmp")
+    staged.write_text(str(server.server_address[1]), encoding="utf-8")
+    staged.replace(port_file)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.stderr.write("usage: provider_stub.py <script.json> <journal.jsonl> <port-file>\n")
+        sys.exit(2)
+    serve(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))

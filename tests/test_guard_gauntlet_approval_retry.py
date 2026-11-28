@@ -51,7 +51,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
+        "approved-retry-loop-folder-branch-quiet-errors",
+        "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-home-redirect-write",
+        "approved-retry-quoted-home-redirect-write",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -100,12 +104,37 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # A loop that keeps each folder's branch and drops git's error with
+    # `2>/dev/null` was refused outright, while the same loop without the
+    # discarded error was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
+        'echo "$d $b"; done',
+    )
+    # A Python program fed from a quoted heredoc after a directory change was
+    # refused outright as soon as it imported a module, while the same program
+    # passed with `-c` was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
+        "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
     # scan may not read it; the row it queues is what the lane proves can be
     # approved and retried.
     assert by_id["approved-retry-sourced-toolchain-init"].commands == ("source ~/.nvm/nvm.sh && nvm_latest_version",)
+    # A plain output redirect into the home folder reviews when it is spelled
+    # as an absolute path, but the `~/` spelling was refused outright with no
+    # row to approve. The lane proves the row it now queues can be approved
+    # and retried.
+    assert by_id["approved-retry-home-redirect-write"].commands == ("git log --oneline -3 > ~/recent-commits.txt",)
+    # The same write with its target in double quotes opens the same file and
+    # was refused the same way.
+    assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
+        'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
 
 
 def test_core_catalog_never_carries_the_lane_oracle():
