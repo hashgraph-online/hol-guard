@@ -10,10 +10,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final
 
 from .models import PolicyDecision
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+if TYPE_CHECKING:
+    from .approval_gate import ApprovalGateGrant
+    from .store import GuardStore
 
 _KIND: Final = "temporary_mcp_grant"
 DENY_TARGETS: Final = frozenset({"deny-site", "deny-site-group"})
@@ -25,14 +29,6 @@ class BrowserSiteDenySelection:
     duration: str
     expires_at: str | None
     artifact_id: str
-
-
-class _PolicyWriter(Protocol):
-    def ensure_policy_integrity_ready_for_write(
-        self, *, harness: str | None, approval_gate_grant: object, now: str
-    ) -> object: ...
-
-    def upsert_policy(self, decision: PolicyDecision, now: str, *, approval_gate_grant: object) -> object: ...
 
 
 def parse_browser_site_deny_selection(
@@ -76,13 +72,13 @@ def parse_browser_site_deny_selection(
 
 
 def record_browser_site_deny(
-    store: _PolicyWriter,
+    store: GuardStore,
     *,
     harness: str,
     selection: BrowserSiteDenySelection,
     reason: str | None,
     resolved_at: str,
-    approval_gate_grant: object,
+    approval_gate_grant: ApprovalGateGrant | None,
 ) -> dict[str, object]:
     """File the block the pick names, and return what the resolution reports."""
 
