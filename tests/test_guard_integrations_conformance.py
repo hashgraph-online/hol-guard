@@ -68,7 +68,7 @@ def test_a_failing_check_prints_metadata_only_and_exits_one(
     _record(monkeypatch, _answer("recordings"))
     assert cli.main(["guard", "integrations", "conformance", MANIFEST]) == 1
     out = capsys.readouterr().out
-    assert "Secret-provider fails conformance." in out
+    assert "Secret-provider conformance fails." in out
     assert "provider.exampleshield" not in out
     assert "no recording answers unknown" not in out
 

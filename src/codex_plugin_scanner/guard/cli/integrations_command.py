@@ -180,11 +180,15 @@ def _native_request(line: str, *, command: str = "provider-conformance") -> dict
 
 def _print(result: dict[str, object], stream: TextIO) -> None:
     if "local_enablement_required" in result or "problems" in result:
-        verdict = "passes" if result.get("passed") is True else "fails"
-        print(f"Secret-provider manifest {verdict}.", file=stream)
+        if result.get("passed") is True:
+            print("Secret-provider manifest passes.", file=stream)
+        else:
+            print("Secret-provider manifest fails.", file=stream)
         return
     if "passed" not in result:
         print("Secret-provider manifest passes.", file=stream)
         return
-    verdict = "passes" if result.get("passed") is True else "fails"
-    print(f"Secret-provider {verdict} conformance.", file=stream)
+    if result.get("passed") is True:
+        print("Secret-provider conformance passes.", file=stream)
+    else:
+        print("Secret-provider conformance fails.", file=stream)
