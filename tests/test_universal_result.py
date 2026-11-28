@@ -88,3 +88,52 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     assert universal["decision"]["safetyGate"] == "pass"
     assert universal["decision"]["confidence"] == "medium"
     assert "incomplete_integration" not in universal["decision"]["reasonCodes"]
+
+
+def test_universal_gate_uses_unsuppressed_findings() -> None:
+    finding = Finding(
+        rule_id="SEC-CRITICAL",
+        severity=Severity.CRITICAL,
+        category="security",
+        title="Critical finding",
+        description="A dangerous capability needs review.",
+    )
+    raw_result = ScanResult(
+        score=40,
+        grade="F",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+    )
+    filtered_result = replace(
+        raw_result,
+        score=100,
+        grade="A",
+        findings=(),
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(
+        filtered_result,
+        security_result=raw_result,
+    )["universal"]
+    assert universal["decision"]["safetyGate"] == "blocked"
+    assert "repository_policy_applied" in universal["decision"]["reasonCodes"]
+
+
+def test_universal_gate_downgrades_failed_verification() -> None:
+    result = ScanResult(
+        score=96,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(result, verify_pass=False)["universal"]
+    assert universal["decision"]["safetyGate"] == "review"
+    assert universal["decision"]["tier"] == "reviewed"
+    assert "verification_failed" in universal["decision"]["reasonCodes"]

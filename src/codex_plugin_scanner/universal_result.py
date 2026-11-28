@@ -52,23 +52,25 @@ def build_universal_result(
     verify_pass: bool,
     raw_score: int,
     effective_score: int,
+    security_result: ScanResult | None = None,
     source_revision: str | None = None,
     release_version: str | None = None,
     package_digest: str | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
-    incomplete_integrations = _incomplete_integrations(result)
-    critical_findings = sum(1 for finding in result.findings if finding.severity is Severity.CRITICAL)
-    high_findings = sum(1 for finding in result.findings if finding.severity is Severity.HIGH)
-    coverage = _coverage(result, incomplete_integrations)
+    decision_result = security_result or result
+    incomplete_integrations = _incomplete_integrations(decision_result)
+    critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
+    high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
+    coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
     confidence = "medium" if has_identity else "low"
 
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif high_findings > 0 or incomplete_integrations:
+    elif high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     else:
@@ -90,6 +92,10 @@ def build_universal_result(
         reason_codes.append("source_identity_asserted")
     if not verify_pass:
         reason_codes.append("verification_failed")
+    if security_result is not None and (
+        security_result.findings != result.findings or security_result.score != result.score
+    ):
+        reason_codes.append("repository_policy_applied")
     if not reason_codes:
         reason_codes.append("static_checks_complete")
 
@@ -116,7 +122,7 @@ def build_universal_result(
         {
             "identity": identity,
             "evidence": evidence_core,
-            "findings": [finding.rule_id for finding in result.findings],
+            "findings": [finding.rule_id for finding in decision_result.findings],
         }
     )
     evidence = {**evidence_core, "evidenceHash": evidence_hash}
