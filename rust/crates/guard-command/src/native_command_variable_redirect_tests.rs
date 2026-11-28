@@ -19,6 +19,14 @@ fn a_leading_variable_in_a_redirect_target_is_pointed_at_the_project() {
             "gh pr view 12 > $OUT",
             "gh pr view 12 > ./guard-variable-redirect.out",
         ),
+        (
+            "gh pr view 12 > \"${OUT_DIR}.json\"",
+            "gh pr view 12 > \"./guard-variable-redirect.out.json\"",
+        ),
+        (
+            "gh pr view 12 > $OUT.json",
+            "gh pr view 12 > ./guard-variable-redirect.out.json",
+        ),
     ] {
         assert_eq!(
             with_redirects_projected(command, project_variable_target).as_deref(),

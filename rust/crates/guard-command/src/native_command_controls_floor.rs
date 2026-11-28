@@ -313,7 +313,9 @@ fn project_home_target(target: &str) -> Option<String> {
 
 /// The redirect target with a leading shell variable other than `HOME`
 /// replaced by the project folder, or `None` when it does not start with
-/// one. Single quotes keep `$` literal; double quotes still expand it.
+/// one. Single quotes keep `$` literal; double quotes still expand it. A
+/// name ends at its closing brace or at the first character a name cannot
+/// hold, so `${OUT}.json` and `$OUT.json` keep their suffix.
 fn project_variable_target(target: &str) -> Option<String> {
     static VARIABLE: OnceLock<Regex> = OnceLock::new();
     let (quote, inner) = match target.strip_prefix('"') {
@@ -323,7 +325,7 @@ fn project_variable_target(target: &str) -> Option<String> {
     };
     let captures = VARIABLE
         .get_or_init(|| {
-            Regex::new(r#"^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})(?:/|"|$)"#)
+            Regex::new(r"^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
                 .expect("bounded variable redirect target")
         })
         .captures(inner)?;
@@ -336,10 +338,10 @@ fn project_variable_target(target: &str) -> Option<String> {
         return None;
     }
     let rest = &inner[end..];
-    let path = if rest.is_empty() || rest == "\"" {
-        format!("./guard-variable-redirect.out{rest}")
-    } else {
+    let path = if rest.starts_with('/') {
         format!(".{rest}")
+    } else {
+        format!("./guard-variable-redirect.out{rest}")
     };
     Some(format!("{quote}{path}"))
 }
