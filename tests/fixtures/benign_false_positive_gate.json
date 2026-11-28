@@ -35598,6 +35598,108 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-sibling-subfolder-then-cd-up-git-status",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd .. && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-list-then-cd-up-git-log",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src && ls; cd .. && git log --oneline -1"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-then-absolute-cd-git-status",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd ${HOME}/other-project && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-then-cd-up-touch-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd .. && touch notes.txt"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "sibling-subfolder-then-cd-dash-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd - && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "sibling-subfolder-background-cd-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src & cd .. && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "gauntlet-missing-file-fallback-then-cd-subfolder-status",
       "fix_area": "shell",
       "harnesses": [

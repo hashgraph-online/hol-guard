@@ -346,6 +346,7 @@
       "src/pretool/checkout_destination_repository.rs",
       "src/pretool/clone_siblings.rs",
       "src/pretool/command_sequences.rs",
+      "src/pretool/command_sequences_cd_walk.rs",
       "src/pretool/compound_reason.rs",
       "src/pretool/contained_exact_shape.rs",
       "src/pretool/contained_output_filters.rs",
