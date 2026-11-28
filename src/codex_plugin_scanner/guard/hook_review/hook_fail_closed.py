@@ -99,7 +99,7 @@ def fail_closed_pre_tool(
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    """A fixed PreToolUse deny in the harness envelope."""
+    """A fixed PreToolUse deny with the Rust renderer as the first path."""
 
     if guard_home is not None:
         rendered = native_render_fail_closed_response(
