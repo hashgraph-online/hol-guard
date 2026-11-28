@@ -784,6 +784,13 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
   decision plus a `provider_unavailable` finding; with "Require a fresh check" on, the first action on
   a subject is a review.
+  - [x] Decisions: `a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_required`
+    covers an unreachable, rate-limited, key-refused, stale and disabled answer, with blocks
+    enforced. A failed lookup caches nothing (the worker keeps its own negative cache), which the
+    floor tests already cover as "no answer". The conformance kit's `no-added-prompt` check runs the
+    benign browser corpus with each manifest failing.
+  - [ ] The `provider_unavailable` finding: `ProviderDecision::unavailable` lists the providers, but
+    neither the decision nor the card shows it yet.
 - [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`

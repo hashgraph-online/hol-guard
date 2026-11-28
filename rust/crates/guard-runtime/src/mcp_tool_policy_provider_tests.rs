@@ -210,6 +210,66 @@ fn a_review_guard_raises_anyway_keeps_its_own_reason() {
     unchanged(&result, GuardAction::Review);
 }
 
+/// Re-records the cached `danger` answer for `SITE` in `state`, as a failed or held lookup leaves it.
+fn restate(connection: &Connection, state: ProviderSignalStateV1) {
+    let (_, subject) = origin_subject(SITE).unwrap();
+    put_signal(
+        connection,
+        &ProviderSignalV1 {
+            version: PROVIDER_SIGNAL_V1_VERSION,
+            provider_id: SHIELD.to_owned(),
+            capability: Cap::OriginReputation,
+            subject,
+            verdict: V::Danger,
+            reason_codes: vec!["phishing".to_owned()],
+            observed_at_ms: OBSERVED,
+            expires_at_ms: EXPIRES,
+            inventory: ProviderInventoryV1::ProviderSide,
+            state,
+        },
+    )
+    .unwrap();
+}
+
+/// BP-T152: with the provider unreachable, rate limited, refusing the key or disabled, every
+/// decision is the one Guard makes with no provider, even with its blocks enforced. With "Require a
+/// fresh check" on, the same outage reviews an action Guard would allow and never loosens a block.
+#[test]
+fn a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_required() {
+    let outages = [
+        ProviderSignalStateV1::Unavailable,
+        ProviderSignalStateV1::RateLimited,
+        ProviderSignalStateV1::KeyInvalid,
+        ProviderSignalStateV1::Stale,
+        ProviderSignalStateV1::Disabled,
+    ];
+    for state in outages {
+        let connection = connected(V::Danger);
+        enforce(&connection);
+        restate(&connection, state);
+        for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
+            unchanged(&run(&connection, SITE, NOW, action), action);
+        }
+        put_capability_setting(
+            &connection,
+            SHIELD,
+            Cap::OriginReputation,
+            CapabilitySetting {
+                effect_level: Level::Enforce,
+                require_fresh: true,
+            },
+        )
+        .unwrap();
+        let first = run(&connection, SITE, NOW, GuardAction::Allow);
+        assert_eq!(first.action, GuardAction::Review, "{state:?}");
+        assert_eq!(first.source, PROVIDER_FRESH_CHECK_SOURCE, "{state:?}");
+        unchanged(
+            &run(&connection, SITE, NOW, GuardAction::Block),
+            GuardAction::Block,
+        );
+    }
+}
+
 #[test]
 fn stale_answers_other_sites_private_origins_and_old_manifests_change_nothing() {
     unchanged(
