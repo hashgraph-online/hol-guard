@@ -147,9 +147,14 @@ place to put its cases.
 
 ### Provider noise control (phase 3)
 
-- [ ] **BP-T175** Effect level per provider and capability (`observe`, `tighten`, `enforce`) as a
+- [x] **BP-T175** Effect level per provider and capability (`observe`, `tighten`, `enforce`) as a
   protected setting through the settings route (preview plus proof) and managed policy. Default
   `tighten`. `enforce` is the existing "Enforce provider blocks". Extends BP-T125.
+  - The settings route (`provider_integration_routes_settings.rs`) takes the `effect` of each
+    capability with the rest of the BP-T125 settings, and managed policy reads the same field
+    (`provider_integration_managed.rs`). `provider_integration_routes_level_tests.rs` shows an
+    unset capability is `tighten`, each level applies only with its one-use proof, and an
+    unlocked managed floor refuses a lower local level but allows a higher one.
 - [x] **BP-T176** `rust/crates/guard-provider-integrations/src/noise.rs`: unverified `caution` is a
   finding only; one provider-caused review per subject per signal version; three per session per
   provider, then findings plus one Browser-area notice; `danger` uncapped; a review Guard raises
