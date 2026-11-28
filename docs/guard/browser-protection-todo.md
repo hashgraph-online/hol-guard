@@ -782,10 +782,16 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-provider-danger`, `browser-blocked-provider-danger-enforced`. The judge also
   checks the stub's request journal against the declared share set. Evidence: provider-added prompts
   0 against each no-provider twin; caps hold in the storm case.
-- [ ] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
+- [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
   `provider_integration_decide` is changed to review on `unknown`.
+  - `provider_integration_no_added_prompt_tests.rs` runs the corpus through `decide` itself for the
+    reference fixture manifest and every manifest in `contributions/provider-integrations/`, for each
+    declared capability, at every effect level, verified or not, twice per session. "Failing" covers
+    no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
+    disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
+    a decide step that reviews on `unknown` fails it.
 - [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an
