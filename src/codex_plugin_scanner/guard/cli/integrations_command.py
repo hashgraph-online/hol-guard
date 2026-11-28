@@ -142,11 +142,15 @@ def _safe_conformance_result(reply: dict[str, object]) -> dict[str, object]:
             elif isinstance(problem, str):
                 problems.append("provider response problem")
         checks.append({"id": safe_id, "passed": raw_check.get("passed") is True, "problems": problems})
+    raw_recordings = reply.get("recordings")
+    raw_corpus_rows = reply.get("corpus_rows")
+    recordings = raw_recordings if isinstance(raw_recordings, int) else 0
+    corpus_rows = raw_corpus_rows if isinstance(raw_corpus_rows, int) else 0
     return {
         "provider_id": safe_provider,
         "passed": reply.get("passed") is True,
-        "recordings": int(reply.get("recordings", 0)) if isinstance(reply.get("recordings"), int) else 0,
-        "corpus_rows": int(reply.get("corpus_rows", 0)) if isinstance(reply.get("corpus_rows"), int) else 0,
+        "recordings": recordings,
+        "corpus_rows": corpus_rows,
         "checks": checks,
     }
 
