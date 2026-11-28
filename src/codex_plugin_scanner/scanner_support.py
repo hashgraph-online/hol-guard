@@ -79,9 +79,7 @@ def build_mcp_integration_results(
     integration_name = "cisco-mcp-scanner" if not package_label else f"cisco-mcp-scanner[{package_label}]"
     if mcp_security_context.skip_message:
         metadata = (
-            {"applicability": "not_applicable"}
-            if not getattr(mcp_security_context, "target_present", True)
-            else {}
+            {"applicability": "not_applicable"} if not getattr(mcp_security_context, "target_present", True) else {}
         )
         return (
             IntegrationResult(
