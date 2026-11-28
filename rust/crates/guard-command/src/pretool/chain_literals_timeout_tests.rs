@@ -144,3 +144,14 @@ fn another_reading_that_ran_out_of_time_also_turns_the_block_into_a_timeout_revi
     assert_eq!(result.minimum_action, "block");
     assert_eq!(result.reason_code, EVALUATION_FAILED);
 }
+
+#[test]
+fn a_timed_out_producer_keeps_the_block_when_another_reading_is_refused() {
+    let allowed = verdict("allow", "native_command_allowed");
+    let refused = verdict("block", "native_command_extension_disabled");
+    let (result, producer_checks) = judge_with(&verdict("review", TIMED_OUT), &refused, &allowed);
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
+    // The timed-out producer is not checked again.
+    assert_eq!(producer_checks, 1);
+}
