@@ -302,14 +302,15 @@ def _review_native_edge_once(
                 if not accepted:
                     response = _record_native_pre_activity(worker, harness, payload, response, deferred_receipt)
                 else:
-                    facts = native_hook_facts(payload, guard_home, deadline=deadline)
+                    facts = native_hook_facts(payload, guard_home, deadline=deadline, harness=harness)
                     spent = None
                     if facts is not None:
                         spent = native_review_settle(
                             worker.store,
                             harness=harness,
                             tool_name=facts.tool_name,
-                            artifact_id=_native_review_artifact_id(harness, facts.tool_name),
+                            artifact_id=facts.artifact_id
+                            or f"{harness}:native-pretool:{facts.tool_name}",
                             launch_target=facts.launch_target,
                             workspace=workspace,
                             identity=claimed_saved_allow_hash,

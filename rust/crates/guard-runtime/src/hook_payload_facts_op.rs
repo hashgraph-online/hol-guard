@@ -36,6 +36,8 @@ pub(crate) struct HookPayloadFactsRequestV1 {
     pub(crate) schema: String,
     pub(crate) request_id: String,
     pub(crate) payload: Value,
+    #[serde(default)]
+    pub(crate) harness: Option<String>,
 }
 
 const HINT_SECONDS: &str = "guard_remaining_seconds";
@@ -272,6 +274,10 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
             "command": command,
             "tool_name": tool_name.clone(),
             "launch_target": launch_target(input.as_ref(), command.as_deref(), &tool_name),
+            "artifact_id": request
+                .harness
+                .as_deref()
+                .map(|harness| format!("{harness}:native-pretool:{tool_name}")),
         },
     });
     let encoded = serde_json::to_vec(&response)

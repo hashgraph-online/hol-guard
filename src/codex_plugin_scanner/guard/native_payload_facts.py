@@ -47,10 +47,15 @@ class NativePayloadFacts:
     command: str | None
     tool_name: str
     launch_target: str
+    artifact_id: str | None = None
 
 
 def native_hook_facts(
-    payload: Mapping[str, object], guard_home: Path, *, deadline: float | None = None
+    payload: Mapping[str, object],
+    guard_home: Path,
+    *,
+    deadline: float | None = None,
+    harness: str | None = None,
 ) -> NativePayloadFacts | None:
     """Return resident-normalized payload facts, or ``None`` on native absence."""
 
@@ -76,6 +81,8 @@ def native_hook_facts(
         "request_id": f"hook-payload-facts-{uuid.uuid4().hex}",
         "payload": event_payload,
     }
+    if isinstance(harness, str) and harness:
+        wire["harness"] = harness
     try:
         status = native_runtime_status(deadline_monotonic=deadline)
         timeout_seconds = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())
@@ -108,6 +115,7 @@ def native_hook_facts(
     command = result.get("command")
     tool_name = result.get("tool_name")
     launch_target = result.get("launch_target")
+    artifact_id = result.get("artifact_id")
     if (
         not isinstance(event, str)
         or not event
@@ -117,6 +125,7 @@ def native_hook_facts(
         or not tool_name
         or not isinstance(launch_target, str)
         or not launch_target
+        or (artifact_id is not None and not isinstance(artifact_id, str))
     ):
         if status.identity is not None:
             native_record_resident_failure(
@@ -125,7 +134,7 @@ def native_hook_facts(
         return None
     if status.identity is not None:
         native_record_resident_success(status.identity.sha256, guard_home)
-    return NativePayloadFacts(event, command_only, command, tool_name, launch_target)
+    return NativePayloadFacts(event, command_only, command, tool_name, launch_target, artifact_id)
 
 
 def native_hook_event(payload: Mapping[str, object], guard_home: Path, *, deadline: float | None = None) -> str | None:
