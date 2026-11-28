@@ -1,0 +1,140 @@
+"""Universal, source-bound result metadata shared by scanner consumers."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from .models import ScanResult, Severity
+from .version import __version__
+
+UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
+SECURITY_SCORE_VERSION = "security-score.v1"
+
+
+def _json_hash(value: object) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _incomplete_integrations(result: ScanResult) -> list[str]:
+    complete_statuses = {"enabled", "completed", "passed", "ok"}
+    return [
+        integration.name
+        for integration in result.integrations
+        if integration.status.strip().lower() not in complete_statuses
+    ]
+
+
+def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[str, int]:
+    checks = [check for category in result.categories for check in category.checks if check.applicable]
+    completed_checks = [check for check in checks if check.max_points > 0]
+    total_points = sum(check.max_points for check in checks)
+    covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
+    return {
+        "applicableCheckCount": len(checks),
+        "completedCheckCount": len(completed_checks),
+        "integrationCount": len(result.integrations),
+        "incompleteIntegrationCount": len(incomplete_integrations),
+        "pointsCovered": covered_points,
+        "pointsAvailable": total_points,
+        "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
+    }
+
+
+def build_universal_result(
+    result: ScanResult,
+    *,
+    profile: str,
+    policy_pass: bool,
+    verify_pass: bool,
+    raw_score: int,
+    effective_score: int,
+    source_revision: str | None = None,
+    release_version: str | None = None,
+    package_digest: str | None = None,
+) -> dict[str, Any]:
+    """Build the consumer-facing metadata without exposing local paths or source content."""
+
+    incomplete_integrations = _incomplete_integrations(result)
+    critical_findings = sum(1 for finding in result.findings if finding.severity is Severity.CRITICAL)
+    high_findings = sum(1 for finding in result.findings if finding.severity is Severity.HIGH)
+    coverage = _coverage(result, incomplete_integrations)
+    has_identity = bool(source_revision or package_digest)
+    confidence = "high" if has_identity and not incomplete_integrations else "medium" if has_identity else "low"
+
+    if critical_findings > 0 or not policy_pass:
+        safety_gate = "blocked"
+        tier = "blocked"
+    elif high_findings > 0 or incomplete_integrations:
+        safety_gate = "review"
+        tier = "reviewed"
+    else:
+        safety_gate = "pass"
+        tier = "reviewed"
+
+    reason_codes: list[str] = []
+    if critical_findings:
+        reason_codes.append("critical_finding")
+    if not policy_pass:
+        reason_codes.append("policy_failed")
+    if high_findings:
+        reason_codes.append("high_finding")
+    if incomplete_integrations:
+        reason_codes.append("incomplete_integration")
+    if not has_identity:
+        reason_codes.append("source_identity_missing")
+    if not verify_pass:
+        reason_codes.append("verification_failed")
+    if not reason_codes:
+        reason_codes.append("static_checks_complete")
+
+    identity = {
+        "artifactKind": "repository" if result.scope == "repository" else "plugin",
+        "sourceRevision": source_revision,
+        "releaseVersion": release_version,
+        "packageDigest": package_digest,
+        "surfaces": list(result.ecosystems),
+    }
+    evidence_core = {
+        "type": "static",
+        "producer": "plugin-scanner",
+        "scannerVersion": __version__,
+        "rulesetVersion": SECURITY_SCORE_VERSION,
+        "sourceRevision": source_revision,
+        "packageDigest": package_digest,
+        "collectedAt": result.timestamp,
+        "expiresAt": None,
+        "redactionState": "redacted",
+        "coverage": coverage,
+    }
+    evidence_hash = _json_hash(
+        {
+            "identity": identity,
+            "evidence": evidence_core,
+            "findings": [finding.rule_id for finding in result.findings],
+        }
+    )
+    evidence = {**evidence_core, "evidenceHash": evidence_hash}
+
+    payload: dict[str, Any] = {
+        "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,
+        "artifact": identity,
+        "evidence": [evidence],
+        "decision": {
+            "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
+            "safetyGate": safety_gate,
+            "securityScore": effective_score,
+            "rawSecurityScore": raw_score,
+            "scoreVersion": SECURITY_SCORE_VERSION,
+            "confidence": confidence,
+            "tier": tier,
+            "reasonCodes": reason_codes,
+            "profile": profile,
+        },
+        "drift": {"status": "unknown", "changedCapabilities": []},
+        "coverage": coverage,
+    }
+    payload["resultHash"] = _json_hash(payload)
+    return payload

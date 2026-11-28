@@ -1,0 +1,62 @@
+"""Universal result contract tests."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from codex_plugin_scanner.models import Finding, IntegrationResult, ScanResult, Severity, build_severity_counts
+from codex_plugin_scanner.reporting import build_json_payload
+
+
+def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
+    finding = Finding(
+        rule_id="SEC-CRITICAL",
+        severity=Severity.CRITICAL,
+        category="security",
+        title="Critical finding",
+        description="A dangerous capability needs review.",
+    )
+    result = ScanResult(
+        score=42,
+        grade="F",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+        packages=(),
+    )
+
+    payload = build_json_payload(
+        replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
+        profile="strict-security",
+        policy_pass=False,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )
+
+    universal = payload["universal"]
+    assert universal["schemaVersion"] == "universal-scan-result.v1"
+    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["decision"]["securityScore"] == 42
+    assert universal["decision"]["safetyGate"] == "blocked"
+    assert universal["decision"]["tier"] == "blocked"
+    assert universal["decision"]["confidence"] == "medium"
+    assert "sourcePath" not in universal["artifact"]
+    assert "/private/worktree/source" not in str(universal)
+
+
+def test_universal_result_marks_missing_identity_as_low_confidence() -> None:
+    result = ScanResult(
+        score=90,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        packages=(),
+    )
+
+    universal = build_json_payload(result)["universal"]
+    assert universal["decision"]["confidence"] == "low"
+    assert "source_identity_missing" in universal["decision"]["reasonCodes"]
+    assert universal["decision"]["tier"] == "reviewed"
