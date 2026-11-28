@@ -90,6 +90,9 @@ _FIXED_TOOLS = {
     "read_notifications": "ReadNotifications",
     # Claude Code's roster of agents and sessions it can message: a cursor and short filters.
     "list_agents": "ListAgents",
+    # The Claude desktop app's turn tools: a step list and an end-of-turn card.
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
