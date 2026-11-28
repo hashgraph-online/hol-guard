@@ -103,16 +103,26 @@ pub(super) fn flatten_wait(rest: &str) -> Option<String> {
     // neither, so a wait written with a redirection keeps its review. A
     // command list written after the loop is not that shape: it runs once,
     // after the wait, and the flat list carries it.
-    let (after, following) = match trailing_list(tail) {
-        Some(after) => (after, None),
-        None => (Vec::new(), Some(following_construct(tail)?)),
-    };
     let mut parts: Vec<(String, &'static str)> = Vec::new();
     collect(&mut parts, test, "")?;
     collect(&mut parts, body, "")?;
-    if !after.is_empty() {
-        collect(&mut parts, after, "")?;
-    }
+    // A list after `done` that holds a later wait parses as a list, but its
+    // loop items are not plain commands, so the list reading refuses them and
+    // the later-wait reading below takes the text instead.
+    let with_trailing = trailing_list(tail).and_then(|after| {
+        let mut with_after = parts.clone();
+        if !after.is_empty() {
+            collect(&mut with_after, after, "")?;
+        }
+        Some(with_after)
+    });
+    let (parts, following) = match with_trailing {
+        Some(with_after) => (with_after, None),
+        None => (
+            parts,
+            Some(following_construct(tail).or_else(|| following_wait(tail))?),
+        ),
+    };
     let flat = assemble(&parts, "")?;
     let Some(following) = following else {
         return Some(flat);
@@ -132,6 +142,21 @@ pub(super) fn flatten_wait(rest: &str) -> Option<String> {
 fn following_construct(tail: &str) -> Option<String> {
     let list = after_done(tail)?.trim_start_matches([' ', '\t', '\n']);
     super::flatten(list)
+}
+
+/// The flat list of a command list written after `done` that holds a later
+/// wait, as in
+/// `until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done`.
+///
+/// A developer waits, takes a step, and waits again; a `for` loop whose body
+/// waits and then reports is written out as exactly that list. The commands
+/// before the later wait run once, in order, and the later wait is read the
+/// way it is read when a list comes before it, so every command keeps its
+/// place in the order the shell runs them. Anything that reading does not
+/// take keeps the whole command's review.
+fn following_wait(tail: &str) -> Option<String> {
+    let list = after_done(tail)?.trim_start_matches([' ', '\t', '\n']);
+    super::super::control_flow_chain::spliced_wait(list)
 }
 
 /// The text after the `;` or newline that ends the loop.

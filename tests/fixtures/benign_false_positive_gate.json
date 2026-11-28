@@ -51199,6 +51199,70 @@
       "expect": "not_allow"
     },
     {
+      "id": "for-loop-wait-each-lock-clears",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in build/lock-a.pid build/lock-b.pid; do until ! test -e $f; do sleep 1; done; echo \"$f cleared\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "for-loop-wait-each-pr-checks",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for pr in 12 13; do until gh pr checks $pr --repo example-org/example-repo | grep -qx true; do sleep 120; done; gh pr view $pr --repo example-org/example-repo --json state; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-for-loop-wait-body-deletes",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in build/lock-a.pid build/lock-b.pid; do until ! test -e $f; do rm -rf build; done; echo \"$f cleared\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-for-loop-wait-test-deletes",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in build/lock-a.pid build/lock-b.pid; do until rm -rf $f; do sleep 1; done; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "inert-pnpm-filter-dependents-only-prefixed-name-run-build",
       "fix_area": "package",
       "harnesses": [
