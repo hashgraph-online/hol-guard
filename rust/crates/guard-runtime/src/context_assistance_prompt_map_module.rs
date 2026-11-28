@@ -21,8 +21,7 @@ pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<V
     let opening = item.opening(at);
     let declared = opening
         .split_whitespace()
-        .skip_while(|word| *word == "pub" || word.starts_with("pub("))
-        .next()
+        .find(|word| *word != "pub" && !word.starts_with("pub("))
         == Some("mod");
     if !declared || !opening.ends_with(';') || moved(item, at) {
         return None;
