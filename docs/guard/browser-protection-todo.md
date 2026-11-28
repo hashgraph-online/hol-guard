@@ -826,6 +826,13 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-provider-danger`, `browser-blocked-provider-danger-enforced`. The judge also
   checks the stub's request journal against the declared share set. Evidence: provider-added prompts
   0 against each no-provider twin; caps hold in the storm case.
+  - Landed: the four quiet provider cases, the lane wiring that starts the stub, passes its origin
+    to the daemon and the hooks and connects the fixture provider through the daemon's routes, a
+    stub delay for the timeout script, and the judge's share-set check. A provider case that never
+    looked its origin up reads `not-exercised`.
+  - Open: the verified-caution, storm, two-provider and danger cases need a verified publisher, a
+    second fixture manifest and an enforced effect level in the Rust fixture provider first. No
+    live run of the four quiet cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
