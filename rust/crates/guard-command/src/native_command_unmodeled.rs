@@ -397,7 +397,14 @@ impl CompiledNativeCommandControls {
                 // and its own programs count toward the owners below.
                 None if crate::pretool::prefixed_launch(command, context) => {}
                 None if compound::redirected_launch(command, context) => {}
-                None if compound::substituted_launch(command, context) => {}
+                // The script a substituted launch runs is read as the same
+                // launch with the argument typed out, so the programs it
+                // names count toward the owners as they do there.
+                None if compound::substituted_launch(command, context) => named.extend(
+                    compound::substituted_launch_sources(command, context)?
+                        .iter()
+                        .flat_map(|source| named_words(source)),
+                ),
                 None => named.extend(
                     compound::listed_inline_sources(&bare, sourced_bounded, context)?
                         .iter()

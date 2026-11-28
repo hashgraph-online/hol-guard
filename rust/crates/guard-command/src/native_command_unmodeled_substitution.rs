@@ -658,8 +658,10 @@ const SCRIPT_RUNNERS: &[&str] = &[
 fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
     SCRIPT_RUNNERS.contains(&name)
         && operands.first().is_some_and(|script| {
+            // A quote or an escape can hide an option: the shell reads
+            // `''-c`, `"-c"` and `\-c` as `-c`, which runs the output as code.
             !script.starts_with(['-', '+'])
-                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{'])
+                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
                 && !script.contains(OUTPUT)
         })
 }

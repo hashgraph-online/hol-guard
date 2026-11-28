@@ -55,6 +55,22 @@ pub(super) fn substituted_launch(command: &CanonicalCommandV1, context: PathCont
         )
 }
 
+/// The program text of the script a substituted launch runs, read from the
+/// same launch with each substitution standing as the word it prints, so the
+/// programs that script names count toward the owners exactly as they do for
+/// the launch with its argument typed out. `None` when that launch is not one
+/// this scan reads.
+pub(super) fn substituted_launch_sources(
+    command: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<String>> {
+    let bounded = super::substitution::bounded_substitutions(&command.normalized_text)?;
+    let launch = without_redirections(&bounded.text);
+    let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
+    let model = crate::parse_command(&request).ok()?;
+    crate::pretool::sole_program_sources(&model, context)
+}
+
 fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
     let bare = without_redirections(text);
     let literal = unquoted_literal(text);

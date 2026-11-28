@@ -64,6 +64,11 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         "bash -x scripts/show-revision.sh $(cat notes.txt)",
         "python3 -m $(cat notes.txt)",
         "$(cat notes.txt) scripts/show-revision.sh",
+        // A quote or an escape the shell drops still spells the option.
+        "bash ''-c $(cat notes.txt)",
+        "bash \"-c\" $(cat notes.txt)",
+        "bash \\-c $(cat notes.txt)",
+        "bash ''-x scripts/show-revision.sh $(cat notes.txt)",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(result.minimum_action, "allow", "{command}");
@@ -78,4 +83,39 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         result.reason_code, "native_command_review_required",
         "{command}"
     );
+}
+
+/// The programs the launched script runs count toward the owners, so turning
+/// off the permission that owns one reaches the substituted launch exactly as
+/// it reaches the same launch with the argument typed out.
+#[test]
+fn a_substituted_launch_counts_the_programs_its_script_runs() {
+    let (home, project) = scripted_context();
+    std::fs::write(
+        project.join("tools/merge.sh"),
+        "#!/bin/sh\ngh pr merge \"$1\" --squash\n",
+    )
+    .unwrap();
+    let program = packaged_command_program().unwrap();
+    let binding = binding_with_layers(serde_json::json!([{
+        "schema_version": "1.0.0", "kind": "local-admin", "catalog_digest": program.catalog_digest,
+        "global_lockdown": false, "controls": [{
+            "target_kind": "permission",
+            "target_id": "command.github.permission.merge-remote",
+            "state": "disabled"
+        }]
+    }]));
+    let typed = evaluate_in(&binding, "bash tools/merge.sh 42", home.path(), &project);
+    assert_ne!(typed.minimum_action, "review", "{}", typed.reason_code);
+    for command in [
+        "bash tools/merge.sh $(date +%s)",
+        "bash tools/merge.sh $(git rev-parse --short HEAD) > /tmp/merge.log 2>&1",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            (typed.minimum_action.as_str(), typed.reason_code.as_str()),
+            "{command}"
+        );
+    }
 }
