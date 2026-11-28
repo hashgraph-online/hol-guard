@@ -14,6 +14,7 @@ import {
   temporaryMcpTargetLabel,
   validTemporaryMcpSelection,
 } from "./temporary-mcp-approval";
+import { useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -127,6 +128,27 @@ assert(siteHtml.includes("current browser session only"), "session-site explains
 assert(siteHtml.includes("at the latest"), "session duration shows its upper bound");
 assert(siteHtml.includes("sm:grid-cols-5"), "five durations fit one row");
 assert(!siteHtml.includes("sha256-site-binding"), "site card never renders the server fingerprint");
+
+type GrantProbe = ReturnType<typeof useTemporaryMcpGrant>;
+function probeGrant(item: GuardApprovalRequest | null, suppressed: boolean): GrantProbe {
+  let seen = null as GrantProbe | null;
+  function Probe() {
+    seen = useTemporaryMcpGrant(item, item?.request_id ?? null, suppressed);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  if (seen === null) throw new Error("probe did not render");
+  return seen;
+}
+const siteGrant = probeGrant(siteRequest, false);
+assert(siteGrant.fields.mcp_grant_target === "site-category", "the review card submits the preselected site target");
+assert(siteGrant.fields.mcp_grant_duration === "15m", "the review card submits the preselected duration");
+assert(siteGrant.allowLabel === "Allow for 15 min", "the allow button names the grant");
+const suppressedGrant = probeGrant(siteRequest, true);
+assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");
+assert(suppressedGrant.allowLabel === null, "a suppressed grant keeps the scope's own allow label");
+const noGrant = probeGrant({ ...request, temporary_mcp_approval: null }, false);
+assert(noGrant.options === null && Object.keys(noGrant.fields).length === 0, "a card without options offers no grant");
 
 const malformed = {
   ...request,

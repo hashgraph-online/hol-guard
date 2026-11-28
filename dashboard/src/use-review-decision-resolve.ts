@@ -19,7 +19,9 @@ import {
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import { GuardDecisionSignInRequiredError, guardDecisionSession } from "./guard-api";
 import type { DecisionSignInReason } from "./dashboard-session-scope";
-import type { DecisionScope, GuardApprovalGatePublicConfig, GuardApprovalRequest } from "./guard-types";
+import type {
+  DecisionScope, GuardApprovalGatePublicConfig, GuardApprovalRequest, GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget,
+} from "./guard-types";
 import type { ReviewWorkspaceProps } from "./review-workspace";
 
 export function approvalGateRefreshFailureMessage(message: string): string {
@@ -49,6 +51,8 @@ type ReviewDecisionResolveParams = {
   canSubmitAllow: boolean;
   watchOnlyObservation: boolean;
   rememberExactAction: boolean;
+  /** Bounded grant fields an allow submits, from `useTemporaryMcpGrant`. */
+  allowGrantFields?: { mcp_grant_target?: GuardTemporaryMcpGrantTarget; mcp_grant_duration?: GuardTemporaryMcpGrantDuration };
   extensionDialogActive: boolean;
   decisionContractKey: string | null;
   decisionSubjectKey: string | null;
@@ -69,6 +73,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
+    allowGrantFields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -202,6 +207,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
             reason: action === "allow" ? "approved in review" : "blocked in review",
             persistExactAction,
           }),
+          ...(action === "allow" ? allowGrantFields : {}),
           ...proof,
           ...(includeGateFields
             ? {
@@ -261,6 +267,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
       blockScope,
       watchOnlyObservation,
       rememberExactAction,
+      allowGrantFields,
       onResolve,
       approvalGate,
       approvalPassword,
@@ -377,12 +384,8 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
     ]
   );
 
-  const handleAllow = useCallback(() => {
-    handleRequestResolve("allow");
-  }, [handleRequestResolve]);
-  const handleBlock = useCallback(() => {
-    handleRequestResolve("block");
-  }, [handleRequestResolve]);
+  const handleAllow = useCallback(() => handleRequestResolve("allow"), [handleRequestResolve]);
+  const handleBlock = useCallback(() => handleRequestResolve("block"), [handleRequestResolve]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {

@@ -458,8 +458,10 @@ transcript in the pull request (after BP-T052).
     `site-category` preselects it for 15 minutes; older cards keep `category` for 1 hour. Labels
     name the verb and site, the session duration shows its 5-hour upper bound, and
     `buildTemporaryMcpResolutionFields` submits the picked site target.
-  - Open: mounting the controls on the review card (no card renders them yet), and "Block on this
-    site", which needs the `deny-site` targets of BP-T064.
+  - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)
+    and the allow button submits the pick. Picking "Once", remembering the exact action, a broader
+    scope, or a Watch-only finding submits no grant, so Allow once and Always allow are unchanged.
+  - Open: "Block on this site", which needs the `deny-site` targets of BP-T064.
 - [x] **BP-T068** Public-suffix snapshot for `site-group` in `guard-command-catalog-data` with a
   refresh script and a pinned digest (D5). Until it lands, `site-group` is not offered.
   - Landed: the snapshot and its SHA-256 pin in `guard-command-catalog-data/public-suffix/` (the
