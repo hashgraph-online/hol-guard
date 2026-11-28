@@ -113,14 +113,23 @@ pub(super) fn review_item(
     policy_action: &str,
     decision: &Decision,
 ) -> Map<String, Value> {
-    item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
         projection,
         policy_action,
         scanner_evidence(decision),
-    )
+    );
+    // The grant offers and the sweep read the call's risk from the filed
+    // intent; the normalized intent carries none of its own.
+    if let Some(Value::Object(intent)) = item.get_mut("browser_intent") {
+        intent.insert(
+            "risk_categories".to_owned(),
+            json!(decision.risk_categories),
+        );
+    }
+    item
 }
 
 /// The artifact fields `review_artifact_payload` names an item with.

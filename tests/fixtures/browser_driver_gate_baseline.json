@@ -401,7 +401,6 @@
         "Intercept: no allow row under a grant",
         "Intercept: no row that is not allow",
         "Key: no allow row under a grant",
-        "Navigate: no allow row under a grant",
         "Other: no allow row under a grant",
         "Read: no allow row under a grant",
         "Screenshot: no allow row under a grant",

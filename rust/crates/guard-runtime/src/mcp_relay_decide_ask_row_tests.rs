@@ -117,8 +117,39 @@ fn the_review_item_carries_the_projection_and_the_decision_signals() {
         item["changed_fields"],
         json!(["runtime_tool_call", "runtime_browser_tool_call"])
     );
-    assert_eq!(item["browser_intent"], browser);
+    assert_eq!(
+        item["browser_intent"],
+        json!({"intent": "browser.navigation", "risk_categories": ["browser_navigation"]})
+    );
     assert_eq!(item["policy_action"], json!("review"));
+}
+
+/// The normalized intent carries no risk of its own, so the row files the
+/// decision's: without it no grant could ever be offered for the call.
+#[test]
+fn the_filed_intent_carries_the_decision_risk_and_so_offers_a_grant() {
+    let mut normalized = intent(json!([]));
+    let mut browser = normalized.remove("browser_intent").unwrap();
+    browser.as_object_mut().unwrap().remove("risk_categories");
+    assert_eq!(
+        crate::temporary_mcp_grant::approval(Some(&browser)),
+        None,
+        "an intent without risk is never eligible"
+    );
+    let decision = decision("approval-gate");
+    let item = review_item(
+        &artifact(),
+        "sha256:token",
+        &decision.signals,
+        &projection(Some(browser)),
+        "require-reapproval",
+        &decision,
+    );
+    assert_eq!(
+        item["browser_intent"]["risk_categories"],
+        json!(["browser_navigation"])
+    );
+    assert!(temporary_mcp_approval(&item).is_some());
 }
 
 #[test]
