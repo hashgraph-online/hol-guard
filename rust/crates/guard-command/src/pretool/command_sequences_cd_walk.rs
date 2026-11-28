@@ -9,8 +9,7 @@
 //! `cd` into another checkout is as safe as one inside the session's folder.
 //!
 //! The walk keeps every directory the shell can be in. A `cd` may fail, a
-//! `&&` or `||` may skip it, and a `)` or a pipe may drop what it did, so a
-//! directory never leaves the set once it is in it. Each later `cd` resolves
+//! `&&` may skip it, so a directory never leaves the set once it is in it. Each later `cd` resolves
 //! from every directory in the set, and each read is proved in all of them.
 //! Over-counting the directories only adds places a read must be safe in.
 
@@ -18,8 +17,10 @@ use super::{changes_directory, leading_cd_target, read_step, separators};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
-/// One `cd` per segment at most, and the model is bounded to twelve
-/// segments, so the set never holds more than twelve directories.
+/// Bound the directory-state set independently of the segment count: a
+/// relative `cd` can add a target for each previously possible directory.
+const MAX_POSSIBLE_DIRECTORIES: usize = 12;
+
 pub(in crate::pretool) fn read_only_cd_walk(
     model: &CanonicalCommandV1,
     allow_git_helper_context: bool,
@@ -31,11 +32,12 @@ pub(in crate::pretool) fn read_only_cd_walk(
     let Some(separators) = separators(model) else {
         return false;
     };
-    // `&` would run a step in the background next to the rest, and a brace,
-    // bracket or newline gap is a shape this walk does not read.
+    // The sibling-checkout cases need only sequential and success-chained
+    // reads. Leave failure branches and pipelines to the existing proofs;
+    // in particular, do not widen the existing failed-cd fallback decision.
     if !separators
         .iter()
-        .all(|separator| matches!(separator.as_str(), "&&" | "||" | ";" | "|"))
+        .all(|separator| matches!(separator.as_str(), "&&" | ";"))
     {
         return false;
     }
@@ -81,6 +83,9 @@ pub(in crate::pretool) fn read_only_cd_walk(
         }
         for target in entered {
             if !possible.contains(&target) {
+                if possible.len() >= MAX_POSSIBLE_DIRECTORIES {
+                    return false;
+                }
                 possible.push(target);
             }
         }
