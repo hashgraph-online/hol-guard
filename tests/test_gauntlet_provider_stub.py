@@ -114,7 +114,9 @@ def test_an_oversized_request_is_journaled_without_its_body(stub: ProviderStub) 
         connection.putheader("content-length", str(MAX_BODY_BYTES + 1))
         connection.putheader(KEY_HEADER, FIXTURE_KEY)
         connection.endheaders()
-        assert connection.getresponse().status == 413
+        response = connection.getresponse()
+        assert response.status == 413
+        assert response.getheader("connection") == "close"
     finally:
         connection.close()
     assert read_journal(stub.journal) == [

@@ -80,6 +80,8 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             if length > MAX_BODY_BYTES:
                 # The body is never read; the journal still shows the request was made.
                 self._journal(method, path, {"too_large": True, "length": length})
+                # The unread body would be parsed as the next request on a kept-alive connection.
+                self.close_connection = True
                 self._send(413, {"error": "too_large"})
                 return
             raw = self.rfile.read(length) if length else b""
@@ -106,6 +108,8 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             self.send_response(status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
+            if self.close_connection:
+                self.send_header("connection", "close")
             self.end_headers()
             self.wfile.write(data)
 
