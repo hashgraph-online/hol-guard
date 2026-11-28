@@ -609,7 +609,7 @@ transcript in the pull request (after BP-T052).
     per provider, and expired rows are pruned after an hour.
   - [ ] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
     reads them, and the routes (BP-T130) own connections and settings.
-- [ ] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
+- [x] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
   negative cache (60 s), jittered refresh, circuit breaker (five failures, 5 minutes), `401` and `403`
   to `key_invalid` with calls stopped.
   - [x] Pacing and failure handling (`ProviderWorker`): per-provider token bucket at the manifest's
@@ -622,7 +622,7 @@ transcript in the pull request (after BP-T052).
     loopback origin or site group before a token is taken, loads the key, renders the body, sends it
     through the transport, maps the answer with `map_answer` and caches it with `put_signal`.
     `401`/`403`, `429` and every other failure go to `ProviderWorker::record`.
-  - [ ] Daemon scheduling: a background loop that picks subjects from the hook path's queue and runs
+  - [x] Daemon scheduling: a background loop that picks subjects from the hook path's queue and runs
     the executor with the pinned HTTPS client, off the decision path (with BP-T124).
     - [x] Queue and pass: `provider_integration_queue.rs` keeps short-lived lookup requests apart
       from the digest-only provider tables (public canonical origins only, one per provider and
@@ -630,8 +630,10 @@ transcript in the pull request (after BP-T052).
       when taken). `provider_integration_schedule.rs` drains up to eight per pass through the
       executor, skipping unshipped providers and subjects with a fresh answer. The hot-path test
       lists the pass as an owner.
-    - [ ] Still open: the hook queues a request when it has no fresh answer, and a daemon thread
-      runs the pass with the HTTPS client under the managed network policy.
+    - [x] Wiring: the MCP tool-call provider floor queues a lookup for each connected provider
+      with no live answer for the call's origin, waiting at most 25 ms for the store and never
+      changing the decision. A daemon thread checks the queue every 2 s without the storage gate
+      and drains it under the gate with the HTTPS client under the managed network policy.
 - [x] **BP-T123** `provider_integration_decide.rs`: cache read only, applies PRD 6.6. Property test:
   for any signal set the decision is never weaker than the decision with no provider.
   - [x] Wire `decide` into the hook and relay decision paths (with BP-T124's hot-path proof).

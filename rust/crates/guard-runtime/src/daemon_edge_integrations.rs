@@ -21,9 +21,15 @@
 //! writes the store around its call, so it holds the storage gate (shared) and
 //! the worker for at most the manifest's timeout, which compile caps at two
 //! seconds.
+//!
+//! The lookup pass (BP-T122) runs on a thread of its own. Every
+//! [`LOOKUP_PASS_INTERVAL`] it reads whether the decision path queued a lookup
+//! and, when one waits, drains up to `MAX_LOOKUPS_PER_PASS` through the same
+//! worker under the storage gate, with the HTTPS client under the managed
+//! network policy. The pass never runs for a hook: the hook only queues.
 
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
@@ -33,20 +39,26 @@ use serde_json::{json, Value};
 
 use super::super::http::Request;
 use super::{authorize_origin, authorize_token, json_response, refusals, NativeReads, ReadConfig};
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
+use crate::provider_integration_lookup::LookupReport;
 use crate::provider_integration_managed::managed_settings;
 use crate::provider_integration_managed::ManagedProviderSettings;
+use crate::provider_integration_queue::has_queued_lookups;
 use crate::provider_integration_routes::{
     self as routes, PreparedConnect, ProofLedger, RouteAnswer, RouteContext, WithTransport,
 };
+use crate::provider_integration_schedule::{drain_lookups, PassEntry, TransportFor};
 use crate::provider_integration_shipped::shipped_providers;
-use crate::provider_integration_store::ensure_provider_integration_schema;
+use crate::provider_integration_store::{ensure_provider_integration_schema, ProviderStoreResult};
 use crate::provider_integration_worker::ProviderWorker;
 use crate::supply_chain_eval_caller::CallerEgressFulfilment;
 
 pub(super) const MANAGED_POLICY_UNAVAILABLE: &str = "provider_managed_policy_unavailable";
 pub(super) const STORE_UNAVAILABLE: &str = "provider_store_unavailable";
+/// How often the lookup pass checks the queue.
+pub(super) const LOOKUP_PASS_INTERVAL: Duration = Duration::from_secs(2);
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
     routes::owns(method, path)
@@ -271,6 +283,92 @@ fn with_store(
         guard_home: Path::new(&config.guard_home),
         now_ms: served.now_ms,
     }))
+}
+
+/// Starts the lookup pass for this daemon. A build that ships no provider starts nothing.
+pub(super) fn start_lookup_pass(reads: Arc<NativeReads>) {
+    if shipped_providers().is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("provider-lookup-pass".to_owned())
+        .spawn(move || loop {
+            std::thread::sleep(LOOKUP_PASS_INTERVAL);
+            if let Some(config) = reads.config() {
+                lookup_pass(
+                    &config,
+                    routes::provider_integrations_enabled_now(),
+                    shipped_providers(),
+                    &pass_transport,
+                    &now_ms,
+                );
+            }
+        });
+}
+
+/// One pass. Looks at the queue without the gate, and takes the gate, the store and the worker
+/// only when a request waits. Every failure leaves the queue to the next pass or to its expiry.
+/// The clock is read once the gate and the worker are held, so time spent waiting for them never
+/// makes an expired request look live.
+fn lookup_pass(
+    config: &ReadConfig,
+    enabled: bool,
+    providers: &[CompiledProviderIntegrationV1],
+    transport_for: TransportFor<'_>,
+    now: &dyn Fn() -> u64,
+) -> Vec<PassEntry> {
+    if !enabled || providers.is_empty() {
+        return Vec::new();
+    }
+    let waiting = Connection::open(&config.store_path)
+        .ok()
+        .and_then(|connection| has_queued_lookups(&connection).ok());
+    if waiting != Some(true) {
+        return Vec::new();
+    }
+    let wait = Duration::from_millis(config.busy_timeout_ms.max(1));
+    let Ok(_gate) = hold_storage_gate(Path::new(&config.guard_home), wait) else {
+        return Vec::new();
+    };
+    let Ok(connection) = Connection::open(&config.store_path) else {
+        return Vec::new();
+    };
+    if connection.busy_timeout(wait).is_err()
+        || ensure_provider_integration_schema(&connection).is_err()
+    {
+        return Vec::new();
+    }
+    let mut secrets = EncryptedFileSecretStore::new(Path::new(&config.guard_home));
+    let mut worker = lock_worker();
+    let now_ms = now();
+    let mut spread = now_ms as u32;
+    let mut jitter = move || {
+        spread = spread.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        spread
+    };
+    drain_lookups(
+        &mut worker,
+        &connection,
+        &mut secrets,
+        providers,
+        transport_for,
+        now_ms,
+        &mut jitter,
+    )
+    .unwrap_or_default()
+}
+
+/// The pass's transport: the HTTPS client pinned to the provider's hosts, under the managed
+/// network policy. A policy Guard cannot honour sends nothing.
+fn pass_transport(
+    provider: &CompiledProviderIntegrationV1,
+    send: &mut dyn FnMut(&dyn ProviderTransport) -> ProviderStoreResult<LookupReport>,
+) -> Option<ProviderStoreResult<LookupReport>> {
+    let egress = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native()).ok()?;
+    Some(send(&HttpProviderTransport::new(
+        provider.hosts.clone(),
+        &egress,
+    )))
 }
 
 #[cfg(all(test, unix))]

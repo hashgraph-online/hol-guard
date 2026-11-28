@@ -1144,6 +1144,11 @@ pub(super) fn dashboard_build_id(static_dir: &Path) -> Option<String> {
 mod discovery;
 #[path = "daemon_edge_integrations.rs"]
 mod integrations;
+
+/// Starts the daemon's provider lookup pass (BP-T122), off the decision path.
+pub(super) fn start_provider_lookup_pass(reads: &Arc<NativeReads>) {
+    integrations::start_lookup_pass(Arc::clone(reads));
+}
 #[path = "daemon_edge_network.rs"]
 mod network;
 #[path = "daemon_edge_plugin_updates.rs"]

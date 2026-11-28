@@ -328,3 +328,69 @@ fn the_snapshot_nests_in_a_caller_transaction_and_is_always_ended() {
     );
     assert!(connection.is_autocommit(), "no snapshot is left open");
 }
+
+fn queued(connection: &Connection, now_ms: u64) -> Vec<(String, String)> {
+    crate::provider_integration_queue::take_lookups(connection, now_ms, 16)
+        .unwrap()
+        .into_iter()
+        .map(|lookup| (lookup.provider_id, lookup.origin))
+        .collect()
+}
+
+#[test]
+fn a_call_without_a_live_answer_queues_one_lookup_and_a_fresh_answer_queues_none() {
+    let connection = connected(V::Ok);
+    run(&connection, SITE, NOW, GuardAction::Allow);
+    assert!(queued(&connection, NOW).is_empty(), "the answer is live");
+
+    run(&connection, SITE, EXPIRES, GuardAction::Allow);
+    run(
+        &connection,
+        "HTTPS://Shop.Example.Com:443/",
+        EXPIRES,
+        GuardAction::Allow,
+    );
+    assert_eq!(
+        queued(&connection, EXPIRES),
+        vec![(SHIELD.to_owned(), SITE.to_owned())],
+        "one canonical request however the origin is spelled"
+    );
+}
+
+#[test]
+fn private_origins_old_manifests_and_a_store_without_a_queue_queue_nothing() {
+    let connection = connected(V::Ok);
+    run(
+        &connection,
+        "http://127.0.0.1:3000",
+        EXPIRES,
+        GuardAction::Allow,
+    );
+    assert!(queued(&connection, EXPIRES).is_empty());
+
+    let old_manifest = store(V::Ok, &format!("{:064x}", 9));
+    run(&old_manifest, SITE, EXPIRES, GuardAction::Allow);
+    assert!(queued(&old_manifest, EXPIRES).is_empty());
+
+    let without_queue = connected(V::Ok);
+    without_queue
+        .execute_batch("drop table pending_provider_lookups")
+        .unwrap();
+    unchanged(
+        &run(&without_queue, SITE, EXPIRES, GuardAction::Allow),
+        GuardAction::Allow,
+    );
+}
+
+#[test]
+fn queueing_puts_the_connection_busy_timeout_back() {
+    let connection = connected(V::Ok);
+    connection
+        .busy_timeout(Duration::from_millis(4_321))
+        .unwrap();
+    run(&connection, SITE, EXPIRES, GuardAction::Allow);
+    let restored: i64 = connection
+        .query_row("pragma busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(restored, 4_321);
+}

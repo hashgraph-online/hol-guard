@@ -192,21 +192,37 @@ fn checked(text: [Option<String>; 4], requested_at_ms: Option<i64>) -> Option<Qu
     })
 }
 
-/// Drops every request for `provider_id` (disconnect), or every request when `None` (purge). A
-/// store with no queue table has nothing to drop.
-pub fn forget_queued_lookups(
-    connection: &Connection,
-    provider_id: Option<&str>,
-) -> ProviderStoreResult<usize> {
-    let exists = connection
+/// Whether any request waits. A store with no queue table has none. Reads only, so the daemon can
+/// look without taking the storage gate.
+pub fn has_queued_lookups(connection: &Connection) -> ProviderStoreResult<bool> {
+    if !queue_table_exists(connection)? {
+        return Ok(false);
+    }
+    Ok(connection.query_row(
+        "select exists(select 1 from pending_provider_lookups)",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+fn queue_table_exists(connection: &Connection) -> ProviderStoreResult<bool> {
+    Ok(connection
         .query_row(
             "select 1 from sqlite_master where type = 'table' and name = 'pending_provider_lookups'",
             [],
             |_| Ok(()),
         )
         .optional()?
-        .is_some();
-    if !exists {
+        .is_some())
+}
+
+/// Drops every request for `provider_id` (disconnect), or every request when `None` (purge). A
+/// store with no queue table has nothing to drop.
+pub fn forget_queued_lookups(
+    connection: &Connection,
+    provider_id: Option<&str>,
+) -> ProviderStoreResult<usize> {
+    if !queue_table_exists(connection)? {
         return Ok(0);
     }
     Ok(match provider_id {
