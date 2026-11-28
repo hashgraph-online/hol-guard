@@ -96,8 +96,7 @@ pub(super) fn settle(
     };
     let verdict = judge(&standin);
     match verdict.minimum_action.as_str() {
-        "allow" | "warn" | "review" if verdict.reason_code != EVALUATION_FAILED =>
-        {
+        "allow" | "warn" | "review" if verdict.reason_code != EVALUATION_FAILED => {
             timed_out_review(judged)
         }
         _ => judged,
