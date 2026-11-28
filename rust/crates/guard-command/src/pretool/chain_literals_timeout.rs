@@ -2,7 +2,7 @@
 //! judged as a command of its own before its substitution is projected. On a
 //! busy machine that check can run out of time. It then comes back as a
 //! review that says so rather than an allow, nothing is projected, and the raw
-//! text's "could not be evaluated" block stood. That block tells the agent to
+//! text's "could not be evaluated" block stands. That block tells the agent to
 //! rewrite a command that only needed another moment, and the hook treats it
 //! as final instead of handing it to the daemon's longer budget.
 //!
@@ -105,6 +105,8 @@ pub(super) fn settle(
     }
 }
 
+/// Rewrite the block as the review a timed-out producer earns, so the hook
+/// retries it with the longer budget instead of treating it as final.
 fn timed_out_review(mut judged: PreToolResultV1) -> PreToolResultV1 {
     judged.minimum_action = "review".into();
     judged.policy_action = "review".into();
