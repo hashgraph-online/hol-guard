@@ -142,16 +142,31 @@ def grant_site(store: Any, known: set[str]) -> None:
     ]
     if len(pending) != 1:
         raise RuntimeError(f"a site-grant seed must queue one review, got {len(pending)}")
-    apply_approval_resolution(
-        store=store,
-        request_id=pending[0],
-        action="allow",
-        scope="artifact",
-        workspace=None,
-        reason="benign gate site grant",
-        mcp_grant_target="site",
-        mcp_grant_duration="1h",
-    )
+    try:
+        apply_approval_resolution(
+            store=store,
+            request_id=pending[0],
+            action="allow",
+            scope="artifact",
+            workspace=None,
+            reason="benign gate site grant",
+            mcp_grant_target="site",
+            mcp_grant_duration="1h",
+        )
+    except ValueError as error:
+        raise RuntimeError(f"the site grant was refused ({error}): {_intent_facts(store, pending[0])}") from error
+
+
+def _intent_facts(store: Any, request_id: str) -> dict[str, Any]:
+    """What a refused grant's filed intent names, so a failing row says why it was ineligible."""
+    row = store.get_approval_request(request_id) or {}
+    intent = row.get("browser_intent")
+    if not isinstance(intent, dict):
+        return {"browser_intent": None}
+    facts: dict[str, Any] = {"keys": sorted(intent)}
+    for key in ("intent", "risk_categories", "profile_mode", "sensitive_surface_flags", "target_origin"):
+        facts[key] = intent.get(key)
+    return facts
 
 
 def seed_call(
