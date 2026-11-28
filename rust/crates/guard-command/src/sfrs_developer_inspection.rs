@@ -66,8 +66,45 @@ pub(crate) fn read_only_lookup_primary_segment_is_safe(
         }
         "fd" => read_only_lookup_fd_args_are_safe(args, home_dir),
         "find" => read_only_lookup_find_args_are_safe(args, home_dir),
+        "docker" => docker_read_only_args_are_safe(args),
+        "lsof" => lsof_read_only_args_are_safe(args, home_dir),
         _ => false,
     }
+}
+
+fn docker_read_only_args_are_safe(args: &[String]) -> bool {
+    // These Docker subcommands only query daemon state. Keep the accepted
+    // shapes deliberately narrow: no arbitrary Docker flags or exec/run
+    // forms are treated as observations.
+    if args.len() == 2 && args[0] == "wait" {
+        return safe_docker_name(&args[1]);
+    }
+    args.len() == 5
+        && args[0] == "volume"
+        && args[1] == "inspect"
+        && ((args[2] == "--format"
+            && args[3] == "{{.Mountpoint}}"
+            && safe_docker_name(&args[4]))
+            || (safe_docker_name(&args[2])
+                && args[3] == "--format"
+                && args[4] == "{{.Mountpoint}}"))
+}
+
+fn safe_docker_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/'))
+}
+
+fn lsof_read_only_args_are_safe(args: &[String], home_dir: Option<&Path>) -> bool {
+    // `lsof +D <dir> -Fpcn` is a bounded process listing. It does not accept
+    // an executable/action operand and the directory must remain in scope.
+    if args.len() != 3 || args[0] != "+D" || args[2] != "-Fpcn" {
+        return false;
+    }
+    read_only_lookup_target_is_safe(&args[1], true, home_dir)
 }
 
 /// `_read_only_lookup_date_args_are_safe`.
