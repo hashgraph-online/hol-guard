@@ -11052,6 +11052,74 @@
       "expect": "allow"
     },
     {
+      "id": "gh-api-endpoint-filled-by-gh-read",
+      "fix_area": "gh",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api \"repos/example-org/example-repo/activity?ref=refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)&per_page=8\" --jq '.[].activity_type'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-gh-api-endpoint-filled-then-deleted",
+      "fix_area": "gh",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api \"repos/example-org/example-repo/git/refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)\" -X DELETE"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-api-unquoted-endpoint-value",
+      "fix_area": "gh",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-api-endpoint-filled-by-merge",
+      "fix_area": "gh",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api \"repos/example-org/example-repo/pulls/$(gh pr merge 12 --repo example-org/example-repo --squash)/comments\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "comment-line-headed-gh-read-chain",
       "fix_area": "shell",
       "harnesses": [
