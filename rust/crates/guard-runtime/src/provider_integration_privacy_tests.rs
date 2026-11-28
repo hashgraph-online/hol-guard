@@ -162,7 +162,10 @@ fn an_opt_in_fact_the_user_left_off_sends_nothing_for_any_capability() {
     for capability in Cap::ALL {
         let manifest = declaring(
             capability,
-            vec![("origin", Fact::TargetOrigin), ("prefix", Fact::TargetPathPrefix)],
+            vec![
+                ("origin", Fact::TargetOrigin),
+                ("prefix", Fact::TargetPathPrefix),
+            ],
         );
         let mut rig = connected_rig();
         let transport = fake();
