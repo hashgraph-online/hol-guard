@@ -2,6 +2,7 @@
 
 import json
 import socket
+import sys
 import threading
 import urllib.parse
 from pathlib import Path
@@ -12,12 +13,23 @@ from codex_plugin_scanner.pinned_https import probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     _check_mcp_http,
+    _parse_mcp_messages,
     _validate_remote_url,
     build_doctor_report,
     verify_plugin,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
+    line_message = '{"jsonrpc":"2.0","id":1,"result":{}}\n'
+    body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
+    framed_message = f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
+
+    messages = _parse_mcp_messages(line_message + framed_message)
+
+    assert [message["id"] for message in messages] == [1, 2]
 
 
 def test_verify_plugin_passes_for_good_fixture():
@@ -264,8 +276,98 @@ def test_verify_plugin_reports_stdio_servers_without_spawning_them(tmp_path: Pat
     result = verify_plugin(tmp_path)
 
     assert result.verify_pass is False
-    expected_message = "Skipped stdio command execution for safety; manual review is required before trusting it."
+    expected_message = (
+        "Skipped stdio command execution for safety; run verify with --behavior to request a bounded probe."
+    )
     assert any(case.message == expected_message for case in result.cases)
+
+
+def test_behavior_verification_runs_redacted_read_only_stdio_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / ".codex-plugin" / "plugin.json").write_text(
+        '{"name":"mcp-demo","version":"1.0.0","description":"demo"}',
+        encoding="utf-8",
+    )
+    server = tmp_path / "mcp_server.py"
+    server.write_text(
+        """
+import json
+import os
+import sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get("method")
+    if method == "initialize":
+        result = {
+            "protocolVersion": request["params"]["protocolVersion"],
+            "capabilities": {"tools": {}, "resources": {}},
+            "serverInfo": {"name": "fixture", "version": "1"},
+        }
+    elif method == "tools/list":
+        result = {"tools": []}
+    elif method == "resources/list":
+        result = {"resources": []}
+    elif method == "prompts/list":
+        result = {"prompts": []}
+    else:
+        continue
+    if "AWS_SECRET_ACCESS_KEY" in os.environ:
+        raise SystemExit("ambient credential leaked")
+    print(json.dumps({"jsonrpc": "2.0", "id": request.get("id"), "result": result}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"fixture": {"command": sys.executable, "args": [str(server)]}}}),
+        encoding="utf-8",
+    )
+
+    result = verify_plugin(tmp_path, behavior=True)
+
+    assert result.verify_pass is True
+    assert any(case.name == "stdio protocol:fixture" and case.passed for case in result.cases)
+    assert any(case.name == "stdio side effects:fixture" and case.passed for case in result.cases)
+    assert len(result.traces) == 1
+    trace = result.traces[0]
+    assert trace.transport == "stdio"
+    assert trace.protocol_version == "2026-07-28"
+    assert trace.evidence_hash and len(trace.evidence_hash) == 64
+    assert trace.redacted is True
+    assert "fixture-secret" not in trace.stdout
+    assert "fixture-secret" not in trace.stderr
+    assert "inline-code-redacted" not in " ".join(trace.command)
+
+
+def test_behavior_verification_rejects_configured_environment_variables(tmp_path: Path) -> None:
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / ".codex-plugin" / "plugin.json").write_text(
+        '{"name":"mcp-demo","version":"1.0.0","description":"demo"}',
+        encoding="utf-8",
+    )
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "fixture": {
+                        "command": sys.executable,
+                        "args": ["-c", "print('should not run')"],
+                        "env": {"TOKEN": "fixture-secret"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = verify_plugin(tmp_path, behavior=True)
+
+    assert result.verify_pass is False
+    assert any(case.classification == "sandbox" for case in result.cases)
+    assert result.traces == ()
 
 
 def test_doctor_report_filters_component():

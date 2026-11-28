@@ -127,6 +127,7 @@ def run_scan(args: argparse.Namespace) -> int:
     except ConfigError:
         return 1
 
+    verification = verify_plugin(resolved, behavior=True) if getattr(args, "behavior", False) else None
     output_format = "json" if args.json else args.format
     if output_format == "text":
         emit_scan_provenance(profile=profile, config_path=config_path, baseline_path=baseline_path)
@@ -135,13 +136,14 @@ def run_scan(args: argparse.Namespace) -> int:
             result,
             profile=profile,
             policy_pass=policy_eval.policy_pass,
-            verify_pass=True,
+            verify_pass=verification.verify_pass if verification is not None else True,
             raw_score=raw_result.score,
             effective_score=effective_score,
             security_result=raw_result,
             source_revision=getattr(args, "source_revision", None),
             release_version=getattr(args, "release_version", None),
             package_digest=getattr(args, "package_digest", None),
+            verification=verification,
         )
     elif output_format == "markdown":
         output = format_markdown(result)
@@ -182,6 +184,9 @@ def run_scan(args: argparse.Namespace) -> int:
     if not policy_eval.policy_pass:
         print(f'Policy profile "{profile}" failed.', file=sys.stderr)
         emit_hint("use a different --profile only when that matches your documented review policy.")
+        return 1
+    if verification is not None and not verification.verify_pass:
+        print("Behavior verification failed.", file=sys.stderr)
         return 1
     return 0
 
@@ -242,7 +247,7 @@ def run_verify(args: argparse.Namespace) -> int:
     if not resolved.is_dir():
         print(f'Error: "{resolved}" is not a directory.', file=sys.stderr)
         return 1
-    verification = verify_plugin(resolved, online=args.online)
+    verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
     payload = build_verification_payload(verification)
     if args.format == "json":
         print(json.dumps(payload, indent=2))
@@ -269,7 +274,7 @@ def run_submit(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    verification = verify_plugin(resolved, online=args.online)
+    verification = verify_plugin(resolved, online=args.online, behavior=getattr(args, "behavior", False))
     min_score = args.min_score if args.min_score is not None else POLICY_PROFILES[profile].min_score
     if result.score < min_score or not policy_eval.policy_pass or not verification.verify_pass:
         print("Submission blocked: scan/policy/verify gates did not all pass.", file=sys.stderr)
