@@ -156,13 +156,14 @@ fn a_saved_deny_on_the_site_or_its_group_blocks_the_call() {
     let origin = "https://docs.example.test";
     let [site, group] = <[String; 2]>::try_from(deny_selectors(Some(origin))).expect("two");
     let on_site = [observed(&site, block_row())];
-    assert!(denied(&on_site, Some(origin)).ok().expect("answered"));
+    assert!(matches!(denied(&on_site, Some(origin)), Ok(true)));
     let on_group = [observed(&site, Value::Null), observed(&group, block_row())];
-    assert!(denied(&on_group, Some("https://docs.example.test"))
-        .ok()
-        .expect("answered"));
+    assert!(matches!(
+        denied(&on_group, Some("https://docs.example.test")),
+        Ok(true)
+    ));
     let neither = [observed(&site, Value::Null), observed(&group, Value::Null)];
-    assert!(!denied(&neither, Some(origin)).ok().expect("answered"));
+    assert!(matches!(denied(&neither, Some(origin)), Ok(false)));
 }
 
 #[test]
@@ -176,7 +177,7 @@ fn only_a_block_the_approval_gate_filed_is_a_deny() {
     ] {
         let observations = [observed(&site, row.clone()), observed(&group, Value::Null)];
         assert!(
-            !denied(&observations, Some(origin)).ok().expect("answered"),
+            matches!(denied(&observations, Some(origin)), Ok(false)),
             "{row}"
         );
     }
@@ -189,7 +190,10 @@ fn the_deny_lookup_asks_for_the_site_first_and_skips_calls_without_an_origin() {
         Err(Stop::Need(need)) => assert_eq!(need, lookup_need(&deny_selectors(Some(origin))[0])),
         _ => panic!("the first lookup is the site"),
     }
-    assert!(!denied(&[], None).ok().expect("no origin asks nothing"));
+    assert!(
+        matches!(denied(&[], None), Ok(false)),
+        "no origin asks nothing"
+    );
     let ctx = Ctx {
         observations: &[],
         lookup: None,
@@ -197,9 +201,10 @@ fn the_deny_lookup_asks_for_the_site_first_and_skips_calls_without_an_origin() {
         catalog: None,
         provider_store: None,
     };
-    assert!(!site_denied(&ctx, Phase::Initial, "codex", None)
-        .ok()
-        .expect("not a browser call"));
+    assert!(
+        matches!(site_denied(&ctx, Phase::Initial, "codex", None), Ok(false)),
+        "not a browser call"
+    );
 }
 
 #[test]
