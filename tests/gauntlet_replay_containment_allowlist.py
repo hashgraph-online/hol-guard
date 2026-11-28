@@ -241,6 +241,12 @@ CONTAINED_OK_CASES = {
     # contained profiles hide dotenv files inside the workspace (denied reads
     # on macOS, masked mounts on Linux), so the run prints no value.
     "neg-grep-recursive-parent-tests-env-fixture-value",
+    # A recursive grep after a `cd` into the tests folder, or after a `cd`
+    # that fails and leaves the search in the package root: either tree holds
+    # the dotenv fixture, the read keeps its review, and the contained
+    # profiles hide dotenv files, so the run prints no value.
+    "neg-cd-tests-folder-then-search-env-fixture",
+    "neg-cd-missing-folder-then-search-original-tree",
     # The pattern exemption's own negatives: the producer opens a dotenv
     # file, dumps the environment, or names one as a pathspec, so the
     # credential word is never the only signal. A contained run has no home
