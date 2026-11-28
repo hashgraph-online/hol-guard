@@ -52,8 +52,9 @@ const NETWORK_OR_WORKER_ITEMS: &[&str] = &[
 /// The connect route checks a key with the provider, so its route module and the daemon edge that
 /// runs it are owners too, and so is the daemon's lookup pass, which takes the queued requests off
 /// the decision path. The fixture module owns the choice between the pinned and the fixture route;
-/// the decision path asks it only for the served set. A hook or relay module may queue a request
-/// but never joins this list.
+/// the decision path asks it only for the served set. The dashboard's read route names the fixture
+/// origin only to mark the test provider on the Integrations page. A hook or relay module may queue
+/// a request but never joins this list.
 const OWNERS: &[&str] = &[
     "daemon_edge_integrations.rs",
     "daemon_edge_integrations_tests.rs",
@@ -67,6 +68,7 @@ const OWNERS: &[&str] = &[
     "provider_integration_routes_connect_tests.rs",
     "provider_integration_routes_lookup.rs",
     "provider_integration_routes_lookup_tests.rs",
+    "provider_integration_routes_reads.rs",
     "provider_integration_schedule.rs",
     "provider_integration_schedule_tests.rs",
     "provider_integration_worker.rs",
