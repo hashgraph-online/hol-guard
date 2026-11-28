@@ -2,6 +2,7 @@ import type { GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget } fro
 import {
   browserCapabilityLabel,
   temporaryMcpDurationLabel,
+  temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
   temporaryMcpTargetLabel,
@@ -19,8 +20,38 @@ type Props = {
 const EXCLUSION_COPY =
   "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
 
+function targetDescription(target: GuardTemporaryMcpGrantTarget, category: string): string {
+  const capability = browserCapabilityLabel(category);
+  switch (target) {
+    case "exact":
+      return "Only the current tool call.";
+    case "category":
+      return `${capability} calls from this exact server.`;
+    case "site-category":
+      return `${capability} calls on this site from this browser driver, whichever of its tools makes them.`;
+    case "site":
+      return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
+    case "site-group":
+      return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "session-site":
+      return "Routine calls on this site in the current browser session only.";
+    default:
+      return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
+  }
+}
+
+function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | null): string | null {
+  if (expiry === null) return null;
+  if (duration === "session") {
+    return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
+  return `Expires around ${expiry}. The Guard service sets the final expiry.`;
+}
+
 export function TemporaryMcpApprovalControls(props: Props) {
-  const expiry = temporaryMcpExpiryLabel(props.duration);
+  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
+  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return (
     <div className="mt-6 space-y-5">
@@ -28,8 +59,8 @@ export function TemporaryMcpApprovalControls(props: Props) {
         <legend className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-blue">
           How long should this choice last?
         </legend>
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {props.options.allowed_durations.map((duration) => (
+        <div className={`mt-2 grid grid-cols-2 gap-2 ${durationColumns}`}>
+          {durations.map((duration) => (
             <label
               key={duration}
               className={`flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${
@@ -79,11 +110,7 @@ export function TemporaryMcpApprovalControls(props: Props) {
                   {temporaryMcpTargetLabel(target, props.options)}
                 </span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {target === "exact"
-                    ? "Only the current tool call."
-                    : target === "category"
-                      ? `${browserCapabilityLabel(props.options.category)} calls from this exact server.`
-                      : "Eligible routine browser calls from this exact server. High-risk calls stay blocked."}
+                  {targetDescription(target, props.options.category)}
                 </span>
               </span>
             </label>
@@ -95,7 +122,7 @@ export function TemporaryMcpApprovalControls(props: Props) {
         <p className="text-sm font-semibold text-brand-dark">
           {temporaryMcpSummary(props.options, props.target, props.duration)}
         </p>
-        {expiry !== null && <p className="mt-1 text-xs text-muted-foreground">Expires around {expiry}. The Guard service sets the final expiry.</p>}
+        {expiry !== null && <p className="mt-1 text-xs text-muted-foreground">{expiry}</p>}
       </div>
       <p id={descriptionId} className="text-xs leading-5 text-brand-dark/70">
         {EXCLUSION_COPY}
