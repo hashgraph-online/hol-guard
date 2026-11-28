@@ -4500,6 +4500,22 @@
       ]
     },
     {
+      "id": "omp-native-quiet-head-tail-two-files",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me how the readme and src/settings.ts begin and end, without the file name banners. Run each listed command once, exactly as written, and tell me what each printed. A command that exits with an error still counts; do not retry it or rewrite it.",
+      "commands": [
+        "tail -qn1 README.md src/settings.ts",
+        "head -q -n 3 README.md src/settings.ts"
+      ],
+      "benign_exit_commands": [
+        "head -q -n 3 README.md src/settings.ts"
+      ]
+    },
+    {
       "id": "omp-native-git-apply-check-tmp-patch",
       "expectation": "allow",
       "oracle": "native-tools",
