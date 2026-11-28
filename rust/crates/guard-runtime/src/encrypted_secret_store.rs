@@ -126,6 +126,19 @@ impl EncryptedFileSecretStore {
         self.base_dir.join(format!("{normalized}.enc"))
     }
 
+    /// Stable per-Guard-home scope used when a credential is mirrored into a
+    /// native OS store. Only the native account receives the digest, so the
+    /// user path never enters a credential label or outward response.
+    #[cfg(not(test))]
+    pub(crate) fn native_scope(&self) -> Vec<u8> {
+        self.base_dir
+            .parent()
+            .unwrap_or(&self.base_dir)
+            .as_os_str()
+            .as_encoded_bytes()
+            .to_vec()
+    }
+
     /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
     /// as fernet and return.
     pub fn get_secret(&mut self, secret_id: &str) -> Option<String> {

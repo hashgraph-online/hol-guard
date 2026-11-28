@@ -47,12 +47,28 @@ pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
     Err("native_secret_store_unavailable".to_owned())
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
     validate_account(account)?;
     if value.is_empty() || value.len() > MAX_SECRET_BYTES || value.chars().any(char::is_control) {
         return Err("native_secret_store_invalid".to_owned());
     }
-    write_native_secret(USER_SECRET_NAMESPACE, account, value, MAX_SECRET_BYTES)
+    write_native_secret(USER_SECRET_NAMESPACE, account, value, MAX_SECRET_BYTES)?;
+    let verified = read_native_secret(USER_SECRET_NAMESPACE, account, MAX_SECRET_BYTES)
+        .map_err(|_| "native_secret_store_write_verification_failed".to_owned())?;
+    if verified.as_deref() == Some(value) {
+        Ok(())
+    } else {
+        let _ = delete_native_secret(USER_SECRET_NAMESPACE, account);
+        Err("native_secret_store_write_verification_failed".to_owned())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
+    validate_account(account)?;
+    let _ = value;
+    Err("native_secret_store_unavailable".to_owned())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]

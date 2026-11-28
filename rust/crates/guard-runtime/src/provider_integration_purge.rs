@@ -13,7 +13,8 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 
-use crate::provider_integration_secret::delete_all_provider_keys;
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use crate::provider_integration_secret::{delete_all_provider_keys, delete_provider_key_runtime};
 use crate::provider_integration_store::{in_write_savepoint, ProviderStoreResult};
 
 /// What a purge removed.
@@ -29,6 +30,14 @@ const PURGED_TABLES: [&str; 3] = [
     "provider_capability_settings",
     "provider_connections",
 ];
+
+#[cfg(not(test))]
+fn count_native_key(keys_deleted: &mut usize) {
+    *keys_deleted += 1;
+}
+
+#[cfg(test)]
+fn count_native_key(_keys_deleted: &mut usize) {}
 
 pub(crate) fn has_provider_tables(connection: &Connection) -> rusqlite::Result<bool> {
     connection
@@ -79,7 +88,7 @@ impl ProviderPurgeError {
 /// Uninstall and "forget this device": deletes every provider key under `guard_home`, then every
 /// provider row in its store (`guard.db`). Keys are deleted even when the store cannot be opened.
 pub fn purge_provider_integrations(guard_home: &Path) -> Result<ProviderPurge, ProviderPurgeError> {
-    let keys_deleted =
+    let mut keys_deleted =
         delete_all_provider_keys(guard_home).map_err(|_| ProviderPurgeError::Keys)?;
     let store_path = guard_home.join("guard.db");
     if !store_path.is_file() {
@@ -96,6 +105,23 @@ pub fn purge_provider_integrations(guard_home: &Path) -> Result<ProviderPurge, P
     connection
         .busy_timeout(std::time::Duration::from_secs(2))
         .map_err(|_| ProviderPurgeError::Store)?;
+    let provider_ids = {
+        let mut statement = connection
+            .prepare("select provider_id from provider_connections order by provider_id")
+            .map_err(|_| ProviderPurgeError::Store)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| ProviderPurgeError::Store)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| ProviderPurgeError::Store)?;
+        rows
+    };
+    let secrets = EncryptedFileSecretStore::new(guard_home);
+    for provider_id in provider_ids {
+        delete_provider_key_runtime(&secrets, &provider_id)
+            .map_err(|_| ProviderPurgeError::Keys)?;
+        count_native_key(&mut keys_deleted);
+    }
     let providers_forgotten =
         forget_all_providers(&connection).map_err(|_| ProviderPurgeError::Store)?;
     Ok(ProviderPurge {

@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 use crate::secret_store_platform::NativeSecret;
 
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+const MAX_SECRET_BYTES: usize = 16 * 1024;
 const MAX_RUNTIME: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,7 +193,15 @@ fn validate_env_name(name: &str) -> Result<(), String> {
 
 fn redact_bounded(bytes: (Vec<u8>, bool), secret: &str) -> (String, bool) {
     let (bytes, truncated) = bytes;
-    let mut output = String::from_utf8_lossy(&bytes).into_owned();
+    // When the reader truncated the stream, drop an overlap window before
+    // rendering. A secret that begins near the cutoff must never escape as a
+    // partial prefix before the remaining bytes are discarded.
+    let safe_len = if truncated {
+        MAX_OUTPUT_BYTES.saturating_sub(MAX_SECRET_BYTES.saturating_sub(1))
+    } else {
+        bytes.len()
+    };
+    let mut output = String::from_utf8_lossy(&bytes[..bytes.len().min(safe_len)]).into_owned();
     let mut redacted = false;
     if !secret.is_empty() && output.contains(secret) {
         output = output.replace(secret, "[REDACTED]");
@@ -246,6 +255,10 @@ mod tests {
         assert!(reflected);
         let (output, _) = redact_bounded((vec![b'x'; MAX_OUTPUT_BYTES], true), "fixture-value-7");
         assert!(output.ends_with("[OUTPUT_TRUNCATED]"));
+        let mut crossing = vec![b'x'; MAX_OUTPUT_BYTES - 4];
+        crossing.extend_from_slice(b"fixture-value-7");
+        let (output, _) = redact_bounded((crossing, true), "fixture-value-7");
+        assert!(!output.contains("fixture-value"));
     }
 
     #[cfg(unix)]

@@ -134,7 +134,15 @@ def _native_request(line: str, *, command: str = "provider-conformance") -> dict
 
 
 def _print(result: dict[str, object], stream: TextIO) -> None:
-    provider = result.get("provider_id") or "The manifest"
+    provider = "Secret-provider manifest"
+    if "local_enablement_required" in result or "problems" in result:
+        verdict = "passes" if result.get("passed") is True else "fails"
+        print(f"{provider} {verdict}.", file=stream)
+        problems = result.get("problems")
+        for problem in problems if isinstance(problems, list) else []:
+            if isinstance(problem, str):
+                print(f"  FAIL  {problem}", file=stream)
+        return
     if "passed" not in result:
         print(f"{provider} secret-provider manifest passes.", file=stream)
         return

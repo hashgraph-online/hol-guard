@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 
 use crate::secret_reference::SecretReference;
 use crate::secret_store_platform;
@@ -62,13 +62,15 @@ pub(crate) fn run_prompt(reference_text: &str) -> Value {
     let Ok(reference) = SecretReference::parse(reference_text) else {
         return refusal("secret_reference_invalid");
     };
-    crate::runtime_output::stderr_line(format_args!("Secret value: "));
-    let mut input = Vec::new();
-    #[cfg(unix)]
     let echo_disabled = std::process::Command::new("stty")
         .arg("-echo")
         .status()
         .is_ok_and(|status| status.success());
+    if std::io::stdin().is_terminal() && !echo_disabled {
+        return refusal("secret_prompt_echo_unavailable");
+    }
+    crate::runtime_output::stderr_line(format_args!("Secret value: "));
+    let mut input = Vec::new();
     let read_result = std::io::stdin()
         .take((secret_store_platform::MAX_SECRET_BYTES + 1) as u64)
         .read_to_end(&mut input);
@@ -104,11 +106,13 @@ pub(crate) fn run_stdin_value(reference_text: &str) -> Value {
         return refusal("secret_reference_invalid");
     };
     let mut input = Vec::new();
-    #[cfg(unix)]
     let echo_disabled = std::process::Command::new("stty")
         .arg("-echo")
         .status()
         .is_ok_and(|status| status.success());
+    if std::io::stdin().is_terminal() && !echo_disabled {
+        return refusal("secret_prompt_echo_unavailable");
+    }
     if std::io::stdin()
         .take((secret_store_platform::MAX_SECRET_BYTES + 1) as u64)
         .read_to_end(&mut input)
@@ -194,5 +198,14 @@ mod tests {
             .is_some());
         assert!(result.get("delivery").is_some());
         assert!(result.get("value").is_none());
+    }
+
+    #[test]
+    fn provider_references_stay_on_connection_routes() {
+        let result = run_command(
+            br#"{"command":"metadata","reference":"guard-secret://provider.examplevault/scope/name"}"#,
+        );
+        assert_eq!(result["ok"], false);
+        assert_eq!(result["error"], "secret_provider_managed_by_connection");
     }
 }

@@ -123,11 +123,12 @@ def _native_set_interactive(reference: str, *, from_stdin: bool) -> dict[str, ob
     if not status.available or not status.compatible or status.identity is None:
         raise SecretsCommandError("native_runtime_unavailable", "The HOL Guard native runtime is required.")
     try:
+        use_prompt = from_stdin and bool(getattr(sys.stdin, "isatty", lambda: False)())
         completed = subprocess.run(
             (
                 str(status.identity.path),
                 "secret-store",
-                "--stdin-value" if from_stdin else "--prompt",
+                "--prompt" if use_prompt else "--stdin-value",
                 reference,
             ),
             cwd=status.identity.path.parent,

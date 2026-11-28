@@ -226,7 +226,10 @@ pub fn finish_connect(
     }
     ledger.advance(&provider.id);
     let mut secrets = EncryptedFileSecretStore::new(context.guard_home);
-    let previous = load_provider_key_runtime(&mut secrets, &provider.id);
+    let previous = match load_provider_key_runtime(&mut secrets, &provider.id) {
+        Ok(previous) => previous,
+        Err(_) => return unavailable(),
+    };
     if store_provider_key_runtime(&mut secrets, &provider.id, &prepared.key, &provider.auth)
         .is_err()
     {

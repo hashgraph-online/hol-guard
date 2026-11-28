@@ -93,13 +93,13 @@ fn validate_request(request: &Request) -> Result<(SecretReference, Binding), Str
     for value in [
         request.capability.as_str(),
         request.sink.as_str(),
-        request.destination.as_str(),
         request.process_digest.as_str(),
         request.workspace_digest.as_str(),
         request.policy_digest.as_str(),
         request.extension_digest.as_str(),
     ] {
-        if value.is_empty() || value.len() > MAX_DIGEST_BYTES {
+        if value.is_empty() || value.len() > MAX_DIGEST_BYTES || value.chars().any(char::is_control)
+        {
             return Err("secret_binding_invalid".to_owned());
         }
     }
@@ -107,10 +107,28 @@ fn validate_request(request: &Request) -> Result<(SecretReference, Binding), Str
         return Err("secret_binding_invalid".to_owned());
     }
     if !matches!(
+        request.capability.as_str(),
+        "secret.metadata" | "secret.resolve" | "secret.lease" | "secret.verify"
+    ) {
+        return Err("secret_capability_unsupported".to_owned());
+    }
+    if !matches!(
         request.sink.as_str(),
         "environment" | "stdin" | "file_descriptor"
     ) {
         return Err("secret_sink_unsupported".to_owned());
+    }
+    match request.sink.as_str() {
+        "environment" if !valid_environment_name(&request.destination) => {
+            return Err("secret_destination_invalid".to_owned());
+        }
+        "stdin" if !request.destination.is_empty() => {
+            return Err("secret_destination_invalid".to_owned());
+        }
+        "file_descriptor" if request.destination.is_empty() => {
+            return Err("secret_destination_invalid".to_owned());
+        }
+        _ => {}
     }
     if request.destination.contains(['\0', '\r', '\n']) {
         return Err("secret_destination_invalid".to_owned());
@@ -135,6 +153,15 @@ fn validate_request(request: &Request) -> Result<(SecretReference, Binding), Str
         extension_digest: request.extension_digest.clone(),
     };
     Ok((reference, binding))
+}
+
+fn valid_environment_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.as_bytes()[0].is_ascii_digit()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 fn metadata(reference: &SecretReference, binding: &Binding) -> Value {

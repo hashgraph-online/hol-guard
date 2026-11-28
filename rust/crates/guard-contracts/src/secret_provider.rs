@@ -57,12 +57,16 @@ pub enum SecretResultStateV1 {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SecretProviderTrustBindingV1 {
+    pub schema: String,
     pub provider_id: String,
     pub manifest_digest: String,
     pub publisher_id: String,
     pub schema_version: String,
     pub adapter_version: String,
     pub status: SecretProviderStatusV1,
+    pub default_enabled: bool,
     pub local_enablement_required: bool,
+    pub supported_capabilities: Vec<SecretCapabilityV1>,
+    pub supported_platforms: Vec<String>,
     pub conformance_digest: String,
 }

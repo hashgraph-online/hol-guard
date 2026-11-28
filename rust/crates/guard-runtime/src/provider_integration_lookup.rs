@@ -91,6 +91,8 @@ pub enum NotSent {
     BodyInvalid,
     /// The provider has no stored key.
     KeyMissing,
+    /// The native credential store could not be read.
+    KeyUnavailable,
     /// The worker held the lookup back.
     Held(Admission),
 }
@@ -105,6 +107,7 @@ impl NotSent {
             Self::FactRefused(_) => "provider_fact_refused",
             Self::BodyInvalid => "provider_body_invalid",
             Self::KeyMissing => "provider_key_missing",
+            Self::KeyUnavailable => "provider_key_unavailable",
             Self::Held(Admission::Send) => "provider_admitted",
             Self::Held(Admission::NotConnected(_)) => "provider_not_connected",
             Self::Held(Admission::CircuitOpen { .. }) => "provider_circuit_open",
@@ -279,8 +282,10 @@ pub fn run_lookup(
         Ok(body) => body,
         Err(_) => return not_sent(NotSent::BodyInvalid),
     };
-    let Some(key) = load_provider_key_runtime(secrets, &manifest.id) else {
-        return not_sent(NotSent::KeyMissing);
+    let key = match load_provider_key_runtime(secrets, &manifest.id) {
+        Ok(Some(key)) => key,
+        Ok(None) => return not_sent(NotSent::KeyMissing),
+        Err(_) => return not_sent(NotSent::KeyUnavailable),
     };
     let digest = job.subject.digest.as_str();
     let admission = worker.admit(
