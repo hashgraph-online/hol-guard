@@ -283,6 +283,34 @@ fn a_previewed_revoke_names_the_row_once() {
 }
 
 #[test]
+fn a_grant_past_the_listed_rows_can_still_be_revoked() {
+    let connection = store();
+    let oldest = file_grant(&connection, &site_selector(), None);
+    for _ in 0..MAX_LISTED {
+        file_grant(&connection, &site_selector(), None);
+    }
+    let context = BrowserContext {
+        connection: &connection,
+        now_ms: NOW_MS,
+    };
+    let listed = live_grants(&context).expect("list");
+    assert_eq!(listed.len(), MAX_LISTED);
+    assert!(listed.iter().all(|grant| grant.decision_id != oldest));
+    let mut ledger = ProofLedger::new();
+    let proof = preview(&mut ledger, &connection, oldest);
+    let Step::Revoke(grant) = run(
+        &mut ledger,
+        &connection,
+        "POST",
+        "/v1/browser/grants/revoke",
+        json!({ "decision_id": oldest, "proof": proof }),
+    ) else {
+        panic!("expected a revoke");
+    };
+    assert_eq!(grant.decision_id, oldest);
+}
+
+#[test]
 fn a_proof_for_another_grant_is_refused_and_spent() {
     let connection = store();
     let first = file_grant(&connection, &site_selector(), None);

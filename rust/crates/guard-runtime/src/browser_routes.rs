@@ -217,8 +217,20 @@ fn table_exists(connection: &Connection) -> rusqlite::Result<bool> {
         .map(|found| found.is_some())
 }
 
-/// The browser grants the approval card filed that have not run out.
+/// The browser grants the approval card filed that have not run out, the
+/// newest [`MAX_LISTED`] of them.
 pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, RouteAnswer> {
+    select_live(context, None, MAX_LISTED)
+}
+
+/// The live grants, or the one row `decision_id` names, newest first and at
+/// most `cap`. A lookup by id is never capped by the list: a grant past the
+/// listed rows can still be previewed and revoked.
+fn select_live(
+    context: &BrowserContext<'_>,
+    decision_id: Option<i64>,
+    cap: usize,
+) -> Result<Vec<LiveGrant>, RouteAnswer> {
     if !table_exists(context.connection).map_err(unavailable)? {
         return Ok(Vec::new());
     }
@@ -228,6 +240,7 @@ pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, Route
             "select decision_id, harness, artifact_id, expires_at from policy_decisions \
              where action = 'allow' and source = ?1 and scope = 'artifact' \
              and (substr(artifact_id, 1, ?2) = ?3 or substr(artifact_id, 1, ?4) = ?5) \
+             and (?6 is null or decision_id = ?6) \
              order by decision_id desc",
         )
         .map_err(unavailable)?;
@@ -239,6 +252,7 @@ pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, Route
                 SITE_GRANT_PREFIX,
                 MCP_GRANT_PREFIX.len() as i64,
                 MCP_GRANT_PREFIX,
+                decision_id,
             ],
             |row| {
                 Ok(LiveGrant {
@@ -256,7 +270,7 @@ pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, Route
         let grant = row.map_err(unavailable)?;
         if is_live(grant.expires_at.as_deref(), now_micros) {
             live.push(grant);
-            if live.len() == MAX_LISTED {
+            if live.len() == cap {
                 break;
             }
         }
@@ -377,9 +391,9 @@ fn decision_id(fields: &Map<String, Value>) -> Result<i64, RouteAnswer> {
 }
 
 fn find_live(context: &BrowserContext<'_>, decision_id: i64) -> Result<LiveGrant, RouteAnswer> {
-    live_grants(context)?
+    select_live(context, Some(decision_id), 1)?
         .into_iter()
-        .find(|grant| grant.decision_id == decision_id)
+        .next()
         .ok_or_else(|| error(404, GRANT_NOT_FOUND))
 }
 
