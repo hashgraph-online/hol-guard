@@ -280,6 +280,18 @@ fn every_spelling_of_one_origin_names_one_site() {
 }
 
 #[test]
+fn padding_a_browser_drops_does_not_hide_the_origin() {
+    let filed = deny_selectors(Some("https://docs.example.test"));
+    let padding = "a".repeat(600);
+    for spelling in [
+        format!("https://{padding}@docs.example.test"),
+        format!("https://docs.example.test{}", ".".repeat(600)),
+    ] {
+        assert_eq!(deny_selectors(Some(&spelling)), filed, "{spelling}");
+    }
+}
+
+#[test]
 fn a_saved_deny_blocks_a_backslash_spelling_a_browser_loads_from_its_origin() {
     let site = deny_selectors(Some("https://docs.example.test"))[0].clone();
     let observations = [observed(&site, block_row())];

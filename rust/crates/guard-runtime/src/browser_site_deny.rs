@@ -79,10 +79,13 @@ fn origin_host(origin: &str) -> Option<String> {
 /// The deny scope of a call's target origin.
 pub(crate) fn deny_scope(target_origin: Option<&str>) -> Option<DenyScope> {
     let written = python_strip(target_origin?).to_ascii_lowercase();
-    if written.len() > MAX_ORIGIN_CHARS {
+    // The bound applies to the canonical origin, never the written one:
+    // padding a browser drops (userinfo, trailing dots, escapes) must not
+    // turn a blocked origin into one that names no site.
+    let (origin, host) = canonical_origin(&written)?;
+    if origin.len() > MAX_ORIGIN_CHARS {
         return None;
     }
-    let (origin, host) = canonical_origin(&written)?;
     let group =
         guard_command::public_suffix::registrable_domain(&host).unwrap_or_else(|| host.clone());
     Some(DenyScope { origin, group })
