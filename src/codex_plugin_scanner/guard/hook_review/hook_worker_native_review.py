@@ -23,7 +23,6 @@ from ..native_policy_fence_window import (
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import run_resident_evidence
-from .hook_native_review_approval import _native_review_artifact_id
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
