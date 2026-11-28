@@ -239,6 +239,12 @@ fn every_spelling_of_one_origin_names_one_site() {
         "HTTPS://Docs.Example.Test",
         "https://docs%2Eexample.test",
         "https://%64ocs.example.test",
+        // A browser ends the host at a backslash and loads docs.example.test.
+        "https://docs.example.test\\@other.test",
+        "https://docs.example.test\\path",
+        // Full-width letters and an ideographic full stop map to ASCII.
+        "https://\u{ff44}\u{ff4f}\u{ff43}\u{ff53}.example.test",
+        "https://docs\u{3002}example.test",
     ] {
         assert_eq!(deny_selectors(Some(spelling)), filed, "{spelling}");
     }
@@ -264,6 +270,26 @@ fn every_spelling_of_one_origin_names_one_site() {
             .origin,
         "http://[::1]"
     );
+    assert_eq!(
+        deny_scope(Some("http://2130706433"))
+            .expect("numeric ipv4")
+            .origin,
+        "http://127.0.0.1",
+        "a numeric IPv4 spelling names the dotted origin"
+    );
+}
+
+#[test]
+fn a_saved_deny_blocks_a_backslash_spelling_a_browser_loads_from_its_origin() {
+    let site = deny_selectors(Some("https://docs.example.test"))[0].clone();
+    let observations = [observed(&site, block_row())];
+    assert!(matches!(
+        denied(
+            &observations,
+            Some("https://docs.example.test\\@other.test")
+        ),
+        Ok(true)
+    ));
 }
 
 #[test]

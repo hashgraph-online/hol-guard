@@ -44,80 +44,31 @@ pub(crate) struct DenyScope {
 }
 
 /// The one spelling of an `http` or `https` origin a site deny is filed and
-/// looked up under, with its host: userinfo dropped, the host lowercased with
-/// any trailing dot trimmed, and the scheme's default port dropped, so every
-/// way of writing one origin names one selector. Percent escapes in the host
-/// are decoded, as a browser does. None for any other shape.
+/// looked up under, with its host. The origin is parsed the way a browser
+/// parses it (the WHATWG URL standard): userinfo dropped, a backslash ends
+/// the host, percent escapes decoded, the host IDNA-mapped to ASCII and
+/// lowercased, numeric IPv4 spellings normalized, and the scheme's default
+/// port dropped. A trailing dot is trimmed. So every spelling a browser loads
+/// from one origin names one selector. None for any other shape.
 fn canonical_origin(origin: &str) -> Option<(String, String)> {
-    let (scheme, rest) = origin.split_once("://")?;
-    let default_port = match scheme {
-        "https" => 443,
-        "http" => 80,
-        _ => return None,
-    };
-    if rest.is_empty() || rest.contains(['/', '?', '#', ' ', '\\']) {
+    let (scheme, _) = origin.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
         return None;
     }
-    let host_port = rest.rsplit('@').next()?;
-    let (host, port) = match host_port.strip_prefix('[') {
-        Some(inner) => {
-            let end = inner.find(']')?;
-            let after = &inner[end + 1..];
-            let port = if after.is_empty() {
-                ""
-            } else {
-                after.strip_prefix(':')?
-            };
-            (&host_port[..end + 2], port)
-        }
-        None => host_port.split_once(':').unwrap_or((host_port, "")),
+    let parsed = url::Url::parse(origin).ok()?;
+    let host = match parsed.host()? {
+        url::Host::Domain(domain) => domain.trim_end_matches('.').to_owned(),
+        url::Host::Ipv4(address) => address.to_string(),
+        url::Host::Ipv6(address) => format!("[{address}]"),
     };
-    let bracketed = host.starts_with('[');
-    let decoded = if bracketed {
-        host.to_owned()
-    } else {
-        percent_decoded_host(host)?
-    };
-    let host = decoded.trim_end_matches('.');
-    if host.is_empty() || (!bracketed && host.contains(['%', ':', '@'])) {
+    if host.is_empty() {
         return None;
     }
-    let port = match port {
-        "" => None,
-        digits if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
-            Some(digits.parse::<u16>().ok()?).filter(|port| *port != default_port)
-        }
-        _ => return None,
-    };
-    let origin = match port {
+    let origin = match parsed.port() {
         Some(port) => format!("{scheme}://{host}:{port}"),
         None => format!("{scheme}://{host}"),
     };
-    Some((origin, host.to_owned()))
-}
-
-/// The host with its percent escapes decoded, as a browser reads it, and
-/// lowercased. None when an escape is malformed or decodes to anything but a
-/// printable ASCII byte.
-fn percent_decoded_host(host: &str) -> Option<String> {
-    let bytes = host.as_bytes();
-    let mut decoded = String::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = if bytes[index] == b'%' {
-            let pair = host.get(index + 1..index + 3)?;
-            index += 3;
-            u8::from_str_radix(pair, 16).ok()?
-        } else {
-            index += 1;
-            bytes[index - 1]
-        };
-        if !byte.is_ascii_graphic() {
-            return None;
-        }
-        decoded.push(char::from(byte.to_ascii_lowercase()));
-    }
-    Some(decoded)
+    Some((origin, host))
 }
 
 /// The host of a canonical origin.
@@ -128,7 +79,7 @@ fn origin_host(origin: &str) -> Option<String> {
 /// The deny scope of a call's target origin.
 pub(crate) fn deny_scope(target_origin: Option<&str>) -> Option<DenyScope> {
     let written = python_strip(target_origin?).to_ascii_lowercase();
-    if written.len() > MAX_ORIGIN_CHARS || !written.bytes().all(|byte| byte.is_ascii_graphic()) {
+    if written.len() > MAX_ORIGIN_CHARS {
         return None;
     }
     let (origin, host) = canonical_origin(&written)?;

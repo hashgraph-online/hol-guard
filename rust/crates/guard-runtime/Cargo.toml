@@ -53,6 +53,8 @@ toml.workspace = true
 toml_edit = "0.22.27"
 saphyr-parser.workspace = true
 unicode-normalization = "0.1.25"
+# WHATWG host parsing for browser site denies; already built for guard-command.
+url = "=2.5.9"
 zeroize = "1.9.0"
 # Static import analysis of inline Python hook launchers.
 tree-sitter = "=0.25.10"
