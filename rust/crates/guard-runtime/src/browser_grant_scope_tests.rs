@@ -116,8 +116,10 @@ fn an_own_profile_call_also_tries_its_durable_verb_selector() {
     let mut scoped = scoped_intent(&intent, Some(&digest('a')), &element_arguments(), "codex");
     assert_eq!(scoped["verb"], "click", "the projection names the verb");
     scoped["session_ref_digest"] = json!(digest('b'));
+    scoped["site_group"] = json!("example.test");
     let selectors = site_grant_selectors(&scoped, &ROUTINE);
     assert_eq!(selectors.len(), 5, "{selectors:?}");
+    assert!(selectors[4].contains(":group:"), "{selectors:?}");
     assert!(selectors[0].contains(":session:"));
     assert!(selectors[1].ends_with(":category:browser_interaction:verb:click:profile:isolated"));
     assert!(selectors[2].ends_with(":category:browser_interaction"));
