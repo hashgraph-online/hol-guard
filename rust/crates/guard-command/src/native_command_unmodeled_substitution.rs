@@ -660,6 +660,15 @@ fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
 /// closing `)` does not read comments, so a `)` inside one ends the text early
 /// and the words after it would never reach this list.
 fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
+    // `$(git -C "$d" branch --show-current 2>/dev/null)` keeps the branch and
+    // drops the error a folder that is not a repository prints. A redirect
+    // that only discards or merges output writes nowhere and starts nothing,
+    // yet its `>` refused the substitution below, so a loop that read every
+    // folder's branch blocked with no approval to give. Only whole unquoted
+    // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
+    // keeps the refusal.
+    let quieted = super::redirections::without_discarded_output(inner);
+    let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and
     // prints starts nothing, and the reader outside a substitution already
