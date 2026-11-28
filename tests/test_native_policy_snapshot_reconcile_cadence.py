@@ -84,7 +84,9 @@ def test_slow_periodic_recheck_leaves_the_thread_idle(
         reconcile_policy_inputs(publisher)
         assert len(passes) == 1, "no second pass before the idle gap ends"
 
-        clock.monotonic = finished + expected_gap
+        # The deadline is computed in floating point, so step to the exact
+        # recorded value rather than a sum that may round below it.
+        clock.monotonic = publisher._reconcile_due_monotonic
         reconcile_policy_inputs(publisher)
         assert len(passes) == 2
     finally:
