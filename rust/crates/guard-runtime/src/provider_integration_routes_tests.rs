@@ -10,6 +10,9 @@ use super::*;
 use crate::provider_integration_secret::{load_provider_key, store_provider_key, ProviderKey};
 use crate::provider_integration_store::{capability_settings, ensure_provider_integration_schema};
 
+#[path = "provider_integration_routes_level_tests.rs"]
+mod levels;
+
 pub(crate) const SHIELD: &str = "provider.exampleshield";
 const NOW: u64 = 50_000_000;
 const KEY: &str = "fixture-key-aaaaaaaaaaaaaaaaaaaaaaaa";
