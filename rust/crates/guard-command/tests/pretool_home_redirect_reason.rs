@@ -37,6 +37,8 @@ fn a_plain_redirect_into_the_home_folder_is_reviewed_like_its_absolute_path() {
         "gh pr view 12 --json state > ${HOME}/reports/pr.json",
         "for x in a; do gh pr view 12 > ~/out.json; done",
         "git status && echo x >> ~/work/notes.md",
+        "echo x > \"$HOME/notes.txt\"",
+        "gh pr view 12 --json state > \"${HOME}/pr.json\"",
     ] {
         let result = evaluate(&root, command);
         assert_eq!(
@@ -57,6 +59,63 @@ fn a_plain_redirect_into_the_home_folder_is_reviewed_like_its_absolute_path() {
 }
 
 #[test]
+fn a_quoted_literal_redirect_target_reaches_the_floor_of_its_bare_spelling() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "guard-home-redirect-quoted-{}-{nonce}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let _cleanup = FixtureCleanup(root.clone());
+
+    // The shell opens the same file for both spellings. The quoted one
+    // blocked with no approval left to give.
+    for (quoted, bare) in [
+        (
+            "gh pr view 12 --json state > \"./pr.json\"",
+            "gh pr view 12 --json state > ./pr.json",
+        ),
+        (
+            "for x in a; do gh pr view 12 > 'out.json'; done",
+            "for x in a; do gh pr view 12 > out.json; done",
+        ),
+        (
+            "git status && echo x >> \"notes/today.md\"",
+            "git status && echo x >> notes/today.md",
+        ),
+    ] {
+        let quoted_result = evaluate(&root, quoted);
+        let bare_result = evaluate(&root, bare);
+        assert_ne!(
+            quoted_result.reason_code, "native_command_extension_evaluation_failed",
+            "{quoted}: {}",
+            quoted_result.reason
+        );
+        assert_eq!(
+            (quoted_result.minimum_action, quoted_result.reason_code),
+            (bare_result.minimum_action, bare_result.reason_code),
+            "{quoted}"
+        );
+    }
+
+    // Quotes keep `~` literal and `$` literal inside single quotes, and a
+    // computed name is still not a path Guard can read.
+    for command in [
+        "for x in a; do gh pr view 12 > '$HOME/pr.json'; done",
+        "for x in a; do gh pr view 12 > \"$OUT\"; done",
+        "for x in a; do gh pr view 12 > \"$(cat name)\"; done",
+        "for x in a; do gh pr view 12 > \"a b.json\"; done",
+    ] {
+        let result = evaluate(&root, command);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
 fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
@@ -67,8 +126,8 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
     let _cleanup = FixtureCleanup(root.clone());
 
     // Startup files, hidden harness and credential folders, the folders the
-    // system launches programs from, credential names and quoted home paths
-    // keep the block.
+    // system launches programs from and credential names keep the block,
+    // quoted or not.
     for command in [
         "echo x >> ~/.zshrc",
         "for x in a; do gh pr view 12 > ~/.claude/out.json; done",
@@ -77,7 +136,6 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
         "echo x > ~/bin/tool",
         "echo x > ~/work/../.zshrc",
         "echo x > ~/credentials.json",
-        "echo x > \"$HOME/notes.txt\"",
         "echo x >> ~/notes.txt && echo y >> ~/.zshrc",
     ] {
         let result = evaluate(&root, command);
@@ -104,7 +162,11 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
 
     // A `$HOME` startup file is never read as a plain home target. Another
     // screen already holds it for review, and it never runs unasked.
-    for command in ["echo x >> $HOME/.bashrc", "echo x >> ${HOME}/.zshrc"] {
+    for command in [
+        "echo x >> $HOME/.bashrc",
+        "echo x >> ${HOME}/.zshrc",
+        "echo x > \"$HOME/.zshrc\"",
+    ] {
         let result = evaluate(&root, command);
         assert_ne!(
             result.minimum_action, "allow",

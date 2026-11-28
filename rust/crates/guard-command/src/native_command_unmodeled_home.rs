@@ -11,9 +11,13 @@
 //! followed by literal path characters, with no component that starts with a
 //! dot, outside the folders that start programs on their own (`Library`,
 //! `bin`, `Applications`), and not a credential name. Startup files, harness
-//! and credential folders, launch agents, quoted or computed targets keep the
+//! and credential folders, launch agents and computed targets keep the
 //! evaluation failure and its block. This reading only decides whether the
 //! redirect shape is reviewable; the command that runs is the raw text.
+//!
+//! A target wholly inside one pair of quotes is read as the bare path the
+//! shell opens. `gh pr view 12 > "./pr.json"` blocked outright while the
+//! unquoted spelling reached review, though both write the same file.
 
 use std::sync::OnceLock;
 
@@ -46,11 +50,11 @@ pub(super) fn with_plain_home_targets(text: &str) -> Option<String> {
             continue;
         };
         let target = rest.trim_start();
-        let Some(relative) = plain_home_relative(target) else {
+        let Some(path) = plain_target(target) else {
             continue;
         };
         let replacement = format!(
-            "{}{}{HOME_STAND_IN}/{relative}",
+            "{}{}{path}",
             redirect.operator,
             &rest[..rest.len() - target.len()]
         );
@@ -60,6 +64,34 @@ pub(super) fn with_plain_home_targets(text: &str) -> Option<String> {
         found = true;
     }
     found.then(|| chars.into_iter().collect())
+}
+
+/// The path the projection should read for `target`, or `None` to leave it
+/// as written. A plain home target becomes the absolute stand-in. A target
+/// wholly inside one pair of quotes becomes the bare path the shell opens,
+/// when that path is literal: `"./pr.json"` and `'out.log'` open `./pr.json`
+/// and `out.log`, and `"$HOME/notes.txt"` expands exactly as the unquoted
+/// spelling does. Quotes keep `~` and, in single quotes, `$` literal, so those
+/// spellings name a different file than the bare text would and stay as
+/// written.
+fn plain_target(target: &str) -> Option<String> {
+    if let Some(relative) = plain_home_relative(target) {
+        return Some(format!("{HOME_STAND_IN}/{relative}"));
+    }
+    let quote = target.chars().next().filter(|value| matches!(value, '"' | '\''))?;
+    let inner = target.strip_prefix(quote)?.strip_suffix(quote)?;
+    if inner.is_empty() || inner.contains(quote) || inner.starts_with('~') {
+        return None;
+    }
+    if quote == '"' && inner.starts_with('$') {
+        let relative = plain_home_relative(inner)?;
+        return Some(format!("{HOME_STAND_IN}/{relative}"));
+    }
+    let literal = !inner.starts_with('-')
+        && inner
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:".contains(value));
+    literal.then(|| inner.to_owned())
 }
 
 /// The part of `target` after a plain home prefix, or `None` when the target
@@ -88,7 +120,41 @@ fn plain_home_relative(target: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{plain_home_relative, with_plain_home_targets};
+    use super::{plain_home_relative, plain_target, with_plain_home_targets};
+
+    #[test]
+    fn a_wholly_quoted_literal_target_is_read_as_the_path_the_shell_opens() {
+        for (target, path) in [
+            ("\"./pr.json\"", "./pr.json"),
+            ("'out.log'", "out.log"),
+            ("\"notes/today.md\"", "notes/today.md"),
+            ("\"$HOME/notes.txt\"", "/guard-home/notes.txt"),
+            ("\"${HOME}/work/pr.json\"", "/guard-home/work/pr.json"),
+            ("~/notes.txt", "/guard-home/notes.txt"),
+        ] {
+            assert_eq!(plain_target(target).as_deref(), Some(path), "{target}");
+        }
+        for target in [
+            "\"\"",
+            "''",
+            "\"~/notes.txt\"",
+            "'~/notes.txt'",
+            "'$HOME/notes.txt'",
+            "\"$HOME/.zshrc\"",
+            "\"$OUT\"",
+            "\"$(cat name)\"",
+            "\"a b.json\"",
+            "\"a*b\"",
+            "\"-n\"",
+            "\"pr.json",
+            "\"pr\".json",
+            "\"a\"b\"",
+            "'a'\"b\"",
+            "pr.json",
+        ] {
+            assert_eq!(plain_target(target), None, "{target}");
+        }
+    }
 
     #[test]
     fn only_plain_home_targets_are_read_as_paths() {

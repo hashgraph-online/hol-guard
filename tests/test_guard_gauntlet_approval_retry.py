@@ -53,6 +53,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-environment-dump",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-home-redirect-write",
+        "approved-retry-quoted-home-redirect-write",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -112,6 +113,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # row to approve. The lane proves the row it now queues can be approved
     # and retried.
     assert by_id["approved-retry-home-redirect-write"].commands == ("git log --oneline -3 > ~/recent-commits.txt",)
+    # The same write with its target in double quotes opens the same file and
+    # was refused the same way.
+    assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
+        'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
 
 
 def test_core_catalog_never_carries_the_lane_oracle():
