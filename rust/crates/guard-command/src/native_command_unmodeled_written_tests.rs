@@ -1,0 +1,122 @@
+//! A script written from a heredoc and launched straight after reaches review,
+//! while a launch whose file the text does not spell keeps the block.
+use super::super::tests::{controls, decision, github};
+use super::*;
+
+const FAILED: &str = "native_command_extension_evaluation_failed";
+const DIR: &str = "/tmp/hg-written-script-absent";
+
+fn context(cwd: &Path) -> PathContext<'_> {
+    PathContext {
+        cwd: cwd.to_str(),
+        ..PathContext::default()
+    }
+}
+
+#[test]
+fn a_script_written_then_run_reaches_review_and_not_a_dead_end() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        format!("cat > {DIR}/g.py <<'PY'\nimport json\nprint(1)\nPY\npython3 {DIR}/g.py notes.json"),
+        format!(
+            "cat > {DIR}/g.py <<'PY'\nimport json\nprint(1)\nPY\npython3 {DIR}/g.py notes.json && grep -n until notes.json"
+        ),
+        format!("mkdir -p {DIR} && cat > {DIR}/g.sh <<'SH'\necho ok\nSH\nbash {DIR}/g.sh"),
+        format!("cat <<'JS' > {DIR}/g.js && node {DIR}/g.js\nconsole.log(1)\nJS"),
+        format!("cat > {DIR}/a.py <<'PY'\nprint(1)\nPY\ncat > {DIR}/b.py <<EOF\nprint(2)\nEOF\npython3 {DIR}/a.py"),
+    ] {
+        let (action, code) = decision(&controls, &command);
+        assert_eq!((action.as_str(), code.as_str()), ("review", "native_command_review_required"), "{command}");
+    }
+}
+
+#[test]
+fn a_launch_this_text_does_not_spell_keeps_the_block() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        // A step between the write and the launch could replace the file.
+        format!("cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\ncp other.py {DIR}/g.py\npython3 {DIR}/g.py"),
+        // The launch runs even when the write never happened.
+        format!("cat > {DIR}/g.py <<'PY' || true\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        // Appending keeps whatever the file held before.
+        format!("cat >> {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        // The launched file is not the one written.
+        format!("cat > {DIR}/a.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/b.py"),
+        // A body that expands runs text this command does not hold.
+        format!("cat > {DIR}/g.sh <<SH\n$(id)\nSH\nbash {DIR}/g.sh"),
+        // A program other than `cat` writes the file.
+        format!("tee {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
+        // The first script runs before the second launch and could rewrite it.
+        format!("cat > {DIR}/a.py <<'PY'\nprint(1)\nPY\ncat > {DIR}/b.py <<'PY'\nprint(2)\nPY\npython3 {DIR}/a.py; python3 {DIR}/b.py"),
+    ] {
+        let (action, code) = decision(&controls, &command);
+        assert_eq!((action.as_str(), code.as_str()), ("block", FAILED), "{command}");
+    }
+}
+
+#[test]
+fn the_written_body_still_answers_to_its_owners() {
+    let controls = controls(github("disabled", None), false);
+    let command = format!("cat > {DIR}/g.sh <<'SH'\ngh repo delete example-org/app --yes\nSH\nbash {DIR}/g.sh");
+    let (action, code) = decision(&controls, &command);
+    assert_eq!(action, "block", "{command}: {code}");
+}
+
+#[test]
+fn only_a_file_that_was_not_there_counts() {
+    let root = tempfile::tempdir().unwrap();
+    let absent_write = "cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py";
+    assert!(runs_only_scripts_it_wrote(absent_write, context(root.path())));
+    // A file already there keeps its old contents if the write fails.
+    std::fs::write(root.path().join("g.py"), "print(0)\n").unwrap();
+    assert!(!runs_only_scripts_it_wrote(absent_write, context(root.path())));
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > g.py <<'PY'; python3 g.py\nprint(1)\nPY",
+        context(root.path())
+    ));
+    // After `&&` the launch runs only once the write succeeded.
+    assert!(runs_only_scripts_it_wrote(
+        "cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        context(root.path())
+    ));
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > g.py <<'PY' &&\nprint(1)\nPY\ncat > h.py <<'QY'; python3 g.py\nprint(2)\nQY",
+        context(root.path())
+    ));
+    // A relative path read from another directory than the hook's.
+    let moved = "cd sub && cat > n.py <<'PY'\nprint(1)\nPY\npython3 n.py";
+    assert!(!runs_only_scripts_it_wrote(moved, context(root.path())));
+    // A relative path with no working directory to read it from.
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > n.py <<'PY'\nprint(1)\nPY\npython3 n.py",
+        PathContext::default()
+    ));
+}
+
+#[test]
+fn only_a_sequential_step_joins_the_write_to_the_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    for joined in [";", "; ", " && ", "&&"] {
+        let text = format!("cat > n.py <<'PY'{joined}python3 n.py\nprint(1)\nPY");
+        assert!(runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    let after_the_body = "cat > n.py <<'PY'\nprint(1)\nPY\npython3 n.py";
+    assert!(runs_only_scripts_it_wrote(after_the_body, context));
+    // A redirect this reader does not take as part of a plain write.
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > n.py <<'PY' 2>&1; python3 n.py\nprint(1)\nPY",
+        context
+    ));
+    for joined in [" | ", " & ", " || "] {
+        let text = format!("cat > n.py <<'PY'{joined}python3 n.py\nprint(1)\nPY");
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    // No launch at all is not this shape.
+    assert!(!runs_only_scripts_it_wrote("cat > n.py <<'PY'\nprint(1)\nPY", context));
+    // An option before the file is a launch this reader does not pick apart.
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > n.py <<'PY'\nprint(1)\nPY\npython3 -u n.py",
+        context
+    ));
+}

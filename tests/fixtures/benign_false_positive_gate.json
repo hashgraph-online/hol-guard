@@ -37536,6 +37536,70 @@
       "expect": "not_allow"
     },
     {
+      "id": "heredoc-written-script-then-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\npython3 /tmp/hg-gate-summary-check/summary.py notes.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-written-script-and-then-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-heredoc-written-script-replaced-before-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\ncp other.py /tmp/hg-gate-summary-check/summary.py\npython3 /tmp/hg-gate-summary-check/summary.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-heredoc-written-script-expanding-body",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/run.sh <<SH\n$(id)\nSH\nbash /tmp/hg-gate-summary-check/run.sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "git-log-signature-status-default-program",
       "fix_area": "git",
       "harnesses": [

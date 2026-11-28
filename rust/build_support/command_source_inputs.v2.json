@@ -258,6 +258,7 @@
       "src/native_command_unmodeled_redirections.rs",
       "src/native_command_unmodeled_shapes.rs",
       "src/native_command_unmodeled_substitution.rs",
+      "src/native_command_unmodeled_written.rs",
       "src/native_command_unmodeled_xargs.rs",
       "src/network_url.rs",
       "src/node_build_output.rs",
