@@ -614,14 +614,19 @@ fn receiving_program(
         });
         return (flow == ValueFlow::Assignments && standalone && !followed).then_some(None);
     }
-    let receiver = words
+    let start = words
         .iter()
-        .skip_while(|word| SHELL_PREFIXES.contains(&word.as_str()))
-        .find(|word| !is_assignment(word))?;
+        .take_while(|word| SHELL_PREFIXES.contains(&word.as_str()))
+        .count();
+    let at = start
+        + words[start..]
+            .iter()
+            .position(|word| !is_assignment(word))?;
+    let receiver = &words[at];
     let name = program_name(receiver);
     if receiver.starts_with('-')
         || name == "."
-        || INTERPRETERS.contains(&name.as_str())
+        || (INTERPRETERS.contains(&name.as_str()) && !runs_a_named_script(&name, &words[at + 1..]))
         || LAUNCHERS.contains(&name.as_str())
         || words
             .iter()
@@ -630,6 +635,33 @@ fn receiving_program(
         return None;
     }
     Some(Some(name))
+}
+
+/// Interpreters whose first word, when it is not an option, is the file they
+/// run. Every word after that file is an argument the script receives.
+/// `node` is left out because `node inspect` names a subcommand there.
+const SCRIPT_RUNNERS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python2", "python3", "perl", "ruby",
+    "php", "lua",
+];
+
+/// Whether an interpreter receives the output as an argument of a script the
+/// text names, rather than as code, a script path or an option value.
+///
+/// `bash scripts/run.sh $(git rev-parse HEAD)` hands the printed SHA to
+/// `run.sh` as `$1`, exactly as the same command with the SHA typed out does,
+/// and that command reaches review. Refusing every interpreter blocked it with
+/// no approval left to give. The script must already stand before the output
+/// as a plain word with no option ahead of it: `bash -c`, `python3 -m`,
+/// `bash +O name` and `bash $(...)` leave the output where it can be code or
+/// the file that runs, so they keep the evaluation failure.
+fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
+    SCRIPT_RUNNERS.contains(&name)
+        && operands.first().is_some_and(|script| {
+            !script.starts_with(['-', '+'])
+                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{'])
+                && !script.contains(OUTPUT)
+        })
 }
 
 /// The `)` that closes a substitution opened just before `start`. A nested

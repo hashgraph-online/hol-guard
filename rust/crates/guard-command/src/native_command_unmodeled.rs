@@ -397,6 +397,7 @@ impl CompiledNativeCommandControls {
                 // and its own programs count toward the owners below.
                 None if crate::pretool::prefixed_launch(command, context) => {}
                 None if compound::redirected_launch(command, context) => {}
+                None if compound::substituted_launch(command, context) => {}
                 None => named.extend(
                     compound::listed_inline_sources(&bare, sourced_bounded, context)?
                         .iter()
@@ -1681,3 +1682,7 @@ mod substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_substitution_script_tests.rs"]
+mod substitution_script_tests;
