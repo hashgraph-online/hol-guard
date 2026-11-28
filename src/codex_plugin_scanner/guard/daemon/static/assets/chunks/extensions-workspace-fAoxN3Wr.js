@@ -9627,11 +9627,15 @@ function normalizeProviderSummary(value) {
   const state = text(value.state);
   if (!STATES$1.includes(state)) throw new Error("Invalid provider state");
   if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
+  if (value.fixture !== void 0 && typeof value.fixture !== "boolean") {
+    throw new Error("Invalid provider fixture mark");
+  }
   return {
     id,
     name: text(value.name),
     summary: text(value.summary),
     verified: value.verified,
+    fixture: value.fixture === true,
     state,
     capabilities: strings(value.capabilities)
   };
@@ -11028,6 +11032,10 @@ const STATE_TONE = {
 function ProviderStateChip(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `${EXTENSION_CHIP_CLASS} ${STATE_TONE[props.state]}`, children: providerStateLabel(props.state) });
 }
+function FixtureChip(props) {
+  if (!props.fixture) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `${EXTENSION_CHIP_CLASS} guard-extensions-tone-attention`, title: "Served by a local test run. Not a real provider.", children: "Test fixture" });
+}
 function VerificationLabel(props) {
   if (props.verified) {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1 text-sm text-brand-dark/80", children: [
@@ -11058,7 +11066,10 @@ function ProviderListView(props) {
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-sm text-brand-dark/70", children: provider.summary }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block text-xs text-brand-dark/60", children: provider.capabilities.map(capabilityLabel).join(", ") })
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderStateChip, { state: provider.state })
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FixtureChip, { fixture: provider.fixture }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderStateChip, { state: provider.state })
+            ] })
           ]
         }
       ) }, provider.id)) })
@@ -11087,6 +11098,7 @@ function ProviderDetailView(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: /* @__PURE__ */ jsxRuntimeExports.jsx(VerificationLabel, { verified: summary.verified, publisher: detail.publisherName }) })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(FixtureChip, { fixture: summary.fixture }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderStateChip, { state: summary.state }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
