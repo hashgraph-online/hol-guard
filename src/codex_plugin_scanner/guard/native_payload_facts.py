@@ -82,7 +82,7 @@ def native_hook_facts(
         "payload": event_payload,
     }
     if isinstance(harness, str) and harness:
-        wire["harness"] = harness
+        event_payload["_guard_hook_harness"] = harness
     try:
         status = native_runtime_status(deadline_monotonic=deadline)
         timeout_seconds = 1.0 if deadline is None else min(1.0, deadline - time.monotonic())

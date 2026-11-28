@@ -7,7 +7,6 @@ fn event_aliases_are_normalized_by_the_resident() {
         schema: "guard-hook-payload-facts-request.v1".to_owned(),
         request_id: "facts-1".to_owned(),
         payload: json!({"event": "before-shell-execution"}),
-        harness: None,
     };
     let output: Value = serde_json::from_slice(&evaluate(&request).expect("facts")).expect("json");
     assert_eq!(output["result"]["event_name"], "PreToolUse");
@@ -73,7 +72,6 @@ fn copilot_permission_alias_preserves_the_raw_event_name() {
         schema: "guard-hook-payload-facts-request.v1".to_owned(),
         request_id: "facts-copilot-permission".to_owned(),
         payload: json!({"event": "copilotPermissionRequest"}),
-        harness: None,
     };
     let output: Value = serde_json::from_slice(&evaluate(&request).expect("facts")).expect("json");
     assert_eq!(output["result"]["event_name"], "copilotPermissionRequest");
@@ -85,7 +83,6 @@ fn python_control_strip_is_preserved() {
         schema: "guard-hook-payload-facts-request.v1".to_owned(),
         request_id: "facts-2".to_owned(),
         payload: json!({"event": "\u{1c}PreToolUse\u{1c}"}),
-        harness: None,
     };
     let output: Value = serde_json::from_slice(&evaluate(&request).expect("facts")).expect("json");
     assert_eq!(output["result"]["event_name"], "PreToolUse");
@@ -98,9 +95,9 @@ fn command_and_launch_facts_are_resident_owned() {
         request_id: "facts-3".to_owned(),
         payload: json!({
             "toolName": "Bash",
-            "toolInput": {"command": "  echo hi  "}
+            "toolInput": {"command": "  echo hi  "},
+            "_guard_hook_harness": "claude-code"
         }),
-        harness: Some("claude-code".to_owned()),
     };
     let output: Value = serde_json::from_slice(&evaluate(&request).expect("facts")).expect("json");
     assert_eq!(output["result"]["command"], "  echo hi  ");
@@ -115,7 +112,6 @@ fn oversized_tool_input_is_rejected_before_response_encoding() {
         schema: "guard-hook-payload-facts-request.v1".to_owned(),
         request_id: "facts-large".to_owned(),
         payload: json!({"toolInput": {"command": "x".repeat(guard_contracts::MAX_NATIVE_RESPONSE_BYTES)}}),
-        harness: None,
     };
     assert_eq!(
         evaluate(&request).unwrap_err(),
