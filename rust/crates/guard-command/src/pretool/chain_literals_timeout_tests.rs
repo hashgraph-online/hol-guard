@@ -155,3 +155,16 @@ fn a_timed_out_producer_keeps_the_block_when_another_reading_is_refused() {
     // The timed-out producer is not checked again.
     assert_eq!(producer_checks, 1);
 }
+
+#[test]
+fn a_timed_out_producer_preserves_required_containment() {
+    let (result, producer_checks) = judge(
+        &verdict("review", TIMED_OUT),
+        &verdict("sandbox-required", "fixture_sandbox_required"),
+    );
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.policy_action, "block");
+    assert_eq!(result.decision, "deny");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
+    assert_eq!(producer_checks, 1);
+}
