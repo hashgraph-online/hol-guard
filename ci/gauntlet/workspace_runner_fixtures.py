@@ -22,6 +22,10 @@ from typing import NamedTuple
 from .host_shims import without_package_shims
 
 WORKSPACE_JEST_CASE = "omp-native-workspace-npx-jest"
+# The same install beside an esbuild that another dependency pulled in, with
+# no native build for this machine. Jest never loads esbuild on its own, so
+# the run has to finish rather than stop for want of a transform image.
+WORKSPACE_JEST_BESIDE_ESBUILD_CASE = "omp-native-workspace-jest-beside-esbuild"
 # The same install, launched the way a Node project's own scripts name it: the
 # installed entry point relative to the workspace root rather than through
 # ``node_modules/.bin``.
@@ -168,6 +172,7 @@ WORKSPACE_SKIP_DOWNLOAD_PREFIX_CASE = "omp-native-workspace-puppeteer-skip-downl
 WORKSPACE_RUNNER_CASES = frozenset(
     {
         WORKSPACE_JEST_CASE,
+        WORKSPACE_JEST_BESIDE_ESBUILD_CASE,
         WORKSPACE_NODE_ENTRY_CASE,
         WORKSPACE_NPM_EXEC_CASE,
         WORKSPACE_HEAP_PREFIX_CASE,
@@ -263,6 +268,15 @@ _QUIET_PACKAGE_TEST_FILES = {
         f'  "devDependencies": {{\n    "jest": "{_VERSION}"\n  }}\n}}\n'
     ),
     "node_modules/jest-cli/bin/jest.js": f"console.log('{QUIET_PACKAGE_TEST_MARKER}');\n",
+}
+# The one line the Jest beside an esbuild prints. The esbuild manifest is
+# what an install leaves when no native build matched the machine, so no
+# private transform image can be copied from it.
+JEST_BESIDE_ESBUILD_MARKER = f"jest-cli {_VERSION} ran beside esbuild"
+_JEST_BESIDE_ESBUILD_FILES = {
+    **_FILES,
+    "node_modules/esbuild/package.json": '{"name": "esbuild", "version": "0.25.9"}\n',
+    "node_modules/jest-cli/bin/jest.js": f"console.log('{JEST_BESIDE_ESBUILD_MARKER}');\n",
 }
 _MOCHA_VERSION = "11.7.5"
 # The one line the workspace's own Mocha prints, which only a real launch produces.
@@ -909,6 +923,7 @@ class _Install(NamedTuple):
 
 _JEST_INSTALL = _Install("jest", _FILES, RUNNER_MARKER)
 _INSTALLS = {
+    WORKSPACE_JEST_BESIDE_ESBUILD_CASE: _Install("jest", _JEST_BESIDE_ESBUILD_FILES, JEST_BESIDE_ESBUILD_MARKER),
     WORKSPACE_MOCHA_CASE: _Install("mocha", _MOCHA_FILES, MOCHA_MARKER),
     WORKSPACE_AVA_CASE: _Install("ava", _AVA_FILES, AVA_MARKER, entry="entrypoints/cli.js"),
     WORKSPACE_JASMINE_CASE: _Install("jasmine", _JASMINE_FILES, JASMINE_MARKER),
