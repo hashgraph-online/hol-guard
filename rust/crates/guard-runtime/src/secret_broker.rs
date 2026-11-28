@@ -212,6 +212,7 @@ mod tests {
         assert!(!first.to_string().contains("fixture-value-7"));
         let mut changed = request();
         changed.sink = "stdin".to_owned();
+        changed.destination.clear();
         assert_ne!(
             evaluate(&request()).unwrap()["binding_digest"],
             evaluate(&changed).unwrap()["binding_digest"]
