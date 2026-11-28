@@ -103,7 +103,10 @@ fn command_and_launch_facts_are_resident_owned() {
     assert_eq!(output["result"]["command"], "  echo hi  ");
     assert_eq!(output["result"]["tool_name"], "Bash");
     assert_eq!(output["result"]["launch_target"], "  echo hi  ");
-    assert_eq!(output["result"]["artifact_id"], "claude-code:native-pretool:Bash");
+    assert_eq!(
+        output["result"]["artifact_id"],
+        "claude-code:native-pretool:Bash"
+    );
 }
 
 #[test]
