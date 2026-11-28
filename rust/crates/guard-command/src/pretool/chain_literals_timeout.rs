@@ -10,8 +10,8 @@
 //! standing in as allowed, earns no more than a review, the block becomes the
 //! timeout review the producer earned. The hook then retries the command with
 //! the longer budget, where every check runs again. A producer that is refused
-//! for any other reason, or a stand-in that blocks or needs reapproval, keeps
-//! the block.
+//! for any other reason, or a stand-in that blocks, requires containment, or
+//! needs reapproval, keeps the block.
 
 use super::super::{extract_generic_signals, payload_with_command};
 use super::{inert, EVALUATION_FAILED};
@@ -96,8 +96,7 @@ pub(super) fn settle(
     };
     let verdict = judge(&standin);
     match verdict.minimum_action.as_str() {
-        "allow" | "warn" | "review" | "sandbox-required"
-            if verdict.reason_code != EVALUATION_FAILED =>
+        "allow" | "warn" | "review" if verdict.reason_code != EVALUATION_FAILED =>
         {
             timed_out_review(judged)
         }
