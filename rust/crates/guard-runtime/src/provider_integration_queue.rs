@@ -21,7 +21,7 @@
 use guard_contracts::{
     provider_id_is_valid, sha256_hex_is_valid, ProviderCapabilityV1, ProviderSubjectV1,
 };
-use rusqlite::types::Value as SqlValue;
+use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::provider_integration_routes::origin_subject;
@@ -121,14 +121,22 @@ pub fn take_lookups(
             "select rowid, provider_id, capability, subject_digest, origin, requested_at_ms \
              from pending_provider_lookups order by requested_at_ms, rowid limit ?1",
         )?;
-        // Columns are read as raw values: a row written with a non-text value is malformed and
-        // dropped below, not a decode error that fails every later pass.
-        let rows: Vec<(i64, [SqlValue; 4], SqlValue)> = statement
+        // Columns are read without decoding: a row written with a non-text value or text that is
+        // not UTF-8 is malformed and dropped below, not a decode error that fails every later pass.
+        let rows: Vec<(i64, [Option<String>; 4], Option<i64>)> = statement
             .query_map([limit], |row| {
                 Ok((
                     row.get(0)?,
-                    [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
-                    row.get(5)?,
+                    [
+                        text_of(row.get_ref(1)?),
+                        text_of(row.get_ref(2)?),
+                        text_of(row.get_ref(3)?),
+                        text_of(row.get_ref(4)?),
+                    ],
+                    match row.get_ref(5)? {
+                        ValueRef::Integer(value) => Some(value),
+                        _ => None,
+                    },
                 ))
             })?
             .collect::<Result<_, _>>()?;
@@ -153,18 +161,21 @@ fn expire(connection: &Connection, cutoff: i64) -> rusqlite::Result<usize> {
     )
 }
 
-fn checked(text: [SqlValue; 4], requested_at_ms: SqlValue) -> Option<QueuedLookup> {
-    let [provider_id, capability, digest, origin] = text.map(|value| match value {
-        SqlValue::Text(text) => Some(text),
+/// The column as UTF-8 text, or `None` for any other value.
+fn text_of(value: ValueRef<'_>) -> Option<String> {
+    match value {
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(str::to_owned),
         _ => None,
-    });
+    }
+}
+
+fn checked(text: [Option<String>; 4], requested_at_ms: Option<i64>) -> Option<QueuedLookup> {
+    let [provider_id, capability, digest, origin] = text;
     let provider_id = provider_id?;
     let capability = capability?;
     let digest = digest?;
     let origin = origin?;
-    let SqlValue::Integer(requested_at_ms) = requested_at_ms else {
-        return None;
-    };
+    let requested_at_ms = requested_at_ms?;
     let capability: ProviderCapabilityV1 =
         serde_json::from_value(serde_json::Value::String(capability)).ok()?;
     let (canonical, subject) = origin_subject(&origin)?;
