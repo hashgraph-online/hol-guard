@@ -78,7 +78,8 @@ def run_integrations_command(
             print(f"{exc.code}: {exc}", file=errors)
         return 2
     if as_json:
-        # codeql[py/clear-text-logging-sensitive-data] The native response is reduced to closed conformance metadata before this point.
+        # codeql[py/clear-text-logging-sensitive-data]
+        # The native response is reduced to closed conformance metadata before this point.
         print(json.dumps(result, sort_keys=True), file=stream)
     else:
         _print(result, stream)
@@ -189,7 +190,8 @@ def _print(result: dict[str, object], stream: TextIO) -> None:
                 print(f"  FAIL  {problem}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
         return
     if "passed" not in result:
-        print(f"{provider} secret-provider manifest passes.", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
+        # codeql[py/clear-text-logging-sensitive-data]
+        print(f"{provider} secret-provider manifest passes.", file=stream)
         return
     verdict = "passes" if result.get("passed") is True else "fails"
     print(
