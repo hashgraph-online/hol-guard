@@ -7,9 +7,14 @@
 //!
 //! - While any call is in flight the page is unknown, because that call may
 //!   navigate. A call decided then is sent with no page.
+//! - Only the driver's own report positions count: `structuredContent`, the
+//!   first `Page URL:` line under a `Page state` heading, and the selected
+//!   entry under a `Pages` heading. A matching line anywhere else is page
+//!   content (a snapshot, console text) and reports nothing.
 //! - A response that reports no page URL, an error, or two different page URLs
 //!   leaves the page unknown. Two different URLs mean page content may be
 //!   imitating the driver's report, so neither is trusted.
+//! - Only an `http` or `https` page is known; no site grant names any other.
 //! - A redirect, a new tab and a tab switch are seen the same way: the next
 //!   response names the page the driver is on.
 //! - A decided call that is never written changes nothing.
@@ -17,8 +22,9 @@
 //! Only a known page is sent with a decide request, and only a page with an
 //! origin (`about:blank` names none) is known.
 
-use guard_command::browser_page_origin::browser_url_origin;
 use serde_json::Value;
+
+use crate::browser_page_scope::web_page_origin;
 
 /// The longest page URL the relay keeps. A longer one is not a page report.
 const MAX_PAGE_URL_CHARS: usize = 4096;
@@ -89,7 +95,7 @@ pub(crate) fn reported_page_url(response: &Value) -> Option<String> {
         let Some(text) = item.get("text").and_then(Value::as_str) else {
             continue;
         };
-        urls.extend(text.lines().filter_map(line_url));
+        urls.extend(report_urls(text));
     }
     for url in urls {
         match reported {
@@ -100,20 +106,91 @@ pub(crate) fn reported_page_url(response: &Value) -> Option<String> {
     }
     reported
         .filter(|url| url.len() <= MAX_PAGE_URL_CHARS && !url.chars().any(char::is_whitespace))
-        .filter(|url| browser_url_origin(url).is_some())
+        .filter(|url| web_page_origin(url).is_some())
         .map(str::to_owned)
 }
 
-/// The page URL one report line names: `Page URL: <url>`, or a DevTools page
-/// list entry `<index>: <url> [selected]`.
-fn line_url(line: &str) -> Option<&str> {
-    let line = line.trim().trim_start_matches(['-', '*']).trim();
-    if line.len() > PAGE_URL_LABEL.len()
-        && line.is_char_boundary(PAGE_URL_LABEL.len())
-        && line[..PAGE_URL_LABEL.len()].eq_ignore_ascii_case(PAGE_URL_LABEL)
-    {
-        return Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty());
+/// The driver-owned section of a text report a line sits in.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    /// Anywhere else, including text the page controls.
+    Other,
+    /// Under a `Page state` (or `Page`) heading, before its first URL line.
+    PageState,
+    /// Under a `Page state` heading, after its URL line.
+    PageStateSeen,
+    /// Under a `Pages` heading: the DevTools page list.
+    Pages,
+}
+
+/// The page URLs a text report names in the driver's own positions: the
+/// first `Page URL:` line under a `Page state` heading, and `[selected]`
+/// entries under a `Pages` heading. The same line anywhere else, or inside a
+/// fenced block (a page snapshot, a console dump), is page content and does
+/// not report the page.
+fn report_urls(text: &str) -> Vec<&str> {
+    let mut urls = Vec::new();
+    let mut section = Section::Other;
+    let mut fenced = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if let Some(heading) = heading_title(trimmed) {
+            section = if heading.eq_ignore_ascii_case("page state")
+                || heading.eq_ignore_ascii_case("page")
+            {
+                Section::PageState
+            } else if heading.eq_ignore_ascii_case("pages") {
+                Section::Pages
+            } else {
+                Section::Other
+            };
+            continue;
+        }
+        match section {
+            Section::PageState => {
+                if let Some(url) = labelled_url(trimmed) {
+                    urls.push(url);
+                    section = Section::PageStateSeen;
+                }
+            }
+            Section::Pages => urls.extend(selected_url(trimmed)),
+            Section::PageStateSeen | Section::Other => {}
+        }
     }
+    urls
+}
+
+/// The title of a Markdown heading line (`#` to `####`), if it is one.
+fn heading_title(line: &str) -> Option<&str> {
+    let level = line.bytes().take_while(|byte| *byte == b'#').count();
+    if !(1..=4).contains(&level) {
+        return None;
+    }
+    line[level..].strip_prefix(' ').map(str::trim)
+}
+
+/// The URL of a `Page URL: <url>` list line.
+fn labelled_url(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches(['-', '*']).trim();
+    if line.len() <= PAGE_URL_LABEL.len()
+        || !line.is_char_boundary(PAGE_URL_LABEL.len())
+        || !line[..PAGE_URL_LABEL.len()].eq_ignore_ascii_case(PAGE_URL_LABEL)
+    {
+        return None;
+    }
+    Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty())
+}
+
+/// The URL of a DevTools page list entry `<index>: <url> [selected]`.
+fn selected_url(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches(['-', '*']).trim();
     let entry = line.strip_suffix(SELECTED_MARKER)?.trim_end();
     let (index, url) = entry.split_once(':')?;
     (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))

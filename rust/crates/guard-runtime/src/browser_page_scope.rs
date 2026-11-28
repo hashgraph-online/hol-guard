@@ -10,7 +10,9 @@
 //! - a navigation without a URL (back, forward, reload), whose destination is
 //!   not known before it runs;
 //! - a URL the intent could not place on an origin, such as a relative link;
-//! - a call aimed at a frame, whose origin the page report does not name.
+//! - a call aimed at a frame, whose origin the page report does not name;
+//! - a page that is not an `http` or `https` page (`file://`, an extension
+//!   page, a browser settings page), which no site grant names.
 
 use guard_command::browser_page_origin::browser_url_origin;
 use serde_json::{Map, Value};
@@ -28,8 +30,11 @@ const FRAME_KEYS: [&str; 7] = [
     "frame_selector",
     "iframe",
 ];
-/// Argument names that hold an element reference from a page snapshot.
-const REF_KEYS: [&str; 3] = ["ref", "element", "uid"];
+/// Argument names that hold an element reference from a page snapshot,
+/// including both ends of a drag.
+const REF_KEYS: [&str; 5] = ["ref", "element", "uid", "startref", "endref"];
+/// The page schemes a site grant can name.
+const WEB_SCHEMES: [&str; 2] = ["http", "https"];
 /// How deep the frame screen looks into nested arguments (form field lists).
 const MAX_DEPTH: usize = 4;
 
@@ -56,7 +61,17 @@ pub(crate) fn page_origin(
     if frame_scoped(arguments, 0) {
         return None;
     }
-    browser_url_origin(page_url?)
+    web_page_origin(page_url?)
+}
+
+/// The origin of an `http` or `https` page; any other page names no site.
+pub(crate) fn web_page_origin(url: &str) -> Option<String> {
+    let origin = browser_url_origin(url)?;
+    let (scheme, _) = origin.split_once("://")?;
+    WEB_SCHEMES
+        .iter()
+        .any(|web| scheme.eq_ignore_ascii_case(web))
+        .then_some(origin)
 }
 
 /// A snapshot reference to an element inside a frame: `f<frame>e<element>`.

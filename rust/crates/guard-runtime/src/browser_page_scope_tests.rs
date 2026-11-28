@@ -46,6 +46,9 @@ fn a_call_aimed_at_a_frame_has_no_known_origin() {
         json!({"ref": "f2e7", "element": "Pay"}),
         json!({"frameSelector": "iframe#checkout", "selector": "button"}),
         json!({"fields": [{"ref": "e3"}, {"ref": "f1e4"}]}),
+        // A drag from the page into a frame, and from a frame onto the page.
+        json!({"startRef": "e3", "endRef": "f1e4", "startElement": "Card"}),
+        json!({"startRef": "f2e1", "endRef": "e9"}),
     ] {
         assert_eq!(
             page_origin(&interact(), &map(arguments.clone()), PAGE),
@@ -63,4 +66,22 @@ fn an_unknown_or_blank_page_gives_no_origin() {
         page_origin(&interact(), &arguments, Some("about:blank")),
         None
     );
+}
+
+#[test]
+fn a_page_that_is_not_a_web_page_names_no_site() {
+    let arguments = map(json!({"ref": "e12"}));
+    for url in [
+        "file://fileserver.example.test/share/report.html",
+        "chrome-extension://abcdefghijklmnop/popup.html",
+        "chrome://settings/passwords",
+        "ftp://files.example.test/pub/",
+    ] {
+        assert_eq!(
+            page_origin(&interact(), &arguments, Some(url)),
+            None,
+            "{url}"
+        );
+    }
+    assert!(page_origin(&interact(), &arguments, Some("HTTPS://Shop.example.test/")).is_some());
 }
