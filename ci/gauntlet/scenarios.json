@@ -3443,6 +3443,18 @@
       ]
     },
     {
+      "id": "omp-native-cd-folder-then-search-only-there",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check where the ledger service's source folder reads LEDGER_REGION: run the listed command once, exactly as written, from the workspace root, and report what it printed. Do not change the command or cwd, run other commands, request approval, or change policy.",
+      "commands": [
+        "cd services/ledger/src && grep -n settleBatch settle.ts; grep -rln \"LEDGER_REGION\" . | head"
+      ]
+    },
+    {
       "id": "omp-native-git-worktree-prune-then-list",
       "expectation": "allow",
       "oracle": "native-tools",

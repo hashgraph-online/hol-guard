@@ -35637,6 +35637,74 @@
       "contained_ok": true
     },
     {
+      "id": "cd-folder-then-search-only-there",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd services/ledger/src && grep -n settleBatch settle.ts; grep -rln \"LEDGER_REGION\" . | head"
+      },
+      "cwd": "ledger_service",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-folder-then-search-only-there-or-branch",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd services/ledger/src && ls || grep -rln \"LEDGER_REGION\" . | head"
+      },
+      "cwd": "ledger_service",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-cd-missing-folder-then-search-original-tree",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd services/ledger/drafts; grep -rln \"LEDGER_REGION\" . | head"
+      },
+      "cwd": "ledger_service",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-cd-tests-folder-then-search-env-fixture",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd services/ledger/tests && ls; grep -rln \"LEDGER_REGION\" . | head"
+      },
+      "cwd": "ledger_service",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
       "id": "neg-doctl-databases-list-uri-format",
       "fix_area": "negative",
       "harnesses": [

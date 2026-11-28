@@ -219,6 +219,14 @@
    "body": "03fa6ce1f4a9"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix every `cd` counts as one that may fail, so the read sequences keep proving the tail in the original directory as well. That is the behaviour before this relief: stricter, never looser. Windows directory search rights are ACLs that resolving `<dir>\\.` does not check, so the Unix probe is not a proof there.",
+   "file": "rust/crates/guard-command/src/pretool/entered_directory.rs",
+   "item": "fn enterable_directory -- cfg! expression",
+   "cfg": "unix",
+   "body": "faaa2d18c7ac"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/env_prefix_reviewed.rs",
    "item": "fn forwarded(_name: &str) -> bool",
    "verdict": "windows-unsupported",
