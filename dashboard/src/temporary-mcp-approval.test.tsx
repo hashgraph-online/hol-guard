@@ -11,6 +11,7 @@ import {
   temporaryMcpApprovalOptions,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
+  temporaryMcpTargetLabel,
   validTemporaryMcpSelection,
 } from "./temporary-mcp-approval";
 
@@ -67,6 +68,65 @@ const refreshedOptions = {
 const refreshedSelection = validTemporaryMcpSelection(refreshedOptions, "server", "5h");
 assert(refreshedSelection.target === "exact", "refreshed options replace a stale target");
 assert(refreshedSelection.duration === "15m", "refreshed options replace a stale duration");
+
+const siteRequest = {
+  request_id: "site-request",
+  temporary_mcp_approval: {
+    eligible: true,
+    server_name: "playwright",
+    server_identity_hash: "sha256-site-binding",
+    category: "browser_navigation",
+    target_label: "docs.example.test",
+    allowed_targets: ["exact", "category", "server", "session-site", "site-category", "site", "site-group"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session"],
+    hard_risk_exclusions: ["browser_privileged"],
+  },
+} as GuardApprovalRequest;
+const siteOptions = temporaryMcpApprovalOptions(siteRequest);
+if (siteOptions === null) throw new Error("site options unexpectedly unavailable");
+assert(siteOptions.allowed_targets.length === 7, "site targets survive parsing");
+assert(siteOptions.allowed_durations.includes("session"), "session duration survives parsing");
+assert(defaultTemporaryMcpTarget(siteOptions) === "site-category", "a site card defaults to the capability on the site");
+assert(defaultTemporaryMcpDuration(siteOptions) === "15m", "a site card defaults to the shortest timed duration");
+assert(temporaryMcpTargetLabel("site-category", siteOptions) === "Navigate on docs.example.test", "site-category names verb and site");
+assert(temporaryMcpTargetLabel("site", siteOptions) === "Routine calls on docs.example.test", "site names the site");
+assert(temporaryMcpTargetLabel("site-group", siteOptions).includes("related sites"), "site-group names the related sites");
+assert(temporaryMcpTargetLabel("session-site", siteOptions).includes("browser session"), "session-site names the session");
+assert(temporaryMcpAllowButtonLabel("session") === "Allow for this session", "session CTA names the session");
+assert(temporaryMcpExpiryLabel("session", new Date("2026-07-21T12:00:00Z")) !== null, "session grant shows its upper bound");
+const siteFields = buildTemporaryMcpResolutionFields(siteOptions, "session-site", "session");
+assert(siteFields.mcp_grant_target === "session-site", "resolution binds a site target");
+assert(siteFields.mcp_grant_duration === "session", "resolution binds the session duration");
+const unknownTarget = {
+  ...siteRequest,
+  temporary_mcp_approval: { ...siteRequest.temporary_mcp_approval, allowed_targets: ["deny-site"], allowed_durations: ["15m"] },
+} as unknown as GuardApprovalRequest;
+assert(temporaryMcpApprovalOptions(unknownTarget) === null, "an unknown target is dropped, never offered");
+const sharedProfile = {
+  ...siteRequest,
+  temporary_mcp_approval: {
+    ...siteRequest.temporary_mcp_approval,
+    allowed_targets: ["session-site"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session"],
+  },
+} as GuardApprovalRequest;
+const sharedOptions = temporaryMcpApprovalOptions(sharedProfile);
+if (sharedOptions === null) throw new Error("shared-profile options unexpectedly unavailable");
+assert(defaultTemporaryMcpTarget(sharedOptions) === "session-site", "a shared-profile card offers only the session site");
+const siteHtml = renderToStaticMarkup(
+  <TemporaryMcpApprovalControls
+    options={siteOptions}
+    target="session-site"
+    duration="session"
+    onTargetChange={() => undefined}
+    onDurationChange={() => undefined}
+  />,
+);
+assert(siteHtml.includes("This session"), "session duration is offered");
+assert(siteHtml.includes("current browser session only"), "session-site explains its reach");
+assert(siteHtml.includes("at the latest"), "session duration shows its upper bound");
+assert(siteHtml.includes("sm:grid-cols-5"), "five durations fit one row");
+assert(!siteHtml.includes("sha256-site-binding"), "site card never renders the server fingerprint");
 
 const malformed = {
   ...request,

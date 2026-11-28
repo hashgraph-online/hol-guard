@@ -5,8 +5,15 @@ import type {
   GuardTemporaryMcpGrantTarget,
 } from "./guard-types";
 
-const TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["exact", "category", "server"]);
-const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h"]);
+const SITE_TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["session-site", "site-category", "site", "site-group"]);
+const TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["exact", "category", "server", ...SITE_TARGETS]);
+const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h", "session"]);
+/** The native bound on a `session` grant until session-end expiry lands. */
+const SESSION_BOUND_MS = 5 * 60 * 60_000;
+
+export function isSiteGrantTarget(target: GuardTemporaryMcpGrantTarget): boolean {
+  return SITE_TARGETS.has(target);
+}
 
 export type TemporaryMcpApprovalOptions = Omit<GuardTemporaryMcpApproval, "eligible">;
 
@@ -60,12 +67,16 @@ export function temporaryMcpApprovalOptions(item: GuardApprovalRequest): Tempora
 }
 
 export function defaultTemporaryMcpTarget(options: TemporaryMcpApprovalOptions): GuardTemporaryMcpGrantTarget {
-  if (options.allowed_targets.includes("category")) return "category";
+  for (const preferred of ["site-category", "category"] as const) {
+    if (options.allowed_targets.includes(preferred)) return preferred;
+  }
   return options.allowed_targets[0];
 }
 
+/** A site grant defaults to the shortest timed choice; older targets keep one hour. */
 export function defaultTemporaryMcpDuration(options: TemporaryMcpApprovalOptions): GuardTemporaryMcpGrantDuration {
-  if (options.allowed_durations.includes("1h")) return "1h";
+  const preferred = isSiteGrantTarget(defaultTemporaryMcpTarget(options)) ? "15m" : "1h";
+  if (options.allowed_durations.includes(preferred)) return preferred;
   return options.allowed_durations[0];
 }
 
@@ -85,8 +96,13 @@ export function temporaryMcpTargetLabel(
   target: GuardTemporaryMcpGrantTarget,
   options: TemporaryMcpApprovalOptions,
 ): string {
+  const site = options.target_label ?? "this site";
   if (target === "exact") return "This exact call";
   if (target === "category") return "This browser capability";
+  if (target === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
+  if (target === "site") return `Routine calls on ${site}`;
+  if (target === "site-group") return `${site} and its related sites`;
+  if (target === "session-site") return `${site} in this browser session`;
   return `All routine calls from ${options.server_name}`;
 }
 
@@ -100,11 +116,13 @@ export function browserCapabilityLabel(category: string): string {
 }
 
 export function temporaryMcpDurationLabel(duration: GuardTemporaryMcpGrantDuration): string {
-  return { once: "Once", "15m": "15 min", "1h": "1 hour", "5h": "5 hours" }[duration];
+  return { once: "Once", "15m": "15 min", "1h": "1 hour", "5h": "5 hours", session: "This session" }[duration];
 }
 
 export function temporaryMcpAllowButtonLabel(duration: GuardTemporaryMcpGrantDuration): string {
-  return duration === "once" ? "Approve once" : `Allow for ${temporaryMcpDurationLabel(duration)}`;
+  if (duration === "once") return "Approve once";
+  if (duration === "session") return "Allow for this session";
+  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
 }
 
 export function temporaryMcpExpiryLabel(
@@ -112,7 +130,12 @@ export function temporaryMcpExpiryLabel(
   now: Date = new Date(),
 ): string | null {
   if (duration === "once") return null;
-  const milliseconds = { "15m": 15 * 60_000, "1h": 60 * 60_000, "5h": 5 * 60 * 60_000 }[duration];
+  const milliseconds = {
+    "15m": 15 * 60_000,
+    "1h": 60 * 60_000,
+    "5h": 5 * 60 * 60_000,
+    session: SESSION_BOUND_MS,
+  }[duration];
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -124,7 +147,10 @@ export function temporaryMcpSummary(
   target: GuardTemporaryMcpGrantTarget,
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
-  const coverage = target === "server" ? "Routine tools" : browserCapabilityLabel(options.category);
+  const coverage =
+    target === "server" || target === "site" || target === "site-group"
+      ? "Routine tools"
+      : browserCapabilityLabel(options.category);
   return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)]
     .filter(nonEmpty)
     .join(" · ");
