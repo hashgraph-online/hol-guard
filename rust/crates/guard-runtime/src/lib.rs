@@ -1350,6 +1350,8 @@ mod verified_read_execute_op;
 mod verified_read_lines;
 #[cfg(windows)]
 mod windows_node_build;
+#[cfg(windows)]
+mod windows_node_test;
 mod windows_private_state;
 mod windows_process_command_lines;
 mod windows_process_lifecycle;

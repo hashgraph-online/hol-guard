@@ -265,6 +265,26 @@ def test_windows_reporting_tools_run_without_publishing_an_output(windows, monke
     ]
 
 
+def test_windows_test_runner_runs_staged_and_publishes_nothing(monkeypatch, tmp_path):
+    """A Jest or Vitest run on Windows goes to the same staged runner under the
+    test profile, with no output root, so nothing it writes reaches the project."""
+    from codex_plugin_scanner.guard.runtime import restricted_vitest
+
+    app = _project(tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    native = _plan(tmp_path, app, tool="eslint", arguments=["--ci"], profile="vitest-readonly-v1")
+    plan = transport.decode_native_plan(native, ("vitest-readonly-v1",))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(restricted_node_tool, "_run_backend_process", lambda argv, **_: calls.append(list(argv)) or 0)
+    assert restricted_vitest.run_restricted_vitest([], workspace=tmp_path, prepared_plan=plan, timeout_seconds=30) == 0
+    assert calls[0][:4] == [RUNTIME, "contained-readonly-windows", "--profile", "vitest-readonly-v1"]
+    assert "--output" not in calls[0]
+    with pytest.raises(RestrictedPytestError):
+        restricted_vitest.run_restricted_vitest(
+            [], workspace=tmp_path, prepared_plan=replace(plan, output_roots=(app / "dist",)), timeout_seconds=30
+        )
+
+
 def test_a_reporting_plan_that_names_an_output_is_refused(windows, tmp_path):
     """Only a build publishes. A reporting plan carrying an output root would
     write into the live workspace, so the run side refuses it outright."""
@@ -338,5 +358,7 @@ def test_windows_contains_every_staged_node_profile(containment_resident, monkey
 
     assert sink("native_node_build_output_containment_required", PROFILE) == (PROFILE, None)
     assert sink("native_node_tool_readonly_containment_required", TOOL_PROFILE) == (TOOL_PROFILE, None)
+    vitest = sink("native_vitest_readonly_containment_required", "vitest-readonly-v1")
+    assert vitest == ("vitest-readonly-v1", None)
     package = sink("native_package_test_readonly_containment_required", "package-test-readonly-v1")
     assert package == (None, "platform_has_no_sink")

@@ -283,6 +283,10 @@ fn windows_names_the_profiles_its_sink_runs() {
             "node-tool-readonly-v1",
         ),
         (
+            "native_vitest_readonly_containment_required",
+            "vitest-readonly-v1",
+        ),
+        (
             "native_pytest_readonly_containment_required",
             "pytest-readonly-v2",
         ),

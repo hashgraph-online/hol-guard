@@ -847,6 +847,49 @@ fn manager_exec_runner(command: &[String]) -> Option<(&'static str, Vec<String>)
     manager_exec_tool(command).and_then(runner_tail)
 }
 
+/// Where each contained runner is installed: a file every release of the
+/// package ships, then the entry points those releases run, in the order they
+/// introduced them. Both platform planners and the Windows admission read this
+/// one table, so a runner the sink can stage is the runner admission checked.
+///
+/// Mocha ships `bin/mocha.js` from 10 on and an extensionless `bin/mocha` in 8
+/// and 9. AVA and tap each moved their entry without renaming the package, so
+/// the manifest is the marker and every entry is listed.
+pub fn runner_package_entries(tool: &str) -> (&'static str, &'static [&'static str]) {
+    match tool {
+        "jest" => ("jest/bin/jest.js", &["jest/bin/jest.js"]),
+        "mocha" => (
+            "mocha/package.json",
+            &["mocha/bin/mocha.js", "mocha/bin/mocha"],
+        ),
+        "ava" => (
+            "ava/package.json",
+            &[
+                "ava/entrypoints/cli.js",
+                "ava/entrypoints/cli.mjs",
+                "ava/cli.js",
+            ],
+        ),
+        "jasmine" => ("jasmine/package.json", &["jasmine/bin/jasmine.js"]),
+        "qunit" => ("qunit/package.json", &["qunit/bin/qunit.js"]),
+        "uvu" => ("uvu/package.json", &["uvu/bin.js"]),
+        "tape" => ("tape/package.json", &["tape/bin/tape"]),
+        "tsd" => ("tsd/package.json", &["tsd/dist/cli.js"]),
+        "tap" => (
+            "tap/package.json",
+            &["tap/dist/esm/run.mjs", "tap/bin/run.js"],
+        ),
+        "borp" => ("borp/package.json", &["borp/borp.js"]),
+        "poku" => ("poku/package.json", &["poku/lib/bin/index.js"]),
+        "lab" => ("@hapi/lab/package.json", &["@hapi/lab/bin/lab"]),
+        "cucumber-js" => (
+            "@cucumber/cucumber/package.json",
+            &["@cucumber/cucumber/bin/cucumber.js"],
+        ),
+        _ => ("vitest/vitest.mjs", &["vitest/vitest.mjs"]),
+    }
+}
+
 pub fn vitest_arguments(command: &[String]) -> Result<Vec<String>, RestrictedPytestError> {
     contained_runner_invocation(command).map(|(_, arguments)| arguments)
 }

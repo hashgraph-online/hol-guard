@@ -14,7 +14,8 @@
 //!
 //! The host table is explicit: macOS runs every contained profile, Linux the
 //! workspace sandbox and every read-only profile, Windows installed Python and
-//! Node scripts, a project's own pytest, Vite builds and local tool checks, and
+//! Node scripts, a project's own pytest and Node test runners, Vite builds and
+//! local tool checks, and
 //! only for Claude Code and Codex. Any other host has no sink and says so;
 //! nothing here allows a call.
 //!
@@ -64,11 +65,12 @@ pub(crate) const LINUX_PROFILES: [&str; 10] = [
     "pytest-readonly-v2",
     "package-test-readonly-v1",
 ];
-const WINDOWS_PROFILES: [&str; 5] = [
+const WINDOWS_PROFILES: [&str; 6] = [
     "python-eval-readonly-v1",
     "node-eval-readonly-v1",
     "node-build-output-v1",
     "node-tool-readonly-v1",
+    "vitest-readonly-v1",
     "pytest-readonly-v2",
 ];
 

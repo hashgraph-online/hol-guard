@@ -15,6 +15,7 @@ from .restricted_pytest_model import (
     NODE_BUILD_OUTPUT_PROFILE_VERSION,
     NODE_TOOL_READ_ONLY_PROFILE_VERSION,
     PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+    VITEST_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
     RestrictedPytestPlan,
 )
@@ -293,13 +294,14 @@ def run_restricted_node_tool(
 def _run_windows_node_tool(plan: RestrictedPytestPlan, *, timeout_seconds: int, merge_stderr: bool) -> int:
     """The native runner stages the run and publishes only the output roots.
 
-    A build names those roots; a reporting run names none, so its staged copy
-    leaves no trace in the workspace at all.
+    A build names those roots; a reporting or test run names none, so its
+    staged copy leaves no trace in the workspace at all.
     """
     build = plan.profile_version == NODE_BUILD_OUTPUT_PROFILE_VERSION
     if (
         sys.platform != "win32"
-        or plan.profile_version not in {NODE_BUILD_OUTPUT_PROFILE_VERSION, NODE_TOOL_READ_ONLY_PROFILE_VERSION}
+        or plan.profile_version
+        not in {NODE_BUILD_OUTPUT_PROFILE_VERSION, NODE_TOOL_READ_ONLY_PROFILE_VERSION, VITEST_READ_ONLY_PROFILE_VERSION}
         or bool(plan.output_roots) != build
         or not 0 < timeout_seconds <= 86400
     ):
