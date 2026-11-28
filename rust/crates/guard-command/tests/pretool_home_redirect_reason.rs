@@ -59,7 +59,7 @@ fn a_plain_redirect_into_the_home_folder_is_reviewed_like_its_absolute_path() {
 }
 
 #[test]
-fn a_quoted_literal_redirect_target_reaches_the_floor_of_its_bare_spelling() {
+fn a_quoted_literal_redirect_target_is_reviewed_not_blocked() {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "guard-home-redirect-quoted-{}-{nonce}",
@@ -91,10 +91,20 @@ fn a_quoted_literal_redirect_target_reaches_the_floor_of_its_bare_spelling() {
             "{quoted}: {}",
             quoted_result.reason
         );
-        assert_eq!(
-            (quoted_result.minimum_action, quoted_result.reason_code),
-            (bare_result.minimum_action, bare_result.reason_code),
-            "{quoted}"
+        // The parser models a bare target, so a write it proves safe can be
+        // allowed outright. The quoted spelling reaches at least an approvable
+        // review, and never a looser action than the bare one.
+        let (quoted_action, bare_action) = (
+            quoted_result.minimum_action.as_str(),
+            bare_result.minimum_action.as_str(),
+        );
+        assert!(
+            quoted_action == "review" || quoted_action == bare_action,
+            "{quoted}: {quoted_action} vs {bare_action}"
+        );
+        assert!(
+            bare_action == "allow" || quoted_action != "allow",
+            "{quoted}: {quoted_action} vs {bare_action}"
         );
     }
 

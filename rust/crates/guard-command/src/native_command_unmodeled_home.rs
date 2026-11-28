@@ -78,7 +78,10 @@ fn plain_target(target: &str) -> Option<String> {
     if let Some(relative) = plain_home_relative(target) {
         return Some(format!("{HOME_STAND_IN}/{relative}"));
     }
-    let quote = target.chars().next().filter(|value| matches!(value, '"' | '\''))?;
+    let quote = target
+        .chars()
+        .next()
+        .filter(|value| matches!(value, '"' | '\''))?;
     let inner = target.strip_prefix(quote)?.strip_suffix(quote)?;
     if inner.is_empty() || inner.contains(quote) || inner.starts_with('~') {
         return None;
