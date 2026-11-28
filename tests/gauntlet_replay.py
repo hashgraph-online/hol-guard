@@ -64,6 +64,7 @@ FIXED = {
     "ls": "ls",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
+    "list_agents": "ListAgents",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
