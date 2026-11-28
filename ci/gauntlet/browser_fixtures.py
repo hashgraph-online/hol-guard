@@ -219,8 +219,13 @@ class ProviderStub:
         return {PROVIDER_FIXTURE_ORIGIN_ENV: self.origin}
 
     def set_script(self, script: dict[str, Any]) -> None:
-        """Replace the answers; the stub reads the script again for every request."""
-        _write(self.script, json.dumps(script, indent=2) + "\n")
+        """Replace the answers; the stub reads the script again for every request.
+
+        The new script is staged beside the old one and renamed over it, so a request never reads
+        a half-written script (which would parse as empty and answer `clean`).
+        """
+        staged = _write(self.script.with_name(self.script.name + ".tmp"), json.dumps(script, indent=2) + "\n")
+        staged.replace(self.script)
 
     def stop(self) -> None:
         self.process.terminate()

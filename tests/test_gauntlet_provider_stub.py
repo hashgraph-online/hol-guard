@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import stat
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -17,7 +19,14 @@ from ci.gauntlet.browser_fixtures import (
     read_journal,
     start_provider_stub,
 )
-from ci.gauntlet.provider_stub import FIXTURE_KEY, KEY_HEADER, ORIGIN_PATH, VERIFY_PATH, answer
+from ci.gauntlet.provider_stub import (
+    FIXTURE_KEY,
+    KEY_HEADER,
+    MAX_BODY_BYTES,
+    ORIGIN_PATH,
+    VERIFY_PATH,
+    answer,
+)
 
 FLAGGED = "https://storefront.example.com"
 OTHER = "https://docs.example.com"
@@ -88,6 +97,34 @@ def test_the_journal_records_the_request_and_never_the_key_value(stub: ProviderS
     text = stub.journal.read_text(encoding="utf-8")
     assert FIXTURE_KEY not in text
     assert "kept-in-the-resident" not in text
+
+
+def test_a_new_script_is_renamed_into_place(stub: ProviderStub) -> None:
+    stub.set_script({"down": True})
+    assert json.loads(stub.script.read_text(encoding="utf-8")) == {"down": True}
+    assert stat.S_IMODE(stub.script.stat().st_mode) == 0o600
+    assert not stub.script.with_name(stub.script.name + ".tmp").exists()
+
+
+def test_an_oversized_request_is_journaled_without_its_body(stub: ProviderStub) -> None:
+    host, port = stub.origin.removeprefix("http://").rsplit(":", 1)
+    connection = http.client.HTTPConnection(host, int(port), timeout=5)
+    try:
+        connection.putrequest("POST", ORIGIN_PATH)
+        connection.putheader("content-length", str(MAX_BODY_BYTES + 1))
+        connection.putheader(KEY_HEADER, FIXTURE_KEY)
+        connection.endheaders()
+        assert connection.getresponse().status == 413
+    finally:
+        connection.close()
+    assert read_journal(stub.journal) == [
+        {
+            "method": "POST",
+            "path": ORIGIN_PATH,
+            "fixture_key": True,
+            "body": {"too_large": True, "length": MAX_BODY_BYTES + 1},
+        }
+    ]
 
 
 def test_the_stub_stops(tmp_path: Path) -> None:

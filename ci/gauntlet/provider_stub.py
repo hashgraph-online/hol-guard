@@ -76,7 +76,10 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
 
         def _serve(self, method: str) -> None:
             length = int(self.headers.get("content-length") or 0)
+            path = self.path
             if length > MAX_BODY_BYTES:
+                # The body is never read; the journal still shows the request was made.
+                self._journal(method, path, {"too_large": True, "length": length})
                 self._send(413, {"error": "too_large"})
                 return
             raw = self.rfile.read(length) if length else b""
@@ -84,7 +87,11 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
                 body = json.loads(raw) if raw else None
             except ValueError:
                 body = {"unparsed": True}
-            path = self.path
+            self._journal(method, path, body)
+            status, payload = answer(_read_json(script_path), method, path, body)
+            self._send(status, payload)
+
+        def _journal(self, method: str, path: str, body: Any) -> None:
             with journal_path.open("a", encoding="utf-8") as handle:
                 entry = {
                     "method": method,
@@ -93,8 +100,6 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
                     "body": body,
                 }
                 handle.write(json.dumps(entry, sort_keys=True) + "\n")
-            status, payload = answer(_read_json(script_path), method, path, body)
-            self._send(status, payload)
 
         def _send(self, status: int, payload: dict[str, Any]) -> None:
             data = json.dumps(payload).encode("utf-8")
