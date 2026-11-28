@@ -24,6 +24,7 @@ def _incomplete_integrations(result: ScanResult) -> list[str]:
         integration.name
         for integration in result.integrations
         if integration.status.strip().lower() not in complete_statuses
+        and integration.metadata.get("applicability") != "not_applicable"
     ]
 
 
@@ -62,7 +63,7 @@ def build_universal_result(
     high_findings = sum(1 for finding in result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
-    confidence = "high" if has_identity and not incomplete_integrations else "medium" if has_identity else "low"
+    confidence = "medium" if has_identity else "low"
 
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
@@ -85,6 +86,8 @@ def build_universal_result(
         reason_codes.append("incomplete_integration")
     if not has_identity:
         reason_codes.append("source_identity_missing")
+    elif not incomplete_integrations:
+        reason_codes.append("source_identity_asserted")
     if not verify_pass:
         reason_codes.append("verification_failed")
     if not reason_codes:

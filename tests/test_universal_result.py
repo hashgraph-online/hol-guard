@@ -60,3 +60,31 @@ def test_universal_result_marks_missing_identity_as_low_confidence() -> None:
     assert universal["decision"]["confidence"] == "low"
     assert "source_identity_missing" in universal["decision"]["reasonCodes"]
     assert universal["decision"]["tier"] == "reviewed"
+
+
+def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
+    result = ScanResult(
+        score=96,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+        integrations=(
+            IntegrationResult(
+                "cisco-mcp-scanner",
+                "skipped",
+                "No .mcp.json found.",
+                metadata={"applicability": "not_applicable"},
+            ),
+        ),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )["universal"]
+    assert universal["decision"]["safetyGate"] == "pass"
+    assert universal["decision"]["confidence"] == "medium"
+    assert "incomplete_integration" not in universal["decision"]["reasonCodes"]
