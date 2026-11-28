@@ -381,6 +381,7 @@
       "src/pretool/docker_logs.rs",
       "src/pretool/docker_reads.rs",
       "src/pretool/docker_start.rs",
+      "src/pretool/docker_state.rs",
       "src/pretool/doctl_reads.rs",
       "src/pretool/dump_filter_options.rs",
       "src/pretool/entered_directory.rs",
