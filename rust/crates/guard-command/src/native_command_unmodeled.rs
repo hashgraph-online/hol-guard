@@ -434,15 +434,20 @@ impl CompiledNativeCommandControls {
         if delegated.is_some() && self.external_source_names_a_program(&named) {
             return None;
         }
-        // A substitution's output becomes arguments of the command around it,
-        // and the extension rules never read the command it runs. A
-        // contributed extension that owns either judges text this one does not
-        // hold, so `gh pr view "$(cat id)"` and `echo $(gh pr list)` keep the
-        // evaluation failure, as `xargs gh` does. A required owner, such as
-        // the one for `git` or `kill`, still supplies its floor below.
+        // A substitution's output becomes arguments of the command around it.
+        // A contributed extension that owns that receiving command judges
+        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
+        // evaluation failure, as `xargs gh` does.
+        //
+        // The command a substitution runs is different: every word of
+        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
+        // among the names the floor below reads, so the owner's strongest
+        // rule floor applies to it exactly as it does to a loop body. Refusing
+        // it left a block with no approval to give, while a blocked
+        // permission still blocks through that floor.
         if bounded_substitutions(text)
             .or_else(|| reviewable_substitutions(text))
-            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.programs))
+            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
         {
             return None;
         }

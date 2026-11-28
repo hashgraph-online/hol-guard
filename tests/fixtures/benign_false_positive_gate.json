@@ -14992,6 +14992,70 @@
       "expect": "not_allow"
     },
     {
+      "id": "loop-folder-branch-quiet-errors",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/dev/null); echo \"$d $b\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "loop-folder-branch-quiet-errors-filtered",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in wt-*; do b=$(git -C $d branch --show-current 2>/dev/null); echo \"$d $b\"; done | grep fix"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-loop-folder-branch-errors-to-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/tmp/hg-branch-errors.log); echo \"$d $b\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-loop-quiet-value-run-by-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do v=$(cat \"$d/run.txt\" 2>/dev/null); bash -c \"$v\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-ls",
       "fix_area": "omp",
       "harnesses": [
@@ -35662,6 +35726,108 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-sibling-subfolder-then-cd-up-git-status",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd .. && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-list-then-cd-up-git-log",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src && ls; cd .. && git log --oneline -1"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-then-absolute-cd-git-status",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd ${HOME}/other-project && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "sibling-subfolder-then-cd-up-touch-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd .. && touch notes.txt"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "sibling-subfolder-then-cd-dash-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src; cd - && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "sibling-subfolder-background-cd-not-allowed",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src & cd .. && git status --short"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "gauntlet-missing-file-fallback-then-cd-subfolder-status",
       "fix_area": "shell",
       "harnesses": [
@@ -37730,6 +37896,22 @@
       },
       "cwd": "org",
       "expect": "not_allow"
+    },
+    {
+      "id": "sed-cut-rg-skip-numbered-step-lines",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sed -n 1,20p README.md | cut -c1-200 | rg -v \"^#\\d+ \\d+\\.\\d+ +$\" | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     },
     {
       "id": "git-log-signature-status-default-program",
@@ -40747,6 +40929,54 @@
       "expect": "not_allow"
     },
     {
+      "id": "pull-request-state-from-gh-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"state: $(gh pr view 12 --json state -q .state)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-gh-substitution-output-merges-a-pull-request",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr merge \"$(gh pr list -q '.[0].number')\" --squash"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-substitution-then-private-key-read",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"state: $(gh pr view 12 --json state -q .state)\"; cat ~/.ssh/id_rsa"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-loop-runs-fetched-value-as-node-code",
       "fix_area": "negative",
       "harnesses": [
@@ -43023,6 +43253,33 @@
       "tool_input": {},
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "claude-list-agents-roster",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "list_agents",
+      "tool_input": {
+        "cursor": "page-2"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-list-agents-with-a-path",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "list_agents",
+      "tool_input": {
+        "q": "review",
+        "path": ".env"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "subagent-brief-under-a-host-envelope",
@@ -75067,6 +75324,17 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
       "page": "docs-article"
     },
     {
