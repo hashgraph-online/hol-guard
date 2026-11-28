@@ -85,7 +85,11 @@ fn an_unlocked_managed_floor_refuses_a_lower_local_level_only() {
     fixture.managed = floor("tighten");
     let lower = preview(&mut fixture, &change("observe"));
     assert_eq!((lower.status, code(&lower)), (409, SETTING_MANAGED));
-    assert_eq!(fixture.ledger.pending(), 0, "a refused preview issues no proof");
+    assert_eq!(
+        fixture.ledger.pending(),
+        0,
+        "a refused preview issues no proof"
+    );
 
     for (effect, level) in [("tighten", Level::Tighten), ("enforce", Level::Enforce)] {
         let applied = apply(&mut fixture, &change(effect));
