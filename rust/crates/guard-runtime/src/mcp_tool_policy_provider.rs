@@ -29,7 +29,7 @@ use guard_contracts::{
 };
 use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger, ProviderEffect};
 use rusqlite::Connection;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
@@ -251,18 +251,21 @@ fn without_live_answer(
 }
 
 /// Queues a lookup for each provider in `missing`, waiting at most [`QUEUE_BUSY_WAIT`] for the
-/// store. The connection's own busy timeout is put back afterwards.
+/// store across all of them. Providers left when the budget runs out are not queued on this call.
+/// The connection's own busy timeout is put back afterwards.
 fn queue_lookups(connection: &Connection, missing: &[String], origin: &str, now_ms: u64) {
     if missing.is_empty() {
         return;
     }
+    let deadline = Instant::now() + QUEUE_BUSY_WAIT;
     let previous: Option<i64> = connection
         .query_row("pragma busy_timeout", [], |row| row.get(0))
         .ok();
-    if connection.busy_timeout(QUEUE_BUSY_WAIT).is_err() {
-        return;
-    }
     for provider_id in missing {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || connection.busy_timeout(remaining).is_err() {
+            break;
+        }
         let _ = request_lookup(
             connection,
             provider_id,

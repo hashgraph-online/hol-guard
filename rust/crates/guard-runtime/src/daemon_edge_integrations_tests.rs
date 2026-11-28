@@ -412,8 +412,11 @@ fn the_lookup_pass_drains_what_the_hook_queued_and_nothing_else() {
                          send: &mut dyn FnMut(
         &dyn ProviderTransport,
     ) -> ProviderStoreResult<LookupReport>| Some(send(&fake));
+    let clock = || NOW;
+    let later = || NOW + 1;
+    let last = || NOW + 2;
     assert!(
-        lookup_pass(&edge.config, true, &edge.providers, &transport_for, NOW).is_empty(),
+        lookup_pass(&edge.config, true, &edge.providers, &transport_for, &clock).is_empty(),
         "an empty queue sends nothing"
     );
     crate::provider_integration_queue::request_lookup(
@@ -425,15 +428,15 @@ fn the_lookup_pass_drains_what_the_hook_queued_and_nothing_else() {
     )
     .unwrap();
     assert!(
-        lookup_pass(&edge.config, false, &edge.providers, &transport_for, NOW).is_empty(),
+        lookup_pass(&edge.config, false, &edge.providers, &transport_for, &clock).is_empty(),
         "the pass is off while provider integrations are off"
     );
-    let entries = lookup_pass(&edge.config, true, &edge.providers, &transport_for, NOW + 1);
+    let entries = lookup_pass(&edge.config, true, &edge.providers, &transport_for, &later);
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].outcome, "provider_answered");
     assert_eq!(fake.requests().len(), 1);
     assert!(
-        lookup_pass(&edge.config, true, &edge.providers, &transport_for, NOW + 2).is_empty(),
+        lookup_pass(&edge.config, true, &edge.providers, &transport_for, &last).is_empty(),
         "the request was taken"
     );
 }

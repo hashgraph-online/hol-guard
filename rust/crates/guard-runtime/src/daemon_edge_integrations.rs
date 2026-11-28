@@ -300,7 +300,7 @@ pub(super) fn start_lookup_pass(reads: Arc<NativeReads>) {
                     routes::provider_integrations_enabled_now(),
                     shipped_providers(),
                     &pass_transport,
-                    now_ms(),
+                    &now_ms,
                 );
             }
         });
@@ -308,12 +308,14 @@ pub(super) fn start_lookup_pass(reads: Arc<NativeReads>) {
 
 /// One pass. Looks at the queue without the gate, and takes the gate, the store and the worker
 /// only when a request waits. Every failure leaves the queue to the next pass or to its expiry.
+/// The clock is read once the gate and the worker are held, so time spent waiting for them never
+/// makes an expired request look live.
 fn lookup_pass(
     config: &ReadConfig,
     enabled: bool,
     providers: &[CompiledProviderIntegrationV1],
     transport_for: TransportFor<'_>,
-    now_ms: u64,
+    now: &dyn Fn() -> u64,
 ) -> Vec<PassEntry> {
     if !enabled || providers.is_empty() {
         return Vec::new();
@@ -337,13 +339,15 @@ fn lookup_pass(
         return Vec::new();
     }
     let mut secrets = EncryptedFileSecretStore::new(Path::new(&config.guard_home));
+    let mut worker = lock_worker();
+    let now_ms = now();
     let mut spread = now_ms as u32;
     let mut jitter = move || {
         spread = spread.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         spread
     };
     drain_lookups(
-        &mut lock_worker(),
+        &mut worker,
         &connection,
         &mut secrets,
         providers,

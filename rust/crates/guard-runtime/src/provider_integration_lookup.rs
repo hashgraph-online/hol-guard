@@ -372,7 +372,7 @@ pub fn run_lookup(
     // The provider answered, so the circuit closes whether or not the cache keeps this answer.
     let recorded = record(worker, ExchangeOutcome::Answered)?;
     let stored = if job.cache {
-        Some(put_signal(connection, &signal)?)
+        Some(cache_while_connected(connection, job.manifest_digest, &signal)?)
     } else {
         None
     };
@@ -382,6 +382,32 @@ pub fn run_lookup(
         stored,
         recorded,
     })
+}
+
+/// Caches `signal` only if the provider is still connected under the manifest the lookup ran for.
+/// The check and the write share one savepoint, so a disconnect or a reconnect under another
+/// manifest made while the request was in flight is never undone by its late answer: either the
+/// check sees it, or the write fails against the newer committed state and nothing is cached.
+fn cache_while_connected(
+    connection: &Connection,
+    manifest_digest: &str,
+    signal: &ProviderSignalV1,
+) -> ProviderStoreResult<PutSignalOutcome> {
+    connection.execute_batch("savepoint provider_lookup_answer")?;
+    let result = match provider_connection(connection, &signal.provider_id) {
+        Ok(Some(stored)) if stored.manifest_digest == manifest_digest => {
+            put_signal(connection, signal)
+        }
+        Ok(_) => Ok(PutSignalOutcome::NotRetained),
+        Err(error) => Err(error),
+    };
+    let end = if result.is_ok() {
+        "release provider_lookup_answer"
+    } else {
+        "rollback to provider_lookup_answer; release provider_lookup_answer"
+    };
+    connection.execute_batch(end)?;
+    result
 }
 
 #[cfg(test)]
