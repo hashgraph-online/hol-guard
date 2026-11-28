@@ -291,7 +291,6 @@ fn only_a_proven_read_prefix_before_a_single_cd_is_set_aside() {
 #[cfg(unix)]
 #[test]
 fn a_read_after_a_cd_chunk_is_proved_where_the_cd_left_the_shell() {
-    use std::os::unix::fs::PermissionsExt;
     let (space, _cleanup) = workspace("chunk-fallback");
     let repository = shell_word(&space.repository);
     std::fs::create_dir_all(space.home.join(".ssh")).unwrap();
@@ -322,15 +321,15 @@ fn a_read_after_a_cd_chunk_is_proved_where_the_cd_left_the_shell() {
     let other = space.root.join("other");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("notes.txt"), "plain\n").unwrap();
-    // A folder the shell cannot search is one a `cd` fails to enter.
-    let closed = space.root.join("closed");
-    std::fs::create_dir_all(&closed).unwrap();
-    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let closed_word = shell_word(&closed);
+    // A folder that does not exist is one a `cd` fails to enter, for every
+    // user. A folder without search permission would still open for root.
+    let missing = space.root.join("missing");
+    assert!(!missing.exists());
+    let missing_word = shell_word(&missing);
     let other = shell_word(&other);
     for command in [
         format!("cd {repository} && ls; (cd {other} && ls); cat notes.txt"),
-        format!("cd {repository} && ls; cd {closed_word} && ls; cat notes.txt"),
+        format!("cd {repository} && ls; cd {missing_word} && ls; cat notes.txt"),
     ] {
         let result = decide(&space, &space.root, &command);
         assert_ne!(
@@ -339,7 +338,6 @@ fn a_read_after_a_cd_chunk_is_proved_where_the_cd_left_the_shell() {
             result.decision
         );
     }
-    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
     // A second `cd` into a folder the shell can enter does not fail, so the
     // read runs there, and `other/notes.txt` is a plain file.
     let command = format!("cd {repository} && ls; cd {other} && ls; cat notes.txt");
