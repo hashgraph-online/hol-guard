@@ -48,7 +48,7 @@ use zeroize::Zeroizing;
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::provider_integration_secret::load_provider_key;
 use crate::provider_integration_store::{
-    provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
+    in_write_savepoint, provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
 };
 use crate::provider_integration_worker::{
     refresh_at, Admission, ExchangeOutcome, ProviderWorker, Recorded,
@@ -397,21 +397,16 @@ fn cache_while_connected(
     manifest_digest: &str,
     signal: &ProviderSignalV1,
 ) -> ProviderStoreResult<PutSignalOutcome> {
-    connection.execute_batch("savepoint provider_lookup_answer")?;
-    let result = match provider_connection(connection, &signal.provider_id) {
-        Ok(Some(stored)) if stored.manifest_digest == manifest_digest => {
-            put_signal(connection, signal)
+    // The store's savepoint helper also unwinds when the outer release (the commit) fails, so the
+    // connection never keeps an open write transaction.
+    in_write_savepoint(connection, || {
+        match provider_connection(connection, &signal.provider_id)? {
+            Some(stored) if stored.manifest_digest == manifest_digest => {
+                put_signal(connection, signal)
+            }
+            _ => Ok(PutSignalOutcome::NotRetained),
         }
-        Ok(_) => Ok(PutSignalOutcome::NotRetained),
-        Err(error) => Err(error),
-    };
-    let end = if result.is_ok() {
-        "release provider_lookup_answer"
-    } else {
-        "rollback to provider_lookup_answer; release provider_lookup_answer"
-    };
-    connection.execute_batch(end)?;
-    result
+    })
 }
 
 #[cfg(test)]
