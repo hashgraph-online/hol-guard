@@ -828,6 +828,10 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         (".codex/plans/acme-plan-todo.md", "# Todo\n- [ ] 541 retry window\n"),
         (".codex/plans/evidence/run-1/summary.json", '{"cases": []}\n'),
         (".claude/plans/acme-plan.md", "# Plan\nSynthetic plan notes.\n"),
+        # Claude Code keeps one Markdown note per memory in a project's memory
+        # folder, with an index it loads into every session.
+        (".claude/projects/p/memory/review-flow.md", "---\nname: review-flow\n---\nSynthetic memory note.\n"),
+        (".claude/projects/p/memory/MEMORY.md", "- [Review flow](review-flow.md)\n"),
         # A directory of local services an agent runs beside its checkouts:
         # the running server leaves a hidden socket lock in its run directory,
         # which is all that separates this tree from any other listing.
