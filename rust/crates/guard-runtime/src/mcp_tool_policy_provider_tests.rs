@@ -152,6 +152,39 @@ fn an_enforced_danger_answer_blocks_even_a_reviewed_call() {
     }
 }
 
+/// BP-T126: the provider floor is applied before saved authority is composed, as `evaluate_pass`
+/// does. A saved Always allow for the exact call answers a provider review, as the approval
+/// invariant requires. An enforced block pauses it: reuse is rejected and nothing is claimed, and
+/// once the block's answer expires the same saved approval answers again.
+#[test]
+fn a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it() {
+    use crate::mcp_tool_policy_flow::compose;
+    use guard_command::approval_reuse::{APPROVAL_REUSE_ACCEPTED, APPROVAL_REUSE_CURRENT_BLOCK};
+
+    let saved = serde_json::json!("allow");
+    let reviewed = run(&connected(V::Danger), SITE, NOW, GuardAction::Allow);
+    assert_eq!(reviewed.source, PROVIDER_REVIEW_SOURCE);
+    let reuse = compose(reviewed.action, &saved, None, false);
+    assert_eq!(reuse.action, GuardAction::Allow);
+    assert_eq!(reuse.reason_code, APPROVAL_REUSE_ACCEPTED);
+
+    let connection = connected(V::Danger);
+    enforce(&connection);
+    let blocked = run(&connection, SITE, NOW, GuardAction::Review);
+    assert_eq!(blocked.source, PROVIDER_BLOCK_SOURCE);
+    let paused = compose(blocked.action, &saved, None, false);
+    assert_eq!(paused.action, GuardAction::Block);
+    assert_eq!(paused.status, "rejected");
+    assert_eq!(paused.reason_code, APPROVAL_REUSE_CURRENT_BLOCK);
+    assert!(!paused.should_claim);
+
+    let expired = run(&connection, SITE, EXPIRES + 1, GuardAction::Review);
+    unchanged(&expired, GuardAction::Review);
+    let resumed = compose(expired.action, &saved, None, false);
+    assert_eq!(resumed.action, GuardAction::Allow);
+    assert_eq!(resumed.reason_code, APPROVAL_REUSE_ACCEPTED);
+}
+
 #[test]
 fn provider_answers_never_loosen_guard() {
     for verdict in [V::Ok, V::Caution, V::Danger, V::Unknown] {

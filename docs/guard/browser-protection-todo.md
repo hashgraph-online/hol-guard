@@ -659,8 +659,15 @@ transcript in the pull request (after BP-T052).
     the protected local mutation (preview plus one-use proof) lands with the BP-T130 settings
     route. The policy pass loads `ManagedProviderSettings` from managed policy when it applies
     `decide`.
-- [ ] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
+- [x] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
   approval as paused; it does not delete it. With enforcement on, the block wins. Tests for both.
+  - The approval invariant (`docs/guard/approval-invariant.md`) settles the first half: a saved
+    Always allow keeps answering a provider review until the user removes it, so a `tighten`
+    `danger` answer reviews calls with no saved approval and leaves a saved one in force.
+  - An enforced block wins and pauses the saved approval: reuse is rejected with
+    `approval_reuse_current_block`, nothing is claimed, and the row stays. When the answer
+    expires the same approval answers again. Covered by
+    `a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it`.
 - [ ] **BP-T127** Grant interaction: `caution` from a verified provider reviews once per subject inside
   the caps of BP-T176, and is a finding only from any other provider; `danger` suspends grants for
   that subject while fresh. Needs BP-T060; until then the decide step applies to exact and category
