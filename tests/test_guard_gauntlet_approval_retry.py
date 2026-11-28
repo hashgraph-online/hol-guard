@@ -51,6 +51,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
+        "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
@@ -102,6 +103,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # A Python program fed from a quoted heredoc after a directory change was
+    # refused outright as soon as it imported a module, while the same program
+    # passed with `-c` was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
+        "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the

@@ -8,6 +8,12 @@
 //! as configuration, so a regular Markdown file directly inside one of those
 //! directories is an ordinary write, like a document in a repository.
 //!
+//! Claude Code files the notes of its own memory the same way, one Markdown
+//! file each in `~/.claude/projects/<project>/memory`, and asks the agent to
+//! write them. A topic note there is a document too. The folder's
+//! `MEMORY.md` index is not: Claude Code loads it into every session of the
+//! project, as it loads `CLAUDE.md`, so a write to it keeps its review.
+//!
 //! Nothing else below a harness home is: configuration, hooks, rules, skills
 //! and instruction files, a note in a subfolder, a hidden or non-Markdown
 //! name, a path reached through a link, and a home that itself lies inside a
@@ -21,6 +27,9 @@ use crate::harness_config_names::{path_parts_protected, HARNESS_INSTRUCTION_FILE
 
 /// The harness plan directories below the user's home.
 const PLAN_DIRECTORIES: [[&str; 2]; 2] = [[".codex", "plans"], [".claude", "plans"]];
+
+/// The index of a Claude Code memory folder, loaded into every session.
+const MEMORY_INDEX: &str = "memory.md";
 
 /// The ordinary names of `path`, or `None` when one is not valid UTF-8.
 fn normal_parts(path: &Path) -> Option<Vec<&str>> {
@@ -44,8 +53,30 @@ fn plan_note_name(name: &str) -> bool {
         && !HARNESS_INSTRUCTION_FILES.contains(&name.to_ascii_lowercase().as_str())
 }
 
-/// Whether the resolved `canonical` path is a Markdown file directly inside a
-/// plan directory of the verified, resolved `home`, with the directory in
+/// A visible project folder name below `~/.claude/projects`.
+fn project_folder_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.chars().any(char::is_control)
+}
+
+/// Whether the home-relative `parts` name a note: a plan note directly inside
+/// a plan directory, or a topic note directly inside a Claude Code project's
+/// memory folder. The memory index is not a topic note.
+fn note_parts(parts: &[&str]) -> bool {
+    match parts {
+        [harness, folder, name] => {
+            PLAN_DIRECTORIES.contains(&[*harness, *folder]) && plan_note_name(name)
+        }
+        [".claude", "projects", project, "memory", name] => {
+            project_folder_name(project)
+                && plan_note_name(name)
+                && !name.eq_ignore_ascii_case(MEMORY_INDEX)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the resolved `canonical` path is a Markdown note (see
+/// [`note_parts`]) inside the verified, resolved `home`, with its directory in
 /// place as a real folder, and not an existing program. The caller has
 /// resolved every link and applies the remaining write screens.
 pub(super) fn plan_note_path(canonical: &Path, home: &Path) -> bool {
@@ -56,16 +87,10 @@ pub(super) fn plan_note_path(canonical: &Path, home: &Path) -> bool {
     if path_parts_protected(home_parts.iter().copied()) {
         return false;
     }
-    let Some(parts) = canonical
-        .strip_prefix(home)
-        .ok()
-        .and_then(normal_parts)
-        .filter(|parts| parts.len() == 3)
-    else {
+    let Some(parts) = canonical.strip_prefix(home).ok().and_then(normal_parts) else {
         return false;
     };
-    PLAN_DIRECTORIES.contains(&[parts[0], parts[1]])
-        && plan_note_name(parts[2])
+    note_parts(&parts)
         // Truncating an existing program replaces what a later step may run.
         // The resolved path is checked, so a `~` spelling cannot hide an
         // execute bit from a check that reads it relative to the working
@@ -87,7 +112,7 @@ pub(in crate::pretool) fn plan_note_write_target(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    if !value.contains("/plans/") {
+    if !value.contains("/plans/") && !value.contains("/memory/") {
         return false;
     }
     let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {

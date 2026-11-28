@@ -181,7 +181,7 @@ place to put its cases.
     route without an origin, and a transport that always sends the literal fixture key (proven
     against a loopback stub). Still open: the compiler refusal under `contributions/`, the
     resident wiring, the Integrations page mark and the Gauntlet stub.
-- [ ] **BP-T180** Conformance kit: `conformance.rs` and `hol-guard integrations conformance
+- [x] **BP-T180** Conformance kit: `conformance.rs` and `hol-guard integrations conformance
   <manifest>` (PRD 6.12), runnable from the released CLI. Five checks: compile and labels, recorded
   responses, share set, no added prompt, bounded prompt. CI runs it for every manifest under
   `contributions/provider-integrations/`. Add `hol-guard extensions generate --provider` and
@@ -194,6 +194,11 @@ place to put its cases.
     provider and every contributed manifest.
   - CLI done: `hol-guard integrations conformance <manifest>` runs the native `provider-conformance`
     command. Still open: `extensions generate/validate --provider`.
+  - Builder done: `hol-guard extensions generate --provider --from manifest` drafts a manifest's
+    `recordings.json` through the native `provider-recordings-draft` command (every mapped verdict,
+    `unknown` and each required failure, checked by the kit before it is written), and
+    `extensions validate --provider` runs the conformance kit. The recordings are the provider's
+    gate rows: the benign browser corpus is shared and needs no per-provider rows.
 - [x] **BP-T181** Calibration for `verified` (D12): document the report format, the public list named
   by digest and the starting thresholds in the provider contributing guide. No list is checked in.
 - [ ] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
@@ -448,6 +453,18 @@ transcript in the pull request (after BP-T052).
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
   eligible. "Block on this site" under More choices.
+  - Partly done: the card options accept `session-site`, `site-category`, `site` and `site-group`
+    and the `session` duration from the native payload and drop any other value. A card that offers
+    `site-category` preselects that target, and older cards preselect `category`. The duration
+    starts on Once, so the primary Allow button and its shortcut never send a timed grant; the
+    15-minute preselection waits for a separate grant button under More choices. `session` is
+    offered and submitted only with `session-site`. Labels
+    name the verb and site, the session duration shows its 5-hour upper bound, and
+    `buildTemporaryMcpResolutionFields` submits the picked site target.
+  - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)
+    and the allow button submits the pick. Picking "Once", remembering the exact action, a broader
+    scope, or a Watch-only finding submits no grant, so Allow once and Always allow are unchanged.
+  - Open: "Block on this site", which needs the `deny-site` targets of BP-T064.
 - [x] **BP-T068** Public-suffix snapshot for `site-group` in `guard-command-catalog-data` with a
   refresh script and a pinned digest (D5). Until it lands, `site-group` is not offered.
   - Landed: the snapshot and its SHA-256 pin in `guard-command-catalog-data/public-suffix/` (the

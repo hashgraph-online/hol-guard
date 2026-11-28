@@ -309,8 +309,15 @@ export type GuardApprovalRequest = {
   runtime_upgrade?: GuardRuntimeUpgradeAdvice;
 };
 
-export type GuardTemporaryMcpGrantTarget = "exact" | "category" | "server";
-export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h";
+export type GuardTemporaryMcpGrantTarget =
+  | "exact"
+  | "category"
+  | "server"
+  | "session-site"
+  | "site-category"
+  | "site"
+  | "site-group";
+export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h" | "session";
 
 export type GuardTemporaryMcpApproval = {
   eligible: boolean;

@@ -433,22 +433,62 @@ fn reason_text(controls: &CompiledNativeCommandControls, command: &str) -> Strin
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
 
+fn strictness(action: &str) -> Option<usize> {
+    ["allow", "review", "block"]
+        .iter()
+        .position(|value| *value == action)
+}
+
 #[test]
 fn heredoc_python_edits_and_test_runs_are_reviewed_not_blocked() {
     let controls = controls(serde_json::json!([]), false);
     let command = "python3 - <<'EOF'\np='src/cli.js'\ns=open(p).read()\ns=s.replace(\"a\",\"b\")\nopen(p,'w').write(s)\nEOF\ncat > test/todo.test.js <<'EOF'\nimport { test } from 'node:test';\nEOF\nnpm test 2>&1 | tail -15";
     assert_ne!(decision(&controls, command).1, FAILED);
-    // A body that can start a program keeps the failure.
-    for body in [
-        "import subprocess\nsubprocess.run(['gh','pr','list'])",
-        "import os\nos.system('gh pr list')",
-        "getattr(__import__('os'), 'sys' + 'tem')('x')",
-        "import operator, os\noperator.attrgetter('sys'+'tem')(os)('g'+'h pr merge 1')",
-        "x=1; import pickle\npickle.loads(b'x')",
-        "exec('print(1)')",
-    ] {
-        let command = format!("python3 - <<'EOF'\n{body}\nEOF\nnpm test");
-        assert_eq!(decision(&controls, &command).1, FAILED, "{command}");
+}
+
+/// Python reads a program fed from a literal heredoc exactly as it reads the
+/// same text passed with `-c`, and both spellings keep that text in the
+/// command an approval binds. So the heredoc reaches the floor the inline
+/// program reaches, under every extension state: a body that imports a
+/// module, or that starts a program, is reviewed or held by the program's own
+/// extension, never refused outright for its spelling alone, and never looser
+/// than the inline spelling.
+#[test]
+fn a_literal_heredoc_python_program_reaches_the_floor_of_its_inline_spelling() {
+    const BODIES: &[&str] = &[
+        "import json\nprint(json.dumps({}))",
+        "import re\nopen(\"/tmp/x\", \"w\").write(re.sub(\"a\", \"b\", \"a\"))",
+        "import subprocess\nsubprocess.run([\"gh\", \"pr\", \"list\"])",
+        "import os\nos.system(\"gh pr list\")",
+        "getattr(__import__(\"os\"), \"sys\" + \"tem\")(\"x\")",
+        "import operator, os\noperator.attrgetter(\"sys\"+\"tem\")(os)(\"g\"+\"h pr merge 1\")",
+        "x=1; import pickle\npickle.loads(b\"x\")",
+        "exec(\"print(1)\")",
+        "if __name__ == \"__main__\":\n    import re\n    print(re.compile(\"a\").pattern)",
+    ];
+    for state in ["enabled", "disabled"] {
+        let controls = controls(github(state, None), false);
+        for body in BODIES {
+            for tail in ["\nnpm test", "\ngrep -c a /tmp/x"] {
+                let fed = format!("python3 - <<'EOF'\n{body}\nEOF{tail}");
+                let inline = format!("python3 -c '{body}'{tail}");
+                // The parser models the `-c` launch and names its own review
+                // reason, so the actions are compared. The heredoc's words name
+                // their owners, so a disabled extension can hold it harder than
+                // the modeled launch, never looser.
+                let (action, reason) = decision(&controls, &fed);
+                assert_ne!(reason, FAILED, "{state}: {fed}");
+                assert_ne!(action, "allow", "{state}: {fed}");
+                let inline_action = decision(&controls, &inline).0;
+                assert!(
+                    strictness(&action) >= strictness(&inline_action),
+                    "{state}: {fed}: {action} vs {inline_action}"
+                );
+                if state == "enabled" {
+                    assert_eq!(action, inline_action, "{state}: {fed}");
+                }
+            }
+        }
     }
 }
 
@@ -458,13 +498,16 @@ fn a_heredoc_python_edit_that_writes_import_meta_is_reviewed() {
     let edit = "s=s.replace(\"if (main) {\",\"if (process.argv[1] && import.meta.url) {\")";
     let command = format!("python3 - <<'EOF'\ns=open('a').read()\n{edit}\nEOF\nnpm test");
     assert_ne!(decision(&controls, &command).1, FAILED);
-    // A real import beside it, or a program that starts one, still fails.
+    // A real import beside it, or a program that starts one, is reviewed too:
+    // the program is literal text the approval binds.
     for body in [
         format!("{edit}; import os"),
         "import subprocess\nsubprocess.run(['gh','pr','list'])".to_owned(),
     ] {
-        let command = format!("python3 - <<'EOF'\n{body}\nEOF\nnode --test test/ 2>&1 | tail -10\nexport TODO_FILE=$(mktemp -d)/t.json; node src/cli.js list");
-        assert_eq!(decision(&controls, &command).1, FAILED, "{command}");
+        let command = format!("python3 - <<'EOF'\n{body}\nEOF\nnpm test 2>&1 | tail -10");
+        let (action, reason) = decision(&controls, &command);
+        assert_ne!(reason, FAILED, "{command}");
+        assert_ne!(action, "allow", "{command}");
     }
 }
 
@@ -666,13 +709,29 @@ fn awk_ending_at_a_separator_with_a_redirect_does_not_swallow_the_next_command()
 }
 
 #[test]
-fn heredoc_python_with_a_coding_cookie_or_padded_terminator_keeps_the_failure() {
+fn a_heredoc_python_program_python_may_re_decode_keeps_the_failure() {
     let controls = controls(serde_json::json!([]), false);
     for command in [
         "python3 - <<'EOF'\n# coding: utf-7\n+AF8AXw-x\nEOF\nnpm test",
-        "python3 - <<'EOF'\nprint(1)\n  EOF\nimport os\nEOF\nnpm test",
+        // A carriage return ends the first line, so the cookie is on the second.
+        "python3 - <<'EOF'\nprint(1)\r# coding: utf-7\nimport os\nEOF\nnpm test",
+        "python3 - <<'EOF'\n#!/usr/bin/env python3\n# -*- coding: utf-7 -*-\nimport os\nEOF\nnpm test",
+        // A non-ASCII identifier can normalize to an ASCII name.
+        "python3 - <<'EOF'\nimport os\nos.\u{ff53}ystem('gh pr list')\nEOF\nnpm test",
     ] {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+    for command in [
+        // An `encoding=` argument past the first two lines declares nothing.
+        "python3 - <<'EOF'\nimport json\np = 'a.json'\nprint(json.load(open(p, encoding='utf-8')))\nEOF\nnpm test",
+        // The shell closes a heredoc only on the delimiter alone, so the
+        // padded line and the import after it are program text the command
+        // keeps, and the approval binds them.
+        "python3 - <<'EOF'\nprint(1)\n  EOF\nimport os\nEOF\nnpm test",
+    ] {
+        let (action, reason) = decision(&controls, command);
+        assert_ne!(reason, FAILED, "{command}");
+        assert_ne!(action, "allow", "{command}");
     }
 }
 
