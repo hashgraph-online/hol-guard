@@ -14,7 +14,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
-use crate::provider_integration_secret::{delete_all_provider_keys, delete_provider_key_runtime};
+use crate::provider_integration_secret::{
+    delete_all_provider_keys, delete_provider_key_runtime, provider_key_present_runtime,
+};
 use crate::provider_integration_store::{in_write_savepoint, ProviderStoreResult};
 
 /// What a purge removed.
@@ -105,6 +107,12 @@ pub fn purge_provider_integrations(guard_home: &Path) -> Result<ProviderPurge, P
     connection
         .busy_timeout(std::time::Duration::from_secs(2))
         .map_err(|_| ProviderPurgeError::Store)?;
+    if !has_provider_tables(&connection).map_err(|_| ProviderPurgeError::Store)? {
+        return Ok(ProviderPurge {
+            keys_deleted,
+            providers_forgotten: 0,
+        });
+    }
     let provider_ids = {
         let mut statement = connection
             .prepare("select provider_id from provider_connections order by provider_id")
@@ -118,9 +126,13 @@ pub fn purge_provider_integrations(guard_home: &Path) -> Result<ProviderPurge, P
     };
     let secrets = EncryptedFileSecretStore::new(guard_home);
     for provider_id in provider_ids {
+        let key_present = provider_key_present_runtime(&secrets, &provider_id)
+            .map_err(|_| ProviderPurgeError::Keys)?;
         delete_provider_key_runtime(&secrets, &provider_id)
             .map_err(|_| ProviderPurgeError::Keys)?;
-        count_native_key(&mut keys_deleted);
+        if key_present {
+            count_native_key(&mut keys_deleted);
+        }
     }
     let providers_forgotten =
         forget_all_providers(&connection).map_err(|_| ProviderPurgeError::Store)?;

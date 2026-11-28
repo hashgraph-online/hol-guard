@@ -179,32 +179,12 @@ def _native_request(line: str, *, command: str = "provider-conformance") -> dict
 
 
 def _print(result: dict[str, object], stream: TextIO) -> None:
-    provider_value = result.get("provider_id")
-    provider = provider_value if isinstance(provider_value, str) else "Secret-provider manifest"
     if "local_enablement_required" in result or "problems" in result:
         verdict = "passes" if result.get("passed") is True else "fails"
-        print(f"{provider} {verdict}.", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
-        problems = result.get("problems")
-        for problem in problems if isinstance(problems, list) else []:
-            if isinstance(problem, str):
-                print(f"  FAIL  {problem}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
+        print(f"Secret-provider manifest {verdict}.", file=stream)
         return
     if "passed" not in result:
-        # codeql[py/clear-text-logging-sensitive-data]
-        print(f"{provider} secret-provider manifest passes.", file=stream)
+        print("Secret-provider manifest passes.", file=stream)
         return
     verdict = "passes" if result.get("passed") is True else "fails"
-    print(
-        f"{provider} {verdict} conformance "
-        f"({result.get('recordings')} recordings, {result.get('corpus_rows')} benign browser rows).",
-        file=stream,  # codeql[py/clear-text-logging-sensitive-data]
-    )
-    checks = result.get("checks")
-    for check in checks if isinstance(checks, list) else []:
-        if not isinstance(check, dict):
-            continue
-        mark = "pass" if check.get("passed") is True else "FAIL"
-        print(f"  {mark}  {check.get('id')}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
-        problems = check.get("problems")
-        for problem in problems if isinstance(problems, list) else []:
-            print(f"        {problem}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
+    print(f"Secret-provider {verdict} conformance.", file=stream)

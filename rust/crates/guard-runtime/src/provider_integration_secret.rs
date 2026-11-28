@@ -297,6 +297,34 @@ pub fn delete_provider_key_runtime(
     delete_provider_key(store, provider_id)
 }
 
+/// Reports whether the runtime store has a key for this provider before deletion.
+///
+/// Purge uses this to report the number of entries actually removed. A successful delete is
+/// intentionally idempotent, so its result alone cannot distinguish an existing key from an
+/// already-missing one.
+#[cfg(not(test))]
+pub fn provider_key_present_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<bool, ProviderSecretError> {
+    let account =
+        native_account(store, provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    Ok(secret_store_platform::read(&account)
+        .map_err(|_| ProviderSecretError::StoreUnavailable)?
+        .is_some())
+}
+
+#[cfg(test)]
+pub fn provider_key_present_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<bool, ProviderSecretError> {
+    let Some(secret_id) = provider_secret_id(provider_id) else {
+        return Err(ProviderSecretError::ProviderIdInvalid);
+    };
+    Ok(store.path_for(&secret_id).is_file())
+}
+
 /// Uninstall and "forget this device": deletes every provider key under `guard_home`. Other
 /// secrets are left alone. Returns how many keys were deleted.
 pub fn delete_all_provider_keys(guard_home: &Path) -> std::io::Result<usize> {
