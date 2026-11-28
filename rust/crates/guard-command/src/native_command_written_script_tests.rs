@@ -40,6 +40,10 @@ fn a_written_script_in_the_project_keeps_its_containment() {
         "cat > /tmp/hg-written-check/g.py <<'PY'\nimport json\nprint(1)\nPY\nnpm test",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
-        assert_eq!(result.minimum_action, "review", "{command}: {}", result.reason_code);
+        assert_eq!(
+            result.minimum_action, "review",
+            "{command}: {}",
+            result.reason_code
+        );
     }
 }

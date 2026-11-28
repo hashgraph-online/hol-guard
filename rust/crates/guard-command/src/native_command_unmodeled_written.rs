@@ -108,8 +108,7 @@ fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
             _ => return false,
         }
     };
-    std::fs::symlink_metadata(full)
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    std::fs::symlink_metadata(full).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// The steps of the text, or `None` when it holds a heredoc this reader does
@@ -180,13 +179,21 @@ fn heredoc_write(words: &[String]) -> Option<(String, String, bool)> {
     let mut tokens = rest.iter();
     while let Some(token) = tokens.next() {
         if let Some(spec) = token.strip_prefix("<<") {
-            let spec = if spec.is_empty() { tokens.next()?.as_str() } else { spec };
+            let spec = if spec.is_empty() {
+                tokens.next()?.as_str()
+            } else {
+                spec
+            };
             if delimiter.is_some() || spec.starts_with(['-', '<']) {
                 return None;
             }
             delimiter = Some(spec);
         } else if let Some(target) = token.strip_prefix('>') {
-            let target = if target.is_empty() { tokens.next()?.as_str() } else { target };
+            let target = if target.is_empty() {
+                tokens.next()?.as_str()
+            } else {
+                target
+            };
             if path.is_some() || target.starts_with(['>', '&', '|']) {
                 return None;
             }
@@ -199,7 +206,11 @@ fn heredoc_write(words: &[String]) -> Option<(String, String, bool)> {
     let quoted = spec.len() > 2
         && ((spec.starts_with('\'') && spec.ends_with('\''))
             || (spec.starts_with('"') && spec.ends_with('"')));
-    let delimiter = if quoted { &spec[1..spec.len() - 1] } else { spec };
+    let delimiter = if quoted {
+        &spec[1..spec.len() - 1]
+    } else {
+        spec
+    };
     let plain = !delimiter.is_empty()
         && delimiter
             .chars()
@@ -222,7 +233,12 @@ fn plain_path(word: &str) -> bool {
 fn past_reserved_words(piece: &str) -> Vec<String> {
     piece
         .split_whitespace()
-        .skip_while(|word| matches!(*word, "do" | "then" | "else" | "if" | "elif" | "while" | "until" | "!"))
+        .skip_while(|word| {
+            matches!(
+                *word,
+                "do" | "then" | "else" | "if" | "elif" | "while" | "until" | "!"
+            )
+        })
         .map(str::to_owned)
         .collect()
 }
@@ -247,7 +263,8 @@ fn pieces(line: &str) -> Option<Vec<(String, String)>> {
         }
         let previous = index.checked_sub(1).map(|at| chars[at]);
         let next = chars.get(index + 1).copied();
-        let redirect = character == '&' && (matches!(previous, Some('>' | '<')) || next == Some('>'));
+        let redirect =
+            character == '&' && (matches!(previous, Some('>' | '<')) || next == Some('>'));
         let expansion = matches!(character, '{' | '(') && previous == Some('$');
         if matches!(character, '\'' | '"') {
             quote = Some(character);

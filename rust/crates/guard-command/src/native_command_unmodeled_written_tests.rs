@@ -57,7 +57,9 @@ fn a_launch_this_text_does_not_spell_keeps_the_block() {
 #[test]
 fn the_written_body_still_answers_to_its_owners() {
     let controls = controls(github("disabled", None), false);
-    let command = format!("cat > {DIR}/g.sh <<'SH'\ngh repo delete example-org/app --yes\nSH\nbash {DIR}/g.sh");
+    let command = format!(
+        "cat > {DIR}/g.sh <<'SH'\ngh repo delete example-org/app --yes\nSH\nbash {DIR}/g.sh"
+    );
     let (action, code) = decision(&controls, &command);
     assert_eq!(action, "block", "{command}: {code}");
 }
@@ -66,10 +68,16 @@ fn the_written_body_still_answers_to_its_owners() {
 fn only_a_file_that_was_not_there_counts() {
     let root = tempfile::tempdir().unwrap();
     let absent_write = "cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py";
-    assert!(runs_only_scripts_it_wrote(absent_write, context(root.path())));
+    assert!(runs_only_scripts_it_wrote(
+        absent_write,
+        context(root.path())
+    ));
     // A file already there keeps its old contents if the write fails.
     std::fs::write(root.path().join("g.py"), "print(0)\n").unwrap();
-    assert!(!runs_only_scripts_it_wrote(absent_write, context(root.path())));
+    assert!(!runs_only_scripts_it_wrote(
+        absent_write,
+        context(root.path())
+    ));
     assert!(!runs_only_scripts_it_wrote(
         "cat > g.py <<'PY'; python3 g.py\nprint(1)\nPY",
         context(root.path())
@@ -113,7 +121,10 @@ fn only_a_sequential_step_joins_the_write_to_the_launch() {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
     }
     // No launch at all is not this shape.
-    assert!(!runs_only_scripts_it_wrote("cat > n.py <<'PY'\nprint(1)\nPY", context));
+    assert!(!runs_only_scripts_it_wrote(
+        "cat > n.py <<'PY'\nprint(1)\nPY",
+        context
+    ));
     // An option before the file is a launch this reader does not pick apart.
     assert!(!runs_only_scripts_it_wrote(
         "cat > n.py <<'PY'\nprint(1)\nPY\npython3 -u n.py",
