@@ -92,9 +92,7 @@ def build_universal_result(
         reason_codes.append("source_identity_asserted")
     if not verify_pass:
         reason_codes.append("verification_failed")
-    if security_result is not None and (
-        security_result.findings != result.findings or security_result.score != result.score
-    ):
+    if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")
     if not reason_codes:
         reason_codes.append("static_checks_complete")
