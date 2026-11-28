@@ -43,6 +43,7 @@ fn request(host: &str) -> ProviderRequest {
         method: ProviderMethod::Post,
         host: host.to_owned(),
         path: "/v1/guard/origin".to_owned(),
+        query: None,
         header: "x-provider-key".to_owned(),
         key: Zeroizing::new("kept-in-the-resident".to_owned()),
         body: Some(r#"{"origin":"https://storefront.example.com"}"#.to_owned()),
