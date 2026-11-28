@@ -770,8 +770,17 @@ transcript in the pull request (after BP-T052).
 
 - [ ] **BP-T150** Acceptance suite against the testkit provider: connect, verify, each capability,
   each verdict, each failure state, disconnect.
-- [ ] **BP-T151** Privacy suite: for every capability the serialized request equals the declared
+- [x] **BP-T151** Privacy suite: for every capability the serialized request equals the declared
   share set exactly; excluded origins produce no request.
+  - `guard-runtime/src/provider_integration_privacy_tests.rs` drives `run_lookup` through the
+    testkit provider. For every capability it sends each shareable fact alone and all of them at
+    once while the action carries every fact, and checks the body holds the declared fields only,
+    each with its fact, and that the fields map back to the capability's `shares`. The committed
+    ExampleShield fixture manifest gets the same check.
+  - An opt-in fact the user left off, and every never-shared origin or site group (loopback,
+    private and link-local ranges, every IP spelling, single-label hosts, each
+    local-only suffix in either case, and origins with a path, query, fragment, user info, port 0
+    or another scheme), end in `provider_fact_refused` with no request for any capability.
 - [ ] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
   decision plus a `provider_unavailable` finding; with "Require a fresh check" on, the first action on
   a subject is a review.

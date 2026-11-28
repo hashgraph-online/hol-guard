@@ -20,6 +20,9 @@ use crate::provider_integration_store::{
     ensure_provider_integration_schema, put_connection, signals_for_subject, ProviderConnection,
 };
 
+#[path = "provider_integration_privacy_tests.rs"]
+mod privacy;
+
 const SHIELD: &str = "provider.exampleshield";
 const HOST: &str = "api.example.net";
 const PATH: &str = "/v1/origin";
