@@ -661,10 +661,18 @@ transcript in the pull request (after BP-T052).
     `decide`.
 - [ ] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
   approval as paused; it does not delete it. With enforcement on, the block wins. Tests for both.
-- [ ] **BP-T127** Grant interaction: `caution` from a verified provider reviews once per subject inside
+- [x] **BP-T127** Grant interaction: `caution` from a verified provider reviews once per subject inside
   the caps of BP-T176, and is a finding only from any other provider; `danger` suspends grants for
   that subject while fresh. Needs BP-T060; until then the decide step applies to exact and category
   grants.
+  - The MCP pass applies a temporary grant (site, site-category, exact or category) before the
+    provider floor, so the floor reads a granted call as an allow.
+    `mcp_tool_policy_provider_grant_tests.rs` shows a fresh `danger` reviews that call (blocks it
+    when enforced) and the grant answers again once the answer expires; a verified `caution`
+    reviews it; an unverified `caution`, `ok`, `unknown` or an `observe` level leaves the grant
+    answering.
+  - [ ] The MCP pass has no session noise ledger yet, so a verified `caution` reviews on every call
+    rather than once per subject per signal version. Wire a session ledger into the floor.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
