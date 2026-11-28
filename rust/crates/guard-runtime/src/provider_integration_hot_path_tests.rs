@@ -57,6 +57,7 @@ const NETWORK_OR_WORKER_ITEMS: &[&str] = &[
 const OWNERS: &[&str] = &[
     "daemon_edge_integrations.rs",
     "daemon_edge_integrations_tests.rs",
+    "provider_integration_acceptance_tests.rs",
     "provider_integration_fixture.rs",
     "provider_integration_fixture_tests.rs",
     "provider_integration_hot_path_tests.rs",
