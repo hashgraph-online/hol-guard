@@ -152,6 +152,55 @@ fn the_filed_intent_carries_the_decision_risk_and_so_offers_a_grant() {
     assert!(temporary_mcp_approval(&item).is_some());
 }
 
+/// A safe-alternative block's silent row is answered from the same card, so
+/// its intent is scoped and carries the call's risk like a prompted row's.
+#[test]
+fn the_silent_row_files_its_intent_like_a_prompted_row() {
+    let mut normalized = intent(json!([]));
+    let mut browser = normalized.remove("browser_intent").unwrap();
+    browser.as_object_mut().unwrap().remove("risk_categories");
+    let mut projected = projection(Some(browser.clone()));
+    let arguments = crate::browser_grant_scope::arguments_map(&request().arguments);
+    let hash =
+        crate::browser_grant_scope::driver_identity_hash(std::path::Path::new("/guard"), &browser);
+    let mut expected = crate::browser_grant_scope::scoped_intent(
+        &browser,
+        hash.as_deref(),
+        &arguments,
+        "opencode",
+    );
+    expected["risk_categories"] = json!(["browser_navigation"]);
+    scope_intent(&mut projected, "/guard", &arguments, "opencode");
+    let queue = Queue {
+        harness: "opencode",
+        cwd: Value::Null,
+        prompt_shown: false,
+        center: "http://127.0.0.1:4781",
+        now: "2026-04-02T12:30:00+00:00",
+        redaction_level: "full",
+    };
+    let decision = decision("policy-safe-alternative");
+    let mut args = silent_review_args(
+        &queue,
+        &artifact(),
+        "sha256:token",
+        &decision.signals,
+        &projected,
+        "require-reapproval",
+        Vec::new(),
+    );
+    let Some(Value::Object(item)) = args.get_mut("items").and_then(|items| items.get_mut(0)) else {
+        panic!("the silent row queues one item");
+    };
+    file_risk(item, &decision.risk_categories);
+    assert_eq!(item["browser_intent"], expected);
+    assert_ne!(
+        item["browser_intent"], browser,
+        "the silent row scopes its intent"
+    );
+    assert!(temporary_mcp_approval(item).is_some());
+}
+
 #[test]
 fn the_scanner_evidence_names_how_the_action_was_reached() {
     let mut normalized = decision("approval-gate");

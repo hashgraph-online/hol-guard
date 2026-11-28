@@ -59,19 +59,38 @@ pub(super) fn project(
     })
     .map_err(|_| ASK_PROJECTION)?;
     let mut found = projection(&projected).ok_or(ASK_PROJECTION)?;
-    // BP-T065: file the intent with the facts its site grants key on.
-    found.browser_intent = found.browser_intent.map(|intent| {
-        let home = std::path::Path::new(&request.guard_home);
-        let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
-        let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
-        crate::browser_grant_scope::scoped_intent(
-            &intent,
-            hash.as_deref(),
-            &arguments,
-            &request.build.harness,
-        )
-    });
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    scope_intent(
+        &mut found,
+        &request.guard_home,
+        &arguments,
+        &request.build.harness,
+    );
     Ok(found)
+}
+
+/// BP-T065: file the intent with the facts its site grants key on, the
+/// driver's identity and the element and input of the action. Every row that
+/// files a browser intent goes through here, prompted or silent.
+pub(crate) fn scope_intent(
+    projection: &mut Projection,
+    guard_home: &str,
+    arguments: &Map<String, Value>,
+    harness: &str,
+) {
+    projection.browser_intent = projection.browser_intent.take().map(|intent| {
+        let home = std::path::Path::new(guard_home);
+        let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
+        crate::browser_grant_scope::scoped_intent(&intent, hash.as_deref(), arguments, harness)
+    });
+}
+
+/// The grant offers and the sweep read the call's risk from the filed
+/// intent; the normalized intent carries none of its own.
+pub(crate) fn file_risk(item: &mut Map<String, Value>, risk_categories: &[String]) {
+    if let Some(Value::Object(intent)) = item.get_mut("browser_intent") {
+        intent.insert("risk_categories".to_owned(), json!(risk_categories));
+    }
 }
 
 /// The `McpCallProjection` fields the queued item reads, from a call
@@ -121,14 +140,7 @@ pub(super) fn review_item(
         policy_action,
         scanner_evidence(decision),
     );
-    // The grant offers and the sweep read the call's risk from the filed
-    // intent; the normalized intent carries none of its own.
-    if let Some(Value::Object(intent)) = item.get_mut("browser_intent") {
-        intent.insert(
-            "risk_categories".to_owned(),
-            json!(decision.risk_categories),
-        );
-    }
+    file_risk(&mut item, &decision.risk_categories);
     item
 }
 
@@ -273,7 +285,8 @@ pub(super) fn queue_args(
 
 /// The silent inbox row `record_unprompted_review` writes for a
 /// safe-alternative block: `review_artifact_payload` with no connector setup,
-/// queued with no prompt shown.
+/// queued with no prompt shown. The caller files the call's risk on its
+/// intent (`file_risk`), as a prompted row's carries.
 pub(crate) fn silent_review_args(
     queue: &Queue<'_>,
     artifact: &McpToolCallArtifactV1,
