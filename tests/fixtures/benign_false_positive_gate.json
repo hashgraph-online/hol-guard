@@ -34043,7 +34043,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "tail -qF README.md"
+        "command": "tail -qF ${SCRATCH}-report-main.ts"
       },
       "cwd": "worktree",
       "expect": "not_allow"
