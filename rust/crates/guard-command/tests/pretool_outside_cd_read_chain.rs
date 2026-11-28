@@ -89,15 +89,21 @@ fn decide(
     )
 }
 
+/// Quote a fixture path as one shell word, including spaces and apostrophes.
+fn quoted_path(path: &Path) -> String {
+    format!("'{}'", fixture::shell_word(path).replace('\'', "'\\''"))
+}
+
 #[test]
 fn a_read_chain_that_changes_directory_twice_outside_the_session_is_allowed() {
     let (root, session, sibling, _cleanup) = checkouts("allow");
-    let s = sibling.to_str().unwrap();
+    let s = quoted_path(&sibling);
+    let tool = quoted_path(&sibling.join("tool"));
     let commands = [
-        format!("cd {s}/tool; cd {s} && git status --short"),
-        format!("cd {s}/tool; cd .. && git status --short"),
-        format!("cd {s}/tool && ls; cd .. && git log --oneline -1"),
-        format!("cd {s}/tool && cat src/lib.rs; cd .. && git diff --stat"),
+        format!("cd {tool}; cd {s} && git status --short"),
+        format!("cd {tool}; cd .. && git status --short"),
+        format!("cd {tool} && ls; cd .. && git log --oneline -1"),
+        format!("cd {tool} && cat src/lib.rs; cd .. && git diff --stat"),
     ];
     for harness in ["claude-code", "codex"] {
         for command in &commands {
@@ -114,21 +120,22 @@ fn a_read_chain_that_changes_directory_twice_outside_the_session_is_allowed() {
 #[test]
 fn a_directory_walk_still_reviews_what_it_cannot_prove() {
     let (root, session, sibling, _cleanup) = checkouts("review");
-    let s = sibling.to_str().unwrap();
+    let s = quoted_path(&sibling);
+    let tool = quoted_path(&sibling.join("tool"));
     let commands = [
         // A write once the walk is outside the session's folder.
-        format!("cd {s}/tool; cd .. && touch notes.txt"),
-        format!("cd {s}/tool; cd .. && git status --short > status.txt"),
+        format!("cd {tool}; cd .. && touch notes.txt"),
+        format!("cd {tool}; cd .. && git status --short > status.txt"),
         // A credential file read in a directory the walk entered.
-        format!("cd {s}/tool; cd .. && cat .env"),
+        format!("cd {tool}; cd .. && cat .env"),
         // A read in a system directory the walk passed through.
         format!("cd /etc && ls; cd {s} && git status --short"),
         // Moves the walk does not model.
-        format!("cd {s}/tool; cd - && git status --short"),
-        format!("cd {s}/tool; pushd .. && git status --short"),
-        format!("cd {s}/tool; cd $(echo ..) && git status --short"),
+        format!("cd {tool}; cd - && git status --short"),
+        format!("cd {tool}; pushd .. && git status --short"),
+        format!("cd {tool}; cd $(echo ..) && git status --short"),
         // A background step runs beside the rest.
-        format!("cd {s}/tool & cd .. && git status --short"),
+        format!("cd {tool} & cd .. && git status --short"),
     ];
     for command in &commands {
         let result = decide(&root, &session, "claude-code", command);
