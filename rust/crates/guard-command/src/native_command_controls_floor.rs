@@ -211,6 +211,9 @@ pub(super) fn explain_variable_redirect(
     );
 }
 
+/// Replace a "could not be evaluated" reason with `reason` when the command
+/// matches once every redirect that `project` recognises points at the
+/// project. The verdict itself never changes; only the message does.
 fn explain_redirect(
     result: &mut PreToolResultV1,
     command: Option<&CanonicalCommandV1>,
