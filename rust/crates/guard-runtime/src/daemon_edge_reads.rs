@@ -684,6 +684,13 @@ fn answer_request(
     }
     if let Some(request) = request
         .as_ref()
+        .filter(|request| browser::owns(request.method, request.path))
+    {
+        let response = browser::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
         .filter(|request| request.method == "GET" && releases::owns(request.path))
     {
         let response = releases_response(request, config, reads).unwrap_or_else(|| {
@@ -1140,6 +1147,8 @@ mod dashboard;
 pub(super) fn dashboard_build_id(static_dir: &Path) -> Option<String> {
     dashboard::build_id(static_dir)
 }
+#[path = "daemon_edge_browser.rs"]
+mod browser;
 #[path = "daemon_edge_discovery.rs"]
 mod discovery;
 #[path = "daemon_edge_integrations.rs"]

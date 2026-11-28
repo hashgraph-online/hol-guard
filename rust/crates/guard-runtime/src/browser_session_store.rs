@@ -334,6 +334,45 @@ pub fn browser_session(
     Ok(Some(session))
 }
 
+/// The live sessions, most recently seen first, at most `limit` of them.
+pub fn live_browser_sessions(
+    connection: &Connection,
+    now_unix: i64,
+    limit: usize,
+) -> BrowserSessionResult<Vec<BrowserSession>> {
+    let mut statement = connection.prepare(
+        "select session_digest, harness, harness_session_digest, driver_identity_hash, \
+         profile_mode, first_seen_unix, last_seen_unix, current_origin \
+         from guard_browser_sessions where last_seen_unix >= ? \
+         order by last_seen_unix desc, session_digest limit ?",
+    )?;
+    let cutoff = now_unix.saturating_sub(BROWSER_SESSION_IDLE_SECONDS);
+    let bound = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = statement.query_map(params![cutoff, bound], |row| {
+        Ok(BrowserSession {
+            session_digest: row.get(0)?,
+            harness: row.get(1)?,
+            harness_session_digest: row.get(2)?,
+            driver_identity_hash: row.get(3)?,
+            profile_mode: mode_from_text(&row.get::<_, String>(4)?),
+            first_seen_unix: row.get(5)?,
+            last_seen_unix: row.get(6)?,
+            current_origin: row.get(7)?,
+            debugging_ports: Vec::new(),
+        })
+    })?;
+    let mut sessions = rows.collect::<Result<Vec<_>, _>>()?;
+    for session in &mut sessions {
+        session.debugging_ports = ports_for(connection, &session.session_digest)?;
+    }
+    Ok(sessions)
+}
+
+/// The text a profile mode is stored and reported as.
+pub fn profile_mode_text(mode: BrowserProfileModeV1) -> &'static str {
+    mode_text(mode)
+}
+
 /// Debugging ports named by reviewed launches in the live browser sessions of
 /// one harness session, ascending and without duplicates.
 pub fn known_debugging_ports(

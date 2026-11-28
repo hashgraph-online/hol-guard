@@ -125,7 +125,24 @@ pub(super) fn clear(
     let Value::Object(filters) = fields else {
         return Some((DROPPED, Value::Null));
     };
-    let cleared = locked(config, || {
+    let Some(cleared) = clear_filtered(config, reads, &filters) else {
+        return Some((DROPPED, Value::Null));
+    };
+    let mut answer = Map::new();
+    answer.insert("cleared".to_owned(), Value::from(cleared));
+    answer.extend(body.as_object()?.clone());
+    Some((200, Value::Object(answer)))
+}
+
+/// Clears the policy rows `filters` match under the generation lock, re-signing
+/// the rows left when local rows go. How many rows went, or `None` when a step
+/// failed. The caller has already decided the clear may run.
+pub(in crate::daemon_edge) fn clear_filtered(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    filters: &Map<String, Value>,
+) -> Option<i64> {
+    locked(config, || {
         let now = now_isoformat()?;
         let clear = |sign: bool| {
             let mut args = filters.clone();
@@ -146,14 +163,7 @@ pub(super) fn clear(
         }
         integrity_finalize(config, answer.get("next_control_state"))?;
         answer.get("cleared")?.as_i64()
-    });
-    let Some(cleared) = cleared else {
-        return Some((DROPPED, Value::Null));
-    };
-    let mut answer = Map::new();
-    answer.insert("cleared".to_owned(), Value::from(cleared));
-    answer.extend(body.as_object()?.clone());
-    Some((200, Value::Object(answer)))
+    })
 }
 
 /// `_validate_scoped_policy_artifact_target`: a harness or global rule may

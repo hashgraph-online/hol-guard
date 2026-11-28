@@ -1,0 +1,136 @@
+//! The browser protection routes on the daemon edge (PRD 6.9, BP-T073).
+//!
+//! `/v1/browser/...` requests are answered here and never relayed. The auth is
+//! the provider integration routes': the daemon's header token or a local
+//! dashboard session, and an allowed origin for a `POST`. The routes are not on
+//! the hosted dashboard API list, so a hosted origin's session is refused.
+//!
+//! The reads and the proof run with the store open under the storage gate. A
+//! revoke whose proof was spent clears its row afterwards, with the gate
+//! released, through the resident store under the policy generation lock, so
+//! the rows left are re-signed exactly as `/v1/policy/clear` leaves them.
+
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use super::super::http::Request;
+use super::writes::policy_write::clear_filtered;
+use super::{authorize_origin, authorize_token, json_response, refusals, NativeReads, ReadConfig};
+use crate::browser_routes::{
+    self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
+};
+use crate::browser_session_store::ensure_browser_session_schema;
+use crate::hook_evidence_store_gate::hold_storage_gate;
+
+pub(super) fn owns(method: &str, path: &str) -> bool {
+    routes::owns(method, path)
+}
+
+fn lock_ledger() -> std::sync::MutexGuard<'static, ProofLedger> {
+    static LEDGER: OnceLock<Mutex<ProofLedger>> = OnceLock::new();
+    LEDGER
+        .get_or_init(|| Mutex::new(ProofLedger::new()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+pub(super) fn response(
+    request: &Request<'_>,
+    body: &[u8],
+    config: &ReadConfig,
+    reads: &NativeReads,
+) -> Vec<u8> {
+    let build = config.dashboard_build.as_deref();
+    let refused = |refusal: refusals::Refusal| {
+        let (status, body, cors_origin) = refusals::respond(request, &refusal, None, config, reads);
+        json_response(status, &body, build, cors_origin.as_deref(), false)
+    };
+    if request.method == "POST" && authorize_origin(request).is_none() {
+        return json_response(
+            403,
+            &json!({"error": "forbidden_origin"}),
+            build,
+            None,
+            false,
+        );
+    }
+    if super::discovery::query_names_token(request.query) {
+        return refused(refusals::Refusal::QueryToken);
+    }
+    let Some(caller) = authorize_token(request, &config.token) else {
+        return refused(refusals::Refusal::Unauthorized);
+    };
+    reads.report_activity();
+    let answer = serve(
+        config,
+        now_ms(),
+        request.method,
+        request.path,
+        body,
+        &|filters| clear_filtered(config, reads, filters),
+    );
+    json_response(
+        answer.status,
+        &answer.body,
+        build,
+        caller.cors_origin.as_deref(),
+        false,
+    )
+}
+
+/// Clears the policy rows the filters match; how many went, `None` on failure.
+pub(super) type Clear<'a> = &'a dyn Fn(&serde_json::Map<String, Value>) -> Option<i64>;
+
+pub(super) fn serve(
+    config: &ReadConfig,
+    now_ms: u64,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    clear: Clear<'_>,
+) -> RouteAnswer {
+    let step = with_store(config, |connection| {
+        let context = BrowserContext { connection, now_ms };
+        routes::answer(&mut lock_ledger(), &context, method, path, body)
+    });
+    match step {
+        None => RouteAnswer {
+            status: 503,
+            body: json!({"error": STORE_UNAVAILABLE}),
+        },
+        Some(None) => RouteAnswer {
+            status: 404,
+            body: json!({"error": "not_found"}),
+        },
+        Some(Some(Step::Done(answer))) => answer,
+        Some(Some(Step::Revoke(grant))) => {
+            routes::revoked(&grant, clear(&routes::clear_filters(&grant)))
+        }
+    }
+}
+
+/// Runs `answer` against the daemon store, opened under the storage gate.
+/// `None` when the store cannot be opened.
+fn with_store<T>(config: &ReadConfig, answer: impl FnOnce(&Connection) -> T) -> Option<T> {
+    let wait = Duration::from_millis(config.busy_timeout_ms.max(1));
+    let _gate = hold_storage_gate(Path::new(&config.guard_home), wait).ok()?;
+    let connection = Connection::open(&config.store_path).ok()?;
+    connection.busy_timeout(wait).ok()?;
+    ensure_browser_session_schema(&connection).ok()?;
+    Some(answer(&connection))
+}
+
+#[cfg(all(test, unix))]
+#[path = "daemon_edge_browser_tests.rs"]
+mod tests;
