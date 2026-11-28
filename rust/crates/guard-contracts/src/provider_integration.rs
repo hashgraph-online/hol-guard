@@ -84,6 +84,10 @@ pub struct ProviderSummaryV1 {
     pub name: String,
     pub summary: String,
     pub verified: bool,
+    /// True for the loopback test provider a live test run serves (`provider.fixture-` ids only).
+    /// The Integrations page marks it so nobody mistakes it for a real integration.
+    #[serde(default)]
+    pub fixture: bool,
     pub state: ProviderConnectionStateV1,
     pub capabilities: Vec<ProviderCapabilityV1>,
 }

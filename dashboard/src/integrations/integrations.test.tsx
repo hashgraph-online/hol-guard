@@ -101,4 +101,20 @@ assert.match(connectedPage, /Verified publisher: Example Publisher/);
 assert.match(connectedPage, /Ask before risky actions/);
 assert.match(connectedPage, />Replace key</);
 
+// The loopback test provider is marked on the list and the page; a shipped provider never is.
+const fixtureSummary = { ...summary, id: "provider.fixture-shield", fixture: true };
+assert.equal(normalizeProviderList({ providers: [summary] })[0].fixture, false, "a missing mark reads as not a fixture");
+assert.throws(() => normalizeProviderList({ providers: [{ ...summary, fixture: "yes" }] }));
+const markedList = renderToStaticMarkup(createElement(ProviderListView, {
+  providers: normalizeProviderList({ providers: [summary, fixtureSummary] }),
+}));
+assert.equal(markedList.match(/Test fixture/g)?.length, 1, "only the fixture row is marked");
+assert.doesNotMatch(list, /Test fixture/);
+assert.doesNotMatch(page, /Test fixture/);
+const fixturePage = renderToStaticMarkup(createElement(ProviderDetailView, {
+  detail: normalizeProviderDetail({ ...rawDetail, summary: fixtureSummary }),
+  onConnect: () => undefined,
+}));
+assert.match(fixturePage, /Test fixture/);
+
 console.log("integrations tests passed");
