@@ -960,6 +960,7 @@ fn background_pipeline(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
+        || environment_prefixes(literal).any(sets_an_uppercase_name)
         || command_words(literal).any(|word| {
             (is_assignment(word)
                 && !saves_job_pid(word)
@@ -1557,6 +1558,38 @@ fn command_words(literal: &str) -> impl Iterator<Item = &str> {
             }
             leading
         })
+}
+
+/// The assignments that stand before a command word in the same simple
+/// command, which the shell exports into that program's environment.
+fn environment_prefixes(literal: &str) -> impl Iterator<Item = &str> {
+    literal
+        .split(|character: char| {
+            matches!(
+                character,
+                ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+            )
+        })
+        .flat_map(|piece| {
+            let words: Vec<&str> = piece
+                .split_whitespace()
+                .skip_while(|word| SHELL_PREFIXES.contains(word))
+                .collect();
+            let settings = words.iter().take_while(|word| is_assignment(word)).count();
+            let prefixes = if settings < words.len() { settings } else { 0 };
+            words.into_iter().take(prefixes)
+        })
+}
+
+/// A plain uppercase setting that [`compound::binds_a_shell_variable`] lets
+/// stand on its own. Standing alone it is a shell variable the later words
+/// read; in front of a command the program reads it from its environment, so
+/// `FOO=1 sort <<'EOF' > out.txt` still answers for what that setting does.
+fn sets_an_uppercase_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.chars().any(|character| character.is_ascii_lowercase())
+            && compound::binds_a_shell_variable(word)
+    })
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
