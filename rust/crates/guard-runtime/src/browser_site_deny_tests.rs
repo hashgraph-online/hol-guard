@@ -1,0 +1,217 @@
+use guard_contracts::{BrowserAutomationIntentV1, McpToolPolicyObservationV1};
+use serde_json::{json, Map, Value};
+
+use super::*;
+use crate::mcp_tool_policy_flow::{Ctx, Phase, Stop};
+use crate::mcp_tool_policy_site_deny::site_denied;
+
+const NOW: &str = "2026-07-21T12:00:00+00:00";
+
+fn filed(origin: &str) -> Value {
+    json!({"intent": "browser.navigation", "target_origin": origin})
+}
+
+fn pick(target: &str, duration: &str) -> Map<String, Value> {
+    json!({"target": target, "duration": duration, "now": NOW})
+        .as_object()
+        .cloned()
+        .expect("pick")
+}
+
+fn intent(origin: Option<&str>) -> BrowserAutomationIntentV1 {
+    serde_json::from_value(json!({
+        "version": 1,
+        "intent": "browser.navigation",
+        "operation": "navigate",
+        "target_url": null,
+        "target_origin": origin,
+        "target_domain": null,
+        "target_path_prefix": null,
+        "method": "navigate",
+        "profile_mode": "isolated",
+        "mcp_server_name": "playwright",
+        "mcp_server_identity_hash": null,
+        "mcp_tool_name": "browser_navigate",
+        "mcp_tool_identity_hash": null,
+        "mcp_schema_hash": null,
+        "sensitive_surface_flags": [],
+        "volatile_fields_dropped": [],
+    }))
+    .expect("intent")
+}
+
+fn lookup_need(selector: &str) -> Value {
+    json!({"kind": "grant_lookup", "phase": "initial", "harness": "codex", "selector": selector})
+}
+
+fn observed(selector: &str, row: Value) -> McpToolPolicyObservationV1 {
+    McpToolPolicyObservationV1 {
+        need: lookup_need(selector),
+        result: json!({ "decision": row }),
+    }
+}
+
+fn denied(observations: &[McpToolPolicyObservationV1], origin: Option<&str>) -> Result<bool, Stop> {
+    let ctx = Ctx {
+        observations,
+        lookup: None,
+        memo: None,
+        catalog: None,
+        provider_store: None,
+    };
+    site_denied(&ctx, Phase::Initial, "codex", Some(&intent(origin)))
+}
+
+fn block_row() -> Value {
+    json!({"action": "block", "source": "approval-gate"})
+}
+
+#[test]
+fn an_origin_names_its_site_and_registrable_group() {
+    let scope = deny_scope(Some(" HTTPS://Shop.Example-Org.co.uk ")).expect("scope");
+    assert_eq!(scope.origin, "https://shop.example-org.co.uk");
+    assert_eq!(scope.group, "example-org.co.uk");
+    let local = deny_scope(Some("http://[::1]:8080")).expect("loopback");
+    assert_eq!(local.group, "[::1]");
+}
+
+#[test]
+fn a_call_without_a_web_origin_offers_and_matches_no_deny() {
+    for origin in [
+        None,
+        Some(""),
+        Some("about:blank"),
+        Some("file:///tmp/x"),
+        Some("https://"),
+    ] {
+        assert!(deny_scope(origin).is_none(), "{origin:?}");
+        assert!(deny_selectors(origin).is_empty(), "{origin:?}");
+    }
+    assert!(offer(Some(&json!({"intent": "browser.inspect"}))).is_none());
+    assert!(offer(None).is_none());
+}
+
+#[test]
+fn the_offer_names_the_group_only_when_it_is_wider_than_the_host() {
+    let wide = offer(Some(&filed("https://docs.example.test"))).expect("offer");
+    assert_eq!(
+        wide["allowed_targets"],
+        json!(["deny-site", "deny-site-group"])
+    );
+    assert_eq!(wide["allowed_durations"], json!(["session", "always"]));
+    assert_eq!(wide["site"], json!("https://docs.example.test"));
+    let apex = offer(Some(&filed("http://localhost:3000"))).expect("offer");
+    assert_eq!(apex["allowed_targets"], json!(["deny-site"]));
+}
+
+#[test]
+fn a_pick_is_filed_under_the_selector_the_live_lookup_reads() {
+    let origin = "https://docs.example.test";
+    let live = deny_selectors(Some(origin));
+    let site = select(Some(&filed(origin)), &pick("deny-site", "always"))
+        .expect("request")
+        .expect("pick");
+    assert_eq!(site["artifact_id"], json!(live[0]));
+    assert_eq!(site["expires_at"], Value::Null);
+    let group = select(Some(&filed(origin)), &pick("deny-site-group", "session"))
+        .expect("request")
+        .expect("pick");
+    assert_eq!(group["artifact_id"], json!(live[1]));
+    assert_eq!(group["expires_at"], json!("2026-07-21T17:00:00+00:00"));
+    let sibling = deny_selectors(Some("https://shop.example.test"));
+    assert_ne!(sibling[0], live[0], "another origin is another site");
+    assert_eq!(
+        sibling[1], live[1],
+        "the same registrable domain is the same group"
+    );
+}
+
+#[test]
+fn a_pick_the_card_does_not_offer_is_refused() {
+    let origin = filed("https://docs.example.test");
+    let refused = |target, duration| {
+        select(Some(&origin), &pick(target, duration))
+            .expect("request")
+            .expect_err("refused")
+    };
+    assert_eq!(refused("deny-server", "always"), "invalid_mcp_grant_target");
+    assert_eq!(refused("site", "always"), "invalid_mcp_grant_target");
+    assert_eq!(refused("deny-site", "1h"), "invalid_mcp_grant_duration");
+    let apex = filed("http://localhost:3000");
+    assert_eq!(
+        select(Some(&apex), &pick("deny-site-group", "always")).expect("request"),
+        Err("invalid_mcp_grant_target")
+    );
+    assert_eq!(
+        select(None, &pick("deny-site", "always")).expect("request"),
+        Err("browser_site_deny_unavailable")
+    );
+    let mut undated = pick("deny-site", "always");
+    undated.remove("now");
+    assert!(select(Some(&origin), &undated).is_err());
+}
+
+#[test]
+fn a_saved_deny_on_the_site_or_its_group_blocks_the_call() {
+    let origin = "https://docs.example.test";
+    let [site, group] = <[String; 2]>::try_from(deny_selectors(Some(origin))).expect("two");
+    let on_site = [observed(&site, block_row())];
+    assert!(denied(&on_site, Some(origin)).ok().expect("answered"));
+    let on_group = [observed(&site, Value::Null), observed(&group, block_row())];
+    assert!(denied(&on_group, Some("https://docs.example.test"))
+        .ok()
+        .expect("answered"));
+    let neither = [observed(&site, Value::Null), observed(&group, Value::Null)];
+    assert!(!denied(&neither, Some(origin)).ok().expect("answered"));
+}
+
+#[test]
+fn only_a_block_the_approval_gate_filed_is_a_deny() {
+    let origin = "https://docs.example.test";
+    let [site, group] = <[String; 2]>::try_from(deny_selectors(Some(origin))).expect("two");
+    for row in [
+        json!({"action": "allow", "source": "approval-gate"}),
+        json!({"action": "block", "source": "policy-bundle"}),
+        json!({"action": "block"}),
+    ] {
+        let observations = [observed(&site, row.clone()), observed(&group, Value::Null)];
+        assert!(
+            !denied(&observations, Some(origin)).ok().expect("answered"),
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn the_deny_lookup_asks_for_the_site_first_and_skips_calls_without_an_origin() {
+    let origin = "https://docs.example.test";
+    match denied(&[], Some(origin)) {
+        Err(Stop::Need(need)) => assert_eq!(need, lookup_need(&deny_selectors(Some(origin))[0])),
+        _ => panic!("the first lookup is the site"),
+    }
+    assert!(!denied(&[], None).ok().expect("no origin asks nothing"));
+    let ctx = Ctx {
+        observations: &[],
+        lookup: None,
+        memo: None,
+        catalog: None,
+        provider_store: None,
+    };
+    assert!(!site_denied(&ctx, Phase::Initial, "codex", None)
+        .ok()
+        .expect("not a browser call"));
+}
+
+#[test]
+fn a_malformed_lookup_answer_fails_closed() {
+    let origin = "https://docs.example.test";
+    let site = deny_selectors(Some(origin))[0].clone();
+    let observations = [McpToolPolicyObservationV1 {
+        need: lookup_need(&site),
+        result: json!({"decision": "block"}),
+    }];
+    assert!(matches!(
+        denied(&observations, Some(origin)),
+        Err(Stop::Fail(_))
+    ));
+}

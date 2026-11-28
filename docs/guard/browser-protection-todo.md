@@ -430,9 +430,12 @@ transcript in the pull request (after BP-T052).
   `mcp_tool_policy_grants.rs`, `approval_scope_contract.rs` and the saved-decision readers listed in
   the enforcement table of `docs/guard/approval-invariant.md`. The exact-action Always allow is
   unchanged. Update that document's "Scope choices" and regression-test list.
-- [ ] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
+- [x] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
   durations `session` and `always`. Checked after R-SELF and before any grant. Agent sees a block with
-  a clear reason. Removal is a protected settings mutation.
+  a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and
+  `mcp_tool_policy_site_deny.rs`: the deny is a block filed by the approval gate under a
+  `browser-deny:v1` selector for the origin or its registrable domain, so removing it goes through the
+  existing saved-decision removal. The "Block on this site" button is the BP-T067 remainder.
 - [ ] **BP-T065** Evaluation order per PRD 5.5 in `mcp_tool_policy_flow.rs`. Update the list in
   `docs/guard/mcp-server-contributions.md`. Add an ordering test with every tier present.
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the

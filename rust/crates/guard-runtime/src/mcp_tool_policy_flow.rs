@@ -24,6 +24,7 @@ use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
 use crate::mcp_tool_policy_grants::{browser_intent, exact_match_context, grant_selectors};
 use crate::mcp_tool_policy_lookup::policy_lookup;
 use crate::mcp_tool_policy_provider::with_provider_floor;
+use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
 
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
@@ -175,7 +176,7 @@ pub(crate) fn evaluate_current(subject: &McpToolPolicySubjectV1) -> Flow<Current
     })
 }
 
-/// Provider floor, extension choice, then bounded temporary grants.
+/// Provider floor, site deny, extension choice, then bounded temporary grants.
 fn apply_temporary_grant(
     ctx: &Ctx,
     phase: Phase,
@@ -200,6 +201,9 @@ fn apply_temporary_grant(
                 "A denied app action blocks this execution. No batch member may run.",
             ));
         }
+    }
+    if original != GuardAction::Block && site_denied(ctx, phase, &subject.harness, intent)? {
+        return Ok(blocked_by_site(current));
     }
     let local_decision;
     let granted = match &subject.extension {

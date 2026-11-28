@@ -30,6 +30,7 @@ from .approval_scope_support import (
     resolve_request_workspace_scope,
     scope_payload_for_request,
 )
+from .browser_site_deny import parse_browser_site_deny_selection, record_browser_site_deny
 from .cli.connect_flow import (
     connect_retry_refresh_race_from_state,
     connect_retry_required_from_state,
@@ -455,7 +456,16 @@ def apply_approval_resolution(
         raise ValueError("incomplete_temporary_mcp_approval")
     if mcp_grant_target is not None and local_tool_grant_target is not None:
         raise ValueError("mixed_temporary_grant_modes")
-    if mcp_grant_target is not None:
+    site_deny_selection = parse_browser_site_deny_selection(
+        request,
+        target=mcp_grant_target,
+        duration=mcp_grant_duration,
+        action=action,
+        scope=scope,
+        now=resolved_at,
+        guard_home=store.guard_home,
+    )
+    if mcp_grant_target is not None and site_deny_selection is None:
         if action != "allow" or scope != "artifact":
             raise ValueError("temporary_mcp_approval_requires_artifact_allow")
         temporary_mcp_selection = parse_temporary_mcp_grant_selection(
@@ -617,6 +627,16 @@ def apply_approval_resolution(
             row=local_once_row,
             created_at=resolved_at,
         )
+    site_deny_result: dict[str, object] | None = None
+    if site_deny_selection is not None:
+        site_deny_result = record_browser_site_deny(
+            store,
+            harness=str(request["harness"]),
+            selection=site_deny_selection,
+            reason=reason,
+            resolved_at=resolved_at,
+            approval_gate_grant=resolved_gate_grant,
+        )
 
     temporary_mcp_result: dict[str, object] | None = None
     temporary_mcp_resolved_ids: list[str] = []
@@ -721,6 +741,8 @@ def apply_approval_resolution(
             result["scope_warning"] = selection.warning
         if changed_cli is not None:
             result["changed_cli"] = changed_cli
+        if site_deny_result is not None:
+            result["browser_site_deny"] = site_deny_result
         if temporary_mcp_selection is not None:
             result["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
             if temporary_mcp_resolved_ids:
@@ -771,6 +793,8 @@ def apply_approval_resolution(
         updated["local_tool_grant"] = _local_tool_grant_result(local_tool_selection)
     if changed_cli is not None:
         updated["changed_cli"] = changed_cli
+    if site_deny_result is not None:
+        updated["browser_site_deny"] = site_deny_result
     return updated
 
 

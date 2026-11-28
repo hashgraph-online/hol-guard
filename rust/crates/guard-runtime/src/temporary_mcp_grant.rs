@@ -20,10 +20,15 @@
 //!   card payload or `null` per intent, in order.
 //! - `{"browser_intent": intent, "selection": {...}}` answers
 //!   `{"selection": ..., "refusal": ...}` for one pick.
+//! - `{"browser_intent": intent, "deny": {...}}` answers
+//!   `{"deny": ..., "refusal": ...}` for one "Block on this site" pick
+//!   (`browser_site_deny.rs`, BP-T064). The batch shape also answers
+//!   `site_denials`, the deny choices per intent.
 
 use serde_json::{json, Map, Value};
 
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK};
+use crate::browser_site_deny;
 use crate::browser_site_grant::{
     is_site_target, site_scope, site_selector, site_targets, SiteScope, SESSION_BOUND_SECONDS,
     SESSION_DURATION,
@@ -105,7 +110,19 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             .iter()
             .map(|intent| approval(Some(intent)).unwrap_or(Value::Null))
             .collect();
-        return Ok(json!({ "approvals": approvals }));
+        let denials: Vec<Value> = intents
+            .iter()
+            .map(|intent| browser_site_deny::offer(Some(intent)).unwrap_or(Value::Null))
+            .collect();
+        return Ok(json!({ "approvals": approvals, "site_denials": denials }));
+    }
+    if let Some(pick) = fields.get("deny") {
+        let pick = pick.as_object().ok_or(ERR_INVALID)?;
+        let (deny, refusal) = match browser_site_deny::select(fields.get("browser_intent"), pick)? {
+            Ok(deny) => (deny, Value::Null),
+            Err(code) => (Value::Null, json!(code)),
+        };
+        return Ok(json!({ "deny": deny, "refusal": refusal }));
     }
     let pick = fields
         .get("selection")

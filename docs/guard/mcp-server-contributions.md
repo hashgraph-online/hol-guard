@@ -116,10 +116,12 @@ Each package-launched tool is `inherit`, `allow`, `review`, or `block`. Remote H
 
 Evaluation order for a live `tools/call` is:
 
-1. Temporary browser MCP grant
-2. This-device custom MCP grant
-3. Contributed defaults when the catalog item is locally enabled
-4. First-party floors and stronger policy requirements
+1. A saved "Block on this site" choice for the call's browser origin or its site group, which blocks
+   the call before any grant or default is read
+2. Temporary browser MCP grant
+3. This-device custom MCP grant
+4. Contributed defaults when the catalog item is locally enabled
+5. First-party floors and stronger policy requirements
 
 v1 enables the whole contributed server entry. Per-tool catalog permissions are out of scope.
 

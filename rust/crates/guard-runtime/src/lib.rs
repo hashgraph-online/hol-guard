@@ -114,6 +114,7 @@ mod browser_open;
 mod browser_report_prompt_command;
 mod browser_session_schema;
 pub mod browser_session_store;
+mod browser_site_deny;
 mod browser_site_grant;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
@@ -1036,6 +1037,7 @@ mod mcp_tool_policy_lookup;
 mod mcp_tool_policy_provider;
 mod mcp_tool_policy_proxy;
 mod mcp_tool_policy_revalidate;
+mod mcp_tool_policy_site_deny;
 mod mdm_integrity_snapshot;
 mod memory_decision_event;
 mod memory_decision_receipt;
