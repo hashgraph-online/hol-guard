@@ -777,8 +777,11 @@ transcript in the pull request (after BP-T052).
 
 ### Phase 3 qualification
 
-- [ ] **BP-T150** Acceptance suite against the testkit provider: connect, verify, each capability,
-  each verdict, each failure state, disconnect.
+- [x] **BP-T150** Acceptance suite against the testkit provider: connect, verify, each capability,
+  each verdict, each failure state, disconnect. Done: `provider_integration_acceptance_tests.rs`
+  drives the connect, test and disconnect routes against `FakeProvider` for every capability and
+  verdict, a refused and a revoked key, each status, answer and transport failure, the rate bucket,
+  the negative cache and the circuit breaker.
 - [ ] **BP-T151** Privacy suite: for every capability the serialized request equals the declared
   share set exactly; excluded origins produce no request.
 - [ ] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
