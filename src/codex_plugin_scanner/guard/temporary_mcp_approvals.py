@@ -116,7 +116,16 @@ def parse_temporary_mcp_grant_selection(
     required = [value for index, value in enumerate(values) if not (durable and index == 2)]
     if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in required):
         raise NativeRunnerAuthorityError("native_temporary_mcp_grant_invalid")
-    return TemporaryMcpGrantSelection(*(None if value is None else str(value) for value in values))
+    target_text, duration_text, expires_at, server_name, server_identity_hash, category, picked_id = values
+    return TemporaryMcpGrantSelection(
+        target=str(target_text),
+        duration=str(duration_text),
+        expires_at=None if expires_at is None else str(expires_at),
+        server_name=str(server_name),
+        server_identity_hash=str(server_identity_hash),
+        category=str(category),
+        artifact_id=str(picked_id),
+    )
 
 
 def temporary_mcp_grant_decision(
