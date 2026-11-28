@@ -14712,6 +14712,38 @@
       "expect": "allow"
     },
     {
+      "id": "queue-write-claude-memory-topic-note",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.claude/projects/p/memory/release-steps.md",
+        "content": "---\nname: release-steps\n---\n\nRun the checks before tagging.\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-write-claude-memory-index",
+      "fix_area": "queue",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.claude/projects/p/memory/MEMORY.md",
+        "content": "- [Release steps](release-steps.md)\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-glob-home-skill-docs",
       "fix_area": "omp",
       "harnesses": [
