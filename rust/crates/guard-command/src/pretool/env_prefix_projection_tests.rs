@@ -88,6 +88,11 @@ fn subshell_prefixes_are_read_like_bare_ones() {
         // A setting with nothing after it sets the subshell's own variable.
         "(LC_ALL=C)",
         "ls (LC_ALL=C ls)",
+        // A relative value is read against the caller's directory only in the
+        // first simple command, inside parentheses or not.
+        "ls && (OUT_DIR=build/out ls)",
+        "(cd .. && OUT_DIR=sibling/out ls)",
+        "(cd ..; OUT_DIR=sibling/out ls)",
     ] {
         assert_eq!(project(command, context), None, "{command}");
     }

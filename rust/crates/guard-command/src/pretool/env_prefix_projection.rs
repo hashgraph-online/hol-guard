@@ -195,9 +195,11 @@ fn project_with(
     let mut first_command = true;
     while index < tokens.len() {
         if tokens[index].is_control {
-            command_start = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str())
-                || tokens[index].value == SUBSHELL_OPEN;
-            if command_start {
+            let separator = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str());
+            command_start = separator || tokens[index].value == SUBSHELL_OPEN;
+            // A subshell starts in the directory of the shell that opens it,
+            // so a `(` alone does not end the first simple command's reach.
+            if separator {
                 first_command = false;
             }
             index += 1;
