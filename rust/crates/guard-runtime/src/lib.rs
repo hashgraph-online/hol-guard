@@ -1197,6 +1197,7 @@ mod protect_guidance;
 mod protect_request_op;
 mod protection_health_report_op;
 pub mod provider_integration_decide;
+pub mod provider_integration_fixture;
 #[cfg(test)]
 mod provider_integration_hot_path_tests;
 pub mod provider_integration_lookup;

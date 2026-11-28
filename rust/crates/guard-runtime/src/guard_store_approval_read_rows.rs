@@ -12,7 +12,7 @@ use crate::guard_store_approval_read_scope::{parse_cell, to_json, unavailable};
 use crate::guard_store_db::{Row, StoreError, StoreResult};
 use crate::guard_store_json::py_repr_str;
 use crate::guard_store_silent_review::{py_str, raw};
-use crate::provider_integration_shipped::shipped_providers;
+use crate::provider_integration_fixture::served_providers;
 use crate::pyjson::PyVal;
 
 const MULTI_ELEMENT_OPERATIONS: [&str; 3] = ["drag", "drag_drop_file", "fill_form"];
@@ -109,7 +109,7 @@ pub(crate) fn draft(
         .map_or(0, |elapsed| {
             u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
         });
-    let cached = |origin: &str| provider_rows(store, shipped_providers(), origin, now_ms);
+    let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
     if let Some(harness) = raw(row, "harness").as_str() {
         let envelope = &projection["action_envelope_json"];
         if let Some(card) = approval_browser_card(envelope, harness, &cached) {

@@ -36,11 +36,11 @@ use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
 use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest};
+use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
 use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
-use crate::provider_integration_shipped::shipped_providers;
 use crate::provider_integration_store::{provider_connection, signals_for_subject};
 
 /// The longest the decision path waits for the store to queue a lookup request.
@@ -57,7 +57,7 @@ pub(crate) const PROVIDER_MANAGED_UNKNOWN_SOURCE: &str =
 /// already holds instead.
 pub(crate) fn open_provider_store(lookup: Option<&McpPolicyLookupInputV1>) -> Option<Connection> {
     let lookup = lookup?;
-    if shipped_providers().is_empty()
+    if served_providers().is_empty()
         || lookup.degraded_trust_status.is_some()
         || require_store_path(&lookup.store_path, &lookup.guard_home).is_err()
     {
@@ -72,7 +72,7 @@ pub(crate) fn with_provider_floor(
     intent: Option<&BrowserAutomationIntentV1>,
     current: Current,
 ) -> Current {
-    let providers = shipped_providers();
+    let providers = served_providers();
     let origin = intent.and_then(|intent| intent.target_origin.as_deref());
     let (false, Some(connection), Some(origin)) = (providers.is_empty(), store, origin) else {
         return current;

@@ -118,9 +118,9 @@ fn unchanged(result: &Current, action: GuardAction) {
 
 #[test]
 fn no_shipped_provider_leaves_the_call_as_guard_decided() {
-    // This build ships no provider manifest, so neither the hook nor the relay opens or reads
-    // anything for a provider, whatever the call.
-    assert!(shipped_providers().is_empty());
+    // This build ships no provider manifest and the test process starts with no fixture origin, so
+    // neither the hook nor the relay opens or reads anything for a provider, whatever the call.
+    assert!(served_providers().is_empty());
     let connection = connected(V::Danger);
     for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
         let result = with_provider_floor(Some(&connection), None, current(action));
