@@ -214,3 +214,43 @@ fn a_named_method_points_at_its_override_in_the_same_file() {
         "{text}"
     );
 }
+
+const LIB_RS: &str = "mod error;\nmod parse;\n\npub use crate::error::Error;\n\n\
+pub struct Version {\n    pub major: u64,\n}\n";
+const ERROR_RS: &str = "use core::fmt;\n\npub struct Error {\n    kind: ErrorKind,\n}\n\n\
+pub(crate) enum ErrorKind {\n    UnexpectedEnd,\n    LeadingZero,\n}\n\n\
+impl fmt::Display for Error {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n\
+        f.write_str(\"error\")\n    }\n}\n";
+const PARSE_RS: &str = "use crate::error::{Error, ErrorKind};\n\n\
+pub fn parse(text: &str) -> Result<u64, Error> {\n    Err(Error::new(ErrorKind::UnexpectedEnd))\n}\n";
+
+/// A prompt word naming a Rust module (`error`) maps into the module's file,
+/// not the one-line `mod error;` that only says where it is.
+#[test]
+fn a_rust_module_named_by_the_prompt_maps_its_own_file() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"semver\"\n");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", LIB_RS),
+            ("src/error.rs", ERROR_RS),
+            ("src/parse.rs", PARSE_RS),
+        ],
+    );
+    let prompt = "Add a dedicated error for parsing Version from an empty string";
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("mod error;"), "{text}");
+    assert!(
+        text.contains("src/error.rs:7-10 pub(crate) enum ErrorKind {"),
+        "{text}"
+    );
+    // A module loaded from elsewhere by `#[path]` keeps its declaration.
+    let moved = LIB_RS.replace("mod error;", "#[path = \"errors/all.rs\"]\nmod error;");
+    let (home, _project, root) = project(
+        ON,
+        &[cargo, ("src/lib.rs", moved.as_str()), ("src/error.rs", ERROR_RS)],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("src/error.rs:7-10"), "{text}");
+}

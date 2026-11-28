@@ -1,6 +1,8 @@
 //! Which definitions the map shows: those the prompt names, the functions
 //! left to be written in a file it names, and the types they build on.
 use super::{more, rename, term_form, written_name, Asked, File, Kind, Sought};
+#[path = "context_assistance_prompt_map_module.rs"]
+mod module;
 #[path = "context_assistance_prompt_map_protocol.rs"]
 mod protocol;
 pub(super) use protocol::members;
@@ -129,6 +131,14 @@ pub(super) fn named_definitions(
             (file, member.unwrap_or(at))
         });
         if let Some((file, at)) = found {
+            if let Some(outline) = module::module_outline(files, file, at) {
+                for pick in outline {
+                    if !picks.iter().any(|p| p.file == pick.file && p.at == pick.at) {
+                        picks.push(pick);
+                    }
+                }
+                continue;
+            }
             if !picks.iter().any(|pick| pick.file == file && pick.at == at) {
                 picks.push(Pick {
                     file,
