@@ -6,6 +6,10 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 
 const RAW: &str = "git diff $(git rev-parse 'HEAD^{commit}') --stat";
+/// The hash the projection writes for a Git lookup. The projection also
+/// judges the other words the lookup can print (nothing, or its operand);
+/// the fake allows those, so `standin` decides only the projected command.
+const COMMIT_STAND_IN: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn payload() -> Value {
     json!({"tool_name": "bash", "tool_input": {"command": RAW}})
@@ -38,9 +42,23 @@ fn command_of(payload: &Value) -> String {
 }
 
 /// Judge the raw command with a fake evaluator: the raw text cannot be
-/// evaluated, the `git rev-parse` producer gets `producer`, and any other
-/// text (the projected stand-in) gets `standin`.
+/// evaluated, the `git rev-parse` producer gets `producer`, the projected
+/// command gets `standin`, and its other readings are allowed.
 fn judge(producer: &PreToolResultV1, standin: &PreToolResultV1) -> (PreToolResultV1, usize) {
+    judge_with(
+        producer,
+        &verdict("allow", "native_command_allowed"),
+        standin,
+    )
+}
+
+/// [`judge`], with the other readings of the projected command getting
+/// `reading`.
+fn judge_with(
+    producer: &PreToolResultV1,
+    reading: &PreToolResultV1,
+    standin: &PreToolResultV1,
+) -> (PreToolResultV1, usize) {
     let producer_checks = Cell::new(0);
     let evaluate = |payload: &Value| {
         let command = command_of(payload);
@@ -49,8 +67,10 @@ fn judge(producer: &PreToolResultV1, standin: &PreToolResultV1) -> (PreToolResul
         } else if command.starts_with("git rev-parse") {
             producer_checks.set(producer_checks.get() + 1);
             producer.clone()
-        } else {
+        } else if command.contains(COMMIT_STAND_IN) {
             standin.clone()
+        } else {
+            reading.clone()
         }
     };
     let raw = evaluate(&payload());
@@ -110,4 +130,17 @@ fn an_allowed_producer_is_judged_as_before() {
     );
     assert_eq!(result.minimum_action, "warn");
     assert_eq!(result.reason_code, "native_policy_warning");
+}
+
+#[test]
+fn another_reading_that_ran_out_of_time_also_turns_the_block_into_a_timeout_review() {
+    let allowed = verdict("allow", "native_command_allowed");
+    let (result, _) = judge_with(&allowed, &verdict("review", TIMED_OUT), &allowed);
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.reason_code, TIMED_OUT);
+    // A reading refused for another reason keeps the block.
+    let reviewed = verdict("review", "native_command_extension_review");
+    let (result, _) = judge_with(&allowed, &reviewed, &allowed);
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
 }
