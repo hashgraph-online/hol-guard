@@ -95,7 +95,7 @@ pub(crate) fn reported_page_url(response: &Value) -> Option<String> {
         let Some(text) = item.get("text").and_then(Value::as_str) else {
             continue;
         };
-        urls.extend(report_urls(text));
+        urls.extend(report_urls(text)?);
     }
     for url in urls {
         match reported {
@@ -128,23 +128,48 @@ enum Section {
 /// entries under a `Pages` heading. The same line anywhere else, or inside a
 /// fenced block (a page snapshot, a console dump), is page content and does
 /// not report the page.
-fn report_urls(text: &str) -> Vec<&str> {
+///
+/// A fence opens on a run of three or more backticks or tildes and closes
+/// only on a run of the same character at least as long, with nothing but
+/// whitespace after it. `None` when the text cannot be trusted: a fence left
+/// open at the end, or more than one `Page state` heading anywhere, fenced or
+/// not, since page content may be imitating the driver's report.
+fn report_urls(text: &str) -> Option<Vec<&str>> {
     let mut urls = Vec::new();
     let mut section = Section::Other;
-    let mut fenced = false;
+    let mut fence: Option<(char, usize)> = None;
+    let mut page_state_headings = 0usize;
     for line in text.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            fenced = !fenced;
+        if let Some((marker, run)) = fence_marker(trimmed) {
+            match fence {
+                None => {
+                    fence = Some((marker, run));
+                    continue;
+                }
+                Some((open, length))
+                    if marker == open
+                        && run >= length
+                        && trimmed[run * marker.len_utf8()..].trim().is_empty() =>
+                {
+                    fence = None;
+                    continue;
+                }
+                Some(_) => {}
+            }
+        }
+        let heading = heading_title(trimmed);
+        let page_state = heading.is_some_and(|heading| {
+            heading.eq_ignore_ascii_case("page state") || heading.eq_ignore_ascii_case("page")
+        });
+        if page_state {
+            page_state_headings += 1;
+        }
+        if fence.is_some() {
             continue;
         }
-        if fenced {
-            continue;
-        }
-        if let Some(heading) = heading_title(trimmed) {
-            section = if heading.eq_ignore_ascii_case("page state")
-                || heading.eq_ignore_ascii_case("page")
-            {
+        if let Some(heading) = heading {
+            section = if page_state {
                 Section::PageState
             } else if heading.eq_ignore_ascii_case("pages") {
                 Section::Pages
@@ -164,7 +189,21 @@ fn report_urls(text: &str) -> Vec<&str> {
             Section::PageStateSeen | Section::Other => {}
         }
     }
-    urls
+    (fence.is_none() && page_state_headings <= 1).then_some(urls)
+}
+
+/// The marker character and run length of a fence line (three or more
+/// backticks or tildes at the start), if it is one.
+fn fence_marker(line: &str) -> Option<(char, usize)> {
+    let marker = line
+        .chars()
+        .next()
+        .filter(|character| matches!(character, '`' | '~'))?;
+    let run = line
+        .chars()
+        .take_while(|character| *character == marker)
+        .count();
+    (run >= 3).then_some((marker, run))
 }
 
 /// The title of a Markdown heading line (`#` to `####`), if it is one.
