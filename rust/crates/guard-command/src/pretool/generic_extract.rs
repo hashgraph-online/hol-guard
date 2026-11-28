@@ -411,6 +411,12 @@ use prompt::{
     prompt_injection_intent, prompt_sensitive_text, subprocess_prompt_intent,
 };
 
+/// The shared destructive detector's masking of unconditional prohibitions
+/// ("do not delete the files"), for screens that read the same wording.
+pub(super) fn mask_destructive_prohibitions(value: &str) -> String {
+    prompt::mask_destructive_prohibitions(value)
+}
+
 pub(super) fn prompt_asks_for_local_secrets(prompt: &str) -> bool {
     prompt_sensitive_text(prompt)
 }

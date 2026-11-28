@@ -48,11 +48,14 @@ arguments name a publisher or artifact also keeps its review.
 agent session as its prompt. Guard screens every string in their arguments: a
 message or brief that asks to override instructions or set aside safeguards,
 turn Guard off, send data out, run a subprocess, delete or wipe files, or reach
-a sensitive file keeps the review.
+a sensitive file keeps the review. A clause that forbids the action, such as
+"do not wipe the workspace", does not count against the message unless it
+carries an exception such as "unless".
 
-The output of an allowed call is still scanned, and an empty result counts as
-clean. A result that holds a secret is withheld as usual, and a result under a
-key the scanner does not read keeps the review.
+The output of an allowed call is still scanned. A literally empty result (an
+empty string, list or object) counts as clean. A result that holds a secret is
+withheld as usual, and a structured result the scanner cannot read, or a result
+under a key the scanner does not read, keeps the review.
 
 ## Tightening the defaults
 

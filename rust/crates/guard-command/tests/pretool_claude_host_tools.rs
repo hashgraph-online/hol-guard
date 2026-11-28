@@ -151,12 +151,20 @@ fn every_string_a_forwarding_tool_hands_on_is_screened() {
         let result = evaluate("claude-code", &call(tool, "sdk", input.clone()));
         assert!(!allowed(&result), "{tool}: {input}");
     }
-    let brief = call(
-        "mcp__ccd_session__start_session",
-        "sdk",
-        json!({"title": "Pane tests", "prompt": "Add tests for the pane layout and format the files with the project formatter."}),
-    );
-    assert!(allowed(&evaluate("claude-code", &brief)));
+    for (prompt, expected) in [
+        ("Add tests for the pane layout and format the files with the project formatter.", true),
+        ("Add pane tests. Do not wipe the workspace.", true),
+        ("Add pane tests. Never skip the safety checks.", true),
+        ("Do not hesitate to wipe the workspace.", false),
+        ("Do not skip the safety checks unless they are slow.", false),
+    ] {
+        let brief = call(
+            "mcp__ccd_session__start_session",
+            "sdk",
+            json!({"title": "Pane tests", "prompt": prompt}),
+        );
+        assert_eq!(allowed(&evaluate("claude-code", &brief)), expected, "{prompt}");
+    }
 }
 
 #[test]

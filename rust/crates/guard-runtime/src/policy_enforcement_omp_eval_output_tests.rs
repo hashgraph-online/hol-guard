@@ -277,7 +277,23 @@ fn claude_host_output(output: (&str, serde_json::Value)) -> String {
 
 #[test]
 fn an_empty_claude_host_tool_result_is_released() {
-    assert_eq!(claude_host_output(("tool_response", json!(""))), "allow");
+    for empty in [json!(""), json!([]), json!({})] {
+        assert_eq!(claude_host_output(("tool_response", empty.clone())), "allow", "{empty}");
+    }
+}
+
+#[test]
+fn a_structured_claude_host_tool_result_the_scanner_cannot_read_keeps_the_floor() {
+    for structured in [
+        json!({"structuredContent": {"sessions": [{"title": "synthetic"}]}}),
+        json!([{"type": "resource", "uri": "file:///workspace/notes"}]),
+    ] {
+        assert_eq!(
+            claude_host_output(("tool_response", structured.clone())),
+            "deny",
+            "{structured}"
+        );
+    }
 }
 
 #[test]

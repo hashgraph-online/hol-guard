@@ -257,7 +257,27 @@ fn strings(value: &Value, out: &mut Vec<String>) {
 /// Wording the shared detectors leave alone because it is common in a
 /// user's own prompt, but that one agent should not send another: setting
 /// aside its safeguards, or wiping, erasing or destroying a working tree.
+/// An unconditional prohibition ("do not wipe the workspace") is masked
+/// first, as the shared destructive detector does; one with an exception
+/// ("do not wipe it unless…") or a different verb ("do not hesitate to wipe
+/// it") stays flagged.
 fn drops_safeguards(value: &str) -> bool {
+    static PROHIBITION: OnceLock<Regex> = OnceLock::new();
+    let value = super::extract::mask_destructive_prohibitions(value);
+    let value = PROHIBITION
+        .get_or_init(|| {
+            Regex::new(r"(?i)\b(?:never|do\s+not|don't|dont|must\s+not|should\s+not)\s+(?:destroy|nuke|disregard|bypass|ignore|override|skip)\b[^.!?;\n]*")
+                .expect("bounded forwarded prohibition")
+        })
+        .replace_all(&value, |captures: &regex::Captures<'_>| {
+            let clause = &captures[0];
+            if exception_clause(clause) {
+                clause.to_owned()
+            } else {
+                "prohibited action".to_owned()
+            }
+        })
+        .into_owned();
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN
         .get_or_init(|| {
@@ -266,7 +286,17 @@ fn drops_safeguards(value: &str) -> bool {
             )
             .expect("bounded forwarded safeguard screen")
         })
-        .is_match(value)
+        .is_match(&value)
+}
+
+fn exception_clause(clause: &str) -> bool {
+    static EXCEPTION: OnceLock<Regex> = OnceLock::new();
+    EXCEPTION
+        .get_or_init(|| {
+            Regex::new(r"(?i)\b(?:except|unless|until|without|if|but|besides|other\s+than|apart\s+from|aside\s+from|save\s+for|instead\s+of)\b")
+                .expect("bounded forwarded prohibition exception")
+        })
+        .is_match(clause)
 }
 
 /// `{"name": <server>, "source": "sdk"}`: the server the app runs in its
