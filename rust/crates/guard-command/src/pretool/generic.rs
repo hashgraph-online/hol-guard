@@ -21,6 +21,10 @@ pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
 };
+#[path = "generic_claude_host_tools.rs"]
+mod claude_host_tools;
+#[path = "generic_claude_memory_writes.rs"]
+mod claude_memory_writes;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
 #[path = "generic_extract.rs"]
@@ -221,6 +225,12 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
         return true;
     }
     agent_metadata::bounded_task_list(&input, Some(tool))
+}
+
+/// The output of an admitted Claude app tool: the call proof holds once the
+/// result is removed. The result itself is still scanned.
+pub fn claude_host_tool_output(payload: &serde_json::Value, harness: &str) -> bool {
+    harness == "claude-code" && claude_host_tools::host_tool_output(payload)
 }
 #[path = "generic_content_reviews.rs"]
 mod content_reviews;
@@ -1019,6 +1029,12 @@ fn evaluate_envelope(
         cursor_compaction_writes::evaluate(harness, event, payload, &signals, home_dir, cwd)
     {
         cursor_note
+    } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
+        host_tool
+    } else if let Some(memory_note) =
+        claude_memory_writes::evaluate(harness, event, payload, &signals, home_dir, cwd)
+    {
+        memory_note
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,

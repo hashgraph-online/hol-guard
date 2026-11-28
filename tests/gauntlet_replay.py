@@ -69,6 +69,12 @@ FIXED = {
     "agent": "Agent",
     "edit": "edit",
     "goal": "goal",
+    # Claude desktop app tools; the case carries the app's `mcp_server` record.
+    "claude_update_plan": "mcp__ccd_turn__update_plan",
+    "claude_wrap_up": "mcp__ccd_turn__wrap_up",
+    "claude_send_message": "mcp__ccd_session_mgmt__send_message",
+    "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
+    "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
 }
 # Abstract tools upstream Pi also ships; omp-only tools (eval, task, todo, glob, ...) are not mirrored.
 PI_TOOLS = frozenset({"shell", "read", "write", "grep", "ls"})
@@ -130,6 +136,8 @@ class ReplayCase:
     # output review reads. Without it the review has no output to look at, so an
     # ordinary read would be judged as an interruption the product never made.
     source_ref: bool = False
+    # The server record a Claude desktop app tool call carries.
+    mcp_server: dict[str, object] | None = None
 
     @property
     def tool_name(self) -> str:
@@ -180,6 +188,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         entry.get("tool_response"),
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
+        entry.get("mcp_server"),
     )
 
 

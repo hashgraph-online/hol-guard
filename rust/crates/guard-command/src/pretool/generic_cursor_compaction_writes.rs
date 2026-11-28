@@ -118,7 +118,7 @@ pub(super) fn spilled_output_name(leaf: &str) -> bool {
 /// a real directory and whose leaf is missing or a plain single-link file that
 /// nothing would run. A home that is itself a link is read through its
 /// resolved location, so only links inside it disqualify the write.
-fn note_target(value: &str, declared_home: &Path, home: &Path) -> Option<PathBuf> {
+pub(super) fn note_target(value: &str, declared_home: &Path, home: &Path) -> Option<PathBuf> {
     let mut spelled = match super::super::read_paths::expand_home_read_path(value, home.to_str()) {
         Some(expanded) => PathBuf::from(expanded),
         None => PathBuf::from(value),

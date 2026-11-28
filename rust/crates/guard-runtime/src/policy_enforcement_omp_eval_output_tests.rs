@@ -158,6 +158,28 @@ fn constant_eval_proof_carries_no_execution_risk() {
 }
 
 #[test]
+fn claude_host_tool_proof_carries_no_unreviewed_tool_risk() {
+    use super::super::policy_enforcement_facts::risk_classes;
+    assert!(risk_classes(
+        PreToolActionTypeV1::McpTool,
+        false,
+        "native_claude_host_tool",
+        &[]
+    )
+    .is_empty());
+    // A sensitive target still counts, whatever the proof.
+    assert_eq!(
+        risk_classes(
+            PreToolActionTypeV1::McpTool,
+            true,
+            "native_claude_host_tool",
+            &[]
+        ),
+        vec!["local_secret_read"]
+    );
+}
+
+#[test]
 fn constant_eval_mcp_tool_needs_no_publisher_identity() {
     let payload = json!({
         "tool_name": "mcp__node_repl__js",
@@ -178,6 +200,63 @@ fn constant_eval_mcp_tool_needs_no_publisher_identity() {
     let reviewed = apply_pre_tool_policy(&snapshot(policy("allow")), &payload, unproven).unwrap();
     assert_eq!(reviewed.decision, "deny");
     assert_eq!(reviewed.reason_code, "native_policy_review_required");
+}
+
+fn claude_host_call(source: &str) -> serde_json::Value {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__ccd_turn__update_plan",
+        "mcp_server": {"name": "ccd_turn", "source": source},
+        "tool_input": {"advance": true}
+    })
+}
+
+#[test]
+fn claude_host_tool_needs_no_publisher_and_a_stronger_setting_still_holds() {
+    let payload = claude_host_call("sdk");
+    let mut proven = generic_result("allow");
+    proven.action.harness = "claude-code".into();
+    proven.action.action_type = PreToolActionTypeV1::McpTool;
+    proven.action.operation = PreToolOperationV1::Set;
+    proven.reason_code = "native_claude_host_tool".into();
+    let allowed =
+        apply_pre_tool_policy(&snapshot(policy("allow")), &payload, proven.clone()).unwrap();
+    assert_eq!(allowed.decision, "allow", "{}", allowed.reason_code);
+
+    let mut blocked = policy("allow");
+    blocked
+        .harness_actions
+        .insert("claude-code".into(), "block".into());
+    let held = apply_pre_tool_policy(&snapshot(blocked), &payload, proven.clone()).unwrap();
+    assert_eq!(held.decision, "deny");
+
+    let mut unproven = proven;
+    unproven.reason_code = "native_mcp_tool_review".into();
+    let reviewed = apply_pre_tool_policy(&snapshot(policy("allow")), &payload, unproven).unwrap();
+    assert_eq!(reviewed.decision, "deny");
+}
+
+#[test]
+fn claude_host_tool_output_is_released_only_for_the_apps_own_server() {
+    for (source, expected) in [("sdk", "allow"), ("stdio", "deny")] {
+        let mut payload = claude_host_call(source);
+        payload["hook_event_name"] = json!("PostToolUse");
+        payload["tool_response"] = json!([{"type": "text", "text": "Plan updated."}]);
+        let mut request = post_request(payload);
+        request.harness = "claude-code".into();
+        let result = apply_post_tool_policy(
+            &snapshot(policy("allow")),
+            &request,
+            GuardHookPayloadKindV2::Inline,
+            guard_hook_core::review_post_tool(&request),
+        )
+        .unwrap();
+        assert_eq!(
+            result.decision, expected,
+            "{source}: {}",
+            result.reason_code
+        );
+    }
 }
 
 #[test]
