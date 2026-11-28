@@ -16,8 +16,7 @@ use std::path::Path;
 /// keeps its proof.
 pub(in crate::pretool) fn enterable_directory(directory: &str) -> bool {
     cfg!(unix)
-        && std::fs::metadata(Path::new(directory).join("."))
-            .is_ok_and(|metadata| metadata.is_dir())
+        && std::fs::metadata(Path::new(directory).join(".")).is_ok_and(|metadata| metadata.is_dir())
 }
 
 #[cfg(all(test, unix))]
@@ -41,10 +40,8 @@ mod tests {
 
     #[test]
     fn a_directory_is_entered_exactly_when_the_shell_can_enter_it() {
-        let root = std::env::temp_dir().join(format!(
-            "guard-entered-directory-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("guard-entered-directory-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let open = root.join("open");
         let closed = root.join("closed");
@@ -53,7 +50,9 @@ mod tests {
         std::fs::write(root.join("file.txt"), "x").unwrap();
         std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert!(enterable_directory(open.to_str().unwrap()));
-        assert!(!enterable_directory(root.join("file.txt").to_str().unwrap()));
+        assert!(!enterable_directory(
+            root.join("file.txt").to_str().unwrap()
+        ));
         assert!(!enterable_directory(root.join("missing").to_str().unwrap()));
         for directory in [
             open.clone(),
