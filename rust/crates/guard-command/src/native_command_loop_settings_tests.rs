@@ -41,6 +41,10 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
         "PATH=/tmp/bin; for f in a b; do cp $f /tmp/h/; done",
         "rc=$SECRET; until gh pr checks 12; do sleep 60; done; echo $rc",
         "PATH=$?; for f in a b; do cp $f /tmp/h/; done",
+        "GIT_DIR=$?; for f in a b; do git log $f; done",
+        "NODE_OPTIONS=$!; for f in a b; do node $f; done",
+        "STATUS=$?; for f in a b; do cp $f /tmp/h/; done",
+        "GH_TOKEN=$?; until gh pr checks 12; do sleep 60; done",
         "OUT=/tmp/o sort <<'EOF' > out.txt\nb\nEOF",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);

@@ -1601,13 +1601,16 @@ fn sets_an_uppercase_name(word: &str) -> bool {
 fn saves_job_pid(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         matches!(value, "$!" | "$?")
-            && !matches!(
-                name,
-                "PATH" | "IFS" | "HOME" | "CDPATH" | "ENV" | "BASH_ENV" | "PS4" | "PROMPT_COMMAND"
-            )
-            && !name.starts_with("LD_")
-            && !name.starts_with("DYLD_")
+            && (crate::pretool::generic::chain_literals::ordinary_name(name)
+                || saved_status_name(name))
     })
+}
+
+/// The lowercase `status` a polling loop saves its exit code in. Zsh ties
+/// only that lowercase spelling to `$?`, and no program reads it from its
+/// environment; `ordinary_name` refuses it because it compares uppercase.
+fn saved_status_name(name: &str) -> bool {
+    name == "status"
 }
 
 /// `IFS= read -r line`: an assignment that names a value of nothing at all.
