@@ -14864,6 +14864,70 @@
       "expect": "not_allow"
     },
     {
+      "id": "loop-folder-branch-quiet-errors",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/dev/null); echo \"$d $b\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "loop-folder-branch-quiet-errors-filtered",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in wt-*; do b=$(git -C $d branch --show-current 2>/dev/null); echo \"$d $b\"; done | grep fix"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-loop-folder-branch-errors-to-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/tmp/hg-branch-errors.log); echo \"$d $b\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-loop-quiet-value-run-by-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for d in . docs; do v=$(cat \"$d/run.txt\" 2>/dev/null); bash -c \"$v\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-ls",
       "fix_area": "omp",
       "harnesses": [
