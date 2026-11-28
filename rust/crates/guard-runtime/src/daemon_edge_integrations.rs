@@ -42,6 +42,7 @@ use super::{authorize_origin, authorize_token, json_response, refusals, NativeRe
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
+use crate::provider_integration_fixture::{fixture_origin, served_providers, with_route_transport};
 use crate::provider_integration_lookup::LookupReport;
 use crate::provider_integration_managed::managed_settings;
 use crate::provider_integration_managed::ManagedProviderSettings;
@@ -50,7 +51,6 @@ use crate::provider_integration_routes::{
     self as routes, PreparedConnect, ProofLedger, RouteAnswer, RouteContext, WithTransport,
 };
 use crate::provider_integration_schedule::{drain_lookups, PassEntry, TransportFor};
-use crate::provider_integration_fixture::{fixture_origin, served_providers, with_route_transport};
 use crate::provider_integration_store::{ensure_provider_integration_schema, ProviderStoreResult};
 use crate::provider_integration_worker::ProviderWorker;
 use crate::supply_chain_eval_caller::CallerEgressFulfilment;

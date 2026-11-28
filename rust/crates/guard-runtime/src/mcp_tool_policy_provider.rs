@@ -36,11 +36,11 @@ use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
 use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest};
+use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
 use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
-use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_store::{provider_connection, signals_for_subject};
 
 /// The longest the decision path waits for the store to queue a lookup request.

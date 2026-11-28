@@ -73,7 +73,10 @@ fn the_fixture_manifest_compiles_under_the_reserved_prefix() {
     let compiled = fixture();
     assert_eq!(compiled.id, FIXTURE_ID);
     assert!(is_fixture_provider(&compiled.id));
-    assert_eq!(compiled.hosts, vec!["api.fixture-shield.example".to_owned()]);
+    assert_eq!(
+        compiled.hosts,
+        vec!["api.fixture-shield.example".to_owned()]
+    );
 }
 
 #[test]
