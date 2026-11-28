@@ -88,7 +88,10 @@ fn manifests() -> Vec<CompiledProviderIntegrationV1> {
     let mut shipped: Vec<PathBuf> = fs::read_dir(&contributed)
         .unwrap_or_else(|error| panic!("{}: {error}", contributed.display()))
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
         .collect();
     shipped.sort();
     paths.extend(shipped);
@@ -191,7 +194,10 @@ fn changed_rows(
             };
             let decided = decide(connection, &mut ledger, &request).unwrap();
             if decided.decision != *baseline {
-                changed.push(format!("row {index}: {baseline:?} -> {:?}", decided.decision));
+                changed.push(format!(
+                    "row {index}: {baseline:?} -> {:?}",
+                    decided.decision
+                ));
             }
         }
     }
