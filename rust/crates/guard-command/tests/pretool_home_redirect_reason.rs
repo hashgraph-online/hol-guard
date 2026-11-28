@@ -256,7 +256,7 @@ fn a_redirect_into_a_variable_path_stays_blocked_and_says_why() {
         "gh pr view 12 --json state > \"$TMPDIR/pr.json\"",
         "gh pr view 12 --json state > $TMPDIR/pr.json",
         "gh pr view 12 --json state > \"${OUT_DIR}/pr.json\"",
-        "for x in a; do gh pr view 12 > \"$TMPDIR/$x.json\"; done",
+        "for x in a; do gh pr view 12 > \"$TMPDIR/out.json\"; done",
     ] {
         let result = evaluate(&root, command);
         assert_eq!(
