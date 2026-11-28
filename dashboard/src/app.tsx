@@ -44,6 +44,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/sw
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => import("./home-dashboard").then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => import("./fleet-workspace").then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => import("./settings-workspace").then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => import("./vault-workspace").then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace("extensions-workspace", () =>
   import("./extensions-workspace").then((module) => ({ default: module.ExtensionsWorkspace }))
 );
@@ -160,6 +161,7 @@ export function viewTitle(view: AppView): string {
   if (view === "fleet") return "Protect";
   if (view === "evidence") return "Evidence";
   if (view === "settings") return "Settings";
+  if (view === "vault") return "Vault";
   if (view === "cigar") return "CIGAR";
   if (view === "supply-chain") return "Supply Chain";
   if (view === "audit") return "Audit";
@@ -202,6 +204,9 @@ export function resolveView(pathname: string): AppView {
   }
   if (pathname === "/settings") {
     return "settings";
+  }
+  if (pathname === "/vault") {
+    return "vault";
   }
   if (pathname === PROTECT_ROUTE) {
     return "fleet";
@@ -1151,6 +1156,11 @@ export function App() {
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
+        </Suspense>
+      }
+      vaultContent={
+        <Suspense fallback={<LazyFallback />}>
+          <VaultWorkspace onNavigate={navigate} />
         </Suspense>
       }
       supplyChainHubContent={
