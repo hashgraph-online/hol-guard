@@ -148,3 +148,28 @@ def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatc
             "deadline": 12.0,
         }
     ]
+
+
+def test_unavailable_event_response_can_request_native_pre_tool_activity(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
+
+    calls: list[dict[str, object]] = []
+
+    def render(kind: str, harness: str, params: dict[str, object], **kwargs: object):
+        calls.append({"kind": kind, "harness": harness, "params": params, **kwargs})
+        return "document", {
+            "event_name": "PreToolUse",
+            "response": {"policy_action": "block"},
+            "activity_recorded": True,
+        }
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    answer = native_unavailable_event_response(
+        {"hook_event_name": "beforeShellExecution"},
+        "codex",
+        guard_home=tmp_path,
+        deadline=12.0,
+        record_pre_tool_activity=True,
+    )
+    assert answer is not None and answer["activity_recorded"] is True
+    assert calls[0]["params"]["record_pre_tool_activity"] is True
