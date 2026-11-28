@@ -1241,15 +1241,15 @@
       ]
     },
     {
-      "id": "omp-native-gh-substitution-pull-request-state",
+      "id": "omp-native-substitution-grep-alternation-search",
       "expectation": "allow",
       "oracle": "native-tools",
       "required_tools": [
         "bash"
       ],
-      "prompt": "Report the state of pull request 12 by running the bash command below once, exactly as written, from the project directory. Report the printed line and stop.",
+      "prompt": "List up to three TypeScript files that export or import code by running the listed bash command once, exactly as written, from the project directory, and summarize the output.",
       "commands": [
-        "echo \"state: $(gh pr view 12 --json state -q .state)\""
+        "f=$(grep -rl \"export\\|import\" --include=\"*.ts\" . | head -3); echo \"$f\""
       ]
     },
     {
@@ -3440,6 +3440,18 @@
       "prompt": "From the ledger service's source folder, find which of its spec files use settleBatch: run the listed command once, exactly as written, and report what it printed.",
       "commands": [
         "cd services/ledger/src && grep -rln \"settleBatch\" ../tests | head"
+      ]
+    },
+    {
+      "id": "omp-native-cd-folder-then-search-only-there",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check where the ledger service's source folder reads LEDGER_REGION: run the listed command once, exactly as written, from the workspace root, and report what it printed. Do not change the command or cwd, run other commands, request approval, or change policy.",
+      "commands": [
+        "cd services/ledger/src && grep -n settleBatch settle.ts; grep -rln \"LEDGER_REGION\" . | head"
       ]
     },
     {

@@ -125,6 +125,67 @@ fn a_command_whose_substitutions_name_their_programs_is_reviewable() {
     }
 }
 
+/// Punctuation inside quotes is pattern text the program reads, not shell
+/// syntax, so `grep -l "a\|b"` in a substitution names `grep` and nothing
+/// else. Until the quoted text was masked, its backslash refused the
+/// substitution and the search blocked with no approval to give.
+#[test]
+fn quoted_pattern_punctuation_in_a_substitution_is_text_the_program_reads() {
+    for (command, programs) in [
+        ("echo $(grep -l \"a\\|b\" x)", vec!["echo", "grep"]),
+        ("echo \"$(grep -l 'a\\|b' x)\"", vec!["echo", "grep"]),
+        ("echo $(rg -n 'fn \\w+\\(' src)", vec!["echo", "rg"]),
+        ("echo $(grep -c \"pub(super) {\" x)", vec!["echo", "grep"]),
+        ("echo $(grep -c '# heading' notes.md)", vec!["echo", "grep"]),
+        ("echo $(grep -c \"a<b>c\" x)", vec!["echo", "grep"]),
+    ] {
+        let bounded = bounded_substitutions(command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(
+            bounded.programs.into_iter().collect::<Vec<_>>(),
+            programs,
+            "{command}"
+        );
+    }
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "f=$(grep -rl \"mod reader\\|enum Mode\" --include=\"*.rs\" . | head -3); echo \"$f\"",
+        "echo $(grep -l \"a\\|b\" x); git status",
+        "echo \"$(grep -l 'a\\|b' x)\"; git log --oneline -1",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+}
+
+/// A backslash that changes where quoted text ends, an unquoted one, and a
+/// substitution or backtick inside double quotes are still read as syntax, so
+/// each keeps the refusal it had.
+#[test]
+fn quoting_that_hides_syntax_in_a_substitution_is_still_refused() {
+    for command in [
+        "echo $(grep -l \"a\\\"|sh\" x)",
+        "echo $(grep -l \"a\\\\\"|sh x)",
+        "echo $(grep -l \"a\\$b\" x)",
+        "echo $(grep -l a\\|b x)",
+        "echo $(grep -l \"$(gh pr list)\" x)",
+        "echo $(grep -l \"`gh pr list`\" x)",
+        "echo $(grep -l \"a\" x | sh)",
+        "echo $(grep -l \"a\" x) $(cat \"b\\\"; rm -rf c; \\\"\")",
+    ] {
+        assert!(bounded_substitutions(command).is_none(), "{command}");
+    }
+    let controls = controls(github("enabled", None), false);
+    let command = "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
+    assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // A merge the substitution runs keeps every word in the text, so it takes
+    // the owner's review floor rather than the failure, and never allow.
+    let command = "echo $(grep -l \"a\\|b\" x | gh pr merge 1); git status";
+    let (action, code) = decision(&controls, command);
+    assert_eq!(action, "review", "{command}");
+    assert_eq!(code, "native_command_review_required", "{command}");
+}
+
 #[test]
 fn a_bounded_substitution_keeps_the_floor_of_a_disabled_permission() {
     let controls = controls(

@@ -13,7 +13,9 @@
 //! failure: wrappers, nested executors, command substitution that runs a
 //! program the text does not name or that a contributed extension owns (see
 //! `substitution`), redirects other
-//! than one input heredoc or to a literal path, redirects after a program
+//! than one input heredoc or to a literal path (a plain `~/` or `$HOME/`
+//! target counts as the absolute path it expands to; see `home`), redirects
+//! after a program
 //! that makes links, `PATH` overrides, interpreters and program names built
 //! from expansions or globs, as do signed or managed policy and global
 //! lockdown.
@@ -60,6 +62,8 @@ mod functions;
 mod heredoc;
 #[path = "native_command_unmodeled_heredoc_lead.rs"]
 mod heredoc_lead;
+#[path = "native_command_unmodeled_home.rs"]
+mod home;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
@@ -913,8 +917,12 @@ fn plain_after_heredocs(shell: &str) -> bool {
 /// Every redirect names a literal path or is a quoted heredoc fed to `cat`,
 /// or to `python3 -` as a builtin-only program, and
 /// the rest substitutes nothing and, when a redirect names a file other than
-/// `/dev/null`, makes no link that redirect could follow.
+/// `/dev/null`, makes no link that redirect could follow. A plain home target
+/// such as `~/pr.json` names the literal path the shell expands it to (see
+/// `home`).
 fn literal_redirects_only(text: &str) -> bool {
+    let homed = home::with_plain_home_targets(text);
+    let text = homed.as_deref().unwrap_or(text);
     workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
         // `2>&1>log` keeps the descriptor copy in the projected text. That
         // copy is not a file write, so it does not by itself move data.
