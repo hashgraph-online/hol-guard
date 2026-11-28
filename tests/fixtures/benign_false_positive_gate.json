@@ -12956,6 +12956,40 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-npx-jest-ci-in-band",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx jest --ci --runInBand"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-npx-jest-in-band-outside-test-runner",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx jest --ci --runInBand --testRunner /tmp/outside-runner.js"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "runner-watch-off-jest-watchall-false",
       "fix_area": "shell",
       "harnesses": [
