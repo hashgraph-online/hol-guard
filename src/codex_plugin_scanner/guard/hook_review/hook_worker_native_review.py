@@ -308,8 +308,7 @@ def _review_native_edge_once(
                             worker.store,
                             harness=harness,
                             tool_name=facts.tool_name,
-                            artifact_id=facts.artifact_id
-                            or f"{harness}:native-pretool:{facts.tool_name}",
+                            artifact_id=facts.artifact_id or f"{harness}:native-pretool:{facts.tool_name}",
                             launch_target=facts.launch_target,
                             workspace=workspace,
                             identity=claimed_saved_allow_hash,
