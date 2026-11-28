@@ -43218,6 +43218,88 @@
       "expect": "not_allow"
     },
     {
+      "id": "claude-desktop-turn-plan-steps",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_plan",
+      "tool_input": {
+        "items": [
+          {
+            "content": "Reproduce the review",
+            "status": "completed"
+          },
+          {
+            "content": "Add the gate case",
+            "status": "in_progress"
+          }
+        ],
+        "scope": "first_task"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-desktop-turn-wrap-up-card",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Pushed the branch; CI is running.",
+        "ask": "Open the pull request now?",
+        "actions": [
+          {
+            "label": "Open PR",
+            "action": "create_pr"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-desktop-turn-wrap-up-with-a-command",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "tool_input": {
+        "recap": "Done",
+        "actions": [
+          {
+            "label": "Run",
+            "action": "verify",
+            "command": "make deploy"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-desktop-turn-plan-with-a-path",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_plan",
+      "tool_input": {
+        "items": [
+          {
+            "content": "Step",
+            "status": "pending",
+            "path": ".env"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "subagent-brief-under-a-host-envelope",
       "fix_area": "agent",
       "harnesses": [

@@ -65,6 +65,8 @@ FIXED = {
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
     "list_agents": "ListAgents",
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
