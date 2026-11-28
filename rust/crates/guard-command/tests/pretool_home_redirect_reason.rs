@@ -239,3 +239,59 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
         assert_eq!(result.reason, baseline.reason);
     }
 }
+
+const VARIABLE_TEXT: &str = "starts with a shell variable";
+
+#[test]
+fn a_redirect_into_a_variable_path_stays_blocked_and_says_why() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "guard-variable-redirect-{}-{nonce}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let _cleanup = FixtureCleanup(root.clone());
+
+    for command in [
+        "gh pr view 12 --json state > \"$TMPDIR/pr.json\"",
+        "gh pr view 12 --json state > $TMPDIR/pr.json",
+        "gh pr view 12 --json state > \"${OUT_DIR}/pr.json\"",
+        "for x in a; do gh pr view 12 > \"$TMPDIR/$x.json\"; done",
+    ] {
+        let result = evaluate(&root, command);
+        assert_eq!(
+            result.minimum_action, "block",
+            "{command}: {}",
+            result.reason
+        );
+        assert_eq!(
+            result.reason_code, "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+        assert!(
+            result.reason.contains(VARIABLE_TEXT),
+            "{command}: {}",
+            result.reason
+        );
+        assert!(
+            !result.reason.contains("script"),
+            "{command}: {}",
+            result.reason
+        );
+    }
+
+    // `$HOME` keeps its own explanation, and a single-quoted `$` is a literal
+    // folder name, not a variable.
+    let result = evaluate(&root, "gh pr view 12 > \"$HOME/pr.json\"");
+    assert!(result.reason.contains(HOME_TEXT), "{}", result.reason);
+    let result = evaluate(&root, "echo x > '$TMPDIR/notes.txt'");
+    assert!(!result.reason.contains(VARIABLE_TEXT), "{}", result.reason);
+
+    // A command that cannot be matched with its output in the project keeps
+    // that reason: the variable is not what stopped it.
+    let baseline = evaluate(&root, "bash ./missing.sh > out.log");
+    if baseline.reason_code == "native_command_extension_evaluation_failed" {
+        let result = evaluate(&root, "bash ./missing.sh > \"$TMPDIR/out.log\"");
+        assert_eq!(result.reason, baseline.reason);
+    }
+}
