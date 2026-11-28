@@ -14,6 +14,12 @@
 //!
 //! Provider evidence only tightens: the result is never less restrictive than the recommendation it
 //! was given. Every failure to read the cache keeps the recommendation as it was.
+//!
+//! A connected provider with no live answer for the origin gets a lookup request in the queue
+//! (`provider_integration_queue`), which the daemon's lookup pass drains off the decision path. The
+//! answer applies from the next call on that origin. Queueing waits at most
+//! [`QUEUE_BUSY_WAIT`] for the store, and a request that cannot be written is dropped: it never
+//! changes or delays the decision beyond that wait.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
@@ -23,6 +29,7 @@ use guard_contracts::{
 };
 use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger, ProviderEffect};
 use rusqlite::Connection;
+use std::time::Duration;
 
 use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
@@ -31,9 +38,13 @@ use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest};
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
 use crate::provider_integration_purge::has_provider_tables;
+use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
 use crate::provider_integration_shipped::shipped_providers;
-use crate::provider_integration_store::provider_connection;
+use crate::provider_integration_store::{provider_connection, signals_for_subject};
+
+/// The longest the decision path waits for the store to queue a lookup request.
+pub(crate) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
 
 pub(crate) const PROVIDER_REVIEW_SOURCE: &str = "provider-integration-review";
 pub(crate) const PROVIDER_BLOCK_SOURCE: &str = "provider-integration-block";
@@ -107,10 +118,13 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
     {
         return current;
     }
-    let raised = raised_in_snapshot(input, &subject.digest, current.action);
+    let connected = connected_providers(input.connection, input.providers);
+    let missing = without_live_answer(input, &connected, &subject.digest);
+    let raised = raised_in_snapshot(input, &connected, &subject.digest, current.action);
     let _ = input
         .connection
         .execute_batch("rollback to provider_floor; release provider_floor");
+    queue_lookups(input.connection, &missing, input.origin, input.now_ms);
     let Some(raised) = raised else {
         return current;
     };
@@ -147,10 +161,10 @@ impl Raised {
 /// The stronger recommendation the cached answers call for, or `None` to keep Guard's own.
 fn raised_in_snapshot(
     input: &Floor<'_>,
+    connected: &[DecideProvider<'_>],
     subject_digest: &str,
     action: GuardAction,
 ) -> Option<Raised> {
-    let connected = connected_providers(input.connection, input.providers);
     if connected.is_empty() {
         return None;
     }
@@ -172,7 +186,7 @@ fn raised_in_snapshot(
         baseline,
         capability: ProviderCapabilityV1::OriginReputation,
         subject_digest,
-        providers: &connected,
+        providers: connected,
         now_ms: input.now_ms,
         managed,
     };
@@ -208,6 +222,59 @@ fn raised_in_snapshot(
         ),
     };
     Some(raised)
+}
+
+/// The connected providers with no live answer for the subject. A cache that cannot be read asks
+/// for nothing.
+fn without_live_answer(
+    input: &Floor<'_>,
+    connected: &[DecideProvider<'_>],
+    subject_digest: &str,
+) -> Vec<String> {
+    let Ok(stored) = signals_for_subject(
+        input.connection,
+        ProviderCapabilityV1::OriginReputation,
+        subject_digest,
+    ) else {
+        return Vec::new();
+    };
+    connected
+        .iter()
+        .filter(|provider| {
+            !stored.iter().any(|row| {
+                row.signal.provider_id == provider.provider_id
+                    && row.signal.is_live_at(input.now_ms)
+            })
+        })
+        .map(|provider| provider.provider_id.to_owned())
+        .collect()
+}
+
+/// Queues a lookup for each provider in `missing`, waiting at most [`QUEUE_BUSY_WAIT`] for the
+/// store. The connection's own busy timeout is put back afterwards.
+fn queue_lookups(connection: &Connection, missing: &[String], origin: &str, now_ms: u64) {
+    if missing.is_empty() {
+        return;
+    }
+    let previous: Option<i64> = connection
+        .query_row("pragma busy_timeout", [], |row| row.get(0))
+        .ok();
+    if connection.busy_timeout(QUEUE_BUSY_WAIT).is_err() {
+        return;
+    }
+    for provider_id in missing {
+        let _ = request_lookup(
+            connection,
+            provider_id,
+            ProviderCapabilityV1::OriginReputation,
+            origin,
+            now_ms,
+        );
+    }
+    if let Some(previous) = previous {
+        let _ =
+            connection.busy_timeout(Duration::from_millis(u64::try_from(previous).unwrap_or(0)));
+    }
 }
 
 /// Shipped providers still connected to the manifest this build compiled. A connection made under
