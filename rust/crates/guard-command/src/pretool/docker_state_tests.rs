@@ -38,7 +38,14 @@ fn a_volume_inspect_limited_to_plain_fields_is_admitted() {
         vec!["volume", "inspect", "pgdata", "--format", "{{.Mountpoint}}"],
         vec!["volume", "inspect", "pgdata", "--format={{.Mountpoint}}"],
         vec!["volume", "inspect", "-f", "{{.Name}} {{.Driver}}", "pgdata"],
-        vec!["volume", "inspect", "a", "b", "--format", "{{.Name}}\t{{.CreatedAt}}"],
+        vec![
+            "volume",
+            "inspect",
+            "a",
+            "b",
+            "--format",
+            "{{.Name}}\t{{.CreatedAt}}",
+        ],
         vec!["volume", "inspect", "pgdata", "--format", "{{json .Scope}}"],
     ] {
         assert!(safe_docker_arguments(&arguments(&words)), "{words:?}");
@@ -56,9 +63,27 @@ fn a_volume_inspect_that_can_print_creation_options_is_refused() {
         vec!["volume", "inspect", "pgdata", "--format", "{{.Options.o}}"],
         vec!["volume", "inspect", "pgdata", "--format", "{{.Labels}}"],
         vec!["volume", "inspect", "pgdata", "--format", "{{.Status}}"],
-        vec!["volume", "inspect", "pgdata", "--format", "{{.Name}} {{.Options}}"],
-        vec!["volume", "inspect", "pgdata", "--format", "{{range .Options}}{{.}}{{end}}"],
-        vec!["volume", "inspect", "pgdata", "--format", "{{printf \"%v\" .}}"],
+        vec![
+            "volume",
+            "inspect",
+            "pgdata",
+            "--format",
+            "{{.Name}} {{.Options}}",
+        ],
+        vec![
+            "volume",
+            "inspect",
+            "pgdata",
+            "--format",
+            "{{range .Options}}{{.}}{{end}}",
+        ],
+        vec![
+            "volume",
+            "inspect",
+            "pgdata",
+            "--format",
+            "{{printf \"%v\" .}}",
+        ],
         // A later template replaces the earlier one.
         vec![
             "volume",
@@ -71,7 +96,14 @@ fn a_volume_inspect_that_can_print_creation_options_is_refused() {
         ],
         vec!["volume", "inspect", "--format", "{{.Mountpoint}}"],
         vec!["volume", "inspect", "pgdata", "--format"],
-        vec!["volume", "inspect", "pgdata", "--size", "--format", "{{.Name}}"],
+        vec![
+            "volume",
+            "inspect",
+            "pgdata",
+            "--size",
+            "--format",
+            "{{.Name}}",
+        ],
         vec!["volume", "inspect", "../pgdata", "--format", "{{.Name}}"],
         vec!["volume", "inspect", "$VOL", "--format", "{{.Name}}"],
     ] {
