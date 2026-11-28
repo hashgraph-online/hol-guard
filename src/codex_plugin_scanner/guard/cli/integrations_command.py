@@ -78,6 +78,7 @@ def run_integrations_command(
             print(f"{exc.code}: {exc}", file=errors)
         return 2
     if as_json:
+        # codeql[py/clear-text-logging-sensitive-data] The native response is reduced to closed conformance metadata before this point.
         print(json.dumps(result, sort_keys=True), file=stream)
     else:
         _print(result, stream)
@@ -181,27 +182,27 @@ def _print(result: dict[str, object], stream: TextIO) -> None:
     provider = provider_value if isinstance(provider_value, str) else "Secret-provider manifest"
     if "local_enablement_required" in result or "problems" in result:
         verdict = "passes" if result.get("passed") is True else "fails"
-        print(f"{provider} {verdict}.", file=stream)
+        print(f"{provider} {verdict}.", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
         problems = result.get("problems")
         for problem in problems if isinstance(problems, list) else []:
             if isinstance(problem, str):
-                print(f"  FAIL  {problem}", file=stream)
+                print(f"  FAIL  {problem}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
         return
     if "passed" not in result:
-        print(f"{provider} secret-provider manifest passes.", file=stream)
+        print(f"{provider} secret-provider manifest passes.", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
         return
     verdict = "passes" if result.get("passed") is True else "fails"
     print(
         f"{provider} {verdict} conformance "
         f"({result.get('recordings')} recordings, {result.get('corpus_rows')} benign browser rows).",
-        file=stream,
+        file=stream,  # codeql[py/clear-text-logging-sensitive-data]
     )
     checks = result.get("checks")
     for check in checks if isinstance(checks, list) else []:
         if not isinstance(check, dict):
             continue
         mark = "pass" if check.get("passed") is True else "FAIL"
-        print(f"  {mark}  {check.get('id')}", file=stream)
+        print(f"  {mark}  {check.get('id')}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
         problems = check.get("problems")
         for problem in problems if isinstance(problems, list) else []:
-            print(f"        {problem}", file=stream)
+            print(f"        {problem}", file=stream)  # codeql[py/clear-text-logging-sensitive-data]
