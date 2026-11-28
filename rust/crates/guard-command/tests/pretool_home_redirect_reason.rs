@@ -19,6 +19,44 @@ fn evaluate(root: &std::path::Path, command: &str) -> guard_contracts::PreToolRe
 }
 
 #[test]
+fn a_plain_redirect_into_the_home_folder_is_reviewed_like_its_absolute_path() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "guard-home-redirect-plain-{}-{nonce}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let _cleanup = FixtureCleanup(root.clone());
+
+    // The same writes spelled with an absolute path already review. The home
+    // spelling blocked with no approval left to give.
+    for command in [
+        "echo x >> ~/notes.txt",
+        "gh pr view 12 --json state > ~/pr.json",
+        "gh pr view 12 --json state > $HOME/pr.json",
+        "gh pr view 12 --json state > ${HOME}/reports/pr.json",
+        "for x in a; do gh pr view 12 > ~/out.json; done",
+        "git status && echo x >> ~/work/notes.md",
+    ] {
+        let result = evaluate(&root, command);
+        assert_eq!(
+            result.minimum_action, "review",
+            "{command}: {}",
+            result.reason
+        );
+        assert_ne!(
+            result.reason_code, "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+        assert!(
+            !result.reason.contains(HOME_TEXT),
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
 fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
@@ -28,12 +66,19 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
     std::fs::create_dir_all(root.join("project")).unwrap();
     let _cleanup = FixtureCleanup(root.clone());
 
+    // Startup files, hidden harness and credential folders, the folders the
+    // system launches programs from, credential names and quoted home paths
+    // keep the block.
     for command in [
-        "echo x >> ~/notes.txt",
         "echo x >> ~/.zshrc",
-        "gh pr view 12 --json state > ~/pr.json",
-        "for x in a; do gh pr view 12 > ~/out.json; done",
+        "for x in a; do gh pr view 12 > ~/.claude/out.json; done",
         "git status && echo x >> ~/.profile",
+        "echo x > ~/Library/LaunchAgents/example.plist",
+        "echo x > ~/bin/tool",
+        "echo x > ~/work/../.zshrc",
+        "echo x > ~/credentials.json",
+        "echo x > \"$HOME/notes.txt\"",
+        "echo x >> ~/notes.txt && echo y >> ~/.zshrc",
     ] {
         let result = evaluate(&root, command);
         assert_eq!(
@@ -52,6 +97,17 @@ fn a_redirect_into_the_home_folder_stays_blocked_and_says_why() {
         );
         assert!(
             !result.reason.contains("script"),
+            "{command}: {}",
+            result.reason
+        );
+    }
+
+    // A `$HOME` startup file is never read as a plain home target. Another
+    // screen already holds it for review, and it never runs unasked.
+    for command in ["echo x >> $HOME/.bashrc", "echo x >> ${HOME}/.zshrc"] {
+        let result = evaluate(&root, command);
+        assert_ne!(
+            result.minimum_action, "allow",
             "{command}: {}",
             result.reason
         );
