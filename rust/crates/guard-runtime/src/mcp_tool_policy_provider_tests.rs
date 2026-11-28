@@ -13,6 +13,8 @@ use crate::provider_integration_store::{
 
 #[path = "mcp_tool_policy_provider_grant_tests.rs"]
 mod grants;
+#[path = "mcp_tool_policy_provider_noise_tests.rs"]
+mod noise;
 
 const SITE: &str = "https://shop.example.com";
 const OBSERVED: u64 = 600_000;
