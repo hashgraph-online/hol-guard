@@ -67,7 +67,19 @@ def build_universal_result(
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
-    confidence = "medium" if has_identity else "low"
+    trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
+    has_behavior_evidence = isinstance(trace_entries, list) and any(
+        isinstance(trace, Mapping) and trace.get("timed_out") is not True and bool(trace.get("evidenceHash"))
+        for trace in trace_entries
+    )
+    runtime_verified = has_behavior_evidence and verify_pass
+    confidence = (
+        "high"
+        if has_identity and runtime_verified and not incomplete_integrations
+        else "medium"
+        if has_identity
+        else "low"
+    )
 
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
@@ -75,6 +87,9 @@ def build_universal_result(
     elif high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
+    elif has_identity and runtime_verified and effective_score >= 90:
+        safety_gate = "pass"
+        tier = "verified"
     else:
         safety_gate = "pass"
         tier = "reviewed"
@@ -94,6 +109,8 @@ def build_universal_result(
         reason_codes.append("source_identity_asserted")
     if not verify_pass:
         reason_codes.append("verification_failed")
+    if runtime_verified:
+        reason_codes.append("behavior_evidence_verified")
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")
     if not reason_codes:
@@ -137,7 +154,7 @@ def build_universal_result(
                 capabilities = trace.get("capabilities")
                 behavior_receipts.append(
                     {
-                        "name": trace.get("name"),
+                        "name": None,
                         "transport": trace.get("transport"),
                         "protocolVersion": trace.get("protocolVersion"),
                         "capabilities": capabilities if isinstance(capabilities, list) else [],
