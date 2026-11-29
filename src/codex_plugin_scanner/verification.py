@@ -610,7 +610,7 @@ def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[s
         pass
     else:
         return None, "MCP stdio executable must be outside the plugin workspace"
-    return [str(resolved_executable), *command_parts[1:], *raw_args], None
+    return [str(executable.absolute()), *command_parts[1:], *raw_args], None
 
 
 def _mcp_request(request_id: int, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
@@ -752,8 +752,9 @@ def _probe_mcp_stdio_server(
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
     capability_names = tuple(sorted(str(key) for key in capabilities)) if isinstance(capabilities, dict) else ()
     summary = _mcp_trace_summary(messages)
-    redacted_stderr = _redact_runtime_text(result.stderr)
-    evidence_hash = hashlib.sha256(f"{summary}\n{redacted_stderr}".encode()).hexdigest()
+    stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
+    redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
+    evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
         name=f"stdio:{name}",

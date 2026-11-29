@@ -399,9 +399,11 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
         )
     denied_syscalls = list(syscall_numbers)
     if deny_network and machine == "x86_64":
-        denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 288))
+        denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 288, 299, 307))
     elif deny_network and machine in {"aarch64", "arm64"}:
-        denied_syscalls.extend((198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 210, 211, 212, 242))
+        denied_syscalls.extend(
+            (198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269)
+        )
     for syscall_number in denied_syscalls:
         instructions.extend(
             (

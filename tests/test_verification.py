@@ -14,6 +14,7 @@ from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     _check_mcp_http,
     _parse_mcp_messages,
+    _resolve_mcp_stdio_command,
     _validate_remote_url,
     build_doctor_report,
     verify_plugin,
@@ -316,6 +317,7 @@ for line in sys.stdin:
         continue
     if "AWS_SECRET_ACCESS_KEY" in os.environ:
         raise SystemExit("ambient credential leaked")
+    print("token=fixture-secret", file=sys.stderr, flush=True)
     print(json.dumps({"jsonrpc": "2.0", "id": request.get("id"), "result": result}), flush=True)
 """,
         encoding="utf-8",
@@ -339,6 +341,7 @@ for line in sys.stdin:
     assert trace.redacted is True
     assert "fixture-secret" not in trace.stdout
     assert "fixture-secret" not in trace.stderr
+    assert trace.stderr.startswith("[stderr redacted;")
     assert "inline-code-redacted" not in " ".join(trace.command)
 
 
@@ -368,6 +371,17 @@ def test_behavior_verification_rejects_configured_environment_variables(tmp_path
     assert result.verify_pass is False
     assert any(case.classification == "sandbox" for case in result.cases)
     assert result.traces == ()
+
+
+def test_behavior_verification_keeps_virtualenv_launcher_path(tmp_path: Path) -> None:
+    launcher = tmp_path / "python-launcher"
+    launcher.symlink_to(sys.executable)
+
+    command, error = _resolve_mcp_stdio_command(tmp_path, {"command": str(launcher), "args": []})
+
+    assert error is None
+    assert command is not None
+    assert command[0] == str(launcher.absolute())
 
 
 def test_doctor_report_filters_component():
