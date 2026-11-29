@@ -69,6 +69,16 @@ export function ProviderStateChip(props: { state: ProviderState }) {
   return <span className={`${EXTENSION_CHIP_CLASS} ${STATE_TONE[props.state]}`}>{providerStateLabel(props.state)}</span>;
 }
 
+/** Marks the loopback provider a live test run serves, so nobody mistakes it for a real integration. */
+export function FixtureChip(props: { fixture: boolean }) {
+  if (!props.fixture) return null;
+  return (
+    <span className={`${EXTENSION_CHIP_CLASS} guard-extensions-tone-attention`} title="Served by a local test run. Not a real provider.">
+      Test fixture
+    </span>
+  );
+}
+
 export function VerificationLabel(props: { verified: boolean; publisher?: string }) {
   if (props.verified) {
     return (
@@ -119,7 +129,10 @@ export function ProviderListView(props: { providers: ProviderSummary[] }) {
                       {provider.capabilities.map(capabilityLabel).join(", ")}
                     </span>
                   </span>
-                  <ProviderStateChip state={provider.state} />
+                  <span className="flex items-center gap-2">
+                    <FixtureChip fixture={provider.fixture} />
+                    <ProviderStateChip state={provider.state} />
+                  </span>
                 </a>
               </li>
             ))}
@@ -159,6 +172,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <FixtureChip fixture={summary.fixture} />
           <ProviderStateChip state={summary.state} />
           <button
             type="button"

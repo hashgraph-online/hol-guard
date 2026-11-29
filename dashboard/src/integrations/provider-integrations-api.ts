@@ -9,6 +9,8 @@ export type ProviderSummary = {
   name: string;
   summary: string;
   verified: boolean;
+  /** The loopback test provider a live test run serves. Never a real integration. */
+  fixture: boolean;
   state: ProviderState;
   capabilities: string[];
 };
@@ -94,11 +96,15 @@ export function normalizeProviderSummary(value: unknown): ProviderSummary {
   const state = text(value.state) as ProviderState;
   if (!STATES.includes(state)) throw new Error("Invalid provider state");
   if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
+  if (value.fixture !== undefined && typeof value.fixture !== "boolean") {
+    throw new Error("Invalid provider fixture mark");
+  }
   return {
     id,
     name: text(value.name),
     summary: text(value.summary),
     verified: value.verified,
+    fixture: value.fixture === true,
     state,
     capabilities: strings(value.capabilities),
   };

@@ -175,7 +175,7 @@ place to put its cases.
   Vectors and a Playwright spec for the card with four providers.
   - `compose.rs` holds the vectors (order, "N more", arrival order, stale rows, one review per
     subject). The Playwright spec waits for the provider rows on the card (BP-T047).
-- [ ] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
+- [x] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
   `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`, modeled on `HOL_GUARD_DISCOVERY_FIXTURE_ORIGIN`. One Rust test
   per restriction: loopback only; `provider.fixture-` ids only; the compiler rejects that prefix under
   `contributions/`; only the literal fixture key is ever sent; a stored secret is never sent; the
@@ -188,7 +188,8 @@ place to put its cases.
     compiler. The resident wiring landed in `guard-runtime/src/provider_integration_fixture.rs`: with
     a valid origin in its environment, a process serves one embedded `provider.fixture-shield`
     manifest beside the shipped set, and the lookup pass and the connect and test routes take the
-    fixture route for it only. Still open: the Integrations page mark.
+    fixture route for it only. The Integrations page marks a `provider.fixture-` provider as a test
+    fixture from the `fixture` flag the read route reports.
   - The Gauntlet stub landed in `ci/gauntlet/provider_stub.py`, started by `start_provider_stub` in
     `ci/gauntlet/browser_fixtures.py`: a loopback server that answers as `provider.fixture-shield`
     from a per-case script a case can change between steps, and journals each request's method,

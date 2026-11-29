@@ -30,6 +30,7 @@ fn summary(
         name: provider.name.clone(),
         summary: provider.summary.clone(),
         verified: provider.verified,
+        fixture: guard_provider_integrations::fixture_origin::is_fixture_provider(&provider.id),
         state: state_of(stored),
         capabilities: provider
             .capabilities
