@@ -78,7 +78,7 @@ def test_a_package_script_is_read_by_native_authority_not_by_the_sink(monkeypatc
 
     def answer(fields):
         asked.append(fields)
-        return _TSC
+        return _TSC | {"arguments": ["--noEmit"]}
 
     _routes(monkeypatch, answer)
     route = tool._native_route(command, workspace=tmp_path, cwd=tmp_path)
