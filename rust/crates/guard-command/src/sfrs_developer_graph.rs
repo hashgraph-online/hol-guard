@@ -414,6 +414,12 @@ fn lookup_primary_is_safe(
         return false;
     }
     let prefix = &segment.tokens[..command_index];
+    // Docker environment prefixes can retarget the daemon or credentials.
+    // Keep those forms under review; only the plain local read shapes below
+    // qualify for automatic relaxation.
+    if command_name == "docker" && !prefix.is_empty() {
+        return false;
+    }
     if command_name == "rg"
         && !ripgrep_config_is_disabled(args)
         && prefix
