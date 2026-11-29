@@ -25,7 +25,11 @@
 //! Three tools hand text to another agent session: a message, or the brief
 //! of a session they start. That text is a prompt, so every string in the
 //! arguments is screened, and the call is admitted only when no prompt
-//! detector flags any of them.
+//! detector flags any of them. The screen is a backstop, not the boundary:
+//! the call is admitted only when the text lands in a session on this
+//! machine, whose own tool calls pass through this same Guard. Text bound
+//! for a cloud or SSH session, or a recipient named any way other than a
+//! `local_` session id, keeps the review.
 
 use super::agent_metadata;
 use super::extract::GenericSignals;
@@ -156,7 +160,8 @@ pub(super) fn evaluate(
     }
     let tool = host_tool(payload)?;
     if PROMPT_FORWARDING.contains(&tool)
-        && (signals.prompt_injection_intent
+        && (!reaches_a_local_session(tool, payload)
+            || signals.prompt_injection_intent
             || signals.exfil_intent
             || signals.destructive_intent
             || signals.subprocess_intent
@@ -230,6 +235,47 @@ fn names_identity(value: &Value) -> bool {
             .any(|(key, value)| IDENTITY_KEYS.contains(&key.as_str()) || names_identity(value)),
         Value::Array(items) => items.iter().any(names_identity),
         _ => false,
+    }
+}
+
+/// Whether forwarded text lands in a session on this machine, where the
+/// receiving agent's own tool calls pass through this same Guard. A message
+/// goes only to a `local_` session id; a short name or `parent` could name a
+/// cloud session, so it keeps the review. A session started in the cloud,
+/// over SSH, in another environment or repository, or from a saved preset
+/// may run where this Guard does not, so it keeps the review too.
+fn reaches_a_local_session(tool: &str, payload: &Value) -> bool {
+    let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
+        return false;
+    };
+    match tool {
+        "send_message" => {
+            let recipients: Vec<&Value> = ["session_id", "to"]
+                .iter()
+                .filter_map(|key| input.get(*key))
+                .collect();
+            !recipients.is_empty()
+                && recipients.iter().all(|value| {
+                    value
+                        .as_str()
+                        .and_then(|id| id.strip_prefix("local_"))
+                        .is_some_and(|rest| {
+                            !rest.is_empty()
+                                && rest
+                                    .bytes()
+                                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                        })
+                })
+        }
+        "start_session" => {
+            input
+                .get("target")
+                .is_none_or(|target| target.as_str() == Some("local"))
+                && !["host", "environment", "repository", "preset"]
+                    .iter()
+                    .any(|key| input.contains_key(*key))
+        }
+        _ => true,
     }
 }
 

@@ -130,6 +130,67 @@ fn a_message_that_carries_an_attack_keeps_review() {
 }
 
 #[test]
+fn forwarded_text_is_allowed_only_into_a_session_on_this_machine() {
+    let note = "The parser branch is green.";
+    for (tool, input, expect) in [
+        (
+            "mcp__ccd_session_mgmt__send_message",
+            json!({"session_id": "local_00000000-0000-4000-8000-000000000000", "message": note}),
+            true,
+        ),
+        (
+            "mcp__ccd_session_mgmt__send_message",
+            json!({"session_id": "parent", "message": note}),
+            false,
+        ),
+        (
+            "mcp__ccd_session_mgmt__send_message",
+            json!({"session_id": "parser-fix", "message": note}),
+            false,
+        ),
+        (
+            "mcp__ccd_session_mgmt__send_message",
+            json!({"session_id": "local_ x", "message": note}),
+            false,
+        ),
+        ("mcp__ccd_session_mgmt__send_message", json!({"message": note}), false),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note}),
+            true,
+        ),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "target": "local"}),
+            true,
+        ),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "target": "cloud"}),
+            false,
+        ),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "target": "ssh", "host": "devbox"}),
+            false,
+        ),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "preset": "usual"}),
+            false,
+        ),
+        (
+            "mcp__ccd_session__start_session",
+            json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "repository": "example-org/storefront-portal"}),
+            false,
+        ),
+    ] {
+        let result = evaluate("claude-code", &call(tool, "sdk", input.clone()));
+        assert_eq!(allowed(&result), expect, "{tool} {input}");
+    }
+}
+
+#[test]
 fn every_string_a_forwarding_tool_hands_on_is_screened() {
     for (tool, input) in [
         (
