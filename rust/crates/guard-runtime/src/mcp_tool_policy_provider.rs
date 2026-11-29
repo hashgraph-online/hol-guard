@@ -207,7 +207,12 @@ fn raised_in_snapshot(
     // pass does not have yet, so past that it admits every signal. A store error restores nothing,
     // which can only add reviews.
     let mut ledger = NoiseLedger::new();
-    let allowed = allowed_through_reviews(input.connection, request.capability, subject_digest);
+    let allowed = allowed_through_reviews(
+        input.connection,
+        request.capability,
+        subject_digest,
+        input.now_ms,
+    );
     for (provider_id, revision) in allowed.unwrap_or_default() {
         ledger.restore_allowed_through(&provider_id, subject_digest, revision);
     }
