@@ -127,7 +127,35 @@ fn joins_literal(value: &str, before: &str, rest_of_line: &str) -> bool {
     if before.matches('"').count() % 2 == 1 {
         rest = rest.strip_prefix('"').unwrap_or(rest);
     }
+    // Once an inline code span closes, the text after it is prose, so only
+    // text joined to the closing run can still extend the value.
+    let span = closing_code_span(before, rest);
+    if span > 0 {
+        return has_attached_literal(&rest[span..]);
+    }
     has_attached_literal(rest) || hides_literal("", before_redirect(rest))
+}
+
+/// The length of the backtick run that starts `rest` when it closes an inline
+/// code span the line opened, as in Markdown `` `TOKEN=${TOKEN}` `` or
+/// reStructuredText ``` ``TOKEN=${TOKEN}`` ```; otherwise zero. A span closes
+/// on a run of the same length, so an odd count of such runs before the
+/// assignment leaves one open. Shell command substitution is not a span: a
+/// lone backtick the line never opened is still read as attached text.
+fn closing_code_span(before: &str, rest: &str) -> usize {
+    let ticks = rest.len() - rest.trim_start_matches('`').len();
+    if ticks == 0 {
+        return 0;
+    }
+    let opened = before
+        .split(|character| character != '`')
+        .filter(|run| run.len() == ticks)
+        .count();
+    if opened % 2 == 1 {
+        ticks
+    } else {
+        0
+    }
 }
 
 /// The text before the first shell redirect (`>`, `>>`, `<`) that starts a

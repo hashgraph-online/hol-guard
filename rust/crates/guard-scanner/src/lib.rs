@@ -12,6 +12,7 @@ mod code_shapes;
 mod code_value;
 mod command_value;
 mod continuation;
+mod escaped_line_break;
 mod field_copy;
 mod guard_link;
 mod masked_value;
@@ -382,6 +383,9 @@ fn is_sample(
     }
     if classifier == "credential-assignment"
         && (field_copy::is_field_copy(matched, rest_of_line)
+            || escaped_line_break::is_settings_template(matched, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            })
             || guard_link::is_guard_link(matched, preceding)
             || code_value::is_block_header(matched, preceding)
             || self_named_value::is_self_named(matched, rest_of_line)

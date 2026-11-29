@@ -43468,6 +43468,90 @@
       "expect": "not_allow"
     },
     {
+      "id": "post-tool-source-read-settings-template-in-string",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,4p tests/env_template_fixtures.py"
+      },
+      "tool_response": {
+        "stdout": "ENV_TEMPLATE_EMPTY_CREDENTIALS = \"API_BASE_URL=http://127.0.0.1:3000\\nAPI_TOKEN=\\nNODE_ENV=development\\nSESSION_SECRET=\\nFEATURE_ROUTE_TIMEOUT_MS=2000\\n\"\nTEMPLATE = \"API_BASE_URL=http://127.0.0.1:3000\\nAPI_TOKEN=\\nNODE_ENV=development\\n\"\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-source-read-npm-token-reference-in-code-span",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,3p ci/publish_notes.py"
+      },
+      "tool_response": {
+        "stdout": "\"\"\"Release workflows write ``//registry.npmjs.org/:_authToken=${NPM_TOKEN}``\ninto ``.npmrc`` inside a quoted ``echo``.\n\"\"\"\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-settings-template-with-filled-secret",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,2p tests/env_template_fixtures.py"
+      },
+      "tool_response": {
+        "stdout": "TEMPLATE = \"API_TOKEN=\\nSESSION_SECRET=hunter2\\n\"\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-npm-token-joined-after-code-span",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,2p ci/publish_notes.py"
+      },
+      "tool_response": {
+        "stdout": "Write ``//registry.npmjs.org/:_authToken=${NPM_TOKEN}``Rk82mwQz into it\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "post-tool-script-read-token-from-command-substitution",
       "fix_area": "secrets",
       "harnesses": [
