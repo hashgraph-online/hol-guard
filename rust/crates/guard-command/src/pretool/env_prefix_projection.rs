@@ -276,6 +276,9 @@ fn strip_prefixes(
         let token = &tokens[index];
         if let Some((name, value)) = shell_assignment(chars, token) {
             let reviewed = setting.is_some();
+            if matches!(name, "HOME" | "PWD") {
+                return None;
+            }
             let known_search_path = reviewed && search_path::programs(name, value).is_some();
             if !(literal_assignment_word(chars, token, name)
                 || known_search_path
