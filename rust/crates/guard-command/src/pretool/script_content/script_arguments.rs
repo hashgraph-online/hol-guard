@@ -15,108 +15,9 @@
 //! refuse falls back to the evaluation failure the launch had before it was
 //! read, never to a looser decision.
 
-/// Programs that run the program, file or code a later word names, or that
-/// can start a program of their own choosing.
-const RUNNERS: &[&str] = &[
-    "alias",
-    "ash",
-    "awk",
-    "bash",
-    "builtin",
-    "bun",
-    "bunx",
-    "busybox",
-    "caffeinate",
-    "chroot",
-    "chrt",
-    "command",
-    "coproc",
-    "csh",
-    "dash",
-    "deno",
-    "doas",
-    "ed",
-    "emacs",
-    "enable",
-    "env",
-    "ex",
-    "exec",
-    "fish",
-    "flock",
-    "find",
-    "gawk",
-    "gdb",
-    "gsed",
-    "hash",
-    "ionice",
-    "ksh",
-    "less",
-    "let",
-    "lldb",
-    "ltrace",
-    "lua",
-    "luajit",
-    "make",
-    "man",
-    "mapfile",
-    "mawk",
-    "mksh",
-    "more",
-    "nawk",
-    "nice",
-    "node",
-    "nodejs",
-    "nohup",
-    "npm",
-    "npx",
-    "nvim",
-    "open",
-    "osascript",
-    "parallel",
-    "perf",
-    "perl",
-    "php",
-    "pipx",
-    "pnpm",
-    "pnpx",
-    "pypy",
-    "pypy3",
-    "python",
-    "python2",
-    "python3",
-    "readarray",
-    "ruby",
-    "script",
-    "sed",
-    "setsid",
-    "sh",
-    "shopt",
-    "ssh",
-    "stdbuf",
-    "strace",
-    "su",
-    "sudo",
-    "taskset",
-    "tcsh",
-    "time",
-    "timeout",
-    "toybox",
-    "trap",
-    "ts-node",
-    "tsx",
-    "unbuffer",
-    "uv",
-    "uvx",
-    "valgrind",
-    "vi",
-    "vim",
-    "watch",
-    "xargs",
-    "xdg-open",
-    "yarn",
-    "yash",
-    "zsh",
-];
+#[path = "script_arguments_runners.rs"]
+mod runners;
+use runners::RUNNERS;
 
 /// Words that read or run another file's text in this shell, or replace it.
 const HANDOFFS: &[&str] = &["source", ".", "eval", "exec"];
@@ -150,9 +51,12 @@ const RESERVED: &[&str] = &[
 pub(super) fn shell_script_runs_unnamed_programs(text: &str) -> bool {
     // A label such as `--help)` is read only in a script that opens a `case`.
     let labels = text.split_whitespace().any(|word| word == "case");
-    // A whole-line comment, the `#!` line among them, runs nothing.
+    // A whole-line comment, the `#!` line among them, runs nothing. Inside an
+    // unquoted heredoc or a multi-line double-quoted string the same line is
+    // text the shell still expands, so a `#` line holding an expansion or a
+    // backtick is screened like any other.
     text.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter(|line| !(line.trim_start().starts_with('#') && !line.contains(['$', '`'])))
         .any(|line| shell_line_runs_unnamed_programs(line, labels))
 }
 

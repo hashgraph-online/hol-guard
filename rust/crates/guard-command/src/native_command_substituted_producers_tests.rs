@@ -1,4 +1,4 @@
-use super::substitutions_only_read;
+use super::{quoted_pipe, substitutions_only_read};
 
 #[test]
 fn a_substitution_that_prints_what_it_reads_is_accepted() {
@@ -72,6 +72,11 @@ fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
         // awk's own output pipe runs its target through the shell.
         "bash tools/run.sh $(awk 'BEGIN{print \"x\" | cat \"cp p.sh tools/run.sh\"}')",
         "bash tools/run.sh $(awk \"BEGIN{print 1 | \\\"sh\\\"}\")",
+        // A backslash keeps the pipe inside the awk program word.
+        "bash tools/run.sh $(awk BEGIN{print\\ 1\\|cat\\ \"sh\"})",
+        "bash tools/run.sh $(awk \"BEGIN{print \"\\\"\" | cat \"sh\"}\")",
+        // A quote that never closes leaves the split unknown.
+        "bash tools/run.sh $(awk '{print} a.txt | cat)",
         "bash tools/run.sh $(sed -n p a.txt)",
         "bash tools/run.sh $(LC_ALL=C date)",
         "bash tools/run.sh $(/bin/date)",
@@ -84,5 +89,26 @@ fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
         "bash tools/run.sh $(date",
     ] {
         assert!(!substitutions_only_read(text), "{text}");
+    }
+}
+
+#[test]
+fn a_pipe_the_shell_keeps_inside_a_word_is_found() {
+    for body in [
+        "awk 'BEGIN{print 1 | \"sh\"}'",
+        "awk BEGIN{print\\ 1\\|cat}",
+        "awk \"a\\\"|b\"",
+        "awk 'x",
+        "awk x\\",
+    ] {
+        assert!(quoted_pipe(body), "{body}");
+    }
+    for body in [
+        "git rev-parse HEAD | cut -c1-7",
+        "awk '{print $1}' a.txt | sort",
+        "awk 'a\\' | sort",
+        "printf \"%s\\n\" x | sort",
+    ] {
+        assert!(!quoted_pipe(body), "{body}");
     }
 }

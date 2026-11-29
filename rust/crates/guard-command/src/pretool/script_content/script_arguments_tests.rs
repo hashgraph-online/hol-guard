@@ -15,6 +15,8 @@ fn a_script_that_keeps_its_argument_an_argument_is_read() {
         "#!/bin/sh\n>out gh pr view \"$1\"\n",
         "#!/bin/sh\n2> err.log gh run view \"$1\"\n",
         "#!/bin/sh\nrg -n \"$1\" notes.txt\n",
+        // A comment that mentions the argument still runs nothing.
+        "#!/bin/sh\n# Pass $1 on to gh.\ngh pr view \"$1\"\n",
     ] {
         assert!(!shell_script_runs_unnamed_programs(text), "{text}");
     }
@@ -38,6 +40,16 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "builtin \"$1\"\n",
         "env \"$1\"\n",
         "nohup \"$1\" &\n",
+        // Launchers that start the program their operand names.
+        "unshare \"$1\"\n",
+        "setpriv --reuid 1000 \"$1\"\n",
+        "tmux new-session \"$1\"\n",
+        "cargo \"$1\"\n",
+        "numactl --cpunodebind=0 \"$1\"\n",
+        // A `#` line inside a heredoc or a multi-line string still expands.
+        "cat <<EOF\n# $($1)\nEOF\n",
+        "cat <<EOF\n# `$1`\nEOF\n",
+        "echo \"\n# $($1)\n\"\n",
         "echo \"$1\" | xargs\n",
         "trap \"$1\" EXIT\n",
         "time \"$1\"\n",

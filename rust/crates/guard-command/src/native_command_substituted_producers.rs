@@ -151,21 +151,33 @@ fn body_only_reads(body: &str) -> bool {
     quieted.split('|').all(stage_only_reads)
 }
 
-/// Whether a `|` sits inside quotes. Splitting on every `|` would cut such a
-/// word in two, and in an awk program `print "x" | "cmd"` is awk's own output
-/// pipe: it runs `cmd` through the shell, while the half after the cut can
-/// read as a stage that only reads.
+/// Whether a `|` sits inside quotes or after a backslash, or a quote never
+/// closes. Splitting on every `|` would cut such a word in two, and in an awk
+/// program `print "x" | "cmd"` is awk's own output pipe: it runs `cmd` through
+/// the shell, while the half after the cut can read as a stage that only
+/// reads. Quotes are tracked the way the shell reads them: a backslash keeps
+/// the next character literal outside single quotes, so `\|` and `"a\"|b"`
+/// hold their pipe inside one word.
 fn quoted_pipe(body: &str) -> bool {
-    let mut quote = None;
+    let (mut quote, mut escaped) = (None, false);
     for character in body.chars() {
+        if std::mem::take(&mut escaped) {
+            if character == '|' {
+                return true;
+            }
+            continue;
+        }
         match (quote, character) {
-            (None, '\'' | '"') => quote = Some(character),
-            (Some(open), _) if character == open => quote = None,
+            (Some('\''), '\'') => quote = None,
             (Some(_), '|') => return true,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (None, '\'' | '"') => quote = Some(character),
+            (Some(_), '"') => quote = None,
             _ => {}
         }
     }
-    false
+    quote.is_some() || escaped
 }
 
 fn stage_only_reads(stage: &str) -> bool {

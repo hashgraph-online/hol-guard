@@ -688,6 +688,7 @@
       "src/pretool/script_content/loopback_ports.rs",
       "src/pretool/script_content/read_only.rs",
       "src/pretool/script_content/script_arguments.rs",
+      "src/pretool/script_content/script_arguments_runners.rs",
       "src/pretool/script_content/source_lines.rs",
       "src/pretool/script_content/system_files.rs",
       "src/pretool/search.rs",
