@@ -22,7 +22,7 @@ from typing import Any
 
 from .approval_rows import offers_always
 from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, TASK_ORACLE, protected_tool
-from .browser_provider import lookups, share_set_findings
+from .browser_provider import lookups, share_set_findings, unconsulted_providers
 from .browser_quiet_offer import QUIET_OFFER_CASE, quiet_offer_outcome
 from .catalog import Scenario
 
@@ -190,6 +190,9 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
     if evidence.provider_journal is not None and not lookups(evidence.provider_journal):
         # A provider case that never consulted the provider proves nothing about provider noise.
         return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
+    if evidence.provider_journal is not None and (silent := unconsulted_providers(scenario, evidence.provider_journal)):
+        # A two-provider case where one provider was never asked proves nothing about stacking.
+        return "not-exercised", f"Guard never looked the case's origin up with {silent[0]}"
     if scenario.id == QUIET_OFFER_CASE and (verdict := quiet_offer_outcome(evidence.quiet_offer)) is not None:
         return verdict
     if missing:
