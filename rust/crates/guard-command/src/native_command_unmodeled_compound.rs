@@ -47,6 +47,9 @@ pub(super) fn redirected_launch(command: &CanonicalCommandV1, context: PathConte
 pub(super) fn substituted_launch(command: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     command.wrapper_chain.is_empty()
         && !command.path_overridden
+        // A substitution runs before the script is read by the shell, so
+        // one that writes could replace the script this scan read.
+        && super::substituted_producers::substitutions_only_read(&command.normalized_text)
         && super::substitution::bounded_substitutions(&command.normalized_text).is_some_and(
             |bounded| {
                 bounded.text != command.normalized_text

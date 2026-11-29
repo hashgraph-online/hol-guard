@@ -680,7 +680,7 @@ fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
 
 /// The `)` that closes a substitution opened just before `start`. A nested
 /// parenthesis, an unterminated quote or a missing close is `None`.
-fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
+pub(super) fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
     let (mut single, mut double, mut escaped) = (false, false, false);
     for (index, &character) in chars.iter().enumerate().skip(start) {
         if single {

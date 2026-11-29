@@ -1,0 +1,113 @@
+use super::{program_runs_its_arguments, shell_script_runs_unnamed_programs};
+
+#[test]
+fn a_script_that_keeps_its_argument_an_argument_is_read() {
+    for text in [
+        "#!/bin/sh\nprintf '%s\\n' \"$1\"\n",
+        "#!/bin/sh\ngh pr merge \"$1\" --squash\n",
+        "#!/bin/sh\ngh pr merge \"${1}\" --squash\n",
+        "#!/bin/bash\nif [[ -z \"$1\" ]]; then echo missing; exit 1; fi\ngh run view \"$1\"\n",
+        "#!/bin/sh\nrev=$1\nlocal_name=\"$rev\"\necho \"$local_name\"\n",
+        "#!/bin/sh\ncase \"$1\" in\n  --help) echo usage ;;\n  *) gh pr view \"$1\" ;;\nesac\n",
+        "#!/bin/sh\nwhile read -r line; do echo \"$line\"; done < notes.txt\n",
+        "#!/bin/sh\n[ \"$1\" -eq 0 ] && echo zero\n",
+    ] {
+        assert!(!shell_script_runs_unnamed_programs(text), "{text}");
+    }
+}
+
+#[test]
+fn a_script_that_could_run_its_argument_is_not_read() {
+    for text in [
+        // The argument as the program, directly or through a runner.
+        "\"$1\" --version\n",
+        "$1 --version\n",
+        "if \"$1\"; then echo ok; fi\n",
+        "x=1 \"$1\"\n",
+        "command \"$1\" pr merge 42\n",
+        "builtin \"$1\"\n",
+        "env \"$1\"\n",
+        "nohup \"$1\" &\n",
+        "echo \"$1\" | xargs\n",
+        "trap \"$1\" EXIT\n",
+        "time \"$1\"\n",
+        "timeout 5 \"$1\"\n",
+        "sudo \"$1\"\n",
+        "f() { \"$@\"; }\nf \"$1\"\n",
+        // The argument as code.
+        "sh -c \"$1\"\n",
+        "bash -c \"$1\"\n",
+        "python3 -c \"$1\"\n",
+        "node -e \"$1\"\n",
+        "awk \"$1\" notes.txt\n",
+        "sed \"$1\" notes.txt\n",
+        "eval \"$1\"\n",
+        "exec \"$@\"\n",
+        // A helper file another interpreter runs.
+        "python3 helper.py \"$1\"\n",
+        "node helper.js \"$1\"\n",
+        "ruby helper.rb \"$1\"\n",
+        ". ./env.sh\n",
+        "source env.sh\n",
+        // Arithmetic or a name that evaluates the value.
+        "n=$1\n(( n > 0 )) && echo positive\n",
+        "echo $(( $1 + 1 ))\n",
+        "[[ $1 -eq 0 ]] && echo zero\n",
+        "let n=$1\n",
+        "declare -i n=$1\n",
+        "local -n ref=$1\n",
+        "echo \"${!1}\"\n",
+        "echo \"${1@P}\"\n",
+        "echo \"${items[$1]}\"\n",
+        "items[$1]=x\n",
+        "printf -v \"$1\" '%s' x\n",
+        "read \"$1\" < notes.txt\n",
+        "declare \"$1\"=x\n",
+        // A variable that changes how a later program is found or started.
+        "PATH=\"$1\" gh pr view 42\n",
+        "export PATH=$1\ngh pr view 42\n",
+        "PS4=$1\nset -x\n",
+        "IFS=$1\n",
+        "GIT_SSH_COMMAND=\"$1\" git fetch\n",
+        // A pattern as the program runs whatever file it matches.
+        "*.bin \"$1\"\n",
+        "(echo a; *)\n",
+    ] {
+        assert!(shell_script_runs_unnamed_programs(text), "{text}");
+    }
+}
+
+#[test]
+fn a_program_that_could_run_its_argument_is_not_read() {
+    let read = |text: &str| program_runs_its_arguments(&[text.to_owned()]);
+    for text in [
+        "import sys\nprint(sys.argv)\n",
+        "import json, sys\njson.dump({'id': sys.argv[1]}, sys.stdout)\n",
+        "const id = process.argv[2];\nconsole.log(require('path').basename(id));\n",
+        "import('node:fs').then((fs) => console.log(fs.existsSync(process.argv[2])));\n",
+    ] {
+        assert!(!read(text), "{text}");
+    }
+    for text in [
+        "import sys\nexec(sys.argv[1])\n",
+        "import sys\neval(sys.argv[1])\n",
+        "import os, sys\nos.system(sys.argv[1])\n",
+        "import subprocess, sys\nsubprocess.run(sys.argv[1:])\n",
+        "import sys, importlib\nimportlib.import_module(sys.argv[1])\n",
+        "import sys\n__import__(sys.argv[1])\n",
+        "import sys, runpy\nrunpy.run_path(sys.argv[1])\n",
+        "import os, sys\ngetattr(os, sys.argv[1])('x')\n",
+        "import sys\nglobals()[sys.argv[1]]()\n",
+        "import os, sys\nos.execvp(sys.argv[1], sys.argv[1:])\n",
+        "import pickle, sys\npickle.loads(bytes.fromhex(sys.argv[1]))\n",
+        "eval(process.argv[2]);\n",
+        "new Function(process.argv[2])();\n",
+        "require('child_process').execSync(process.argv[2]);\n",
+        "require(process.argv[2]);\n",
+        "import(process.argv[2]);\n",
+        "require('vm').runInThisContext(process.argv[2]);\n",
+        "globalThis[process.argv[2]]();\n",
+    ] {
+        assert!(read(text), "{text}");
+    }
+}

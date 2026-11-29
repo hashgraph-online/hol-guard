@@ -24,6 +24,7 @@ mod launch;
 mod loopback;
 mod loopback_bases;
 pub(in crate::pretool) mod read_only;
+mod script_arguments;
 mod source_lines;
 mod system_files;
 
@@ -396,12 +397,15 @@ pub(crate) fn sole_program_sources(
 
 /// The sources of the program a lone interpreter launch runs, read as
 /// [`sole_program_sources`] reads them, with a script file in the workspace
-/// read too. `bash scripts/run.sh 42` runs the programs `run.sh` names.
+/// read too. `python3 tools/report.py 42` runs the programs `report.py`
+/// names. A program that can run code, a program or a module an argument
+/// names (`exec(sys.argv[1])`) is not read.
 pub(crate) fn sole_launch_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<String>> {
     sole_sources(model, context, true)
+        .filter(|sources| !script_arguments::program_runs_its_arguments(sources))
 }
 
 fn sole_sources(
@@ -465,34 +469,7 @@ pub(crate) fn sole_shell_script_source(
         return None;
     }
     let text = read_text(&path)?;
-    (!shell_script_runs_unnamed_programs(&text)).then_some(text)
-}
-
-/// Whether a shell script can run a program its own words do not name.
-fn shell_script_runs_unnamed_programs(text: &str) -> bool {
-    // A whole-line comment, the `#!` line among them, runs nothing.
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .any(|line| {
-            let mut commands = line.split([';', '&', '|', '(', ')', '{', '}', '`']);
-            let expanded_program = commands.any(|command| {
-                command
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|program| program.starts_with(['$', '"', '\'']))
-            });
-            expanded_program
-                || line
-                    .split(|character: char| {
-                        character.is_whitespace()
-                            || matches!(character, ';' | '&' | '|' | '(' | ')' | '`')
-                    })
-                    .any(|word| {
-                        matches!(word, "source" | "." | "eval" | "exec")
-                            || word.contains('/')
-                            || word.ends_with(".sh")
-                    })
-        })
+    (!script_arguments::shell_script_runs_unnamed_programs(&text)).then_some(text)
 }
 
 /// The text of every file the command sources, when each one resolves to a

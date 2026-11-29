@@ -1,0 +1,52 @@
+use super::substitutions_only_read;
+
+#[test]
+fn a_substitution_that_prints_what_it_reads_is_accepted() {
+    for text in [
+        "bash scripts/run.sh $(git rev-parse HEAD | cut -c1-12)",
+        "bash scripts/run.sh $(git rev-parse --short HEAD 2>/dev/null)",
+        r#"bash ./tools/check.sh 42 "$(cat VERSION)""#,
+        "sh tools/notify.sh $(date +%s)",
+        "python3 tools/report.py --since $(git log -1 --format=%cs)",
+        "bash tools/run.sh $(shasum -a 256 a.js | awk '{print $1}')",
+        "bash tools/run.sh $((1 + 2))",
+        // Text in single quotes or behind an escape substitutes nothing.
+        "bash tools/run.sh '$(cp a b)' $(date +%s)",
+        r"bash tools/run.sh \$(cp a b) $(date +%s)",
+        "bash tools/run.sh 42",
+    ] {
+        assert!(substitutions_only_read(text), "{text}");
+    }
+}
+
+#[test]
+fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
+    for text in [
+        // Writes the script before it is read by the shell.
+        "bash tools/run.sh $(cp payload.txt tools/run.sh; date +%s)",
+        "bash tools/run.sh $(cp payload.txt tools/run.sh && date +%s)",
+        "bash tools/run.sh $(date +%s > tools/run.sh)",
+        "bash tools/run.sh $(tee tools/run.sh < payload.txt)",
+        "bash tools/run.sh $(git checkout HEAD~1 -- tools/run.sh)",
+        "bash tools/run.sh $(git log --output=tools/run.sh -1)",
+        "bash tools/run.sh $(git log -1 -p)",
+        "bash tools/run.sh $(git log -1 '--ext-diff')",
+        "bash tools/run.sh $(date -s 2020-01-01)",
+        "bash tools/run.sh $(date --set=2020-01-01)",
+        "bash tools/run.sh $(awk -f prog.awk a.txt)",
+        "bash tools/run.sh $(awk 'BEGIN { system(\"id\") }')",
+        "bash tools/run.sh $(cat a.txt | sh)",
+        "bash tools/run.sh $(sed -n p a.txt)",
+        "bash tools/run.sh $(LC_ALL=C date)",
+        "bash tools/run.sh $(/bin/date)",
+        "bash tools/run.sh $(date |)",
+        // A double-quoted apostrophe does not open a quote.
+        "bash tools/run.sh \"it's $(cp a b)\"",
+        "bash tools/run.sh <(cp a b)",
+        "bash tools/run.sh `cp a b`",
+        // Unterminated.
+        "bash tools/run.sh $(date",
+    ] {
+        assert!(!substitutions_only_read(text), "{text}");
+    }
+}

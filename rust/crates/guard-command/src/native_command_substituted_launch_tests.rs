@@ -102,10 +102,51 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         ),
         ("tools/chain.sh", "#!/bin/sh\nbash tools/run.sh \"$1\"\n"),
         ("tools/exec.sh", "#!/bin/sh\nexec \"$@\"\n"),
+        // A runner, a binder or arithmetic that turns the argument into a
+        // program, code or an evaluated name.
+        ("tools/command.sh", "#!/bin/sh\ncommand \"$1\"\n"),
+        ("tools/env.sh", "#!/bin/sh\nenv \"$1\"\n"),
+        ("tools/nohup.sh", "#!/bin/sh\nnohup \"$1\" &\n"),
+        ("tools/xargs.sh", "#!/bin/sh\necho \"$1\" | xargs\n"),
+        ("tools/trap.sh", "#!/bin/sh\ntrap \"$1\" EXIT\n"),
+        ("tools/inline.sh", "#!/bin/sh\nsh -c \"$1\"\n"),
+        ("tools/helper.sh", "#!/bin/sh\npython3 helper.py \"$1\"\n"),
+        ("tools/arith.sh", "#!/bin/bash\nn=$1\n(( n > 0 ))\n"),
+        ("tools/path.sh", "#!/bin/sh\nPATH=\"$1\" gh pr view 42\n"),
+        (
+            "tools/label.sh",
+            "#!/bin/sh\ncase \"$1\" in\n  x) \"$1\" ;;\nesac\n",
+        ),
+        ("tools/run.py", "import sys\nexec(sys.argv[1])\n"),
+        (
+            "tools/run.js",
+            "require('child_process').execSync(process.argv[2]);\n",
+        ),
     ] {
+        let launcher = if script.ends_with(".py") {
+            "python3"
+        } else if script.ends_with(".js") {
+            "node"
+        } else {
+            "bash"
+        };
         std::fs::write(project.join(script), body).unwrap();
-        let command = format!("bash {script} $(git rev-parse HEAD | cut -c1-12)");
+        let command = format!("{launcher} {script} $(git rev-parse HEAD | cut -c1-12)");
         let result = evaluate_in(&binding, &command, home.path(), &project);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert_eq!(result.reason_code, FAILED, "{command}");
+    }
+    // A substitution that writes the script, or runs a program the shell
+    // would not name, before the launch reads it keeps the failure.
+    for command in [
+        "bash tools/run.sh $(cp notes.txt tools/run.sh; date +%s)",
+        "bash tools/run.sh $(git checkout HEAD~1 -- tools/run.sh)",
+        "bash tools/run.sh $(git log -1 --output=tools/run.sh)",
+        "bash tools/run.sh $(date +%s > tools/run.sh)",
+        "bash tools/run.sh $(awk -f prog.awk notes.txt)",
+        "bash tools/run.sh \"it's $(cp notes.txt tools/run.sh)\"",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(result.reason_code, FAILED, "{command}");
     }
