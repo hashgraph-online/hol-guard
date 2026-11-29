@@ -271,8 +271,8 @@ pub fn decide(
 #[path = "provider_integration_no_added_prompt_tests.rs"]
 mod no_added_prompt_tests;
 #[cfg(test)]
-#[path = "provider_integration_decide_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "provider_integration_decide_quiet_tests.rs"]
 mod quiet_tests;
+#[cfg(test)]
+#[path = "provider_integration_decide_tests.rs"]
+mod tests;
