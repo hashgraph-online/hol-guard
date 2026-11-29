@@ -905,10 +905,15 @@ transcript in the pull request (after BP-T052).
     the 19-placement bound and the duplicate check, and does not shorten the lease. The daemon serves
     `/v1/discovery/extensions/v2/{placements,renders,events}` from the hosted `v2` paths with its own
     snapshot cache. The dashboard still reads the v1 route until BP-T141.
-- [ ] **BP-T141** Render `provider.` placements in the spotlight shelf
+- [x] **BP-T141** Render `provider.` placements in the spotlight shelf
   (`dashboard/src/protection-center/extensions-spotlight-model.ts`, `extensions-spotlight.tsx`,
   `extensions-discover-model.ts`) and on the Integrations page with the existing sponsored label. A
   placement never enables or connects anything. Test.
+  - Landed: the dashboard reads placements through discovery v2 and falls back to v1 while v2 has
+    no ready snapshot; render and event calls go to the family that served the snapshot. A
+    `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
+    extension cells, and leads the Integrations list with the Sponsored label. The card links to the
+    provider page and has no connect control.
 - [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
