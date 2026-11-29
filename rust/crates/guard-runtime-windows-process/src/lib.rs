@@ -66,7 +66,7 @@ pub use windows::{
 pub use boot_environment::{boot_identifier, tick_count_ms};
 
 #[cfg(windows)]
-pub use console_input::read_hidden_console_line;
+pub use console_input::with_raw_console_input;
 
 #[cfg(windows)]
 pub use drives::local_drive_letters;

@@ -1,13 +1,13 @@
-//! Reading one line from the console without showing it, for a key typed at a prompt.
+//! Reading from the console without showing it, for a key typed at a prompt.
 
-use std::io::{self, BufRead};
+use std::io;
 
 use winapi::shared::minwindef::DWORD;
 use winapi::um::consoleapi::{GetConsoleMode, SetConsoleMode};
 use winapi::um::handleapi::INVALID_HANDLE_VALUE;
 use winapi::um::processenv::GetStdHandle;
 use winapi::um::winbase::STD_INPUT_HANDLE;
-use winapi::um::wincon::ENABLE_ECHO_INPUT;
+use winapi::um::wincon::{ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT};
 use winapi::um::winnt::HANDLE;
 
 /// Puts the console's input mode back when the read ends, however it ends.
@@ -24,11 +24,13 @@ impl Drop for EchoRestore {
     }
 }
 
-/// One line from the standard input console, read with echo turned off.
+/// Runs `read` with the standard input console's echo, line editing and Ctrl-C processing off,
+/// and puts the mode back afterwards. Ctrl-C then reaches `read` as a byte, so the caller can
+/// cancel through this same restore path instead of the process ending with echo still off.
 ///
-/// Fails when standard input is not a console or its echo cannot be turned off, so a
-/// caller never falls back to a read that shows what is typed.
-pub fn read_hidden_console_line() -> io::Result<String> {
+/// Fails when standard input is not a console or its mode cannot be changed, so a caller never
+/// falls back to a read that shows what is typed.
+pub fn with_raw_console_input<T>(read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // SAFETY: GetStdHandle takes a constant selector and returns a handle the process
     // owns; it is not closed here.
     let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
@@ -40,12 +42,11 @@ pub fn read_hidden_console_line() -> io::Result<String> {
     if unsafe { GetConsoleMode(handle, &mut mode) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    let raw = mode & !(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT);
     // SAFETY: `handle` is a console input handle whose mode was just read.
-    if unsafe { SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) } == 0 {
+    if unsafe { SetConsoleMode(handle, raw) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let _restore = EchoRestore { handle, mode };
-    let mut line = String::new();
-    io::stdin().lock().read_line(&mut line)?;
-    Ok(line)
+    read()
 }

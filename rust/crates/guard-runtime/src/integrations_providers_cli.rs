@@ -164,17 +164,20 @@ impl Session<'_> {
 
     /// A JSON caller that passes `--yes` reads the answer only; one that will be asked sees the
     /// preview first, on standard error, so standard output carries only the final answer.
-    fn preview(&mut self, text: &str) {
+    /// A preview that cannot be shown stops the change before it is applied.
+    fn preview(&mut self, text: &str) -> Result<(), Failure> {
         if self.command.json && self.command.yes {
-            return;
+            return Ok(());
         }
         let stream: &mut dyn Write = if self.command.json {
             &mut *self.err
         } else {
             &mut *self.out
         };
-        let _ = stream.write_all(text.as_bytes());
-        let _ = stream.flush();
+        stream
+            .write_all(text.as_bytes())
+            .and_then(|()| stream.flush())
+            .map_err(|_| failure("output_failed", "Guard could not show the preview."))
     }
 
     /// Every change shows its scope first; `--yes` skips only the question.
@@ -258,7 +261,7 @@ impl Session<'_> {
             );
             return Err(failure("invalid_request", &message));
         }
-        self.preview(&render::connect_preview(&preview, shares));
+        self.preview(&render::connect_preview(&preview, shares))?;
         self.confirm("Connect this provider?", key_stdin)?;
         let body = json!({
             "key": key.as_str(),
@@ -273,7 +276,7 @@ impl Session<'_> {
     fn disconnect(&mut self, daemon: &mut dyn Daemon, base: &str) -> Result<(), Failure> {
         let path = format!("{base}/disconnect");
         let preview = daemon.post(&format!("{path}/preview"), json!({}), READ_TIMEOUT_MS)?;
-        self.preview(&render::disconnect_preview(&preview));
+        self.preview(&render::disconnect_preview(&preview))?;
         self.confirm("Disconnect this provider?", false)?;
         let body = json!({"proof": challenge(&preview)?});
         let answer = daemon.post(&path, body, READ_TIMEOUT_MS)?;
@@ -299,7 +302,7 @@ impl Session<'_> {
         let path = format!("{base}/settings");
         let preview_path = format!("{path}/preview");
         let preview = daemon.post(&preview_path, Value::Object(preview_body), READ_TIMEOUT_MS)?;
-        self.preview(&render::settings_preview(&preview));
+        self.preview(&render::settings_preview(&preview))?;
         self.confirm("Apply these settings?", false)?;
         let mut apply = requested;
         apply.insert("proof".to_owned(), json!(challenge(&preview)?));
@@ -396,7 +399,10 @@ impl Prompt for Terminal {
     }
 
     fn hidden_line(&mut self) -> Result<String, Failure> {
-        hidden::read_line().map_err(|_| {
+        hidden::read_line().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                return failure("cancelled", "Nothing was changed.");
+            }
             failure(
                 "terminal_required",
                 "This terminal cannot hide the key. Pipe it in with --key-stdin.",
