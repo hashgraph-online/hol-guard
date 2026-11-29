@@ -446,9 +446,19 @@ def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
             93,
             94,
             95,
+            132,
+            133,
+            188,
+            189,
+            190,
+            197,
+            198,
+            199,
+            235,
             258,
             259,
             260,
+            261,
             263,
             264,
             265,
@@ -461,7 +471,7 @@ def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
             452,
         )
     if machine in {"aarch64", "arm64"}:
-        return (33, 34, 35, 36, 37, 38, 45, 46, 47, 53, 54, 276, 437, 442, 452)
+        return (5, 6, 7, 8, 9, 10, 33, 34, 35, 36, 37, 38, 45, 46, 47, 52, 53, 54, 55, 88, 276, 437, 442, 452)
     return ()
 
 
