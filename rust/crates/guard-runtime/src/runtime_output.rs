@@ -229,6 +229,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "secret-exec",
     "secret-provider-conformance",
     "secret-store",
+    "secrets",
     "secrets-cli",
     "self-test",
     "serve",
