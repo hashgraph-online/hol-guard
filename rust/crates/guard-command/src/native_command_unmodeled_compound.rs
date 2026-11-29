@@ -426,24 +426,31 @@ fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
 /// the quoted root of a path, so `x=$SECRET` still moves data, as does any
 /// substitution. A command word built from the variable is refused wherever
 /// it stands, so the text still names every program it runs.
-///
-/// An uppercase name such as `D=/tmp/run` is the ordinary way an agent
-/// spells a scratch directory before a loop. `ordinary_name` already refuses
-/// the uppercase names a shell, Git, a package manager, a cloud CLI or a
-/// credential reads, so such a name is set aside too, but only for a value
-/// that expands nothing: the literal is all the variable can hold, and no
-/// secret or parameter reaches it. `ROOT="$HOME/x"` still moves data.
-/// Refusing the literal form made `D=/tmp/x; for t in a b; do cat
-/// "$D/$t.log"; done` an evaluation failure with no approval to give, while
-/// the same chain without the loop reached review.
 pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        crate::pretool::generic::chain_literals::ordinary_name(name)
-            && if name.chars().any(|character| character.is_ascii_lowercase()) {
-                !value.contains('$') || parameters_only_root_paths(value)
-            } else {
-                !value.contains(['$', '`'])
-            }
+        name.chars().any(|character| character.is_ascii_lowercase())
+            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && (!value.contains('$') || parameters_only_root_paths(value))
+    })
+}
+
+/// `D=/tmp/run;`: an uppercase scratch name set as a statement of its own
+/// before a loop that reads it.
+///
+/// The caller asks only for an assignment that stands alone. A prefix such as
+/// `FOO=1 sort` puts the name in the environment of the program it precedes,
+/// and programs read uppercase names from there, so a prefix still moves data.
+/// A standalone assignment is not exported: only the text's own later words
+/// see it. `ordinary_name` refuses the uppercase names a shell, Git, a package
+/// manager, a cloud CLI or a credential reads, and the value may expand
+/// nothing, so the literal is all the variable can hold and no secret or
+/// parameter reaches it. `ROOT="$HOME/x"` still moves data. Refusing the
+/// literal form made `D=/tmp/x; for t in a b; do cat "$D/$t.log"; done` an
+/// evaluation failure with no approval to give, while the same chain without
+/// the loop reached review.
+pub(super) fn binds_a_scratch_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| {
+        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
     })
 }
 
