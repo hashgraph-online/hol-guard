@@ -395,6 +395,12 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         _write(main / relative, text)
     _write(main / "scripts/check.sh", CHECK_SCRIPT, 0o755)
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``string_template_fixtures``.
+    from .string_template_fixtures import SOURCES as STRING_TEMPLATE_SOURCES
+
+    for relative, text in STRING_TEMPLATE_SOURCES.items():
+        _write(main / relative, text)
     modules = main / DASHBOARD / "node_modules"
     package = {"name": "vite", "version": VITE_VERSION, "bin": {"vite": "bin/vite"}}
     _write(modules / "vite/package.json", json.dumps(package) + "\n")
@@ -403,7 +409,16 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
-    return (".gitignore", CONSOLE, CONTRIBUTIONS, DASHBOARD, PORTAL, "docs/review-notes.md", "scripts")
+    return (
+        ".gitignore",
+        CONSOLE,
+        CONTRIBUTIONS,
+        DASHBOARD,
+        PORTAL,
+        "docs/review-notes.md",
+        "scripts",
+        *STRING_TEMPLATE_SOURCES,
+    )
 
 
 # A checkout that keeps its environment files out of Git and commits the
