@@ -301,3 +301,6 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
     // A row of a call that is not a browser intent at all.
     assert_eq!(temporary_mcp_approval(&Map::new()), None);
 }
+
+#[path = "mcp_relay_decide_ask_invariant_tests.rs"]
+mod invariant;

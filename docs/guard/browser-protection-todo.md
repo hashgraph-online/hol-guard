@@ -543,9 +543,13 @@ transcript in the pull request (after BP-T052).
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`.
-- [ ] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
+- [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.
+  Done in `mcp_relay_decide_ask_invariant_tests.rs`, which found relay-queued MCP calls could not
+  offer Always allow; the relay now binds the call's context token as its exact version. The card's
+  two choices for a browser step are covered by `dashboard/e2e/browser-approval-card.spec.ts`; the
+  live `approval_retry.json` browser rows ride with BP-T183.
 - [ ] **BP-T077** Gauntlet phase 2 cases in `ci/gauntlet/browser.json`:
   `browser-quiet-granted-site-form`, `browser-quiet-saved-verb-site`, `browser-quiet-local-dev-page`,
   `browser-task-single-site` (budget 1), `browser-task-two-sites` (budget 2),
