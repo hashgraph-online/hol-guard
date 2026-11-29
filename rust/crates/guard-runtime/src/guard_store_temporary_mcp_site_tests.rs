@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{covered, grant, pending, store_of, CATEGORY, SERVER};
+use super::{covered, grant, grant_with_expiry, pending, store_of, CATEGORY, SERVER};
 use crate::browser_grant_scope::driver_identity_hash;
 
 const SCHEMA: &str = "schema-text-example";
@@ -256,9 +256,19 @@ fn a_durable_verb_site_allow_covers_the_same_verb_and_profile_only() {
         ),
     ];
     let home = seeded("site-verb", requests);
-    let reply = grant(&home, "v-source", "site-verb").unwrap();
+    // Native selection gives the durable pick no expiry; the store keeps it so.
+    let reply = grant_with_expiry(&home, "v-source", "site-verb", Value::Null).unwrap();
     assert_eq!(reply["result"]["resolved"], json!(true));
     assert_eq!(covered(&reply), ["v-other-session"]);
+    let expiry: Option<String> = rusqlite::Connection::open(home.join("guard.db"))
+        .unwrap()
+        .query_row(
+            "select expires_at from policy_decisions where artifact_id like '%:site-verb'",
+            [],
+            |found| found.get(0),
+        )
+        .unwrap();
+    assert_eq!(expiry, None);
     assert_eq!(
         pending(&home),
         [

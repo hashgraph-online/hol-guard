@@ -19,7 +19,6 @@ from .native_runner_authority import NativeRunnerAuthorityError, native_runner_a
 _LOGGER = logging.getLogger(__name__)
 _KIND: Final = "temporary_mcp_grant"
 _BATCH: Final = 256
-_DURABLE_DURATION: Final = "always"
 _SELECTION_FIELDS: Final = (
     "target",
     "duration",
@@ -111,9 +110,8 @@ def parse_temporary_mcp_grant_selection(
         raise ValueError(refusal)
     selection = payload.get("selection")
     values = [selection.get(key) for key in _SELECTION_FIELDS] if isinstance(selection, dict) else []
-    # The durable `always` pick is saved with no expiry; every other pick names one.
-    durable = len(values) == len(_SELECTION_FIELDS) and values[1] == _DURABLE_DURATION and values[2] is None
-    required = [value for index, value in enumerate(values) if not (durable and index == 2)]
+    # The resident decides which picks expire; a null expiry is its durable answer.
+    required = [value for index, value in enumerate(values) if not (index == 2 and value is None)]
     if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in required):
         raise NativeRunnerAuthorityError("native_temporary_mcp_grant_invalid")
     target_text, duration_text, expires_at, server_name, server_identity_hash, category, picked_id = values
