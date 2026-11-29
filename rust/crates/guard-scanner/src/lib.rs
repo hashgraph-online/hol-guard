@@ -393,7 +393,7 @@ fn is_sample(
             || assignment_value(matched).is_some_and(|value| {
                 inert_code_expression_regex().is_match(value)
                     || masked_value::is_masked(value)
-                    || punctuation_value::is_bare_marks(value, preceding)
+                    || punctuation_value::is_bare_marks(value, preceding, rest_of_line)
             })
             || reference_value::is_reference(matched, preceding, rest_of_line)
             || command_value::is_command_substitution(matched, rest_of_line)

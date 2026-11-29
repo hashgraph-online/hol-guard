@@ -43393,6 +43393,27 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-post-tool-docs-grep-empty-setting-span-then-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n 'TOKEN' docs/worker-setup.md"
+      },
+      "tool_response": {
+        "stdout": "docs/worker-setup.md:5:1. Set `REMINDER_TOKEN=` to `Zq8wV3nB7kL2pT6rY4sX` in the shell.\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-post-tool-source-read-template-literal-after-separator",
       "fix_area": "secrets",
       "harnesses": [

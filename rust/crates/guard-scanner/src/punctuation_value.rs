@@ -9,24 +9,68 @@
 //!
 //! Only these two spellings count. A value of dots or an ellipsis, at most three
 //! characters, holds nothing a person could use. A lone backtick counts only
-//! when it closes a code span opened earlier on the same line, so a template
-//! literal that opens with a space after the separator stays flagged. Every
-//! other mark stays
-//! flagged too, since the rule reads the second character of `==`, `=>` or `={`
+//! when it closes a code span opened earlier on the same line by a backtick
+//! that starts a word, so a template literal that opens with a space after the
+//! separator, or one after a quoted backtick, stays flagged. An ellipsis
+//! followed by another string literal, a `+` or a line continuation is part of
+//! a longer value and stays flagged. Every other mark stays flagged too, since the rule reads the second character of `==`, `=>` or `={`
 //! as the value and the real value follows it.
 
 /// The most characters an ellipsis value may have.
 const MAX_DOTS: usize = 3;
 
+/// The shortest run after a closed span that may be a value given later.
+const MIN_SECRET_RUN: usize = 12;
+
 /// Whether `value` is an ellipsis, or a backtick that closes the code span
-/// the name was written in. `preceding` is the text before the match.
-pub(crate) fn is_bare_marks(value: &str, preceding: &str) -> bool {
+/// the name was written in. `preceding` is the text before the match and
+/// `rest` the text after it on the same line.
+pub(crate) fn is_bare_marks(value: &str, preceding: &str, rest: &str) -> bool {
     let count = value.chars().count();
-    let ellipsis =
-        (1..=MAX_DOTS).contains(&count) && value.chars().all(|mark| matches!(mark, '.' | '…'));
+    let ellipsis = (1..=MAX_DOTS).contains(&count)
+        && value.chars().all(|mark| matches!(mark, '.' | '…'))
+        && !continues_value(rest);
     let line = preceding.rsplit(['\r', '\n']).next().unwrap_or("");
-    let closes_span = value == "`" && line.matches('`').count() % 2 == 1;
+    let closes_span = value == "`" && opens_code_span(line) && !holds_secret_shape(rest);
     ellipsis || closes_span
+}
+
+/// Whether the text after a quoted value joins another piece to it: an
+/// adjacent string literal, a `+`, or a line continuation.
+fn continues_value(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    rest.starts_with(['"', '\'', '+', '\\'])
+}
+
+/// Whether the rest of the line holds a run that could be the value the
+/// prose goes on to give, as in "set `NAME=` to `<value>`": twelve or more
+/// letters, digits or token marks with at least one letter and one digit.
+fn holds_secret_shape(rest: &str) -> bool {
+    rest.split(|mark: char| {
+        !(mark.is_ascii_alphanumeric() || matches!(mark, '_' | '-' | '+' | '/'))
+    })
+    .any(|run| {
+        run.len() >= MIN_SECRET_RUN
+            && run.bytes().any(|byte| byte.is_ascii_digit())
+            && run.bytes().any(|byte| byte.is_ascii_alphabetic())
+    })
+}
+
+/// Whether `line` ends inside a code span: it holds an odd number of
+/// backticks and the last one starts a word, as a span opener in prose does.
+/// A backtick written inside a string, such as `'`'`, follows a quote and
+/// opens nothing.
+fn opens_code_span(line: &str) -> bool {
+    if line.matches('`').count() % 2 == 0 {
+        return false;
+    }
+    let Some(at) = line.rfind('`') else {
+        return false;
+    };
+    line[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|before| before.is_whitespace() || matches!(before, '(' | '[' | '*' | '_'))
 }
 
 #[cfg(test)]
@@ -48,19 +92,39 @@ mod tests {
 
     #[test]
     fn bare_marks_hold_no_value() {
-        assert!(is_bare_marks("...", "password = "));
-        assert!(is_bare_marks("…", "token: "));
-        assert!(is_bare_marks("`", "Set `"));
-        assert!(is_bare_marks("`", "first line\n`if not "));
-        assert!(!is_bare_marks("`", "const "));
-        assert!(!is_bare_marks("`", "a `b` "));
-        assert!(!is_bare_marks("`", "`open\n"));
-        assert!(!is_bare_marks("", ""));
-        assert!(!is_bare_marks("....", ""));
-        assert!(!is_bare_marks("=", ""));
-        assert!(!is_bare_marks(">", ""));
-        assert!(!is_bare_marks("-", ""));
-        assert!(!is_bare_marks("..1", ""));
+        assert!(is_bare_marks("...", "password = ", ""));
+        assert!(is_bare_marks("…", "token: ", ""));
+        assert!(is_bare_marks("`", "Set `", ""));
+        assert!(is_bare_marks("`", "first line\n`if not ", ""));
+        assert!(!is_bare_marks("`", "const ", ""));
+        assert!(!is_bare_marks("`", "a `b` ", ""));
+        assert!(!is_bare_marks("`", "`open\n", ""));
+        assert!(!is_bare_marks(
+            "`",
+            "const marker = '`'; const token = ",
+            ""
+        ));
+        assert!(!is_bare_marks("...", "token = ", " \"tail\""));
+        assert!(!is_bare_marks("...", "token = ", " 'tail'"));
+        assert!(!is_bare_marks("...", "token = ", " + tail"));
+        assert!(!is_bare_marks("...", "token = ", " \\"));
+        assert!(is_bare_marks("...", "token = ", "  # filled in later"));
+        assert!(!is_bare_marks(
+            "`",
+            "Set `",
+            " to `Zq8wV3nB7kL2pT6r` first."
+        ));
+        assert!(is_bare_marks(
+            "`",
+            "Set `",
+            " before `NODE_ENV=development` runs."
+        ));
+        assert!(!is_bare_marks("", "", ""));
+        assert!(!is_bare_marks("....", "", ""));
+        assert!(!is_bare_marks("=", "", ""));
+        assert!(!is_bare_marks(">", "", ""));
+        assert!(!is_bare_marks("-", "", ""));
+        assert!(!is_bare_marks("..1", "", ""));
     }
 
     #[test]
@@ -88,6 +152,10 @@ mod tests {
             format!("const token = ` {visible}`;"),
             format!("const a = `b`; const token = ` {visible}`;"),
             format!("token: \"…{visible}\""),
+            format!("token = \"...\" \"{visible}\""),
+            format!("token = \"...\" + \"{visible}\""),
+            format!("const marker = '`'; const token = `{visible}`;"),
+            format!("Set `REMINDER_TOKEN=` to `{visible}` in the shell."),
         ] {
             assert!(credential_assignment(&line), "{line}");
         }
