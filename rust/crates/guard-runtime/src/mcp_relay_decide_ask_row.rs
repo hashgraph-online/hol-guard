@@ -67,7 +67,32 @@ pub(super) fn project(
         &request.build.harness,
         request.browser_page.as_ref().map(|page| page.url.as_str()),
     );
+    if request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| page.left_granted_site)
+    {
+        mark_left_granted_site(&mut found);
+    }
     Ok(found)
+}
+
+/// BP-T062: the call acts on a page on a site other than the one a grant
+/// last covered in this session, so its card says "Outside the site you
+/// allowed". Only an intent whose site came from that page is marked.
+fn mark_left_granted_site(projection: &mut Projection) {
+    let Some(intent) = projection
+        .browser_intent
+        .as_mut()
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    if intent.get("origin_source").and_then(Value::as_str)
+        == Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
+    {
+        intent.insert("left_granted_site".to_owned(), Value::Bool(true));
+    }
 }
 
 /// BP-T065: file the intent with the facts its site grants key on, the

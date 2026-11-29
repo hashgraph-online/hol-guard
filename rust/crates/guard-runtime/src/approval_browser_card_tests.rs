@@ -135,3 +135,43 @@ fn an_unknown_harness_is_named_generically() {
         "The agent wants to take a screenshot in the browser"
     );
 }
+
+#[test]
+fn a_call_filed_after_leaving_the_granted_site_is_marked_with_its_page_site() {
+    let mut card = approval_browser_card(
+        &hook_envelope("browser_click", json!({"ref": "e3"})),
+        "claude-code",
+    )
+    .expect("card");
+    assert!(card["site"]["origin"].is_null());
+    assert_eq!(card["site"]["left_granted_site"], false);
+    let intent = json!({
+        "target_origin": "https://pay.example.invalid",
+        "origin_source": "page",
+        "left_granted_site": true,
+    });
+    super::mark_left_granted_site(&mut card, &intent);
+    assert_eq!(card["site"]["left_granted_site"], true);
+    assert_eq!(card["site"]["origin"], "https://pay.example.invalid");
+}
+
+#[test]
+fn an_unmarked_intent_leaves_the_card_alone() {
+    let navigate = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.test/cart"}),
+    );
+    let mut card = approval_browser_card(&navigate, "claude-code").expect("card");
+    let before = card.clone();
+    let intent = json!({"target_origin": "https://pay.example.invalid"});
+    super::mark_left_granted_site(&mut card, &intent);
+    assert_eq!(card, before);
+    // A marked intent never replaces the origin the call names itself.
+    let marked = json!({
+        "target_origin": "https://pay.example.invalid",
+        "left_granted_site": true,
+    });
+    super::mark_left_granted_site(&mut card, &marked);
+    assert_eq!(card["site"]["origin"], "https://shop.example.test");
+    assert_eq!(card["site"]["left_granted_site"], true);
+}

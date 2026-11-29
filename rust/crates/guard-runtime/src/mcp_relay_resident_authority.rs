@@ -38,8 +38,12 @@ impl RelayAuthority for ResidentRelayAuthority {
             "available": self.inline_available,
             "answer": self.inline_answer.take(),
         });
-        let confirmed = self.page.take_confirmed();
-        let page = self.page.current().map(|url| (url, confirmed));
+        let page = self.page.for_decide();
+        // A call allowed on the page the probe just confirmed was allowed by
+        // a site grant: the probe is only asked for then.
+        let granted_page = page
+            .filter(|page| page.confirmed)
+            .map(|page| page.url.to_owned());
         let Some((message, request, expected)) =
             prepare(facts, message, order, catalog, &inline, page)
         else {
@@ -109,7 +113,10 @@ impl RelayAuthority for ResidentRelayAuthority {
         };
         match verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
-            ToolCallVerdict::Forward(_) => self.page.forwarding(),
+            ToolCallVerdict::Forward(_) => match granted_page {
+                Some(url) => self.page.forwarding_on_confirmed(&url),
+                None => self.page.forwarding(),
+            },
             _ => {}
         }
         verdict
@@ -261,21 +268,25 @@ pub(super) fn prepare(
     order: Option<&[String]>,
     catalog: &RelayCatalog,
     inline: &Value,
-    page: Option<(&str, bool)>,
+    page: Option<crate::mcp_relay_browser_page::SentPage<'_>>,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
     let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
     // BP-T062: only a known page is sent, so a call decided without one, and
     // every call of a relay that has seen no page, reads as it did before.
-    // `confirmed` is sent only when set, so the page probe's absence reads as
-    // it did before too.
-    if let Some((url, confirmed)) = page {
-        let page = if confirmed {
-            json!({"url": url, "confirmed": true})
-        } else {
-            json!({"url": url})
-        };
+    // `confirmed` and `left_granted_site` are sent only when set, so their
+    // absence reads as it did before too.
+    if let Some(sent) = page {
+        let mut page = json!({"url": sent.url});
+        for (flag, set) in [
+            ("confirmed", sent.confirmed),
+            ("left_granted_site", sent.left_granted_site),
+        ] {
+            if set {
+                page[flag] = Value::Bool(true);
+            }
+        }
         request
             .as_object_mut()?
             .insert("browser_page".to_owned(), page);

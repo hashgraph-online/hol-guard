@@ -144,6 +144,32 @@ pub(crate) fn approval_browser_card(
     serde_json::to_value(card).ok()
 }
 
+/// BP-T062: the relay filed this call on a page whose site differs from the one a grant last
+/// covered in the session (`mcp_relay_decide_ask_row.rs`), so the card says "Outside the site you
+/// allowed". A call that names no URL has no origin of its own; the card then names the page's
+/// site the intent was filed on, so the user sees where the session went.
+pub(crate) fn mark_left_granted_site(card: &mut Value, browser_intent: &Value) {
+    if browser_intent
+        .get("left_granted_site")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return;
+    }
+    let Some(site) = card.get_mut("site").and_then(Value::as_object_mut) else {
+        return;
+    };
+    site.insert("left_granted_site".to_owned(), Value::Bool(true));
+    if site.get("origin").map_or(true, Value::is_null) {
+        if let Some(origin) = browser_intent
+            .get("target_origin")
+            .filter(|o| o.is_string())
+        {
+            site.insert("origin".to_owned(), origin.clone());
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "approval_browser_card_tests.rs"]
 mod tests;
