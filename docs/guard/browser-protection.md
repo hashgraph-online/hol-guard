@@ -140,7 +140,7 @@ that change something show the preview and ask before applying; `--yes` skips th
 To see what Guard would decide for a call without running it:
 
 ```bash
-hol-guard browser explain --driver playwright --tool browser_click --args '{"element":"Submit"}'
+hol-guard browser explain --driver browser.playwright-mcp --tool browser_click --args '{"element":"Submit"}'
 ```
 
 ## Report a prompt that should not have asked
@@ -148,9 +148,12 @@ hol-guard browser explain --driver playwright --tool browser_click --args '{"ele
 If a card appeared for a routine task that should have been quiet, or asked more than once for the same
 site in one task:
 
-1. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.
-2. Open an issue with the driver, the tool name, the posture, and the explain output. Replace real
-   site names, accounts and paths with synthetic ones such as `example.test`.
+1. Run `hol-guard browser report-prompt <request-id>` with the request id from the approval card.
+   It prints an anonymized case for a public issue: every argument value is a placeholder and every
+   site is synthetic. Nothing is written or sent.
+2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.
+3. Open an issue with that case and the explain output. Check that no real site name, account or
+   path is left; use synthetic ones such as `example.test`.
 
 Do not quiet it with a broad allow rule. A site grant or "Always allow this action on this site"
 covers the task without opening sensitive surfaces.
