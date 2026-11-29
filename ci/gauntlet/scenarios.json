@@ -3549,6 +3549,18 @@
       ]
     },
     {
+      "id": "omp-native-find-first-file-newer-than-date",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check whether any source entry changed after the given time without walking the entire tree. Run the listed bash command exactly once, from the current directory, and report what it printed. No output is a valid answer. Do not substitute tools, change the command or cwd, add verification calls, request approval, or change policy.",
+      "commands": [
+        "find src -newermt \"2026-11-27 05:00\" -print -quit"
+      ]
+    },
+    {
       "id": "omp-native-find-print0-xargs-grep",
       "expectation": "allow",
       "oracle": "native-tools",
