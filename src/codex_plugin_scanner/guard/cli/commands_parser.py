@@ -13,7 +13,7 @@ from ...argparse_utils import FriendlyArgumentParser
 from .commands_parser_constants import _GUARD_HELP_GROUPS
 from .commands_parser_cloud import _configure_guard_cloud_parsers
 from .commands_parser_cloud_actions import configure_guard_cloud_actions_parser
-from .browser_explain_command import configure_guard_browser_parser
+from .browser_command import configure_guard_browser_parser
 from .integrations_command import configure_guard_integrations_parser
 from .secrets_command import configure_guard_secrets_parser
 from .commands_parser_cloud_review import configure_guard_cloud_review_parser

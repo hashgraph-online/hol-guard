@@ -103,6 +103,7 @@ mod bounded_hook_bridge_grok_script;
 mod bounded_hook_bridge_hermes;
 mod bounded_hook_bridge_remediation;
 mod bounded_hook_bridge_render;
+mod browser_cli;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_gate_rows;
