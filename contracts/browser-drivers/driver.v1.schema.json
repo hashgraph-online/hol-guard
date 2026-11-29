@@ -220,7 +220,7 @@
       "$ref": "#/$defs/icon"
     },
     "pageProbe": {
-      "description": "The read-only call that reports the page the browser shows, which the relay sends before a site grant covers a call that names no URL. Only first-party profiles may declare one. The tool must be one this profile maps with a fixed verb or a discriminator; a discriminated tool's probe names one of its cases.",
+      "description": "The read-only call that reports the page the browser shows, which the relay sends before a site grant covers a call that names no URL. Only first-party profiles may declare one. The tool must be one this profile maps with a fixed verb or a discriminator; a discriminated tool's probe names one of its cases. The operation it resolves to must carry the Read, Navigate or TabControl verb, and no probe argument may be one of that operation's url, script, file, text or element pointers.",
       "type": "object",
       "additionalProperties": false,
       "required": [

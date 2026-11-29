@@ -19,11 +19,16 @@ fn profile(probe: Value) -> Value {
         },
         "profileMode": {"default": "unknown"},
         "tools": [
-            {"name": "list_tabs", "verb": "TabControl"},
+            {"name": "list_tabs", "verb": "TabControl", "url": ["url"]},
             {"name": "tabs", "discriminator": "action", "cases": {
                 "list": {"verb": "TabControl"},
-                "close": {"verb": "TabControl"}
+                "close": {"verb": "TabControl"},
+                "click": {"verb": "Click", "element": {"name": ["element"]}}
             }},
+            {"name": "read_page", "verb": "Read", "text": ["query"], "script": ["expression"]},
+            {"name": "click_element", "verb": "Click"},
+            {"name": "send_file", "verb": "Upload", "file": ["path"]},
+            {"name": "run_script", "verb": "Evaluate"},
             {"name": "send_protocol", "cdpPassthrough": {"method": ["method"]}}
         ],
         "pageProbe": probe
@@ -97,6 +102,38 @@ fn a_probe_must_name_a_mapped_tool_and_case() {
         assert_eq!(refused(probe.clone()), invalid, "{probe}");
     }
     assert_eq!(invalid.code(), "browser_driver_page_probe_invalid");
+}
+
+#[test]
+fn a_probe_must_resolve_to_a_page_reporting_verb() {
+    let invalid = BrowserDriverCompileError::PageProbeInvalid;
+    for probe in [
+        json!({"tool": "click_element", "arguments": {}}),
+        json!({"tool": "send_file", "arguments": {}}),
+        json!({"tool": "run_script", "arguments": {}}),
+        json!({"tool": "tabs", "arguments": {"action": "click"}}),
+    ] {
+        assert_eq!(refused(probe.clone()), invalid, "{probe}");
+    }
+    compile(
+        &profile(json!({"tool": "read_page", "arguments": {}})),
+        BrowserDriverOrigin::FirstParty,
+    )
+    .expect("a Read probe compiles");
+}
+
+#[test]
+fn a_probe_never_passes_a_url_script_file_text_or_element_pointer() {
+    let invalid = BrowserDriverCompileError::PageProbeInvalid;
+    for probe in [
+        json!({"tool": "list_tabs", "arguments": {"url": "example-com"}}),
+        json!({"tool": "read_page", "arguments": {"query": "list"}}),
+        json!({"tool": "read_page", "arguments": {"expression": "list"}}),
+        json!({"tool": "send_file", "arguments": {"path": "list"}}),
+        json!({"tool": "tabs", "arguments": {"action": "click", "element": "list"}}),
+    ] {
+        assert_eq!(refused(probe.clone()), invalid, "{probe}");
+    }
 }
 
 #[test]
