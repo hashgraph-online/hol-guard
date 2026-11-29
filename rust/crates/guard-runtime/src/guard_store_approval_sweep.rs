@@ -12,6 +12,7 @@ use crate::guard_store_approval_read_scope::project;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, placeholders, query_all, text, Row, StoreResult};
 use crate::guard_store_json::py_strip;
+use crate::provider_integration_allowed::mark_requests_allowed;
 use crate::guard_store_policy_source_labels::artifact_family_key;
 use crate::guard_store_silent_review::py_str;
 
@@ -206,6 +207,11 @@ pub(crate) fn resolve_ids(
             ),
             &params,
         )?;
+    }
+    if resolution[0].as_str() == Some("allow") {
+        // Every id was pending in this transaction, so each one changed. The noise view counts a
+        // provider-caused review the user allowed through (BP-T182).
+        mark_requests_allowed(connection, ids);
     }
     Ok(())
 }

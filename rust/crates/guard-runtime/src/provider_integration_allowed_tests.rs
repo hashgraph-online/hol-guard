@@ -1,7 +1,7 @@
 use guard_contracts::ProviderCapabilityV1;
 use rusqlite::{params, Connection};
 
-use super::{mark_request_allowed, reviewed_subjects};
+use super::{mark_request_allowed, mark_requests_allowed, reviewed_subjects};
 use crate::provider_integration_noise::{
     ensure_provider_noise_schema, provider_noise_summary, record_provider_effect, EffectRecord,
     RecordedEffect,
@@ -121,6 +121,21 @@ fn an_allowed_request_marks_the_provider_review_allowed_through() {
     // Allowing it again counts nothing more: the one review is already allowed.
     mark_request_allowed(&connection, "req-1", NOW);
     assert_eq!(allowed(&connection, SHIELD), (1, 1));
+}
+
+#[test]
+fn two_allowed_requests_for_one_answer_never_mark_an_older_review() {
+    let connection = store();
+    record(&connection, SHIELD, 1, RecordedEffect::Review);
+    record(&connection, SHIELD, 2, RecordedEffect::Review);
+    let reviewed = reviewed_by(SHIELD);
+    file_request(&connection, "first", &reviewed, ORIGIN);
+    file_request(&connection, "second", &reviewed, ORIGIN);
+
+    mark_requests_allowed(&connection, &["first".to_owned(), "second".to_owned()]);
+
+    // Both asked on revision 2. Revision 1 stays unallowed.
+    assert_eq!(allowed(&connection, SHIELD), (2, 1));
 }
 
 #[test]

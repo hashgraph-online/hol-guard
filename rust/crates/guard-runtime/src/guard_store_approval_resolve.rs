@@ -5,8 +5,6 @@
 //! transaction; the approval gate stays with the caller, which checks it
 //! before the resolution.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::Connection;
 use serde_json::Value;
 
@@ -19,7 +17,7 @@ use crate::guard_store_approval_write::oauth_source;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_one, text, value_error, Row, StoreResult};
 use crate::guard_store_json::py_strip;
-use crate::provider_integration_allowed::mark_request_allowed;
+use crate::provider_integration_allowed::{mark_request_allowed, now_ms};
 use crate::MAX_NATIVE_RESPONSE_BYTES;
 
 /// The reported duplicate ids, leaving room for the response envelope.
@@ -45,14 +43,6 @@ fn load(
     };
     let blocked = resolution_block_reason(&project(&row, guard_home)?);
     Ok(Some((row, blocked)))
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 pub(crate) fn set_resolution(

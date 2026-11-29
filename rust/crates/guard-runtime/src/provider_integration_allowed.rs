@@ -7,6 +7,8 @@
 //! by. The mark runs in the resolution's own write transaction. It is bookkeeping only: a row it
 //! cannot read or a mark it cannot write is dropped and never changes the resolution.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use guard_contracts::ProviderCapabilityV1;
 use rusqlite::{Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
@@ -16,7 +18,26 @@ use crate::mcp_tool_policy_provider::PROVIDER_REVIEW_SOURCE;
 use crate::provider_integration_noise::mark_allowed_through;
 use crate::provider_integration_routes::origin_subject;
 
-/// Marks the latest unallowed review each reviewing provider raised on the request's origin.
+/// The wall clock in milliseconds, for the mark's `allowed_at_ms`.
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// Marks each request of a bulk allow (a scope sweep or a duplicate group). The caller resolved
+/// exactly these pending rows in the same write transaction.
+pub(crate) fn mark_requests_allowed(connection: &Connection, request_ids: &[String]) {
+    let now_ms = now_ms();
+    for request_id in request_ids {
+        mark_request_allowed(connection, request_id, now_ms);
+    }
+}
+
+/// Marks the latest review each reviewing provider raised on the request's origin, unless it is
+/// already allowed through.
 pub(crate) fn mark_request_allowed(connection: &Connection, request_id: &str, now_ms: u64) {
     let Ok(Some((signals, intent))) = connection
         .query_row(

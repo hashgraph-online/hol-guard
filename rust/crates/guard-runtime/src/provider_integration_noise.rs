@@ -179,7 +179,9 @@ pub fn record_provider_effect(
 }
 
 /// Marks the latest provider-caused review of a subject as allowed through by the user. Returns
-/// whether a row changed: an allow of an action no provider reviewed changes nothing.
+/// whether a row changed: an allow of an action no provider reviewed changes nothing. An older
+/// review is never marked in its place: once the latest is allowed, a second allow of the same
+/// answer counts nothing more.
 pub fn mark_allowed_through(
     connection: &Connection,
     provider_id: &str,
@@ -198,9 +200,9 @@ pub fn mark_allowed_through(
     }
     let now = ms(now_ms)?;
     Ok(connection.execute(
-        "update recent_provider_effects set allowed_at_ms = ?4 where rowid = \
-         (select rowid from recent_provider_effects where provider_id = ?1 and capability = ?2 \
-          and subject_digest = ?3 and effect = 'review' and allowed_at_ms is null \
+        "update recent_provider_effects set allowed_at_ms = ?4 where allowed_at_ms is null \
+         and rowid = (select rowid from recent_provider_effects where provider_id = ?1 \
+          and capability = ?2 and subject_digest = ?3 and effect = 'review' \
           order by revision desc limit 1)",
         params![provider_id, capability.as_str(), subject_digest, now],
     )? == 1)
