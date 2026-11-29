@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { fetchProviderList, isProviderId, type ProviderSummary } from "../integrations/provider-integrations-api";
-import type { DiscoveryPlacement } from "./extensions-discover-model";
+import { fetchDiscoveryPlacements } from "./discovery-family";
+import { parseDiscoveryProjection, type DiscoveryPlacement } from "./extensions-discover-model";
 
 /**
  * Provider placements from discovery v2 (BP-T141, PRD 6.10).
@@ -95,3 +96,74 @@ export function useProviderPlacements(placements: readonly DiscoveryPlacement[])
     [placements, providers, wanted],
   );
 }
+
+/** Provider ids holding a live placement right now. Expired and malformed placements never count. */
+export function liveProviderPlacementIds(placements: readonly DiscoveryPlacement[], nowMs: number): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs) ids.add(placement.extensionId);
+  }
+  return ids;
+}
+
+/** How long one placements read answers for every card on the page: the snapshot lease. */
+const SPONSOR_READ_TTL_MS = 30_000;
+let sponsorRead: { at: number; placements: Promise<DiscoveryPlacement[]> } | null = null;
+
+/**
+ * Live placements, read through the daemon's projector, which validates them. Opt-out, an
+ * unavailable feed, a session the daemon refuses and any failure read as none.
+ */
+async function readLivePlacements(fetchPlacements: () => Promise<Response>): Promise<DiscoveryPlacement[]> {
+  try {
+    const response = await fetchPlacements();
+    if (!response.ok) return [];
+    const parsed = parseDiscoveryProjection(await response.json().catch(() => null));
+    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return [];
+    return parsed.snapshot.placements;
+  } catch {
+    return [];
+  }
+}
+
+export function sharedLivePlacements(
+  nowMs: number,
+  fetchPlacements: () => Promise<Response> = fetchDiscoveryPlacements,
+): Promise<DiscoveryPlacement[]> {
+  if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
+    sponsorRead = { at: nowMs, placements: readLivePlacements(fetchPlacements) };
+  }
+  return sponsorRead.placements;
+}
+
+export function resetSharedLivePlacements(): void {
+  sponsorRead = null;
+}
+
+/**
+ * Provider ids a finding row may label "Sponsor" (BP-T142): only those with a live, validated
+ * placement in the discovery feed. No manifest or card field can turn the label on, and with
+ * discovery off nothing is labeled.
+ */
+export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string> {
+  const [ids, setIds] = useState<ReadonlySet<string>>(NO_IDS);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const refresh = () => {
+      void sharedLivePlacements(Date.now()).then((placements) => {
+        if (live) setIds(liveProviderPlacementIds(placements, Date.now()));
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, SPONSOR_READ_TTL_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled]);
+  return enabled ? ids : NO_IDS;
+}
+
+const NO_IDS: ReadonlySet<string> = new Set();

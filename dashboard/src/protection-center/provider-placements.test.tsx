@@ -6,7 +6,15 @@ import { orderProviders, ProviderListView } from "../integrations/integrations-w
 import type { ProviderSummary } from "../integrations/provider-integrations-api";
 import { discoveryFamily, discoveryMeasurementPath, fetchDiscoveryPlacements } from "./discovery-family";
 import type { DiscoveryPlacement } from "./extensions-discover-model";
-import { isProviderPlacement, joinProviderPlacements, shelfCells, sponsoredProviderIds } from "./provider-placements";
+import {
+  isProviderPlacement,
+  joinProviderPlacements,
+  liveProviderPlacementIds,
+  resetSharedLivePlacements,
+  sharedLivePlacements,
+  shelfCells,
+  sponsoredProviderIds,
+} from "./provider-placements";
 import { ProviderSpotlightCard } from "./provider-spotlight-card";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -139,4 +147,43 @@ async function familyChecks() {
 }
 
 await familyChecks();
+
+// A finding row's Sponsor label (BP-T142) comes from live provider placements only.
+assert.deepEqual(
+  [...liveProviderPlacementIds([placement(SHIELD.id, "sponsored"), placement(LENS.id, "always", EARLIER), placement("command.git", "always")], NOW)],
+  [SHIELD.id],
+);
+
+async function sponsorReadChecks() {
+  const projection = (snapshot: Record<string, unknown>, policyAllowed = true) =>
+    new Response(JSON.stringify({ policyAllowed, remainingLeaseMs: 30_000, snapshot: { snapshotId: "s-1", enabled: true, state: "ready", placements: [], ...snapshot } }));
+  let reads = 0;
+  const reading = (response: () => Response) => async () => {
+    reads += 1;
+    return response();
+  };
+  const live = [placement(SHIELD.id, "sponsored")];
+
+  resetSharedLivePlacements();
+  const ready = await sharedLivePlacements(NOW, reading(() => projection({ placements: live })));
+  assert.deepEqual(liveProviderPlacementIds(ready, NOW), new Set([SHIELD.id]));
+  await sharedLivePlacements(NOW + 1_000, reading(() => projection({ placements: [] })));
+  assert.equal(reads, 1, "one read answers every card for the lease");
+
+  for (const off of [
+    () => projection({ placements: live, enabled: false }),
+    () => projection({ placements: live, state: "unavailable" }),
+    () => projection({ placements: live }, false),
+    () => new Response(JSON.stringify({ error: "opt_out" }), { status: 403 }),
+    () => {
+      throw new Error("offline");
+    },
+  ]) {
+    resetSharedLivePlacements();
+    assert.deepEqual(await sharedLivePlacements(NOW, reading(off)), [], "discovery off or unavailable labels nothing");
+  }
+  resetSharedLivePlacements();
+}
+
+await sponsorReadChecks();
 console.log("provider placements: ok");

@@ -938,9 +938,12 @@ transcript in the pull request (after BP-T052).
     `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
     extension cells, and leads the Integrations list with the Sponsored label. The card links to the
     provider page and has no connect control.
-- [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
+- [x] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
+  - Landed: the finding row reads the label from live `provider.` placements in the discovery feed
+    (one shared read per 30 s lease) and ignores the row's own `sponsored` flag. With discovery
+    off, opted out, unavailable or not ready, no row is labeled.
 - [x] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
   - Done. Both say sponsorship never changes a Guard decision, a sponsored listing never enables or
