@@ -180,8 +180,10 @@ place to put its cases.
   - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
     managed policy composes, so a managed floor still holds, one unquieted reason keeps the
     configured level and a reason quieted for one provider still counts from another. Still open:
-    the card offer, the Integrations page list, and the Gauntlet case, which can only reach a
-    quieted reason through three real allow-throughs and the card offer, so it lands with the card.
+    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
+    allow-throughs and the card offer, so it lands with the card.
+  - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
+    `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
