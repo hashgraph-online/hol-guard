@@ -1453,7 +1453,8 @@
         "command": "P=/bin/rm; for f in a; do $P \"$f\"; done"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-background-launch-logged-to-an-unnamed-target",
