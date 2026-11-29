@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DpTtZDf_.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-B20RtTw5.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-ufcvnSV6.js","assets/chunks/harness-version-label-BZzL6N7v.js","assets/chunks/connect-guard-cloud-button-BQdiKzoF.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DWexRuxx.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-D77jSwTO.js","assets/chunks/app-detail-workspace-DbE8QCXd.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-hub-workspace-B6kUtbCC.js","assets/chunks/policy-workspace-page-BzB6sFbJ.js","assets/chunks/about-workspace-B5Egd2Ab.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DpTtZDf_.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-B20RtTw5.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-ufcvnSV6.js","assets/chunks/harness-version-label-BZzL6N7v.js","assets/chunks/connect-guard-cloud-button-BQdiKzoF.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DWexRuxx.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-9BZM7TPg.js","assets/chunks/app-detail-workspace-DbE8QCXd.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-hub-workspace-B6kUtbCC.js","assets/chunks/policy-workspace-page-BzB6sFbJ.js","assets/chunks/about-workspace-B5Egd2Ab.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -38148,6 +38148,7 @@ function useReviewDecisionResolve(params) {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
+    allowGrantFields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -38256,6 +38257,7 @@ function useReviewDecisionResolve(params) {
             reason: action === "allow" ? "approved in review" : "blocked in review",
             persistExactAction
           }),
+          ...action === "allow" ? allowGrantFields : {},
           ...proof,
           ...includeGateFields ? {
             approval_gate_use_cooldown: defaultUseApprovalCooldown(gate) && !cooldownOptOut
@@ -38307,6 +38309,7 @@ function useReviewDecisionResolve(params) {
       blockScope,
       watchOnlyObservation,
       rememberExactAction,
+      allowGrantFields,
       onResolve,
       approvalGate,
       approvalPassword,
@@ -38412,12 +38415,8 @@ function useReviewDecisionResolve(params) {
       resolutionBlockReason
     ]
   );
-  const handleAllow = reactExports.useCallback(() => {
-    handleRequestResolve("allow");
-  }, [handleRequestResolve]);
-  const handleBlock = reactExports.useCallback(() => {
-    handleRequestResolve("block");
-  }, [handleRequestResolve]);
+  const handleAllow = reactExports.useCallback(() => handleRequestResolve("allow"), [handleRequestResolve]);
+  const handleBlock = reactExports.useCallback(() => handleRequestResolve("block"), [handleRequestResolve]);
   reactExports.useEffect(() => {
     function handleKeyDown(event) {
       if (!reviewDecisionShortcutAllowed(event.isComposing) || decisionBusy || pendingAction !== null || extensionDialogActive || resolved !== null || resolutionBlockReason !== null) {
@@ -38512,6 +38511,233 @@ function useReviewDecisionResolve(params) {
     submitting,
     useCooldown
   };
+}
+const SITE_TARGETS = /* @__PURE__ */ new Set(["session-site", "site-category", "site", "site-group"]);
+const TARGETS = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
+const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session"]);
+const SESSION_BOUND_MS = 5 * 60 * 6e4;
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function validTargets(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => TARGETS.has(item)))];
+}
+function validDurations(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => DURATIONS.has(item)))];
+}
+function parseTemporaryMcpApproval(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const raw = value;
+  if (raw.eligible !== true || !nonEmpty(raw.server_name) || !nonEmpty(raw.server_identity_hash) || !nonEmpty(raw.category)) {
+    return void 0;
+  }
+  const allowedTargets = validTargets(raw.allowed_targets);
+  const allowedDurations = validDurations(raw.allowed_durations);
+  if (allowedTargets.length === 0 || allowedDurations.length === 0) return void 0;
+  return {
+    eligible: true,
+    server_name: raw.server_name.trim(),
+    server_identity_hash: raw.server_identity_hash,
+    category: raw.category.trim(),
+    target_label: nonEmpty(raw.target_label) ? raw.target_label.trim() : null,
+    allowed_targets: allowedTargets,
+    allowed_durations: allowedDurations,
+    hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty).map((entry) => entry.trim()) : []
+  };
+}
+function temporaryMcpApprovalOptions(item) {
+  const value = parseTemporaryMcpApproval(item.temporary_mcp_approval);
+  if (value === void 0) return null;
+  const { eligible: _, ...options } = value;
+  return options;
+}
+function defaultTemporaryMcpTarget(options) {
+  for (const preferred of ["site-category", "category"]) {
+    if (options.allowed_targets.includes(preferred)) return preferred;
+  }
+  return options.allowed_targets[0];
+}
+function temporaryMcpDurationsFor(options, target2) {
+  return options.allowed_durations.filter((duration) => duration !== "session" || target2 === "session-site");
+}
+function fallbackDuration(durations) {
+  return durations.includes("once") ? "once" : durations[0] ?? "once";
+}
+function defaultTemporaryMcpDuration(options) {
+  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+}
+function validTemporaryMcpSelection(options, target2, duration) {
+  if (options === null) return { target: "exact", duration: "once" };
+  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
+  const durations = temporaryMcpDurationsFor(options, pickedTarget);
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+}
+function temporaryMcpTargetLabel(target2, options) {
+  const site = options.target_label ?? "this site";
+  if (target2 === "exact") return "This exact call";
+  if (target2 === "category") return "This browser capability";
+  if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
+  if (target2 === "site") return `Routine calls on ${site}`;
+  if (target2 === "site-group") return `${site} and its related sites`;
+  if (target2 === "session-site") return `${site} in this browser session`;
+  return `All routine calls from ${options.server_name}`;
+}
+function browserCapabilityLabel(category) {
+  const labels = {
+    browser_navigation: "Navigate",
+    browser_inspection: "Inspect",
+    browser_interaction: "Interact"
+  };
+  return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
+}
+function temporaryMcpDurationLabel(duration) {
+  return { once: "Once", "15m": "15 min", "1h": "1 hour", "5h": "5 hours", session: "This session" }[duration];
+}
+function temporaryMcpAllowButtonLabel(duration) {
+  if (duration === "once") return "Approve once";
+  if (duration === "session") return "Allow for this session";
+  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
+}
+function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
+  if (duration === "once") return null;
+  const milliseconds = {
+    "15m": 15 * 6e4,
+    "1h": 60 * 6e4,
+    "5h": 5 * 60 * 6e4,
+    session: SESSION_BOUND_MS
+  }[duration];
+  return new Intl.DateTimeFormat(void 0, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(now2.getTime() + milliseconds));
+}
+function temporaryMcpSummary(options, target2, duration) {
+  const coverage = target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
+  return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty).join(" · ");
+}
+function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
+  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
+    return {};
+  }
+  return { mcp_grant_target: target2, mcp_grant_duration: duration };
+}
+function useTemporaryMcpGrant(item, subjectKey, suppressed) {
+  const options = reactExports.useMemo(() => item ? temporaryMcpApprovalOptions(item) : null, [item]);
+  const [target2, setTarget] = reactExports.useState(
+    () => options ? defaultTemporaryMcpTarget(options) : "exact"
+  );
+  const [duration, setDuration] = reactExports.useState(
+    () => options ? defaultTemporaryMcpDuration(options) : "once"
+  );
+  reactExports.useEffect(() => {
+    setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
+    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+  }, [subjectKey]);
+  const selection = validTemporaryMcpSelection(options, target2, duration);
+  const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
+  const granting = Object.keys(fields2).length > 0;
+  return {
+    options,
+    target: selection.target,
+    duration: selection.duration,
+    setTarget,
+    setDuration,
+    fields: fields2,
+    allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null
+  };
+}
+const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
+function targetDescription(target2, category) {
+  const capability = browserCapabilityLabel(category);
+  switch (target2) {
+    case "exact":
+      return "Only the current tool call.";
+    case "category":
+      return `${capability} calls from this exact server.`;
+    case "site-category":
+      return `${capability} calls on this site from this browser driver, whichever of its tools makes them.`;
+    case "site":
+      return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
+    case "site-group":
+      return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "session-site":
+      return "Routine calls on this site in the current browser session only.";
+    default:
+      return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
+  }
+}
+function expiryNote(duration, expiry) {
+  if (expiry === null) return null;
+  if (duration === "session") {
+    return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
+  return `Expires around ${expiry}. The Guard service sets the final expiry.`;
+}
+function TemporaryMcpApprovalControls(props) {
+  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
+  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
+  const descriptionId = "temporary-mcp-boundary";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { "aria-describedby": descriptionId, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-blue", children: "How long should this choice last?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `mt-2 grid grid-cols-2 gap-2 ${durationColumns}`, children: durations.map((duration) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "label",
+        {
+          className: `flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${props.duration === duration ? "border-brand-blue bg-brand-blue/[0.06] text-brand-dark" : "border-slate-200/70 bg-white text-brand-dark hover:bg-slate-50"}`,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                className: "sr-only",
+                type: "radio",
+                name: "temporary-mcp-duration",
+                value: duration,
+                checked: props.duration === duration,
+                onChange: () => props.onDurationChange(duration)
+              }
+            ),
+            temporaryMcpDurationLabel(duration)
+          ]
+        },
+        duration
+      )) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { "aria-describedby": descriptionId, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-blue", children: "What should it cover?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 grid grid-cols-1 gap-2 md:grid-cols-2", children: props.options.allowed_targets.map((target2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "label",
+        {
+          className: `flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${props.target === target2 ? "border-brand-blue bg-brand-blue/[0.06]" : "border-slate-200/70 bg-white hover:bg-slate-50"}`,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                className: "mt-0.5 h-4 w-4 shrink-0 accent-brand-blue",
+                type: "radio",
+                name: "temporary-mcp-target",
+                value: target2,
+                checked: props.target === target2,
+                onChange: () => props.onTargetChange(target2)
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-sm font-medium text-brand-dark", children: temporaryMcpTargetLabel(target2, props.options) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 block text-xs text-muted-foreground", children: targetDescription(target2, props.options.category) })
+            ] })
+          ]
+        },
+        target2
+      )) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-y border-slate-200/70 py-3", "aria-live": "polite", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: temporaryMcpSummary(props.options, props.target, props.duration) }),
+      expiry !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-muted-foreground", children: expiry })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: descriptionId, className: "text-xs leading-5 text-brand-dark/70", children: EXCLUSION_COPY })
+  ] });
 }
 const QUEUE_CONNECTION_ERROR_HEADLINE = "Guard daemon not reachable: approval links work when Guard is running on this device.";
 const QUEUE_CONNECTION_ERROR_INSTRUCTION = "Start Guard on this machine, then reload to continue approving or blocking.";
@@ -38823,6 +39049,8 @@ function ReviewDecisionCard(props) {
   const canSubmitAllow = hasAllowScope && (item === null || !retryCannotReuseApproval(item) || allowScope === "artifact" && rememberExactAction && item.exact_action_persistence_eligible === true);
   const decisionContractKey = item ? approvalDecisionContractKey(item) : null;
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
+  const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
+  const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
   reactExports.useEffect(() => {
     if (item) {
       setAllowScope(simpleMcpChoiceApplies(item) ? "artifact" : recommendedScopeForAction(item, "allow") ?? "artifact");
@@ -38877,6 +39105,7 @@ function ReviewDecisionCard(props) {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
+    allowGrantFields: grant.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -38936,9 +39165,10 @@ function ReviewDecisionCard(props) {
   const simpleMcp = simpleMcpChoiceApplies(item);
   const {
     persistExactAllow,
-    allowLabel: resolvedAllowButtonLabel,
+    allowLabel: scopeAllowButtonLabel,
     blockLabel: resolvedBlockButtonLabel
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
+  const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-5", children: [
     resolved && /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -39060,6 +39290,7 @@ function ReviewDecisionCard(props) {
           onRememberExactActionChange: setRememberExactAction
         }
       ),
+      resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && /* @__PURE__ */ jsxRuntimeExports.jsx(TemporaryMcpApprovalControls, { options: grant.options, target: grant.target, duration: grant.duration, onTargetChange: grant.setTarget, onDurationChange: grant.setDuration }),
       errorMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniExclamationTriangle, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-purple", "aria-hidden": "true" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1", children: [
@@ -43590,7 +43821,7 @@ const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() =
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DWexRuxx.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-D77jSwTO.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-9BZM7TPg.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DbE8QCXd.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

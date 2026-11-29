@@ -17,8 +17,12 @@ use tempfile::TempDir;
 use super::*;
 use crate::provider_integration_secret::{store_provider_key, ProviderKey};
 use crate::provider_integration_store::{
-    ensure_provider_integration_schema, put_connection, signals_for_subject, ProviderConnection,
+    ensure_provider_integration_schema, forget_provider, put_connection, signals_for_subject,
+    ProviderConnection,
 };
+
+#[path = "provider_integration_privacy_tests.rs"]
+mod privacy;
 
 const SHIELD: &str = "provider.exampleshield";
 const HOST: &str = "api.example.net";
@@ -238,6 +242,43 @@ fn an_answer_is_mapped_and_cached_from_only_the_declared_facts() {
     let cached = signals_for_subject(&rig.connection, Cap::OriginReputation, &digest(9)).unwrap();
     assert_eq!(cached.len(), 1);
     assert_eq!(cached[0].signal, signal);
+}
+
+#[test]
+fn a_late_answer_never_outlives_a_disconnect_or_a_reconnect() {
+    let rig = connected_rig();
+    let signal = ProviderSignalV1 {
+        version: PROVIDER_SIGNAL_V1_VERSION,
+        provider_id: SHIELD.to_owned(),
+        capability: Cap::OriginReputation,
+        subject: subject(),
+        verdict: Verdict::Danger,
+        reason_codes: Vec::new(),
+        observed_at_ms: NOW,
+        expires_at_ms: NOW + 60_000,
+        inventory: ProviderInventoryV1::None,
+        state: ProviderSignalStateV1::Fresh,
+    };
+    let cached = || {
+        signals_for_subject(&rig.connection, Cap::OriginReputation, &digest(9))
+            .unwrap()
+            .len()
+    };
+    let outcome = cache_while_connected(&rig.connection, &digest(8), &signal).unwrap();
+    assert_eq!(
+        outcome,
+        PutSignalOutcome::NotRetained,
+        "reconnected under another manifest"
+    );
+    assert_eq!(cached(), 0);
+    forget_provider(&rig.connection, SHIELD).unwrap();
+    let outcome = cache_while_connected(&rig.connection, &digest(7), &signal).unwrap();
+    assert_eq!(
+        outcome,
+        PutSignalOutcome::NotRetained,
+        "disconnected while in flight"
+    );
+    assert_eq!(cached(), 0);
 }
 
 #[test]

@@ -126,6 +126,35 @@ fn other_substitutions_and_unsafe_uses_are_never_allowed() {
 }
 
 #[test]
+fn a_github_read_filling_a_quoted_gh_api_endpoint_is_judged_as_the_read() {
+    let (root, _cleanup) = workspace("gh-endpoint");
+    let controls = git_github_controls("default", "default");
+    // The lookup reads, and its value only picks which endpoint the read
+    // asks for, so the whole command plans as the read it is.
+    for command in [
+        "gh api \"repos/example-org/example-repo/activity?ref=refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)&per_page=8\" --jq '.[].activity_type'",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(result.minimum_action, "allow", "{command}: {}", result.reason);
+    }
+    // A method written after the endpoint, a value outside quotes, an inner
+    // command that writes, and a value with no literal segment ahead of it
+    // are each still more than a read.
+    for command in [
+        "gh api \"repos/example-org/example-repo/git/refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)\" -X DELETE",
+        "gh api \"repos/example-org/example-repo/issues/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\" -f body=done",
+        "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr merge 12 --repo example-org/example-repo --squash)/comments\"",
+        "gh api \"$(gh pr view 12 --repo example-org/example-repo --json url --jq .url)\"",
+        "gh api \"repos/example-org/example-repo/pulls/$(cat ~/.ssh/id_rsa)/comments\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason);
+    }
+}
+
+#[test]
 fn lockdown_keeps_substitutions_closed() {
     let (root, _cleanup) = workspace("lockdown");
     let controls = lockdown_controls();
@@ -134,6 +163,7 @@ fn lockdown_keeps_substitutions_closed() {
         "cd \"$(mktemp -d)\" && ls",
         "export TODO_FILE=$(mktemp -d)/t.json; ls",
         "node --version\nexport TODO_FILE=$(mktemp -d)/t.json\nls",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr view 12 --json number --jq .number)/comments\"",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_ne!(

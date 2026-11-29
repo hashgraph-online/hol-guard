@@ -222,7 +222,7 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     if harness == "omp" && omp::bounded_delegation_metadata(&input) {
         return true;
     }
-    agent_metadata::bounded_task_list(&input, Some(tool))
+    agent_metadata::bounded_task_list(&input, Some(tool), harness)
 }
 
 /// The output of an admitted Claude app tool: the call proof holds once the
@@ -890,7 +890,7 @@ fn evaluate_envelope(
         }
     }
     let task_metadata = event == "PreToolUse"
-        && agent_metadata::bounded_task_list(payload, signals.tool_name.as_deref())
+        && agent_metadata::bounded_task_list(payload, signals.tool_name.as_deref(), harness)
         && signals.command.is_none()
         && !signals.package_present
         && signals.path_values.is_empty()

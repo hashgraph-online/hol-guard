@@ -157,9 +157,11 @@ fn a_lone_unmatched_glob_in_a_folder_holding_a_secret_keeps_its_review() {
     // would open under `nullglob`, and the pattern can match it.
     let home = fixture();
     for harness in HARNESSES {
+        // A subshell's `cd` does not move the step after it, so that step
+        // runs in the repository root.
         for command in [
             "grep -rn synthetic *.ts",
-            "cd src && grep -rn synthetic *.py; grep -rn synthetic *.ts",
+            "(cd src && grep -rn synthetic *.py); grep -rn synthetic *.ts",
         ] {
             assert_ne!(
                 action(harness, command, &home),
@@ -167,6 +169,14 @@ fn a_lone_unmatched_glob_in_a_folder_holding_a_secret_keeps_its_review() {
                 "{harness}: {command}"
             );
         }
+        // A `cd` into a folder the shell can enter does not fail, so the step
+        // after the `;` runs in `src`, which holds no secret.
+        let command = "cd src && grep -rn synthetic *.py; grep -rn synthetic *.ts";
+        assert_eq!(
+            action(harness, command, &home),
+            "allow",
+            "{harness}: {command}"
+        );
     }
 }
 

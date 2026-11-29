@@ -64,14 +64,15 @@ FIXED = {
     "ls": "ls",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
+    "list_agents": "ListAgents",
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
     "agent": "Agent",
     "edit": "edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
-    "claude_update_plan": "mcp__ccd_turn__update_plan",
-    "claude_wrap_up": "mcp__ccd_turn__wrap_up",
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",

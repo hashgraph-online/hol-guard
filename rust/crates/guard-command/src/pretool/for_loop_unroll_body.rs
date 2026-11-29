@@ -66,6 +66,11 @@ fn body_items_at<'a>(
     let mut command_position = true;
     let mut redirect_target = false;
     let mut at_word_start = true;
+    // A list that a `done` closes may hold an `until` or `while` loop of its
+    // own, whose `done` closes that loop and not the list. The loop's items
+    // stay in the list as written; the reader of the list decides whether it
+    // follows them.
+    let mut open_loops = 0usize;
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -126,6 +131,12 @@ fn body_items_at<'a>(
                         }
                     }
                 } else {
+                    if terminators.contains(&"done")
+                        && (starts_with_keyword(&trimmed, "until")
+                            || starts_with_keyword(&trimmed, "while"))
+                    {
+                        open_loops += 1;
+                    }
                     items.push((trimmed, separator));
                 }
                 item.clear();
@@ -136,7 +147,9 @@ fn body_items_at<'a>(
                 if separator == "; " {
                     let after = &text[chars.get(i).map_or(text.len(), |(b, _)| *b)..];
                     let lead = after.trim_start_matches([' ', '\t', '\n', ';']);
-                    if let Some(&closer) = terminators
+                    if open_loops > 0 && starts_with_keyword(lead, "done") {
+                        open_loops -= 1;
+                    } else if let Some(&closer) = terminators
                         .iter()
                         .find(|keyword| starts_with_keyword(lead, keyword))
                     {

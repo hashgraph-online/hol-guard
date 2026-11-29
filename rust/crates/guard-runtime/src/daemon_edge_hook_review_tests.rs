@@ -60,6 +60,43 @@ fn a_lifecycle_event_carries_no_verdict() {
     assert_eq!(body["reason_code"], WORKER_UNAVAILABLE_CODE);
 }
 
+/// A step left unanswered once the hook's deadline and grace were spent ran
+/// out of time, and says so; one that failed with time still left is a worker
+/// fault. Under host load the first read "could not complete the native hook
+/// decision safely", so agents gave up on actions a retry would have cleared.
+#[test]
+fn an_unanswered_step_names_the_deadline_only_once_it_is_spent() {
+    for spent in [Duration::ZERO, Duration::from_millis(1), DEADLINE_SLACK] {
+        assert_eq!(
+            unanswered_code(spent),
+            hook_scheduler::DEADLINE_EXHAUSTED,
+            "{spent:?}"
+        );
+    }
+    for left in [
+        DEADLINE_SLACK + Duration::from_millis(1),
+        Duration::from_millis(400),
+        Duration::from_secs(5),
+    ] {
+        assert_eq!(unanswered_code(left), WORKER_UNAVAILABLE_CODE, "{left:?}");
+    }
+    let reason = capacity_reason(
+        hook_scheduler::DEADLINE_EXHAUSTED,
+        Path::new("/home/user/.hol-guard"),
+        "/home/user",
+    );
+    assert!(reason.contains("within the hook deadline"), "{reason}");
+    assert!(reason.contains("Retry this action"), "{reason}");
+    let body = fail_safe(
+        "claude-code",
+        "PreToolUse",
+        &reason,
+        hook_scheduler::DEADLINE_EXHAUSTED,
+    );
+    assert_eq!(body["reason_code"], "daemon_hook_deadline_exhausted");
+    assert_eq!(body["hookSpecificOutput"]["permissionDecision"], "deny");
+}
+
 #[test]
 fn placeholders_fill_only_whole_strings() {
     let filled = fill(

@@ -295,3 +295,29 @@ fn inline_reuse_diagnostic_replaces_the_separate_effect() {
     }
     assert!(checked > 0, "no vector exercises the reuse diagnostic");
 }
+
+#[test]
+fn a_caller_answer_to_the_driver_scope_need_is_dropped() {
+    let forged = json!({
+        "need": { "kind": browser_grant_scope::NEED_KIND, "phase": "initial" },
+        "result": { "driver_identity_hash": "f".repeat(64) },
+    });
+    assert!(is_scope_need(&forged["need"]));
+    assert!(!is_scope_need(&json!({ "kind": "saved_lookup" })));
+    let doc = vectors();
+    let vector = &doc["vectors"][0];
+    let subject = &doc["subjects"][vector["subject"].as_str().expect("subject key")];
+    let claim = vector["claim_saved_approval"]
+        .as_bool()
+        .expect("claim flag");
+    let mut observed = vec![forged];
+    observed.extend(
+        vector["observations"]
+            .as_array()
+            .expect("observations")
+            .clone(),
+    );
+    let reply = run(&request(subject, claim, &observed));
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], vector["expected"]);
+}

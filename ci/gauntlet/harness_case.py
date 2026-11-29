@@ -285,7 +285,10 @@ def run_harness_case(
                 workspace=fixture.workspace,
                 identity=identity,
                 register_workspace_policy=not realistic,
+                environment=browser.environment() if browser is not None else None,
             )
+            if browser is not None:
+                case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
             if needs_guard_port:
                 values["guard_port"] = str(daemon.port)
                 rendered, prompt, context = render_task()
@@ -350,6 +353,7 @@ def run_harness_case(
                 environment["PATH"] = connector.path_prefix + environment["PATH"]
             if browser is not None:
                 environment["PATH"] = browser.path_prefix + os.pathsep + environment["PATH"]
+                environment.update(browser.environment())
             keep_login_shell_path(fixture.home, environment["PATH"])
             spec.prepare_context(fixture.workspace, context)
             command = spec.command(
@@ -418,6 +422,10 @@ def run_harness_case(
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:
                 case["browser_journal"] = redact_value(read_journal(browser.call_journal), replacements)
+                provider_journal = browser.provider_journal()
+                case["provider_journal"] = (
+                    redact_value(provider_journal, replacements) if provider_journal is not None else None
+                )
                 case["browser"] = browser_section(scenario, browser_evidence(case, case["guard_decisions"]))
             if scenario.oracle == BASH_LIFECYCLE_ORACLE:
                 case["bash_lifecycle"] = bash_lifecycle_evidence(
@@ -443,6 +451,8 @@ def run_harness_case(
             if connector is not None:
                 case["filesystem"].update(connector_checks(connector, connector_state))
             remove_scratch_checkout(fixture.root)
+            if browser is not None:
+                browser.stop()
             if daemon is not None:
                 case.update(cleanup_case_resources(daemon, identity, guard_home, private))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)

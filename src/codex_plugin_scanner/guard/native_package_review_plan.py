@@ -261,9 +261,15 @@ def native_package_review_response(
     from .hook_review.hook_fail_closed import fail_closed_pre_tool
 
     response = (
-        fail_closed_pre_tool(harness, reason=reason, reason_code=str(review_reason))
+        fail_closed_pre_tool(
+            harness,
+            reason=reason,
+            reason_code=str(review_reason),
+            guard_home=guard_home,
+            deadline=deadline,
+        )
         if reason
-        else fail_closed_pre_tool(harness)
+        else fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
     )
     response["prompted"] = False
     return PackageReviewOutcome(response)

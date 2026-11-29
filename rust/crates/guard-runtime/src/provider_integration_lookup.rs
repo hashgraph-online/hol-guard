@@ -48,7 +48,7 @@ use zeroize::Zeroizing;
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use crate::provider_integration_secret::load_provider_key;
 use crate::provider_integration_store::{
-    provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
+    in_write_savepoint, provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
 };
 use crate::provider_integration_worker::{
     refresh_at, Admission, ExchangeOutcome, ProviderWorker, Recorded,
@@ -372,7 +372,11 @@ pub fn run_lookup(
     // The provider answered, so the circuit closes whether or not the cache keeps this answer.
     let recorded = record(worker, ExchangeOutcome::Answered)?;
     let stored = if job.cache {
-        Some(put_signal(connection, &signal)?)
+        Some(cache_while_connected(
+            connection,
+            job.manifest_digest,
+            &signal,
+        )?)
     } else {
         None
     };
@@ -381,6 +385,27 @@ pub fn run_lookup(
         signal,
         stored,
         recorded,
+    })
+}
+
+/// Caches `signal` only if the provider is still connected under the manifest the lookup ran for.
+/// The check and the write share one savepoint, so a disconnect or a reconnect under another
+/// manifest made while the request was in flight is never undone by its late answer: either the
+/// check sees it, or the write fails against the newer committed state and nothing is cached.
+fn cache_while_connected(
+    connection: &Connection,
+    manifest_digest: &str,
+    signal: &ProviderSignalV1,
+) -> ProviderStoreResult<PutSignalOutcome> {
+    // The store's savepoint helper also unwinds when the outer release (the commit) fails, so the
+    // connection never keeps an open write transaction.
+    in_write_savepoint(connection, || {
+        match provider_connection(connection, &signal.provider_id)? {
+            Some(stored) if stored.manifest_digest == manifest_digest => {
+                put_signal(connection, signal)
+            }
+            _ => Ok(PutSignalOutcome::NotRetained),
+        }
     })
 }
 

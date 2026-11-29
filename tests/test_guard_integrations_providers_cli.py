@@ -95,6 +95,32 @@ def test_status_json_is_the_daemon_answer(monkeypatch: pytest.MonkeyPatch, capsy
     assert json.loads(capsys.readouterr().out) == DETAIL
 
 
+def test_status_prints_the_week_of_noise(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    noise = {
+        "window_days": 7,
+        "reviews": 3,
+        "allowed_through": 2,
+        "blocks": 1,
+        "would_have_reviewed": 4,
+        "quieted_reason_codes": {"phishing": 1, "new_domain": 5},
+    }
+    _install(monkeypatch, {BASE: {**DETAIL, "noise": noise}}, io.StringIO())
+    assert cli.main(["guard", "integrations", "status", SHIELD]) == 0
+    out = capsys.readouterr().out
+    assert "  Last 7 days: 3 reviews (2 allowed through), 1 blocks, 4 held back by observe" in out
+    assert "  Quieted to findings: new_domain (5), phishing (1)" in out
+
+
+def test_status_without_noise_prints_no_noise_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _install(monkeypatch, {BASE: DETAIL}, io.StringIO())
+    assert cli.main(["guard", "integrations", "status", SHIELD]) == 0
+    out = capsys.readouterr().out
+    assert "Last 7 days" not in out
+    assert "Quieted to findings" not in out
+
+
 def test_connect_sends_the_key_only_with_the_proof(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

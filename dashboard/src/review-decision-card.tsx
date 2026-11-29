@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  HiMiniArrowPath,
-  HiMiniCheckCircle,
-  HiMiniChevronDown,
-  HiMiniChevronUp,
-  HiMiniExclamationTriangle,
-  HiMiniInformationCircle,
-  HiMiniNoSymbol,
-} from "react-icons/hi2";
+import { HiMiniArrowPath, HiMiniCheckCircle, HiMiniChevronDown, HiMiniChevronUp, HiMiniExclamationTriangle, HiMiniInformationCircle, HiMiniNoSymbol } from "react-icons/hi2";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
 import { harnessDisplayName, isWatchOnlyObservation, requestResolutionBlockReason } from "./approval-center-utils";
 import { oneTimeRetryWindowMinutes, retryCannotReuseApproval, retryCannotReuseApprovalHint } from "./approval-retry-guidance";
@@ -42,6 +34,8 @@ import { ApprovalExtensionCoverageCard } from "./approval-extension-coverage-car
 import { ApprovalExtensionRecommendationCard } from "./approval-extension-recommendation-card";
 import { RuntimeUpgradeCard } from "./runtime-upgrade-card";
 import { useReviewDecisionResolve } from "./use-review-decision-resolve";
+import { useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
+import { TemporaryMcpApprovalControls } from "./temporary-mcp-approval-controls";
 import { ReviewDecisionSignIn } from "./review-decision-sign-in";
 import { ContextReviewPanel } from "./context-assistance/review-panel";
 import { ReviewLastTimeCard } from "./review-last-time-card";
@@ -94,6 +88,9 @@ export function ReviewDecisionCard(props: {
     (allowScope === "artifact" && rememberExactAction && item.exact_action_persistence_eligible === true));
   const decisionContractKey = item ? approvalDecisionContractKey(item) : null;
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
+  // A bounded grant rides on the exact-call allow only, never on a remembered or broader scope.
+  const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
+  const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
 
   useEffect(() => {
     if (item) {
@@ -153,6 +150,7 @@ export function ReviewDecisionCard(props: {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
+    allowGrantFields: grant.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -218,9 +216,10 @@ export function ReviewDecisionCard(props: {
   const simpleMcp = simpleMcpChoiceApplies(item);
   const {
     persistExactAllow,
-    allowLabel: resolvedAllowButtonLabel,
+    allowLabel: scopeAllowButtonLabel,
     blockLabel: resolvedBlockButtonLabel,
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
+  const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
   return (
     <div className="min-w-0 space-y-5">
       {resolved && (
@@ -375,6 +374,9 @@ export function ReviewDecisionCard(props: {
             onBlockScopeChange={setBlockScope}
             onRememberExactActionChange={setRememberExactAction}
           />
+        )}
+        {resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && (
+          <TemporaryMcpApprovalControls options={grant.options} target={grant.target} duration={grant.duration} onTargetChange={grant.setTarget} onDurationChange={grant.setDuration} />
         )}
         {errorMessage && (
           <div className="guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4">

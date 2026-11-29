@@ -88,10 +88,13 @@ _FIXED_TOOLS = {
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
     "read_notifications": "ReadNotifications",
-    # Tools the Claude desktop app serves in-process; each case names the
+    # Claude Code's roster of agents and sessions it can message: a cursor and short filters.
+    "list_agents": "ListAgents",
+    # The Claude desktop app's turn tools: a step list and an end-of-turn card.
+    "host_turn_plan": "mcp__ccd_turn__update_plan",
+    "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
+    # Other tools the Claude desktop app serves in-process; each case names the
     # `mcp_server` record the app sends with the call.
-    "claude_update_plan": "mcp__ccd_turn__update_plan",
-    "claude_wrap_up": "mcp__ccd_turn__wrap_up",
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",

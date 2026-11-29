@@ -205,9 +205,9 @@ fn constant_eval_mcp_tool_needs_no_publisher_identity() {
 fn claude_host_call(source: &str) -> serde_json::Value {
     json!({
         "hook_event_name": "PreToolUse",
-        "tool_name": "mcp__ccd_turn__update_plan",
-        "mcp_server": {"name": "ccd_turn", "source": source},
-        "tool_input": {"advance": true}
+        "tool_name": "mcp__ccd_session__mark_chapter",
+        "mcp_server": {"name": "ccd_session", "source": source},
+        "tool_input": {"title": "Runtime edits"}
     })
 }
 

@@ -25,6 +25,9 @@ use crate::pretool::segment_proof::{cwd_read_executable, exact_safe_segment_with
 use crate::pretool::{executable_basename, sensitive_command, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "command_sequences_cd_walk.rs"]
+mod cd_walk;
+
 const MAX_SEGMENTS: usize = 12;
 
 fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
@@ -91,6 +94,7 @@ pub(in crate::pretool) fn exact_safe_sequence(
     exact_model(model)
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
+            || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
 }
 
@@ -435,6 +439,10 @@ fn cd_then_read_sequence(
         cwd: Some(&cwd),
         ..context
     };
+    // A step after a `;` or `||` runs in the original directory only when
+    // the `cd` failed, and a `cd` into a directory the shell can enter does
+    // not fail (see `entered_directory`).
+    let cd_may_fail = !super::entered_directory::enterable_directory(&cwd);
     // The Git floor splits both forms and inspects each Git read in every
     // directory it can run in, and the helper-configuration probe makes the
     // same split, so a Git read that needs helper context keeps it here.
@@ -446,6 +454,7 @@ fn cd_then_read_sequence(
             after_fork |= forks(separator);
             read_step(model, segment, allow_git_helper_context, moved)
                 && (!after_fork
+                    || !cd_may_fail
                     || exact_safe_segment_with_context(
                         model,
                         segment,

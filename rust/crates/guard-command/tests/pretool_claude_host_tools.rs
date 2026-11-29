@@ -48,15 +48,6 @@ fn allowed(result: &PreToolResultV1) -> bool {
 fn the_apps_bookkeeping_tools_are_allowed() {
     for (tool, input) in [
         (
-            "mcp__ccd_turn__update_plan",
-            json!({"items": [{"content": "Write tests", "status": "in_progress"}], "scope": "first_task"}),
-        ),
-        ("mcp__ccd_turn__update_plan", json!({"advance": true})),
-        (
-            "mcp__ccd_turn__wrap_up",
-            json!({"recap": "Tests added. Nothing committed yet."}),
-        ),
-        (
             "mcp__ccd_session__mark_chapter",
             json!({"title": "Runtime edits"}),
         ),
@@ -93,20 +84,34 @@ fn unlisted_and_unregistered_tools_keep_review() {
         ("mcp__ccd_session_mgmt__set_session_fast_mode", "sdk"),
         ("mcp__ccd_session_mgmt__set_session_output_style", "sdk"),
         ("mcp__ccd_session_mgmt__set_session_permission_mode", "sdk"),
-        ("mcp__ccd_turn__update_plan", "stdio"),
+        ("mcp__ccd_session__mark_chapter", "stdio"),
         ("mcp__ccd_session_mgmt__send_message", "user"),
     ] {
         let result = evaluate("claude-code", &call(tool, source, json!({})));
         assert!(!allowed(&result), "{tool} from {source}");
     }
+    let chapter = call(
+        "mcp__ccd_session__mark_chapter",
+        "sdk",
+        json!({"title": "Runtime edits"}),
+    );
+    for harness in ["cursor", "codex", "omp", "copilot"] {
+        assert!(!allowed(&evaluate(harness, &chapter)), "{harness}");
+    }
+}
+
+#[test]
+fn the_turn_tools_are_left_to_their_closed_shape_check() {
+    // The turn tools have their own closed-shape proof. This list must not
+    // admit a shape that proof refuses, such as a plan item that names a path.
     let plan = call(
         "mcp__ccd_turn__update_plan",
         "sdk",
-        json!({"advance": true}),
+        json!({"items": [{"content": "Step", "status": "pending", "path": ".env"}]}),
     );
-    for harness in ["cursor", "codex", "omp", "copilot"] {
-        assert!(!allowed(&evaluate(harness, &plan)), "{harness}");
-    }
+    let result = evaluate("claude-code", &plan);
+    assert!(!allowed(&result), "{}", result.reason_code);
+    assert_ne!(result.reason_code, "native_claude_host_tool");
 }
 
 #[test]
@@ -180,7 +185,11 @@ fn a_call_that_names_a_publisher_keeps_review() {
 #[test]
 fn output_under_an_unscanned_key_is_not_recognized() {
     for key in ["toolResponse", "toolResultPreview"] {
-        let mut output = call("mcp__ccd_turn__wrap_up", "sdk", json!({"recap": "Done."}));
+        let mut output = call(
+            "mcp__ccd_session__mark_chapter",
+            "sdk",
+            json!({"title": "Done"}),
+        );
         output["hook_event_name"] = json!("PostToolUse");
         output[key] = json!("ok");
         assert!(!claude_host_tool_output(&output, "claude-code"), "{key}");
@@ -189,7 +198,11 @@ fn output_under_an_unscanned_key_is_not_recognized() {
 
 #[test]
 fn the_output_of_a_host_tool_is_recognized_only_for_claude() {
-    let mut output = call("mcp__ccd_turn__wrap_up", "sdk", json!({"recap": "Done."}));
+    let mut output = call(
+        "mcp__ccd_session__mark_chapter",
+        "sdk",
+        json!({"title": "Done"}),
+    );
     output["hook_event_name"] = json!("PostToolUse");
     output["tool_response"] = json!([{"type": "text", "text": "ok"}]);
     assert!(claude_host_tool_output(&output, "claude-code"));

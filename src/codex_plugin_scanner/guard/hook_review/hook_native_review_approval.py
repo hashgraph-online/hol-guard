@@ -135,7 +135,10 @@ def pause_native_pre_tool_for_approval(
         )
         response = rendered[1] if rendered is not None and rendered[0] == "document" else None
         return admit_accepted_call(
-            store, harness=harness, payload=payload, response=response or fail_closed_pre_tool(harness)
+            store,
+            harness=harness,
+            payload=payload,
+            response=response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
         )
     package_review = native_package_review_response(
         store,

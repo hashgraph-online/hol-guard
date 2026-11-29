@@ -125,6 +125,67 @@ fn a_command_whose_substitutions_name_their_programs_is_reviewable() {
     }
 }
 
+/// Punctuation inside quotes is pattern text the program reads, not shell
+/// syntax, so `grep -l "a\|b"` in a substitution names `grep` and nothing
+/// else. Until the quoted text was masked, its backslash refused the
+/// substitution and the search blocked with no approval to give.
+#[test]
+fn quoted_pattern_punctuation_in_a_substitution_is_text_the_program_reads() {
+    for (command, programs) in [
+        ("echo $(grep -l \"a\\|b\" x)", vec!["echo", "grep"]),
+        ("echo \"$(grep -l 'a\\|b' x)\"", vec!["echo", "grep"]),
+        ("echo $(rg -n 'fn \\w+\\(' src)", vec!["echo", "rg"]),
+        ("echo $(grep -c \"pub(super) {\" x)", vec!["echo", "grep"]),
+        ("echo $(grep -c '# heading' notes.md)", vec!["echo", "grep"]),
+        ("echo $(grep -c \"a<b>c\" x)", vec!["echo", "grep"]),
+    ] {
+        let bounded = bounded_substitutions(command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(
+            bounded.programs.into_iter().collect::<Vec<_>>(),
+            programs,
+            "{command}"
+        );
+    }
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "f=$(grep -rl \"mod reader\\|enum Mode\" --include=\"*.rs\" . | head -3); echo \"$f\"",
+        "echo $(grep -l \"a\\|b\" x); git status",
+        "echo \"$(grep -l 'a\\|b' x)\"; git log --oneline -1",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+}
+
+/// A backslash that changes where quoted text ends, an unquoted one, and a
+/// substitution or backtick inside double quotes are still read as syntax, so
+/// each keeps the refusal it had.
+#[test]
+fn quoting_that_hides_syntax_in_a_substitution_is_still_refused() {
+    for command in [
+        "echo $(grep -l \"a\\\"|sh\" x)",
+        "echo $(grep -l \"a\\\\\"|sh x)",
+        "echo $(grep -l \"a\\$b\" x)",
+        "echo $(grep -l a\\|b x)",
+        "echo $(grep -l \"$(gh pr list)\" x)",
+        "echo $(grep -l \"`gh pr list`\" x)",
+        "echo $(grep -l \"a\" x | sh)",
+        "echo $(grep -l \"a\" x) $(cat \"b\\\"; rm -rf c; \\\"\")",
+    ] {
+        assert!(bounded_substitutions(command).is_none(), "{command}");
+    }
+    let controls = controls(github("enabled", None), false);
+    let command = "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
+    assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // A merge the substitution runs keeps every word in the text, so it takes
+    // the owner's review floor rather than the failure, and never allow.
+    let command = "echo $(grep -l \"a\\|b\" x | gh pr merge 1); git status";
+    let (action, code) = decision(&controls, command);
+    assert_eq!(action, "review", "{command}");
+    assert_eq!(code, "native_command_review_required", "{command}");
+}
+
 #[test]
 fn a_bounded_substitution_keeps_the_floor_of_a_disabled_permission() {
     let controls = controls(
@@ -136,6 +197,38 @@ fn a_bounded_substitution_keeps_the_floor_of_a_disabled_permission() {
 }
 
 #[test]
+fn a_substitution_that_runs_a_contributed_program_takes_that_owner_floor() {
+    // Every word of the command a substitution runs is in the text, so the
+    // owner of `gh` supplies its strongest floor here exactly as it does for a
+    // loop body. Refusing it left a block with no approval to give.
+    let enabled = controls(github("enabled", None), false);
+    let disabled = controls(
+        github("enabled", Some("command.github.permission.merge-remote")),
+        false,
+    );
+    for command in [
+        "echo $(gh pr list); git status",
+        "echo \"$(gh pr view 12 --json state)\"",
+        "state=$(gh pr view 12 --json state -q .state); echo \"$state\"",
+    ] {
+        let (action, code) = decision(&enabled, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+        // A blocked permission of the same owner still blocks the command.
+        assert_eq!(decision(&disabled, command).0, "block", "{command}");
+    }
+    // The receiver of the output is the owner the rules cannot read, so the
+    // command `gh` hands the output to keeps the evaluation failure.
+    for command in [
+        "gh pr merge \"$(gh pr list -q .number)\"",
+        "n=$(gh pr list -q .number); gh pr merge $n",
+        "echo $(find . -name id -exec gh pr merge {} \\;)",
+    ] {
+        assert_eq!(decision(&enabled, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
 fn a_substitution_that_runs_an_unnamed_program_keeps_the_evaluation_failure() {
     let controls = controls(github("enabled", None), false);
     for command in [
@@ -143,10 +236,10 @@ fn a_substitution_that_runs_an_unnamed_program_keeps_the_evaluation_failure() {
         "$(echo rm) -rf build; git status",
         "git status > \"$(cat target)\"; git log",
         "echo $(cat $(ls)); git status",
-        // A contributed extension's rules never read the substitution's
-        // command, or the arguments one supplies to its program.
-        "echo $(gh pr list); git status",
+        // A contributed extension's rules never read the arguments a
+        // substitution supplies to its program.
         "gh pr view \"$(cat id)\"; git status",
+        "echo \"$(gh pr view 12 --json state)\" | xargs gh pr merge",
         // A launcher or option hides the program the output reaches.
         "timeout 30 gh pr view \"$(cat id)\"; git status",
         "command -p $(printf r)m -rf build",

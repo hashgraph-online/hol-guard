@@ -8,21 +8,20 @@ allowed and what still asks.
 ## App tools
 
 The app's own tools reach Guard's hooks as MCP calls, such as
-`mcp__ccd_turn__update_plan`. The app serves them in its own process, and the
+`mcp__ccd_session__mark_chapter`. The app serves them in its own process, and the
 hook payload says so: `mcp_server` is `{"name": "<server>", "source": "sdk"}`.
 Guard allows a call only when all of these hold:
 
 - The harness is Claude Code.
 - The server is reported with `source: "sdk"` and the same name as the tool's
   namespace. A server you or a project configure reports another source, so a
-  server that borrows the name `ccd_turn` is reviewed as any other MCP server.
+  server that borrows the name `ccd_session` is reviewed as any other MCP server.
 - The tool is on the list below.
 - The payload carries only the call and the host's own context, and the
   arguments are an object of at most 64 KiB.
 
 | Server | Allowed tools |
 | --- | --- |
-| `ccd_turn` | `update_plan`, `wrap_up` |
 | `ccd_session` | `mark_chapter`, `read_widget_context`, `dismiss_task`, `list_start_targets`, `start_session`, `hand_off_to_session` |
 | `ccd_session_mgmt` | `list_sessions`, `get_session`, `list_events`, `get_usage`, `search_session_transcripts`, `send_message`, `set_session_title` |
 | `ccd_view` | `show_pane`, `close_pane`, `get_layout`, `set_transcript_view` |
@@ -34,6 +33,10 @@ Guard allows a call only when all of these hold:
 | `ccd_directory` | `request_directory` |
 | `ccd_connectors` | `session_connectors_status` |
 | `terminal` | `read_terminal`, `list_terminal_tabs` |
+
+The turn tools, `ccd_turn` `update_plan` and `wrap_up`, are not on this list.
+Guard allows them through a separate check of their closed input shape: a step
+list or an end-of-turn card with no other keys.
 
 These tools show, read or label the app's own state. Tools that run a command,
 change a setting, or change a session's permission mode, model, effort or

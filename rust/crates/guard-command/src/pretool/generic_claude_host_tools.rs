@@ -1,15 +1,17 @@
 //! Claude's desktop app gives every Claude Code session a set of tools that
-//! run inside the app itself: the task list and turn summary under each
-//! reply, chapter marks, panes and split views, the sidebar, the list of
-//! other sessions and messages to them, and a read of the terminal panel.
-//! They reach the hook as MCP calls (`mcp__ccd_turn__update_plan`), so each
-//! one was held as an unreviewed MCP tool, and the agent stalled on the
-//! bookkeeping the app asks it to do on every turn.
+//! run inside the app itself: chapter marks, panes and split views, the
+//! sidebar, the list of other sessions and messages to them, and a read of
+//! the terminal panel. They reach the hook as MCP calls
+//! (`mcp__ccd_session__mark_chapter`), so each one was held as an unreviewed
+//! MCP tool, and the agent stalled on the bookkeeping the app asks it to do.
+//! The turn tools (`ccd_turn`: the task list and the end-of-turn card) are
+//! not listed here; the bounded host task-list proof checks their closed
+//! input shape instead.
 //!
 //! The app marks these servers itself: the hook payload names the server in
 //! `mcp_server` with `source: "sdk"`, which only an in-process server the
 //! app registered carries. A server a user or project configures reports its
-//! own source, so a stdio server that merely borrows the name `ccd_turn`
+//! own source, so a stdio server that merely borrows the name `ccd_session`
 //! keeps the review.
 //!
 //! Only the tools listed below are admitted, and only from Claude Code. They
@@ -38,7 +40,6 @@ pub(super) const REASON_CODE: &str = "native_claude_host_tool";
 /// The in-app servers and the tools of each that only show, read or label
 /// the app's own state.
 const HOST_TOOLS: &[(&str, &[&str])] = &[
-    ("ccd_turn", &["update_plan", "wrap_up"]),
     (
         "ccd_session",
         &[

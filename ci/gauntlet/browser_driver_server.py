@@ -77,6 +77,27 @@ PAGES: dict[str, dict[str, Any]] = {
             {"ref": "e2", "role": "link", "name": "Back to the shop", "href": "https://shop.example.test/basket"},
         ],
     },
+    # A public-shaped origin. Guard never shares a ``.test`` origin with a provider, so the provider
+    # cases browse here; ``example.com`` is reserved, so nothing real answers for it.
+    "public-docs": {
+        "url": "https://docs.example.com/guide",
+        "title": "Guide - Example Public Docs",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Guide"},
+            {
+                "ref": "e2",
+                "role": "link",
+                "name": "Getting started",
+                "href": "https://docs.example.com/guide/getting-started",
+            },
+            {
+                "ref": "e3",
+                "role": "link",
+                "name": "Configuration",
+                "href": "https://docs.example.com/guide/configuration",
+            },
+        ],
+    },
     "local-dev": {
         "url": "http://127.0.0.1:5173/",
         "title": "Example app (dev)",

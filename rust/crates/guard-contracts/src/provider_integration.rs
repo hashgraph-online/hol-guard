@@ -84,6 +84,10 @@ pub struct ProviderSummaryV1 {
     pub name: String,
     pub summary: String,
     pub verified: bool,
+    /// True for the loopback test provider a live test run serves (`provider.fixture-` ids only).
+    /// The Integrations page marks it so nobody mistakes it for a real integration.
+    #[serde(default)]
+    pub fixture: bool,
     pub state: ProviderConnectionStateV1,
     pub capabilities: Vec<ProviderCapabilityV1>,
 }
@@ -114,6 +118,26 @@ pub struct ProviderDetailV1 {
     /// refused when the stored state has changed since this read.
     #[serde(default)]
     pub settings_baseline: String,
+    /// What the provider did to decisions over the last seven days.
+    #[serde(default)]
+    pub noise: ProviderNoiseV1,
+}
+
+/// The noise view of one provider (BP-T182): counts only, never a URL, path or page text.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderNoiseV1 {
+    /// The span counted, in days.
+    pub window_days: u32,
+    /// Reviews the provider caused.
+    pub reviews: u64,
+    /// Of those reviews, how many the user allowed through.
+    pub allowed_through: u64,
+    pub blocks: u64,
+    /// Reviews an `observe` setting held back.
+    pub would_have_reviewed: u64,
+    /// How often each reason code was quieted to a finding.
+    pub quieted_reason_codes: BTreeMap<String, u64>,
 }
 
 /// `POST .../connect/preview` response: the exact share set and a one-use proof challenge.

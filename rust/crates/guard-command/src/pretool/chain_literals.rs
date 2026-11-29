@@ -26,6 +26,8 @@ mod home;
 mod pwd;
 #[path = "chain_literals_start.rs"]
 mod start;
+#[path = "chain_literals_timeout.rs"]
+mod timeout;
 #[path = "chain_literals_unused.rs"]
 mod unused;
 
@@ -103,6 +105,18 @@ pub(super) fn rejudge(
     context: PathContext<'_>,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
+    let producers = timeout::Producers::default();
+    let judged = project(raw, payload, context, &evaluate, &producers);
+    timeout::settle(judged, payload, &producers, evaluate)
+}
+
+fn project(
+    raw: PreToolResultV1,
+    payload: &Value,
+    context: PathContext<'_>,
+    evaluate: impl Fn(&Value) -> PreToolResultV1,
+    producers: &timeout::Producers,
+) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
     if raw.minimum_action != "review" && !unevaluated {
         return raw;
@@ -119,8 +133,9 @@ pub(super) fn rejudge(
     // the exception (`inert::cat_unrefused`).
     let allowed = |body: &str| {
         let verdict = evaluate(&super::payload_with_command(payload, &command, body));
-        verdict.minimum_action == "allow"
-            || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict))
+        let allowed = verdict.minimum_action == "allow"
+            || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
+        producers.note(body, &verdict, allowed)
     };
     let opened = inert::project(&command, allowed);
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is

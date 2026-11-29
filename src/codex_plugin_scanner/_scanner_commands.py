@@ -138,6 +138,10 @@ def run_scan(args: argparse.Namespace) -> int:
             verify_pass=True,
             raw_score=raw_result.score,
             effective_score=effective_score,
+            security_result=raw_result,
+            source_revision=getattr(args, "source_revision", None),
+            release_version=getattr(args, "release_version", None),
+            package_digest=getattr(args, "package_digest", None),
         )
     elif output_format == "markdown":
         output = format_markdown(result)
