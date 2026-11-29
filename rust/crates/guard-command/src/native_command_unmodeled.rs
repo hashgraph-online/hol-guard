@@ -952,7 +952,7 @@ fn background_pipeline(text: &str) -> bool {
         return text.contains('|');
     };
     let chars: Vec<char> = text.chars().collect();
-    let last_job = segments
+    let found_job = segments
         .iter()
         .filter(|segment| {
             let mut rest = chars[segment.end..]
@@ -961,8 +961,17 @@ fn background_pipeline(text: &str) -> bool {
             rest.next() == Some(&'&') && rest.next() != Some(&'&')
         })
         .map(|segment| segment.end)
-        .max()
-        .unwrap_or(chars.len());
+        .max();
+    // With no `&` outside quotes other than `&&`, nothing runs in the
+    // background, so every pipe is a foreground one. Counting them all as
+    // backgrounded refused `node app.js | grep ok` beside a logged write
+    // outright, with no approval left to give it. A lone `&` the segments do
+    // not place still counts every pipe before the end.
+    let last_job = match found_job {
+        Some(end) => end,
+        None if !unquoted_literal(text).replace("&&", "").contains('&') => return false,
+        None => chars.len(),
+    };
     segments
         .iter()
         .any(|segment| segment.pipeline_index > 0 && segment.start < last_job)

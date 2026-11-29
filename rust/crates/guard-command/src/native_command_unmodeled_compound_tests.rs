@@ -212,3 +212,22 @@ fn a_shell_variable_may_expand_only_a_quoted_path_root() {
     // The leaf of a path a loop variable names is a segment too.
     assert!(binds_a_shell_variable("x=\"${HOME}/a/$leaf\""));
 }
+
+#[test]
+fn only_a_pipe_a_background_job_runs_counts_as_backgrounded() {
+    for foreground in [
+        "node app.js | grep ok",
+        "printf a  \nnode app.js | grep ok\ngit config user.name",
+        "node app.js && ls | grep ok",
+        "node 'a&b.js' | grep ok",
+    ] {
+        assert!(!background_pipeline(foreground), "{foreground}");
+    }
+    for backgrounded in [
+        "node app.js | grep ok &",
+        "node app.js | grep ok & echo started",
+        "node app.js | tee log.txt & pid=$!; kill $pid",
+    ] {
+        assert!(background_pipeline(backgrounded), "{backgrounded}");
+    }
+}

@@ -61,6 +61,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-quoted-separator-explain",
+        "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -156,6 +157,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # after it for an assignment, and blocked with no row to approve.
     assert by_id["approved-retry-quoted-separator-explain"].commands == (
         "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
+    )
+    # A file write beside a script whose output is piped through `grep` and a
+    # git settings read was refused outright: the pipe was counted as one a
+    # background job runs, though nothing ran in the background. The row it
+    # now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
+        "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
     )
 
 
