@@ -153,7 +153,11 @@ fn forwarded_text_is_allowed_only_into_a_session_on_this_machine() {
             json!({"session_id": "local_ x", "message": note}),
             false,
         ),
-        ("mcp__ccd_session_mgmt__send_message", json!({"message": note}), false),
+        (
+            "mcp__ccd_session_mgmt__send_message",
+            json!({"message": note}),
+            false,
+        ),
         (
             "mcp__ccd_session__start_session",
             json!({"initiation": "user_asked", "title": "Parser", "prompt": note}),
