@@ -66,6 +66,18 @@ fn map_keychain_error(_error: security_framework::base::Error) -> String {
 }
 
 #[cfg(target_os = "linux")]
+const SECRET_TOOL_MAX_VALUE_BYTES: usize = 8192;
+
+#[cfg(target_os = "linux")]
+fn validate_secret_tool_value(value: &str, max_bytes: usize) -> Result<(), String> {
+    if value.len() > max_bytes || value.len() >= SECRET_TOOL_MAX_VALUE_BYTES {
+        Err(super::SECURE_STATE_INVALID.to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn read_platform_secret_with_service(
     service: &str,
     account: &str,
@@ -104,9 +116,7 @@ pub(crate) fn write_platform_secret_with_service(
     value: &str,
     max_bytes: usize,
 ) -> Result<(), String> {
-    if value.len() > max_bytes {
-        return Err(super::SECURE_STATE_INVALID.to_owned());
-    }
+    validate_secret_tool_value(value, max_bytes)?;
     let output = super::bounded_transport::run_helper(
         std::path::Path::new("/usr/bin/secret-tool"),
         &[
@@ -126,6 +136,24 @@ pub(crate) fn write_platform_secret_with_service(
         Ok(())
     } else {
         Err(super::SECURE_STATE_UNAVAILABLE.to_owned())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{validate_secret_tool_value, SECRET_TOOL_MAX_VALUE_BYTES};
+
+    #[test]
+    fn rejects_secret_tool_boundary_before_launch() {
+        assert!(validate_secret_tool_value(
+            &"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES - 1),
+            16 * 1024,
+        )
+        .is_ok());
+        assert!(
+            validate_secret_tool_value(&"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES), 16 * 1024,)
+                .is_err()
+        );
     }
 }
 
