@@ -101,4 +101,45 @@ assert.match(connectedPage, /Verified publisher: Example Publisher/);
 assert.match(connectedPage, /Ask before risky actions/);
 assert.match(connectedPage, />Replace key</);
 
+// The loopback test provider is marked on the list and the page; a shipped provider never is.
+const fixtureSummary = { ...summary, id: "provider.fixture-shield", fixture: true };
+assert.equal(normalizeProviderList({ providers: [summary] })[0].fixture, false, "a missing mark reads as not a fixture");
+assert.throws(() => normalizeProviderList({ providers: [{ ...summary, fixture: "yes" }] }));
+const markedList = renderToStaticMarkup(createElement(ProviderListView, {
+  providers: normalizeProviderList({ providers: [summary, fixtureSummary] }),
+}));
+assert.equal(markedList.match(/Test fixture/g)?.length, 1, "only the fixture row is marked");
+assert.doesNotMatch(list, /Test fixture/);
+assert.doesNotMatch(page, /Test fixture/);
+const fixturePage = renderToStaticMarkup(createElement(ProviderDetailView, {
+  detail: normalizeProviderDetail({ ...rawDetail, summary: fixtureSummary }),
+  onConnect: () => undefined,
+}));
+assert.match(fixturePage, /Test fixture/);
+
+// The noise view: a connected provider shows its week; an answer without `noise` reads as an empty week.
+assert.deepEqual(detail.noise, {
+  windowDays: 7, reviews: 0, allowedThrough: 0, blocks: 0, wouldHaveReviewed: 0, quietedReasonCodes: [],
+});
+assert.doesNotMatch(page, /Reviews it caused/, "a provider that is not connected shows no noise view");
+assert.match(connectedPage, /Last 7 days/);
+assert.match(connectedPage, /This provider has not changed any decision/);
+const noisy = normalizeProviderDetail({
+  ...rawDetail,
+  summary: { ...summary, state: "connected" },
+  noise: {
+    window_days: 7, reviews: 3, allowed_through: 2, blocks: 1, would_have_reviewed: 4,
+    quieted_reason_codes: { phishing: 1, new_domain: 5, bogus: -2 },
+  },
+});
+assert.deepEqual(noisy.noise.quietedReasonCodes, [{ code: "new_domain", count: 5 }, { code: "phishing", count: 1 }]);
+const noisyPage = renderToStaticMarkup(createElement(ProviderDetailView, { detail: noisy, onConnect: () => undefined }));
+assert.match(noisyPage, /Reviews it caused<\/dt><dd[^>]*>3</);
+assert.match(noisyPage, /Of those, you allowed<\/dt><dd[^>]*>2</);
+assert.match(noisyPage, /Blocks<\/dt><dd[^>]*>1</);
+assert.match(noisyPage, /Reviews held back by Observe<\/dt><dd[^>]*>4</);
+assert.match(noisyPage, /new_domain<\/span> · 5 times/);
+assert.match(noisyPage, /phishing<\/span> · 1 time</);
+assert.doesNotMatch(noisyPage, /bogus/, "a malformed count is dropped, not shown");
+
 console.log("integrations tests passed");

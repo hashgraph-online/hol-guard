@@ -25,7 +25,12 @@ from tests.benign_fp_gate_mcp import McpCase, mcp_cases
 _GATE = Path(__file__).resolve().parent / "fixtures" / "benign_false_positive_gate.json"
 
 # Quiet case id -> the state preset it needs before its gate row can run.
-AWAITING_STATE: dict[str, str] = {}
+AWAITING_STATE: dict[str, str] = {
+    "browser-quiet-provider-ok": "provider-ok",
+    "browser-quiet-provider-unknown": "provider-unknown",
+    "browser-quiet-provider-down": "provider-down",
+    "browser-quiet-unverified-caution": "provider-caution",
+}
 
 # Quiet case id -> the wired state preset it runs under, until the hook knows the page origin.
 AWAITING_PAGE_ORIGIN = {

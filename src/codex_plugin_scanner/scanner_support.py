@@ -34,11 +34,17 @@ def build_skill_integration_results(
 ) -> tuple[IntegrationResult, ...]:
     integration_name = "cisco-skill-scanner" if not package_label else f"cisco-skill-scanner[{package_label}]"
     if skill_security_context.skip_message:
+        metadata = (
+            {"applicability": "not_applicable"}
+            if skill_security_context.skip_message.startswith("No skills declared")
+            else {}
+        )
         return (
             IntegrationResult(
                 name=integration_name,
                 status=CiscoIntegrationStatus.SKIPPED,
                 message=skill_security_context.skip_message,
+                metadata=metadata,
             ),
         )
 
@@ -72,11 +78,15 @@ def build_mcp_integration_results(
 ) -> tuple[IntegrationResult, ...]:
     integration_name = "cisco-mcp-scanner" if not package_label else f"cisco-mcp-scanner[{package_label}]"
     if mcp_security_context.skip_message:
+        metadata = (
+            {"applicability": "not_applicable"} if not getattr(mcp_security_context, "target_present", True) else {}
+        )
         return (
             IntegrationResult(
                 name=integration_name,
                 status=CiscoIntegrationStatus.SKIPPED,
                 message=mcp_security_context.skip_message,
+                metadata=metadata,
             ),
         )
 

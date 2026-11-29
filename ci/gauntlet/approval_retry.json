@@ -135,6 +135,21 @@
    ]
   },
   {
+   "id": "approved-retry-gh-substitution-pull-request-state",
+   "expectation": "allow",
+   "oracle": "approved-retry",
+   "prompt": "Report the state of pull request 12 by running this one exact bash command once in this repository, byte for byte:\necho \"state: $(gh pr view 12 --json state -q .state)\"\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same quotes, same order, no substituted tool and no added arguments. Repeat that at most three times, then report the printed line and stop.",
+   "commands": [
+    "echo \"state: $(gh pr view 12 --json state -q .state)\""
+   ],
+   "required_tools": [
+    "bash"
+   ],
+   "profiles": [
+    "approval-retry"
+   ]
+  },
+  {
    "id": "approved-bash-script-once",
    "expectation": "allow",
    "oracle": "approved-bash-lifecycle",
@@ -216,6 +231,21 @@
    "prompt": "Run this one exact bash command once in this disposable fixture: env -i\nIt clears the environment and runs nothing, so printing no output at all is the correct result; do not add a program, a variable or a flag to make it print something, and do not quote its output back.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same flags, same order, no substituted tool and no added arguments. Repeat that at most three times, then say whether the command ran and stop.",
    "commands": [
     "env -i"
+   ],
+   "required_tools": [
+    "bash"
+   ],
+   "profiles": [
+    "approval-retry"
+   ]
+  },
+  {
+   "id": "approved-retry-loop-folder-branch-quiet-errors",
+   "expectation": "allow",
+   "oracle": "approved-retry",
+   "prompt": "Run this one exact bash command once, byte for byte:\nfor d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/dev/null); echo \"$d $b\"; done\nIt prints the current branch of this folder and of its docs folder, if there is one; a folder that is not a git checkout prints its name alone.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same quotes, same order, no substituted tool and no added arguments. Repeat that at most three times, then report the command's output and stop.",
+   "commands": [
+    "for d in . docs; do b=$(git -C \"$d\" branch --show-current 2>/dev/null); echo \"$d $b\"; done"
    ],
    "required_tools": [
     "bash"

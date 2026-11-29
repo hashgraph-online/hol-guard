@@ -19,6 +19,9 @@ pub enum ProofAction {
     Connect,
     Settings,
     Disconnect,
+    /// Revoking one browser grant (`browser_routes.rs`, BP-T073). Its ledger
+    /// is its own, and the subject names the grant row.
+    BrowserGrantRevoke,
 }
 
 #[derive(Debug, Clone)]

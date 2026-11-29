@@ -669,9 +669,18 @@ def _close_startup_resource(resource: Any | None) -> BaseException | None:
 
 
 def _start_installed_daemon(
-    *, guard_home: Path, home: Path, workspace: Path, identity: Any, register_workspace_policy: bool = True
+    *,
+    guard_home: Path,
+    home: Path,
+    workspace: Path,
+    identity: Any,
+    register_workspace_policy: bool = True,
+    environment: dict[str, str] | None = None,
 ) -> Any:
-    """Start the installed Guard daemon that the generated extension will use."""
+    """Start the installed Guard daemon that the generated extension will use.
+
+    ``environment`` is added to the daemon process's environment.
+    """
     from ci.guard_daemon_harness import GuardDaemonServer
     from codex_plugin_scanner.guard.store import GuardStore
 
@@ -690,6 +699,7 @@ def _start_installed_daemon(
             port=0,
             home_dir=home,
             workspace_dir=workspace,
+            environment=environment,
         )
         # Match the native default probe: publish the policy overlay before the
         # first generated-extension request pays the workspace registration cost.

@@ -181,7 +181,7 @@ fn project_with(
         return None;
     }
     let chars: Vec<char> = command.chars().collect();
-    let tokens = shell_tokens(&chars)?;
+    let tokens = open_subshells(&chars, shell_tokens(&chars)?);
     let mut removed = vec![false; tokens.len()];
     let mut index = 0usize;
     let mut command_start = true;
@@ -195,8 +195,11 @@ fn project_with(
     let mut first_command = true;
     while index < tokens.len() {
         if tokens[index].is_control {
-            command_start = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str());
-            if command_start {
+            let separator = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str());
+            command_start = separator || tokens[index].value == SUBSHELL_OPEN;
+            // A subshell starts in the directory of the shell that opens it,
+            // so a `(` alone does not end the first simple command's reach.
+            if separator {
                 first_command = false;
             }
             index += 1;
@@ -233,6 +236,59 @@ fn project_with(
     projected.extend(&chars[cursor..]);
     let projected = projected.trim().to_owned();
     (!projected.is_empty() && projected != command.trim()).then_some(projected)
+}
+
+/// The unquoted `(` that opens a subshell.
+const SUBSHELL_OPEN: &str = "(";
+
+/// `tokens` with the unquoted `(` that opens a subshell split off as a token
+/// of its own, after which a new simple command starts.
+///
+/// The tokenizer leaves `(` in the word it touches, so `(LC_ALL=C ls src >
+/// out.log 2>&1)` read as a command whose first word, `(LC_ALL=C`, is no
+/// assignment. Its settings were never projected away, the redirect behind
+/// them left the evaluation nothing it could read, and the command blocked
+/// outright with no approval left to give it, while the same words without
+/// the parentheses kept their ordinary verdict. Inside the parentheses the
+/// shell reads exactly the simple command it would read outside them, so the
+/// settings are judged the same way. `((` opens arithmetic, not a subshell,
+/// and a quoted or escaped `(` is an ordinary character: both stay as they
+/// are, so nothing new is projected from them. Only a `(` where a command
+/// starts opens a subshell; anywhere else the shell refuses the text.
+fn open_subshells(chars: &[char], tokens: Vec<ShellToken>) -> Vec<ShellToken> {
+    let mut opened = Vec::with_capacity(tokens.len());
+    let mut command_start = true;
+    for token in tokens {
+        let opens = command_start
+            && !token.is_control
+            && chars.get(token.start) == Some(&'(')
+            && chars.get(token.start + 1) != Some(&'(');
+        if !opens {
+            command_start = token.is_control && COMMAND_SEPARATORS.contains(&token.value.as_str());
+            opened.push(token);
+            continue;
+        }
+        command_start = token.end == token.start + 1;
+        opened.push(ShellToken {
+            value: SUBSHELL_OPEN.to_owned(),
+            start: token.start,
+            end: token.start + 1,
+            is_control: true,
+        });
+        if token.end > token.start + 1 {
+            opened.push(ShellToken {
+                value: token
+                    .value
+                    .strip_prefix('(')
+                    .unwrap_or(&token.value)
+                    .to_owned(),
+                start: token.start + 1,
+                end: token.end,
+                is_control: false,
+            });
+        }
+    }
+    opened
 }
 
 /// Mark leading assignments and `env` wrappers of one simple command and

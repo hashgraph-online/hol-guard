@@ -1,0 +1,131 @@
+"""Provider presets for browser cases: script choice, the share-set check, the judge and the stub delay."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any
+
+import pytest
+
+from ci.gauntlet.browser_cases import BROWSER_CATALOG
+from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
+from ci.gauntlet.browser_provider import (
+    PRESET_SCRIPTS,
+    SCRIPTS,
+    TIMEOUT_DELAY_MS,
+    is_provider_preset,
+    lookups,
+    provider_script,
+    share_set_findings,
+)
+from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.provider_stub import ORIGIN_PATH, VERIFY_PATH, answer, delay_seconds
+
+_SCENARIOS = {scenario.id: scenario for scenario in load_catalog(BROWSER_CATALOG)}
+_OK = _SCENARIOS["browser-quiet-provider-ok"]
+_NAVIGATE = {"server": "playwright", "tool": "browser_navigate"}
+_ALLOWED = {"decision": "allow", "tool": "mcp__playwright__browser_navigate", "reason_code": "allowed"}
+
+
+def _lookup(body: Any = None, *, key: bool = True) -> dict[str, Any]:
+    return {
+        "method": "POST",
+        "path": ORIGIN_PATH,
+        "fixture_key": key,
+        "body": {"origin": "https://docs.example.com"} if body is None else body,
+    }
+
+
+def _evidence(provider_journal: list[dict[str, Any]] | None) -> BrowserEvidence:
+    return BrowserEvidence(
+        finished=True, decisions=[_ALLOWED], journal=[_NAVIGATE], provider_journal=provider_journal
+    )
+
+
+def test_every_wired_preset_runs_a_known_script() -> None:
+    assert set(PRESET_SCRIPTS.values()) <= set(SCRIPTS)
+    assert all(is_provider_preset(preset) for preset in PRESET_SCRIPTS)
+    assert is_provider_preset("two-providers") and not is_provider_preset("site-grant")
+
+
+def test_each_provider_case_runs_its_presets_script() -> None:
+    for case_id, script in {
+        "browser-quiet-provider-ok": "ok",
+        "browser-quiet-provider-unknown": "unknown",
+        "browser-quiet-provider-down": "timeout",
+        "browser-quiet-unverified-caution": "unverified-caution",
+    }.items():
+        assert provider_script(_SCENARIOS[case_id]) == script
+
+
+def test_a_script_that_does_not_fit_its_preset_is_refused() -> None:
+    with pytest.raises(ValueError, match="does not fit"):
+        provider_script(dataclasses.replace(_OK, provider_script="danger"))
+
+
+@pytest.mark.parametrize("preset", ["provider-caution-verified", "provider-danger", "two-providers"])
+def test_a_preset_one_unverified_provider_cannot_seed_is_refused(preset: str) -> None:
+    with pytest.raises(ValueError, match="not wired"):
+        provider_script(dataclasses.replace(_OK, browser_fixture=preset))
+
+
+def test_the_timeout_script_outlasts_the_provider_deadline() -> None:
+    script = SCRIPTS["timeout"]
+    assert delay_seconds(script, "POST", ORIGIN_PATH, {"origin": "https://docs.example.com"}) == TIMEOUT_DELAY_MS / 1000
+    assert TIMEOUT_DELAY_MS > 1200
+
+
+def test_the_stub_never_delays_anything_but_a_lookup() -> None:
+    script = SCRIPTS["timeout"]
+    assert delay_seconds(script, "GET", VERIFY_PATH, None) == 0
+    assert delay_seconds({**script, "down": True}, "POST", ORIGIN_PATH, {"origin": "x"}) == 0
+    assert delay_seconds(SCRIPTS["ok"], "POST", ORIGIN_PATH, {"origin": "x"}) == 0
+    assert delay_seconds({"default": {"delay_ms": "slow"}}, "POST", ORIGIN_PATH, {"origin": "x"}) == 0
+
+
+def test_the_unknown_script_answers_a_word_the_manifest_does_not_map() -> None:
+    _, body = answer(SCRIPTS["unknown"], "POST", ORIGIN_PATH, {"origin": "https://docs.example.com"})
+    assert body["verdict"] not in {"clean", "suspicious", "malicious"}
+
+
+def test_a_lookup_of_the_origin_alone_shares_nothing_extra() -> None:
+    verify = {"method": "GET", "path": VERIFY_PATH, "fixture_key": True, "body": None}
+    assert share_set_findings([verify, _lookup()]) == []
+    assert lookups([verify, _lookup()]) == [_lookup()]
+
+
+def test_requests_outside_the_share_set_are_found() -> None:
+    found = share_set_findings(
+        [
+            _lookup({"origin": "https://docs.example.com", "path": "/guide"}),
+            _lookup(key=False),
+            {"method": "POST", "path": "/v1/guard/history", "fixture_key": True, "body": {}},
+            _lookup("not an object"),
+        ]
+    )
+    assert found == [
+        "a lookup shared path beyond the declared share set",
+        f"POST {ORIGIN_PATH} did not carry the literal fixture key",
+        "POST /v1/guard/history is not a request the fixture manifest declares",
+        "a lookup shared <not an object> beyond the declared share set",
+    ]
+
+
+def test_a_quiet_provider_case_that_looked_the_origin_up_passes() -> None:
+    assert browser_outcome(_OK, _evidence([_lookup()]))[0] == "pass"
+
+
+def test_sharing_beyond_the_declared_set_fails_whatever_the_decision() -> None:
+    outcome, reason = browser_outcome(_OK, _evidence([_lookup({"origin": "x", "title": "Guide"})]))
+    assert outcome == "fail"
+    assert "outside the declared share set" in reason
+
+
+def test_a_provider_case_without_a_lookup_is_not_exercised() -> None:
+    outcome, reason = browser_outcome(_OK, _evidence([]))
+    assert outcome == "not-exercised"
+    assert "never looked" in reason
+
+
+def test_a_case_without_a_provider_skips_the_provider_checks() -> None:
+    assert browser_outcome(_OK, _evidence(None))[0] == "pass"

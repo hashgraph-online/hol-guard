@@ -68,8 +68,14 @@ pub(super) struct BoundedSubstitutions {
     /// The text with each bounded substitution replaced by an inert word.
     pub(super) text: String,
     /// The programs the substitutions run and the commands their output
-    /// reaches.
+    /// reaches. The floor reads every name in the text instead, so only the
+    /// scan's tests read this set.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) programs: BTreeSet<String>,
+    /// The commands a substitution's output reaches: the program it is an
+    /// argument of, and every command that expands a value one keeps. Their
+    /// arguments are words this text does not hold.
+    pub(super) receivers: BTreeSet<String>,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -152,6 +158,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut programs = BTreeSet::new();
+    let mut receivers = BTreeSet::new();
     let (mut single, mut double, mut escaped) = (false, false, false);
     // The words of the current simple command, and whether the word being read
     // is the target of a redirect.
@@ -215,7 +222,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 None => {
                     let inner: String = chars[index + 2..close].iter().collect();
                     programs.extend(inner_programs(&inner, flow)?);
-                    programs.extend(receiver);
+                    programs.extend(receiver.clone());
+                    receivers.extend(receiver);
                     OUTPUT
                 }
             };
@@ -248,7 +256,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
-            programs.extend(receiver);
+            programs.extend(receiver.clone());
+            receivers.extend(receiver);
             word.push_str(OUTPUT);
             out.push_str(OUTPUT);
             index = close + 1;
@@ -342,11 +351,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
     if !assigned.is_empty() {
-        programs.extend(value_consumers(text, &assigned)?);
+        let consumers = value_consumers(text, &assigned)?;
+        programs.extend(consumers.iter().cloned());
+        receivers.extend(consumers);
     }
     Some(BoundedSubstitutions {
         text: out,
         programs,
+        receivers,
     })
 }
 
@@ -660,6 +672,15 @@ fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
 /// closing `)` does not read comments, so a `)` inside one ends the text early
 /// and the words after it would never reach this list.
 fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
+    // `$(git -C "$d" branch --show-current 2>/dev/null)` keeps the branch and
+    // drops the error a folder that is not a repository prints. A redirect
+    // that only discards or merges output writes nowhere and starts nothing,
+    // yet its `>` refused the substitution below, so a loop that read every
+    // folder's branch blocked with no approval to give. Only whole unquoted
+    // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
+    // keeps the refusal.
+    let quieted = super::redirections::without_discarded_output(inner);
+    let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and
     // prints starts nothing, and the reader outside a substitution already

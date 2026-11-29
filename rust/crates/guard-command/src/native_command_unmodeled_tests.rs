@@ -528,20 +528,23 @@ fn program_lookups_do_not_make_a_command_unmatchable() {
         assert_ne!(decision(&controls, command).1, FAILED, "{command}");
     }
     // A word the lookup never proves is an operand leaves the whole line alone.
+    let command = "ls -l \"$(which --exec doctl)\"";
+    assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // A contributed program inside the substitution keeps every word in the
+    // text, so it takes its owner's floor: review, never allow.
+    let (action, code) = decision(&controls, "ls -l \"$(which doctl; gh pr list)\"");
+    assert_ne!(action, "allow");
+    assert_eq!(code, "native_command_review_required");
+    // A lookup whose name is computed still could run anything.
+    let command = "ls -l \"$(command -v $tool)\"";
+    assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // A substitution that runs a contributed program is never allowed: it
+    // keeps the failure or reaches its owner's review.
     for command in [
-        "ls -l \"$(which --exec doctl)\"",
-        "ls -l \"$(which doctl; gh pr list)\"",
-    ] {
-        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
-    }
-    // A lookup whose name is computed, or a substitution that runs a program,
-    // still could run anything.
-    for command in [
-        "ls -l \"$(command -v $tool)\"",
         "ls -l \"$(command -v doctl; gh pr list)\"",
         "echo $(gh pr list)",
     ] {
-        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }
 }
 

@@ -50,6 +50,23 @@ use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+/// How far the hook's clock and the worker call's own may disagree. A step
+/// that went unanswered with no more than this left of the deadline and its
+/// grace spent the deadline waiting.
+const DEADLINE_SLACK: Duration = Duration::from_millis(50);
+
+/// Why a hook step gave no answer: the hook's deadline and its grace were
+/// spent waiting for it, or the worker failed with time still left. Under
+/// host load the first is the usual case, and retrying the same action
+/// clears it, so it must not read as a worker fault.
+fn unanswered_code(time_left: Duration) -> &'static str {
+    if time_left <= DEADLINE_SLACK {
+        hook_scheduler::DEADLINE_EXHAUSTED
+    } else {
+        WORKER_UNAVAILABLE_CODE
+    }
+}
+
 /// The refusal for a payload reference Guard's writer could not have left.
 const REFERENCE_REASON: &str = "HOL Guard could not authenticate the local hook payload.";
 const REFERENCE_CODE: &str = "invalid_hook_payload_reference";
@@ -322,6 +339,16 @@ impl Hook<'_> {
             fail_safe(&reply_harness, &reply_event, reason, code)
         };
         let unavailable = || fail(WORKER_UNAVAILABLE_REASON, WORKER_UNAVAILABLE_CODE);
+        // A step the worker left unanswered because the hook's own deadline
+        // ran out names the deadline, so the agent retries the same action
+        // instead of reading a worker fault it cannot act on.
+        let unanswered = || match unanswered_code(budget_left(expires)) {
+            WORKER_UNAVAILABLE_CODE => unavailable(),
+            code => fail(
+                &capacity_reason(code, Path::new(&self.config.guard_home), &self.home()),
+                code,
+            ),
+        };
 
         // The daemon's direct lane (`direct_hook`) already asked the resident
         // before this route ran; what reaches here is the daemon's own review.
@@ -445,7 +472,7 @@ impl Hook<'_> {
             }),
             expires,
         ) else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(refused) = prepared.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
@@ -490,7 +517,7 @@ impl Hook<'_> {
         // so a slow reader never holds review capacity.
         permit.release();
         let Some(review) = review else {
-            return unavailable();
+            return unanswered();
         };
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();

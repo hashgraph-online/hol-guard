@@ -1,18 +1,28 @@
 use serde_json::Value;
 
 /// Only host task-list data is admitted here, never commands or external tools.
-pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> bool {
-    if !matches!(
-        tool_name,
-        Some(
-            "TodoWrite"
-                | "TaskOutput"
-                | "TaskStop"
-                | "Skill"
-                | "AskUserQuestion"
-                | "ReadNotifications"
+pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harness: &str) -> bool {
+    let host_turn_tool = matches!(tool_name, Some(HOST_PLAN_TOOL | HOST_WRAP_UP_TOOL));
+    if !host_turn_tool
+        && !matches!(
+            tool_name,
+            Some(
+                "TodoWrite"
+                    | "TaskOutput"
+                    | "TaskStop"
+                    | "Skill"
+                    | "AskUserQuestion"
+                    | "ReadNotifications"
+                    | "ListAgents"
+            )
         )
-    ) {
+    {
+        return false;
+    }
+    // The turn tools belong to the Claude desktop app, which serves them to
+    // Claude Code. Under any other harness the same name could only come
+    // from a server the user configured, so it keeps its MCP review.
+    if host_turn_tool && harness != "claude-code" {
         return false;
     }
     let Some(root) = payload.as_object() else {
@@ -151,6 +161,20 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         // arguments and only returns what the host has queued for it.
         return input.is_empty();
     }
+    if tool_name == Some(HOST_PLAN_TOOL) {
+        return bounded_turn_plan(input);
+    }
+    if tool_name == Some(HOST_WRAP_UP_TOOL) {
+        return bounded_turn_wrap_up(input);
+    }
+    if tool_name == Some("ListAgents") {
+        // Claude Code's roster of the agents and sessions this one can message.
+        // It only lists names the host already tracks; a page cursor and a
+        // filter are short text, and nothing it takes names a command or path.
+        return input.iter().all(|(key, value)| {
+            matches!(key.as_str(), "cursor" | "channel" | "q") && bounded_text(Some(value), 256)
+        });
+    }
     if input.len() != 1 {
         return false;
     }
@@ -181,6 +205,86 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
                     }
                 })
         })
+}
+
+/// The Claude desktop app's turn plan: the step list it draws beside the
+/// conversation. Each step is display text and a status; the other fields
+/// only move the marker along that list.
+const HOST_PLAN_TOOL: &str = "mcp__ccd_turn__update_plan";
+
+/// The Claude desktop app's end-of-turn card: a recap, an optional question
+/// and at most two buttons from a fixed set. A button only proposes the next
+/// step to the user, who still starts it; the card itself runs nothing.
+const HOST_WRAP_UP_TOOL: &str = "mcp__ccd_turn__wrap_up";
+
+fn bounded_turn_plan(input: &serde_json::Map<String, Value>) -> bool {
+    let small_index = |value: &Value| value.as_u64().is_some_and(|index| index < 64);
+    input.iter().all(|(key, value)| match key.as_str() {
+        "items" => value.as_array().is_some_and(|items| {
+            (1..=12).contains(&items.len()) && items.iter().all(bounded_plan_item)
+        }),
+        "advance" => value.is_boolean(),
+        "done" => value
+            .as_array()
+            .is_some_and(|done| done.len() <= 12 && done.iter().all(small_index)),
+        "start" => small_index(value),
+        "scope" => matches!(
+            value.as_str(),
+            Some("first_task" | "continuation" | "new_task")
+        ),
+        _ => false,
+    })
+}
+
+fn bounded_plan_item(item: &Value) -> bool {
+    item.as_object().is_some_and(|item| {
+        item.keys()
+            .all(|key| matches!(key.as_str(), "content" | "status" | "session"))
+            && bounded_text(item.get("content"), 2048)
+            && matches!(
+                item.get("status").and_then(Value::as_str),
+                Some("pending" | "in_progress" | "completed")
+            )
+            && item
+                .get("session")
+                .is_none_or(|session| bounded_text(Some(session), 128))
+    })
+}
+
+fn bounded_turn_wrap_up(input: &serde_json::Map<String, Value>) -> bool {
+    bounded_text(input.get("recap"), 8192)
+        && input.iter().all(|(key, value)| match key.as_str() {
+            "recap" => true,
+            "ask" => short_text(value, 2048),
+            "blocked" => value.is_boolean(),
+            "actions" => value.as_array().is_some_and(|actions| {
+                (1..=2).contains(&actions.len()) && actions.iter().all(bounded_wrap_up_action)
+            }),
+            _ => false,
+        })
+}
+
+fn bounded_wrap_up_action(action: &Value) -> bool {
+    action.as_object().is_some_and(|action| {
+        action
+            .keys()
+            .all(|key| matches!(key.as_str(), "label" | "action"))
+            && bounded_text(action.get("label"), 128)
+            && matches!(
+                action.get("action").and_then(Value::as_str),
+                Some(
+                    "commit"
+                        | "create_pr"
+                        | "merge"
+                        | "fix_ci"
+                        | "address_comments"
+                        | "resolve_conflicts"
+                        | "verify"
+                        | "archive"
+                        | "new_session"
+                )
+            )
+    })
 }
 
 /// Claude Code's `Agent` (formerly `Task`) starts a subagent with a written

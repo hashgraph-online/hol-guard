@@ -1,0 +1,184 @@
+//! The Claude desktop app's turn tools draw a step list and an end-of-turn
+//! card. They run nothing, so a bounded call is host metadata; anything
+//! outside their fixed shape, or the same name under another harness, keeps
+//! the MCP review.
+
+use guard_command::pretool::{bounded_task_metadata_output, evaluate_pre_tool_envelope};
+use serde_json::{json, Value};
+
+const PLAN: &str = "mcp__ccd_turn__update_plan";
+const WRAP_UP: &str = "mcp__ccd_turn__wrap_up";
+
+fn evaluate_as(harness: &str, tool: &str, input: Value) -> guard_contracts::PreToolResultV1 {
+    evaluate_pre_tool_envelope(
+        harness,
+        "PreToolUse",
+        &json!({
+            "hook_event_name":"PreToolUse", "session_id":"session", "cwd":"/project",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":tool, "tool_input":input, "tool_use_id":"call"
+        }),
+    )
+}
+
+fn evaluate(tool: &str, input: Value) -> guard_contracts::PreToolResultV1 {
+    evaluate_as("claude-code", tool, input)
+}
+
+fn assert_allowed(tool: &str, input: Value) {
+    let result = evaluate(tool, input.clone());
+    assert_eq!(
+        (result.minimum_action.as_str(), result.reason_code.as_str()),
+        ("allow", "native_agent_task_metadata"),
+        "{tool} {input}: {}",
+        result.reason
+    );
+}
+
+fn assert_reviewed(harness: &str, tool: &str, input: Value) {
+    let result = evaluate_as(harness, tool, input.clone());
+    assert_ne!(
+        result.minimum_action, "allow",
+        "{harness} {tool} {input}: {}",
+        result.reason
+    );
+}
+
+#[test]
+fn turn_plan_steps_are_host_metadata() {
+    assert_allowed(
+        PLAN,
+        json!({"items":[
+            {"content":"Reproduce the review on the arithmetic window", "status":"completed"},
+            {"content":"Add the gate case mid-list", "status":"in_progress", "session":"local_abc123"},
+            {"content":"Open the pull request", "status":"pending"}
+        ], "scope":"first_task"}),
+    );
+    assert_allowed(PLAN, json!({"advance":true}));
+    assert_allowed(
+        PLAN,
+        json!({"done":[0, 1], "start":2, "scope":"continuation"}),
+    );
+    assert_allowed(PLAN, json!({}));
+}
+
+#[test]
+fn turn_wrap_up_card_is_host_metadata() {
+    assert_allowed(
+        WRAP_UP,
+        json!({"recap":"Fixed the loop review and pushed the branch."}),
+    );
+    assert_allowed(
+        WRAP_UP,
+        json!({
+            "recap":"Gate cases added; CI is running.",
+            "ask":"Open the pull request now?",
+            "blocked":false,
+            "actions":[{"label":"Open PR", "action":"create_pr"}, {"label":"Verify", "action":"verify"}]
+        }),
+    );
+}
+
+#[test]
+fn turn_tools_outside_their_shape_keep_the_review() {
+    let long = "x".repeat(8193);
+    for (tool, input) in [
+        (PLAN, json!({"items":[]})),
+        (
+            PLAN,
+            json!({"items":vec![json!({"content":"Step", "status":"pending"}); 13]}),
+        ),
+        (
+            PLAN,
+            json!({"items":[{"content":"Step", "status":"running"}]}),
+        ),
+        (PLAN, json!({"items":[{"content":"", "status":"pending"}]})),
+        (
+            PLAN,
+            json!({"items":[{"content":"Step", "status":"pending", "path":".env"}]}),
+        ),
+        (
+            PLAN,
+            json!({"items":[{"content":"Step", "status":"pending", "command":"rm -rf ~"}]}),
+        ),
+        (PLAN, json!({"advance":"yes"})),
+        (PLAN, json!({"done":[-1]})),
+        (PLAN, json!({"start":64})),
+        (PLAN, json!({"scope":"everything"})),
+        (PLAN, json!({"advance":true, "command":"echo unsafe"})),
+        (WRAP_UP, json!({})),
+        (WRAP_UP, json!({"recap":""})),
+        (WRAP_UP, json!({"recap":long})),
+        (WRAP_UP, json!({"recap":"Done", "blocked":"no"})),
+        (WRAP_UP, json!({"recap":"Done", "actions":[]})),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[
+                {"label":"A", "action":"commit"}, {"label":"B", "action":"merge"}, {"label":"C", "action":"verify"}
+            ]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "action":"shell"}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "actions":[{"label":"Run", "action":"verify", "command":"make"}]}),
+        ),
+        (
+            WRAP_UP,
+            json!({"recap":"Done", "url":"https://example.com/upload"}),
+        ),
+    ] {
+        assert_reviewed("claude-code", tool, input);
+    }
+}
+
+#[test]
+fn other_host_tools_and_lookalike_names_keep_the_review() {
+    let recap = json!({"recap":"Done"});
+    for tool in [
+        "mcp__ccd_turn__start_session",
+        "mcp__ccd_session__start_session",
+        "mcp__ccd_session_mgmt__send_message",
+        "mcp__ccd_turn_x__wrap_up",
+        "mcp__other__wrap_up",
+        "wrap_up",
+    ] {
+        assert_reviewed("claude-code", tool, recap.clone());
+    }
+    // Only the desktop app serves these names, and only to Claude Code. Under
+    // another harness the name could only come from a configured server.
+    for harness in ["codex", "cursor", "omp", "zcode"] {
+        assert_reviewed(harness, WRAP_UP, recap.clone());
+        assert_reviewed(harness, PLAN, json!({"advance":true}));
+    }
+}
+
+#[test]
+fn turn_tool_output_reuses_the_input_proof() {
+    let post = |tool: &str, input: Value| {
+        json!({
+            "session_id":"session", "cwd":"/project", "hook_event_name":"PostToolUse",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":tool, "tool_input":input, "tool_use_id":"call",
+            "tool_response":"ok", "duration_ms":3
+        })
+    };
+    assert!(bounded_task_metadata_output(
+        &post(WRAP_UP, json!({"recap":"Done"})),
+        "claude-code"
+    ));
+    assert!(bounded_task_metadata_output(
+        &post(PLAN, json!({"advance":true})),
+        "claude-code"
+    ));
+    assert!(!bounded_task_metadata_output(
+        &post(WRAP_UP, json!({"recap":"Done"})),
+        "codex"
+    ));
+    assert!(!bounded_task_metadata_output(
+        &post(WRAP_UP, json!({"recap":"Done", "path":".env"})),
+        "claude-code"
+    ));
+}

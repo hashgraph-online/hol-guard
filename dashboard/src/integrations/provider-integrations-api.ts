@@ -9,6 +9,8 @@ export type ProviderSummary = {
   name: string;
   summary: string;
   verified: boolean;
+  /** The loopback test provider a live test run serves. Never a real integration. */
+  fixture: boolean;
   state: ProviderState;
   capabilities: string[];
 };
@@ -33,6 +35,17 @@ export type ProviderDetail = {
   enabledOptInFacts: string[];
   settings: ProviderCapabilitySetting[];
   lastVerifiedAtMs: number | null;
+  noise: ProviderNoise;
+};
+
+/** Mirrors `ProviderNoiseV1`: what the provider did to decisions over the counted window. */
+export type ProviderNoise = {
+  windowDays: number;
+  reviews: number;
+  allowedThrough: number;
+  blocks: number;
+  wouldHaveReviewed: number;
+  quietedReasonCodes: Array<{ code: string; count: number }>;
 };
 
 export class ProviderIntegrationApiError extends Error {
@@ -94,11 +107,15 @@ export function normalizeProviderSummary(value: unknown): ProviderSummary {
   const state = text(value.state) as ProviderState;
   if (!STATES.includes(state)) throw new Error("Invalid provider state");
   if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
+  if (value.fixture !== undefined && typeof value.fixture !== "boolean") {
+    throw new Error("Invalid provider fixture mark");
+  }
   return {
     id,
     name: text(value.name),
     summary: text(value.summary),
     verified: value.verified,
+    fixture: value.fixture === true,
     state,
     capabilities: strings(value.capabilities),
   };
@@ -115,6 +132,27 @@ function normalizeSetting(value: unknown): ProviderCapabilitySetting {
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text(value.capability), effect, requireFreshCheck: value.require_fresh_check };
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+/** An answer from a Guard without the noise record reads as an empty week. */
+export function normalizeProviderNoise(value: unknown): ProviderNoise {
+  const noise = isRecord(value) ? value : {};
+  const codes = isRecord(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  return {
+    windowDays: count(noise.window_days) || 7,
+    reviews: count(noise.reviews),
+    allowedThrough: count(noise.allowed_through),
+    blocks: count(noise.blocks),
+    wouldHaveReviewed: count(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes)
+      .map(([code, value]) => ({ code, count: count(value) }))
+      .filter((entry) => entry.count > 0)
+      .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code)),
+  };
 }
 
 export function normalizeProviderDetail(value: unknown): ProviderDetail {
@@ -134,6 +172,7 @@ export function normalizeProviderDetail(value: unknown): ProviderDetail {
     enabledOptInFacts: strings(value.enabled_opt_in_facts),
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
+    noise: normalizeProviderNoise(value.noise),
   };
 }
 
