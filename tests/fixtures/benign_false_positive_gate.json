@@ -43794,6 +43794,27 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-secret-scan-location-credential-named-file",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat .gitleaksignore"
+      },
+      "tool_response": {
+        "stdout": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f:deploy/credentials:generic-api-key:17\n4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70:config/token:generic-api-key:3\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "post-tool-ci-log-secret-scan-finding-locations",
       "fix_area": "secrets",
       "harnesses": [

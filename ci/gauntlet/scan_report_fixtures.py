@@ -16,6 +16,7 @@ REPORT_SOURCE = """\
 1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c:tests/fixtures/sample-config.json:generic-api-key:42
 1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c:src/settings/defaults.ts:generic-api-key:118
 2a3b4c5d6e7f80918a7b6c5d4e3f2a1b0c9d8e7f:docs/setup.md:aws-access-token:9
+5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081:deploy/credentials:generic-api-key:17
 """
 
 SOURCES = {REPORT_PATH: REPORT_SOURCE}

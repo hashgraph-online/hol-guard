@@ -17,13 +17,19 @@
 //! - a `:` joins it to its value with no space, and the value is a line
 //!   number of at most seven digits that ends the word;
 //! - a file path, a word with a `/` or a file extension, ends right before
-//!   it with a `:`.
+//!   it with a `:`; the whole whitespace-bounded word is read, so a file
+//!   named `credentials` or `token` that the rule reads as a name still
+//!   counts.
 //!
 //! Any other value, a spaced or `=` separator, a shorter name or a name with
 //! no file before it stays a credential.
 
 /// The longest line number read as a location.
 const MAX_LINE_DIGITS: usize = 7;
+
+/// The longest location word read. A longer word is not read as one, so each
+/// match costs bounded work.
+const MAX_WORD: usize = 1024;
 
 /// The fewest kebab-case words in a rule id.
 const MIN_RULE_WORDS: usize = 3;
@@ -75,17 +81,28 @@ const RULE_KINDS: &[&str] = &[
     "-refresh-token",
 ];
 
+/// Whether the whitespace-bounded word holding a match is a finding location.
+/// The match may start inside the location: a file whose last component is a
+/// credential word, as in `config/credentials:<rule-id>:<line>`, is itself
+/// read as the setting name, so the file, rule id and line are read from the
+/// whole word rather than from the match alone.
 pub(crate) fn is_finding_location(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
-    let Some((name, value)) = matched.split_once(':') else {
+    let lead_start = preceding.rfind(char::is_whitespace).map_or(0, |at| {
+        at + preceding[at..].chars().next().map_or(1, char::len_utf8)
+    });
+    let tail_end = rest_of_line
+        .find(char::is_whitespace)
+        .unwrap_or(rest_of_line.len());
+    let (lead, tail) = (&preceding[lead_start..], &rest_of_line[..tail_end]);
+    if lead.len() + matched.len() + tail.len() > MAX_WORD {
+        return false;
+    }
+    let word = format!("{lead}{matched}{tail}");
+    let mut parts = word.rsplitn(3, ':');
+    let (Some(line), Some(rule), Some(file)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    rule_id(name)
-        && line_number(value)
-        && rest_of_line
-            .chars()
-            .next()
-            .is_none_or(|character| character.is_whitespace())
-        && preceding.strip_suffix(':').is_some_and(names_a_file)
+    rule_id(rule) && line_number(line) && names_a_file(file)
 }
 
 fn rule_id(name: &str) -> bool {
@@ -106,14 +123,11 @@ fn line_number(value: &str) -> bool {
         && value.chars().all(|character| character.is_ascii_digit())
 }
 
-/// Whether the word that ends `preceding` is a file path: it has a `/`, or a
-/// last component with a short extension after a `.`.
-fn names_a_file(preceding: &str) -> bool {
-    let word = preceding
-        .rsplit(char::is_whitespace)
-        .next()
-        .unwrap_or_default();
-    let file = word.rsplit(':').next().unwrap_or_default();
+/// Whether a location's file part is a file path: it has a `/`, or a last
+/// component with a short extension after a `.`. A fingerprint's commit
+/// before the file is skipped.
+fn names_a_file(file: &str) -> bool {
+    let file = file.rsplit(':').next().unwrap_or_default();
     if file.is_empty() || file.contains(['"', '\'', '=', '`']) {
         return false;
     }
@@ -150,6 +164,10 @@ mod tests {
             "0123456789abcdef0123456789abcdef01234567:src/config.ts:generic-api-key:12\n",
             "Fingerprint: 0123456789abcdef0123456789abcdef01234567:docs/setup.md:generic-api-key:9\n",
             "app.py:generic-api-key:4 is a test vector\n",
+            "config/credentials:generic-api-key:42\n",
+            "deploy/token:generic-api-key:42\n",
+            "app/password:generic-api-key:42\n",
+            "0123456789abcdef0123456789abcdef01234567:deploy/token:generic-api-key:9\n",
         ] {
             assert!(!credential_assignment(text), "{text}");
         }
@@ -171,6 +189,9 @@ mod tests {
             "config/app.properties:prod-api-key:4829137\n".to_owned(),
             "config/app.properties:generic-db-password:4829137\n".to_owned(),
             "service SECRET:shared-api-key:482913\n".to_owned(),
+            "token:generic-api-key:42\n".to_owned(),
+            "config/credentials:generic-api-key:42x\n".to_owned(),
+            "config/credentials:db-password:42\n".to_owned(),
         ] {
             assert!(credential_assignment(&text), "{text}");
         }
@@ -179,6 +200,22 @@ mod tests {
     #[test]
     fn the_location_reader_needs_every_part() {
         assert!(is_finding_location("generic-api-key:113", "src/a.rs:", ""));
+        assert!(is_finding_location(
+            "credentials:generic-api-key",
+            "config/",
+            ":42 next"
+        ));
+        assert!(!is_finding_location(
+            "credentials:generic-api-key",
+            "config/",
+            ":42x"
+        ));
+        let long = "a/".repeat(super::MAX_WORD);
+        assert!(!is_finding_location(
+            "generic-api-key:113",
+            &format!("{long}:"),
+            ""
+        ));
         assert!(is_finding_location(
             "generic-api-key:113",
             "x README:a/b:",
