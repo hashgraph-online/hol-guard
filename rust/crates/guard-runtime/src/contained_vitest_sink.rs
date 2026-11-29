@@ -12,6 +12,7 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use super::readonly::{self, ReadonlyPlan};
 use super::*;
+use guard_command::contained_argv::{transforms_through_esbuild, tsx_package_dir};
 
 /// The note for a failed run whose output names a denied write.
 const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM or EROFS). HOL Guard runs these tests with the project read-only; only $TMPDIR is writable. If a test writes reports, caches or other files into the project, point that output at $TMPDIR and run the same command again.";
@@ -119,22 +120,6 @@ pub(super) fn run(
     )
 }
 
-/// Whether the planned run transforms its files through esbuild itself.
-///
-/// Vitest and tsx load esbuild for every file they run, so their run cannot
-/// start without the private image. Jest, Mocha, AVA and the other runners
-/// this sink plans load it only when the project's own configuration asks
-/// for it: an esbuild that some other dependency installed is no reason to
-/// refuse their run. Without an image the sandbox's executables still leave
-/// the project's own esbuild out, so a run that does reach for it fails
-/// there instead of starting a binary nobody copied.
-fn transforms_through_esbuild(command: &[String]) -> bool {
-    tsx_package_dir(command).is_some()
-        || command
-            .iter()
-            .any(|word| guard_command::contained_argv::local_vitest_entry(word))
-}
-
 /// The private copy of the project's esbuild `plan` may start, once the
 /// resident allows its service ping from every directory in `contexts`.
 ///
@@ -194,28 +179,6 @@ fn capability_allowed(response: &Map<String, Value>, route: readonly::Route) -> 
     response.get("observe_mode") != Some(&Value::Bool(true))
         && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
             || readonly::readonly_route(response) == Some(route))
-}
-
-/// The tsx package a contained `--import` loader names, read as
-/// `urllib.parse` reads its `file:` URL.
-fn tsx_package_dir(command: &[String]) -> Option<PathBuf> {
-    command.windows(2).find_map(|pair| {
-        let value = pair[1]
-            .strip_prefix("file:")
-            .filter(|_| pair[0] == "--import")?;
-        let value = value.split(['#', '?']).next().unwrap_or_default();
-        let path = match value.strip_prefix("//") {
-            Some(authority) => authority.find('/').map_or("", |at| &authority[at..]),
-            None => value,
-        };
-        let path = PathBuf::from(guard_command::local_supply_chain::unquote(path));
-        let dist = path.parent()?;
-        let package = dist.parent()?;
-        (path.file_name()? == "loader.mjs"
-            && dist.file_name()? == "dist"
-            && package.file_name()? == "tsx")
-            .then(|| package.to_path_buf())
-    })
 }
 
 /// Write the `localhost` preload, read-only, into the run's private root.

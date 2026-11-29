@@ -475,6 +475,9 @@ fn bun_runner_invocation(
 
 #[path = "contained_argv_runner_calls.rs"]
 mod runner_calls;
+#[path = "contained_argv_transform.rs"]
+mod transform;
+pub use transform::{transforms_through_esbuild, tsx_package_dir};
 #[path = "contained_argv_single_pass_runners.rs"]
 mod single_pass_runners;
 pub(crate) use runner_calls::{
@@ -1148,6 +1151,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             | "pytest_command"
             | "package_test_resolve"
             | "planned_route_argv"
+            | "transform_image_required"
     ) {
         return None;
     }
@@ -1171,6 +1175,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
         "node_tool_route" => crate::contained_node_tool::route_request(input, &command),
         "pytest_command" => Ok(json!(crate::pytest_argv::command_targets_pytest(&command))),
         "planned_route_argv" => Ok(json!(planned_route_argv(&command))),
+        "transform_image_required" => Ok(json!(transforms_through_esbuild(&command))),
         "package_test_resolve" => crate::contained_package_test::resolve(
             &command,
             input.get("scripts").and_then(Value::as_object),
