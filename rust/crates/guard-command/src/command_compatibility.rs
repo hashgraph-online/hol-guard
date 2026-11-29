@@ -372,15 +372,8 @@ fn plain_parameter_expansions(text: &str) -> bool {
         match characters[index] {
             '`' => return false,
             '\\' => index += 2,
-            // `$'…'` is a literal word with its escapes written out, so it
-            // expands nothing: `x=$'a'` binds the same text `x='a'` does.
-            '$' if characters.get(index + 1) == Some(&'\'') => {
-                let Some((_, close)) = crate::parser_segments::ansi_c_word(&characters, index)
-                else {
-                    return false;
-                };
-                index = close + 1;
-            }
+            // Literal-only ANSI-C assignments are handled by expands_nothing.
+            // This separate parameter proof must not skip quoted spans.
             '$' => {
                 let rest = &characters[index + 1..];
                 let braced = rest.first() == Some(&'{');
@@ -630,4 +623,19 @@ fn git_read_ignores_shell_variable(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             && name.bytes().any(|byte| byte.is_ascii_alphabetic())
             && crate::pretool::generic::chain_literals::inert::assigned::plain_name(name)
+}
+
+#[cfg(test)]
+mod parameter_expansion_regression_tests {
+    use super::{expands_nothing, plain_parameter_expansions};
+
+    #[test]
+    fn ansi_c_literal_proof_does_not_skip_parameter_expansion() {
+        assert!(expands_nothing("x=$'a'"));
+        assert!(plain_parameter_expansions("x=$?"));
+        assert!(!plain_parameter_expansions(r#"x="));
+    }
+}
+$GIT_DIR'""#));
+    }
 }
