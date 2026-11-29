@@ -142,15 +142,18 @@ pub fn record_provider_effect(
     if !table_exists(connection)? {
         return Ok(false);
     }
-    let revision = i64::try_from(record.revision)
-        .map_err(|_| ProviderStoreError::Invalid("revision"))?;
+    let revision =
+        i64::try_from(record.revision).map_err(|_| ProviderStoreError::Invalid("revision"))?;
     let now = ms(now_ms)?;
     let cutoff = ms(now_ms.saturating_sub(NOISE_WINDOW_MS))?;
     let mut codes: Vec<&str> = record.reason_codes.iter().map(String::as_str).collect();
     codes.sort_unstable();
     codes.dedup();
     in_write_savepoint(connection, || {
-        connection.execute("delete from recent_provider_effects where at_ms < ?1", [cutoff])?;
+        connection.execute(
+            "delete from recent_provider_effects where at_ms < ?1",
+            [cutoff],
+        )?;
         let added = connection.execute(
             "insert or ignore into recent_provider_effects (provider_id, capability, \
                  subject_digest, revision, effect, reason_codes, at_ms) \
