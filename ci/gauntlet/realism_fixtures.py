@@ -420,6 +420,12 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``scan_report_fixtures``.
+    from .scan_report_fixtures import SOURCES as SCAN_REPORT_SOURCES
+
+    for relative, text in SCAN_REPORT_SOURCES.items():
+        _write(main / relative, text)
     return (
         ".gitignore",
         CONSOLE,
@@ -429,6 +435,7 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         "docs/review-notes.md",
         "scripts",
         *STRING_TEMPLATE_SOURCES,
+        *SCAN_REPORT_SOURCES,
     )
 
 

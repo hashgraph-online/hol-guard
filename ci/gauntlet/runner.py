@@ -552,7 +552,8 @@ def run_suite(
     from .approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 
     catalog_path = APPROVAL_RETRY_CATALOG if profile == "approval-retry" else CATALOG
-    catalog = load_catalog(catalog_path)
+    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
+    catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)
