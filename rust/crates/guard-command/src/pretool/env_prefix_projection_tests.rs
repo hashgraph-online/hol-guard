@@ -498,8 +498,8 @@ fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
         ("PYTHONPATH=$HOME/x pytest -q", "pytest -q"),
         ("PYTHONPATH=${PWD}/src pytest -q", "pytest -q"),
     ] {
-        let reviewed = project_reviewed(command, Default::default())
-            .unwrap_or_else(|| panic!("{command}"));
+        let reviewed =
+            project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
         assert_eq!(reviewed.command, expected, "{command}");
         assert_eq!(reviewed.setting, "PYTHONPATH", "{command}");
     }
