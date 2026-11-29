@@ -459,9 +459,11 @@ def main(argv: list[str] | None = None) -> int:
         return frozen_exit
     requested_argv = _resolve_hol_guard_help_alias(program_name, requested_argv)
     if _is_hol_guard_program(program_name) and requested_argv and requested_argv[0] == "secrets":
-        from .guard.secrets.cli import main as secrets_main
+        legacy_secret_commands = {"scan", "rules", "install-hook", "uninstall-hook"}
+        if len(requested_argv) == 1 or requested_argv[1] in (*legacy_secret_commands, "--help", "-h"):
+            from .guard.secrets.cli import main as secrets_main
 
-        return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
+            return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
     if _is_hol_guard_program(program_name) and list(requested_argv[:2]) == ["plugin", "updates"]:
         from .guard.plugin_telemetry.updates import main as plugin_updates_main
 
