@@ -88,14 +88,57 @@ fn without_a_fixture_origin_the_served_set_is_the_shipped_set() {
     assert_eq!(served[0].id, PINNED_ID);
 }
 
+fn verified_fixture() -> CompiledProviderIntegrationV1 {
+    let verified = [VERIFIED_FIXTURE_ID];
+    compile_provider_integration(VERIFIED_FIXTURE_MANIFEST.as_bytes(), &verified).unwrap()
+}
+
+fn ids(served: &[CompiledProviderIntegrationV1]) -> Vec<&str> {
+    served.iter().map(|provider| provider.id.as_str()).collect()
+}
+
 #[test]
-fn a_fixture_origin_adds_the_fixture_provider_once() {
+fn a_fixture_origin_adds_each_fixture_provider_once() {
     let served = served_with(&[pinned()], Some(origin()));
-    let ids: Vec<&str> = served.iter().map(|provider| provider.id.as_str()).collect();
-    assert_eq!(ids, vec![PINNED_ID, FIXTURE_ID]);
-    // A shipped provider with the fixture id keeps its place and is not doubled.
+    let expected = vec![PINNED_ID, FIXTURE_ID, VERIFIED_FIXTURE_ID];
+    assert_eq!(ids(&served), expected);
+    // A shipped provider with a fixture id keeps its place and is not doubled.
     let served = served_with(&[fixture()], Some(origin()));
-    assert_eq!(served.len(), 1);
+    assert_eq!(ids(&served), vec![FIXTURE_ID, VERIFIED_FIXTURE_ID]);
+}
+
+#[test]
+fn only_the_sentinel_fixture_is_verified() {
+    let served = served_with(&[], Some(origin()));
+    let verified: Vec<(&str, bool)> = served
+        .iter()
+        .map(|provider| (provider.id.as_str(), provider.verified))
+        .collect();
+    let expected = vec![(FIXTURE_ID, false), (VERIFIED_FIXTURE_ID, true)];
+    assert_eq!(verified, expected);
+    // The claim needs the id on the verified list, as a contributed manifest does.
+    let unlisted = compile_provider_integration(VERIFIED_FIXTURE_MANIFEST.as_bytes(), &[]);
+    assert!(!matches!(unlisted, Ok(provider) if provider.verified));
+}
+
+#[test]
+fn the_verified_fixture_looks_up_on_its_own_path() {
+    let compiled = verified_fixture();
+    assert!(is_fixture_provider(&compiled.id));
+    let paths: Vec<&str> = compiled
+        .capabilities
+        .iter()
+        .map(|capability| capability.request.path.as_str())
+        .collect();
+    assert_eq!(paths, vec!["/v1/guard/sentinel/origin"]);
+    let urls = reached(&compiled, Some(origin())).unwrap();
+    assert!(!urls.is_empty());
+    assert!(
+        urls.iter()
+            .all(|url| url.starts_with("http://127.0.0.1:8123/")),
+        "{urls:?}"
+    );
+    assert!(reached(&compiled, None).is_none());
 }
 
 #[test]
