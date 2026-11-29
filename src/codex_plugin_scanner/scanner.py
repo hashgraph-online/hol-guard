@@ -517,6 +517,40 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             categories.append(CategoryResult(name=f"{prefix}Kimi Plugin", checks=kimi_checks))
             processed_packages.append(package)
 
+        if package.ecosystem in {Ecosystem.MCP, Ecosystem.SKILL}:
+            skill_context = resolve_skill_security_context(package_root, options)
+            mcp_context = resolve_mcp_security_context(package_root, options)
+            security_checks = _maybe_rebase_checks(
+                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package))
+                + run_mcp_security_checks(package_root, options, mcp_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            skill_checks = _maybe_rebase_checks(
+                run_skill_security_checks(package_root, options, skill_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            operational_checks = _maybe_rebase_checks(
+                run_operational_security_checks(package_root), package_root, scan_root_resolved, needs_rebase
+            )
+            quality_checks = _maybe_rebase_checks(
+                run_code_quality_checks(package_root), package_root, scan_root_resolved, needs_rebase
+            )
+            label = "MCP Server" if package.ecosystem is Ecosystem.MCP else "Agent Skill"
+            categories.extend(
+                (
+                    CategoryResult(name=f"{prefix}{label}", checks=()),
+                    CategoryResult(name=f"{prefix}Security", checks=security_checks),
+                    CategoryResult(name=f"{prefix}Skill Security", checks=skill_checks),
+                    CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
+                    CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
+                )
+            )
+            processed_packages.append(package)
+
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = _score_categories(tuple(categories))
     trust_report = build_repository_trust_report(tuple(codex_trust_reports)) if codex_trust_reports else None

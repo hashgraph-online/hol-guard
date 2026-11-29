@@ -52,6 +52,18 @@ def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> No
     assert parsed.name == "release-notes"
 
 
+def test_host_plugin_detection_does_not_duplicate_nested_mcp_or_skills(tmp_path: Path) -> None:
+    plugin_root = tmp_path / ".codex-plugin"
+    plugin_root.mkdir()
+    (plugin_root / "plugin.json").write_text('{"name":"demo"}', encoding="utf-8")
+    (tmp_path / ".mcp.json").write_text('{"mcpServers":{"docs":{}}}', encoding="utf-8")
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("# demo\n", encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert {package.ecosystem for package in packages} == {Ecosystem.CODEX}
+
+
 def test_detect_gemini_package() -> None:
     packages = detect_packages(FIXTURES / "gemini-extension-good")
     ecosystems = {package.ecosystem for package in packages}
