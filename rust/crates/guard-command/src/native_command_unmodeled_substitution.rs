@@ -106,6 +106,11 @@ pub(super) fn reviewable_substitutions(text: &str) -> Option<BoundedSubstitution
 /// so is the backtick after it, so it is read the same way there. An
 /// unescaped backtick is left in place for the callers to refuse.
 pub(super) fn without_escaped_backticks(text: &str) -> String {
+    // The full reader follows quoting through substitutions and reads ANSI-C
+    // words. Where it cannot, the shallow reading below stays.
+    if let Some(read) = super::quotes::read_quotes(text) {
+        return read;
+    }
     let mut out = String::with_capacity(text.len());
     // Nested substitutions, ANSI-C quotes and shell comments can desynchronize
     // this shallow quote reader. An apostrophe inside a comment is not a quote

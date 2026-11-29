@@ -256,6 +256,8 @@
       "src/native_command_unmodeled_home.rs",
       "src/native_command_unmodeled_operands.rs",
       "src/native_command_unmodeled_prefix.rs",
+      "src/native_command_unmodeled_quotes.rs",
+      "src/native_command_unmodeled_quotes_tests.rs",
       "src/native_command_unmodeled_redirections.rs",
       "src/native_command_unmodeled_shapes.rs",
       "src/native_command_unmodeled_substitution.rs",

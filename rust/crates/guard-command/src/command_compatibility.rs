@@ -289,11 +289,44 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.tokens.len() == segment.environment_names.len()
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
-        && !segment.text.contains(['$', '`'])
+        && expands_nothing(&segment.text)
         && segment
             .environment_names
             .iter()
             .all(|name| environment::ordinary_setting_name(name))
+}
+
+/// Whether `text` holds no expansion or substitution: every `$` and backtick
+/// sits inside single quotes or after a backslash, or opens an ANSI-C word.
+/// `$'…'` is single-quoted text with its escapes written out, so `x=$'a'`
+/// sets the same literal `x='a'` does; refusing it left the bare assignment an
+/// evaluation failure with no approval to give.
+fn expands_nothing(text: &str) -> bool {
+    let characters: Vec<char> = text.chars().collect();
+    let (mut index, mut double) = (0, false);
+    while index < characters.len() {
+        match characters[index] {
+            '\\' => index += 1,
+            '\'' if !double => {
+                let Some(close) = characters[index + 1..].iter().position(|c| *c == '\'') else {
+                    return false;
+                };
+                index += 1 + close;
+            }
+            '"' => double = !double,
+            '$' if !double && characters.get(index + 1) == Some(&'\'') => {
+                let Some((_, close)) = crate::parser_segments::ansi_c_word(&characters, index)
+                else {
+                    return false;
+                };
+                index = close;
+            }
+            '$' | '`' => return false,
+            _ => {}
+        }
+        index += 1;
+    }
+    !double
 }
 
 /// A list item such as `status=$?` or `dir=$ROOT` binds a name to another
@@ -339,6 +372,15 @@ fn plain_parameter_expansions(text: &str) -> bool {
         match characters[index] {
             '`' => return false,
             '\\' => index += 2,
+            // `$'…'` is a literal word with its escapes written out, so it
+            // expands nothing: `x=$'a'` binds the same text `x='a'` does.
+            '$' if characters.get(index + 1) == Some(&'\'') => {
+                let Some((_, close)) = crate::parser_segments::ansi_c_word(&characters, index)
+                else {
+                    return false;
+                };
+                index = close + 1;
+            }
             '$' => {
                 let rest = &characters[index + 1..];
                 let braced = rest.first() == Some(&'{');
