@@ -209,6 +209,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                                             &masked,
                                             &substitutions,
                                             substitution,
+                                        ))
+                                    && (value != gh_id::ID_VALUE
+                                        || gh_id::id_slot(
+                                            &masked,
+                                            &substitutions,
+                                            substitution,
                                         )) =>
                             {
                                 value
@@ -251,6 +257,14 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
         if !heredoc
             && value == line_number::LINE_VALUE
             && !line_number::opens_sed_range(&masked, &substitutions, substitution)
+        {
+            return None;
+        }
+        // Only the first operand of `gh <noun> <verb>` reads every value the
+        // id lookup can print as an id (`gh_id`).
+        if !heredoc
+            && value == gh_id::ID_VALUE
+            && !gh_id::id_slot(&masked, &substitutions, substitution)
         {
             return None;
         }
@@ -573,7 +587,10 @@ fn patterned_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bo
 /// The stand-in for a substitution body that is one simple value-producing
 /// command with literal arguments.
 fn stand_in(body: &str) -> Option<&'static str> {
-    if let Some(value) = git_value::stand_in(body).or_else(|| line_number::stand_in(body)) {
+    if let Some(value) = git_value::stand_in(body)
+        .or_else(|| line_number::stand_in(body))
+        .or_else(|| gh_id::stand_in(body))
+    {
         return Some(value);
     }
     if body.len() > MAX_BODY_CHARS
@@ -660,6 +677,9 @@ mod git_value;
 
 #[path = "chain_literals_line_number.rs"]
 mod line_number;
+
+#[path = "chain_literals_gh_id.rs"]
+mod gh_id;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;
