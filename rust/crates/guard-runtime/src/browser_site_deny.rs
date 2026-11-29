@@ -92,8 +92,17 @@ pub(crate) fn deny_scope(target_origin: Option<&str>) -> Option<DenyScope> {
     Some(DenyScope { origin, group })
 }
 
+/// The deny scope of a call: its origin or, when the written origin names no
+/// site, the origin a browser loads its target URL from. Filing and live
+/// lookup both read it, so a card's deny and the call's check name one site.
+fn call_scope(target_origin: Option<&str>, target_url: Option<&str>) -> Option<DenyScope> {
+    deny_scope(target_origin).or_else(|| deny_scope(target_url.and_then(loaded_origin).as_deref()))
+}
+
 fn filed_scope(filed: &Value) -> Option<DenyScope> {
-    deny_scope(filed.as_object()?.get("target_origin")?.as_str())
+    let filed = filed.as_object()?;
+    let text = |key: &str| filed.get(key).and_then(Value::as_str);
+    call_scope(text("target_origin"), text("target_url"))
 }
 
 impl DenyScope {
@@ -120,15 +129,21 @@ impl DenyScope {
     }
 }
 
-/// The selectors a live call is checked against, the site before its group.
-pub(crate) fn deny_selectors(target_origin: Option<&str>) -> Vec<String> {
-    let Some(scope) = deny_scope(target_origin) else {
+/// The selectors one scope is checked against, the site before its group.
+fn scope_selectors(scope: Option<DenyScope>) -> Vec<String> {
+    let Some(scope) = scope else {
         return Vec::new();
     };
     DENY_TARGETS
         .into_iter()
         .filter_map(|target| scope.selector(target))
         .collect()
+}
+
+/// The selectors of a written origin alone, the site before its group.
+#[cfg(test)]
+pub(crate) fn deny_selectors(target_origin: Option<&str>) -> Vec<String> {
+    scope_selectors(deny_scope(target_origin))
 }
 
 /// The origin a browser loads a target URL from, parsed the WHATWG way. A
@@ -150,11 +165,7 @@ pub(crate) fn call_deny_selectors(
     target_origin: Option<&str>,
     target_url: Option<&str>,
 ) -> Vec<String> {
-    let selectors = deny_selectors(target_origin);
-    if !selectors.is_empty() {
-        return selectors;
-    }
-    deny_selectors(target_url.and_then(loaded_origin).as_deref())
+    scope_selectors(call_scope(target_origin, target_url))
 }
 
 /// The "Block on this site" choices for one filed intent, or none when it has

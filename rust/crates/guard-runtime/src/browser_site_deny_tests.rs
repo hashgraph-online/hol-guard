@@ -375,3 +375,38 @@ fn an_origin_that_cannot_be_canonicalized_names_no_site() {
         assert!(deny_scope(Some(origin)).is_none(), "{origin}");
     }
 }
+
+#[test]
+fn a_deny_is_filed_under_the_site_its_live_lookup_checks() {
+    // No written origin: the card and the lookup both use the loaded origin.
+    let url_only = json!({
+        "intent": "browser.navigation",
+        "target_origin": null,
+        "target_url": "https:docs.example.test/",
+    });
+    let card = offer(Some(&url_only)).expect("offer");
+    assert_eq!(card["site"], json!("https://docs.example.test"));
+    let site = select(Some(&url_only), &pick("deny-site", "always"))
+        .expect("request")
+        .expect("pick");
+    assert_eq!(
+        site["artifact_id"],
+        json!(call_deny_selectors(None, Some("https:docs.example.test/"))[0])
+    );
+    // A written origin keeps its precedence over the target URL.
+    let both = json!({
+        "intent": "browser.navigation",
+        "target_origin": "https://shop.example.test",
+        "target_url": "https://other.test/",
+    });
+    assert_eq!(
+        offer(Some(&both)).expect("offer")["site"],
+        json!("https://shop.example.test")
+    );
+    let no_site = json!({"intent": "browser.navigation", "target_url": "about:blank"});
+    assert!(offer(Some(&no_site)).is_none());
+    assert_eq!(
+        select(Some(&no_site), &pick("deny-site", "always")).expect("request"),
+        Err("browser_site_deny_unavailable")
+    );
+}
