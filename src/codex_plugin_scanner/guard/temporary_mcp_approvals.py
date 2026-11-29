@@ -34,7 +34,7 @@ _SELECTION_FIELDS: Final = (
 class TemporaryMcpGrantSelection:
     target: str
     duration: str
-    expires_at: str
+    expires_at: str | None
     server_name: str
     server_identity_hash: str
     category: str
@@ -126,9 +126,21 @@ def parse_temporary_mcp_grant_selection(
         raise ValueError(refusal)
     selection = payload.get("selection")
     values = [selection.get(key) for key in _SELECTION_FIELDS] if isinstance(selection, dict) else []
-    if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in values):
+    # Only the durable "always" pick may come back with a null expiry; every other pick expires.
+    durable = len(values) == len(_SELECTION_FIELDS) and values[1] == "always"
+    required = [value for index, value in enumerate(values) if not (durable and index == 2 and value is None)]
+    if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in required):
         raise NativeRunnerAuthorityError("native_temporary_mcp_grant_invalid")
-    return TemporaryMcpGrantSelection(*(str(value) for value in values))
+    target_text, duration_text, expires_at, server_name, server_identity_hash, category, picked_id = values
+    return TemporaryMcpGrantSelection(
+        target=str(target_text),
+        duration=str(duration_text),
+        expires_at=None if expires_at is None else str(expires_at),
+        server_name=str(server_name),
+        server_identity_hash=str(server_identity_hash),
+        category=str(category),
+        artifact_id=str(picked_id),
+    )
 
 
 def temporary_mcp_grant_decision(

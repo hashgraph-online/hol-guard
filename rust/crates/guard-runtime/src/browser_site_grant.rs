@@ -8,13 +8,22 @@
 //!
 //! | target          | selector suffix                                   |
 //! | --------------- | ------------------------------------------------- |
+//! | `site-verb`     | `site:<origin_digest>:category:<category>:verb:<verb>:profile:<profile_mode>` |
 //! | `site-category` | `site:<origin_digest>:category:<category>`        |
 //! | `site`          | `site:<origin_digest>`                            |
 //! | `site-group`    | `group:<site_group_digest>`                       |
 //! | `session-site`  | `session:<session_ref_digest>:site:<origin_digest>` |
 //!
 //! The scope is read from the filed browser intent: `driver_identity_hash`,
-//! `target_origin`, and when present `site_group` and `session_ref_digest`.
+//! `target_origin`, and when present `site_group`, `session_ref_digest`,
+//! `verb` and `profile_mode`.
+//!
+//! `site-verb` is the durable "Always allow <verb> on <site>" of BP-T063. It
+//! is saved with no expiry, so it is offered only for a verb in
+//! [`DURABLE_VERBS`] in an `isolated` or `dedicated` profile, and binds the
+//! verb and the profile mode as well as the driver, site and category. It
+//! binds no argument hash: the same verb on the same site with new inputs is
+//! covered, which is what the choice says.
 //! The hook fills `driver_identity_hash` only for a tool the driver profile
 //! maps, so an unprofiled tool carries none and no site target is offered for
 //! it or covers it. An intent without these fields offers only the older
@@ -27,7 +36,32 @@ use crate::context_digest::python_strip;
 
 const SELECTOR_PREFIX: &str = "browser-grant:v2";
 /// The site targets, most specific first.
-pub(crate) const SITE_TARGETS: [&str; 4] = ["session-site", "site-category", "site", "site-group"];
+pub(crate) const SITE_TARGETS: [&str; 5] = [
+    "session-site",
+    "site-verb",
+    "site-category",
+    "site",
+    "site-group",
+];
+/// The durable target and the one duration it takes.
+pub(crate) const DURABLE_TARGET: &str = "site-verb";
+pub(crate) const DURABLE_DURATION: &str = "always";
+/// The verbs a durable allow may name: routine reads and inputs. Uploads,
+/// downloads, script evaluation, cookie and storage access, interception,
+/// permissions and attaching never get one.
+pub(crate) const DURABLE_VERBS: [&str; 9] = [
+    "navigate",
+    "read",
+    "click",
+    "type",
+    "key",
+    "select",
+    "scroll",
+    "screenshot",
+    "tab_control",
+];
+/// The profile modes a durable allow may name.
+const DURABLE_PROFILES: [&str; 2] = ["isolated", "dedicated"];
 /// `session` is offered for `session-site` only. Until session-end expiry
 /// lands, the grant is also bounded by the longest timed duration.
 pub(crate) const SESSION_DURATION: &str = "session";
@@ -41,6 +75,9 @@ pub(crate) struct SiteScope {
     pub origin_digest: String,
     pub site_group_digest: Option<String>,
     pub session_ref_digest: Option<String>,
+    /// The verb and profile mode, present only when both may carry a durable
+    /// allow.
+    pub durable: Option<(String, String)>,
 }
 
 fn text<'a>(intent: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
@@ -66,7 +103,16 @@ pub(crate) fn site_scope(intent: &Value) -> Option<SiteScope> {
         session_ref_digest: text(intent, "session_ref_digest")
             .filter(|d| is_digest(d))
             .map(str::to_owned),
+        durable: durable_parts(intent),
     })
+}
+
+/// The verb and profile mode of a filed intent when both may name a durable
+/// allow, as the filed intent spells them.
+fn durable_parts(intent: &Map<String, Value>) -> Option<(String, String)> {
+    let verb = text(intent, "verb").filter(|verb| DURABLE_VERBS.contains(verb))?;
+    let profile = text(intent, "profile_mode").filter(|mode| DURABLE_PROFILES.contains(mode))?;
+    Some((verb.to_owned(), profile.to_owned()))
 }
 
 /// The site targets a scope can be granted under.
@@ -76,6 +122,7 @@ pub(crate) fn site_targets(scope: &SiteScope) -> Vec<&'static str> {
         .filter(|target| match *target {
             "session-site" => scope.session_ref_digest.is_some(),
             "site-group" => scope.site_group_digest.is_some(),
+            DURABLE_TARGET => scope.durable.is_some(),
             _ => true,
         })
         .collect()
@@ -93,6 +140,10 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
         ..
     } = scope;
     let suffix = match target {
+        DURABLE_TARGET => {
+            let (verb, profile) = scope.durable.as_ref()?;
+            format!("site:{origin}:category:{category}:verb:{verb}:profile:{profile}")
+        }
         "site-category" => format!("site:{origin}:category:{category}"),
         "site" => format!("site:{origin}"),
         "site-group" => format!("group:{}", scope.site_group_digest.as_ref()?),
@@ -120,6 +171,12 @@ pub(crate) fn site_covers(
     }
     let same_origin = grant.origin_digest == candidate.origin_digest;
     match target {
+        DURABLE_TARGET => {
+            same_origin
+                && grant_category == candidate_category
+                && grant.durable.is_some()
+                && grant.durable == candidate.durable
+        }
         "site-category" => same_origin && grant_category == candidate_category,
         "site" => same_origin,
         "site-group" => {
