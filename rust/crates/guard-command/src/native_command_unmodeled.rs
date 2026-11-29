@@ -974,12 +974,12 @@ fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
         || leading_words(literal).any(|(word, standalone)| {
-            (is_assignment(word)
-                && !saves_job_pid(word)
-                && !assigns_nothing(word)
-                && !compound::binds_a_shell_variable(word)
-                && !(standalone && compound::binds_a_scratch_name(word))
-                && !keeps_substituted_output(word))
+            !(!is_assignment(word)
+                || saves_job_pid(word)
+                || assigns_nothing(word)
+                || compound::binds_a_shell_variable(word)
+                || standalone && compound::binds_a_scratch_name(word)
+                || keeps_substituted_output(word))
                 || matches!(
                     word,
                     "export" | "declare" | "typeset" | "readonly" | "local" | "unset" | "alias"
