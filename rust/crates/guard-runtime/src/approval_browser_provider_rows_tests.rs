@@ -108,13 +108,24 @@ fn a_lookup_still_queued_for_the_site_is_not_an_outage() {
     let queued = request_lookup(&store, SHIELD, Cap::OriginReputation, other, OBSERVED);
     assert!(queued.unwrap());
     let rows = |now: u64| provider_rows(&store, &[provider()], other, now);
-    assert!(rows(OBSERVED + 1).is_empty(), "the worker has not sent it yet");
+    assert!(
+        rows(OBSERVED + 1).is_empty(),
+        "the worker has not sent it yet"
+    );
     let lapsed = rows(OBSERVED + QUEUED_LOOKUP_TTL_MS + 1);
-    assert_eq!(lapsed.len(), 1, "an expired request no longer hides the outage");
+    assert_eq!(
+        lapsed.len(),
+        1,
+        "an expired request no longer hides the outage"
+    );
     assert_eq!(lapsed[0].state, ProviderSignalStateV1::Unavailable);
     take_lookups(&store, OBSERVED + 1, 8).unwrap();
     let sent = rows(OBSERVED + 1);
-    assert_eq!(sent.len(), 1, "a sent lookup that cached nothing is the outage");
+    assert_eq!(
+        sent.len(),
+        1,
+        "a sent lookup that cached nothing is the outage"
+    );
     assert_eq!(sent[0].state, ProviderSignalStateV1::Unavailable);
 }
 
