@@ -111,6 +111,11 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
     if let Some(read) = super::quotes::read_quotes(text) {
         return read;
     }
+    // A declined arithmetic context can evaluate quoted text as code. The
+    // shallow reader cannot distinguish those quotes from inert shell quotes.
+    if text.contains("((") && text.contains('`') {
+        return text.to_owned();
+    }
     let mut out = String::with_capacity(text.len());
     // Nested substitutions, ANSI-C quotes and shell comments can desynchronize
     // this shallow quote reader. An apostrophe inside a comment is not a quote
@@ -152,6 +157,21 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+#[test]
+fn declined_arithmetic_keeps_backticks_in_the_fallback() {
+    for text in [
+        "printf 1; (( '`printf 1`' ))",
+        "printf '%s' \"$(printf 1)\"; (( '`printf 1`' ))",
+    ] {
+        assert_eq!(without_escaped_backticks(text), text);
+    }
+    assert_eq!(
+        without_escaped_backticks("(( 1 + 2 )); echo '`'"),
+        "(( 1 + 2 )); echo 'x'"
+    );
 }
 
 fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
