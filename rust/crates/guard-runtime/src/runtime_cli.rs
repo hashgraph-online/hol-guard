@@ -84,6 +84,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }
+        [command, rest @ ..] if command == secrets_reference_cli::COMMAND => {
+            std::process::exit(secrets_reference_cli::run(rest))
+        }
         [command, rest @ ..] if command == browser_state_cli::COMMAND => {
             std::process::exit(browser_state_cli::run(rest))
         }
