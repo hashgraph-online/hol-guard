@@ -40,6 +40,64 @@ fn inert_prefixes_are_removed_in_place() {
     }
 }
 
+/// The settings in front of a command inside a subshell are read the way the
+/// same settings are read without the parentheses: the `(` stays, the inert
+/// prefix goes, and a prefix that could change execution keeps the command
+/// unprojected as it would outside them.
+#[test]
+fn subshell_prefixes_are_read_like_bare_ones() {
+    let context = PathContext {
+        cwd: Some("/work/site"),
+        ..PathContext::default()
+    };
+    for (command, expected) in [
+        (
+            "(LC_ALL=C ls src > out.log 2>&1)",
+            "(ls src > out.log 2>&1)",
+        ),
+        (
+            "( LC_ALL=C ls src > out.log 2>&1 )",
+            "( ls src > out.log 2>&1 )",
+        ),
+        (
+            "cd site && (NO_COLOR=1 git status --short > status.txt)",
+            "cd site && (git status --short > status.txt)",
+        ),
+        (
+            "(OUT_DIR=build/out ls -la . > list.txt)",
+            "(ls -la . > list.txt)",
+        ),
+        ("ls && (TZ=UTC date)", "ls && (date)"),
+    ] {
+        assert_eq!(
+            project(command, context).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    for command in [
+        "(PATH=/tmp/shim git status > out.log)",
+        "(LD_PRELOAD=/tmp/x.so ls > out.log)",
+        "(GH_TOKEN=$(gh auth token) gh api user > out.log)",
+        "(NODE_OPTIONS=--require=/tmp/x.js node app.js > out.log)",
+        // `((` opens arithmetic, not a subshell.
+        "((LC_ALL=1)) && ls",
+        // A quoted or escaped parenthesis is an ordinary character.
+        "'('LC_ALL=C ls",
+        "\\(LC_ALL=C ls",
+        // A setting with nothing after it sets the subshell's own variable.
+        "(LC_ALL=C)",
+        "ls (LC_ALL=C ls)",
+        // A relative value is read against the caller's directory only in the
+        // first simple command, inside parentheses or not.
+        "ls && (OUT_DIR=build/out ls)",
+        "(cd .. && OUT_DIR=sibling/out ls)",
+        "(cd ..; OUT_DIR=sibling/out ls)",
+    ] {
+        assert_eq!(project(command, context), None, "{command}");
+    }
+}
+
 #[test]
 fn commands_without_inert_prefix_are_not_projected() {
     for command in [

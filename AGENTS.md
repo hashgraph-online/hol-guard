@@ -80,6 +80,17 @@ Profiles in `contributions/browser-drivers/` follow
 including its Installed Guard check. Leave `publisher.verified` as `false`, never claim a generic
 name, and use synthetic origins and identifiers in every gate row and Gauntlet case.
 
+## Provider integration contributions
+
+Manifests in `contributions/provider-integrations/` follow
+[Contribute a provider integration](docs/guard/extensions/provider-integration-contributing.md). Draft
+the recorded responses with `hol-guard extensions generate --provider`, check with
+`hol-guard extensions validate --provider`, and fill in the **Provider integration** pull-request
+template. Leave `publisher.verified` as `false`: maintainers set it only after a calibration report.
+A provider may only tighten a decision, so a manifest, recording or test that lets a provider answer
+allow something is wrong. Use synthetic origins, hosts and keys in every recording and fixture, and
+never check in a real provider key.
+
 ## Repository review guidance
 
 ### File-size review policy

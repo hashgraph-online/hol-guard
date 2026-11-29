@@ -112,7 +112,9 @@ mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_hold_text;
 mod browser_open;
+mod browser_page_scope;
 mod browser_report_prompt_command;
+mod browser_routes;
 mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_grant;
@@ -868,6 +870,24 @@ mod provider_draft_command;
 mod pyyaml_dump;
 mod runtime_output;
 mod runtime_output_directory;
+#[allow(dead_code)]
+mod secret_audit;
+mod secret_broker;
+mod secret_command;
+#[allow(dead_code)]
+mod secret_delivery;
+mod secret_exec;
+#[allow(dead_code)]
+mod secret_hook;
+#[allow(dead_code)]
+mod secret_lease;
+#[allow(dead_code)]
+mod secret_policy;
+#[allow(dead_code)]
+mod secret_provider_adapter;
+mod secret_provider_conformance;
+mod secret_reference;
+mod secret_store_platform;
 mod swarm_op;
 mod sync_state_ledger;
 // The seams the evidence writer runs on. Each is reached through
@@ -1001,6 +1021,7 @@ mod mcp_registry_setup;
 mod mcp_relay;
 mod mcp_relay_args;
 mod mcp_relay_authority;
+mod mcp_relay_browser_page;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;
@@ -1197,13 +1218,16 @@ mod protect_guidance;
 mod protect_request_op;
 mod protection_health_report_op;
 pub mod provider_integration_decide;
+pub mod provider_integration_fixture;
 #[cfg(test)]
 mod provider_integration_hot_path_tests;
 pub mod provider_integration_lookup;
 pub mod provider_integration_managed;
+pub mod provider_integration_noise;
 pub mod provider_integration_proof;
 pub mod provider_integration_purge;
 pub mod provider_integration_queue;
+pub mod provider_integration_quiet;
 pub mod provider_integration_routes;
 pub mod provider_integration_schedule;
 pub mod provider_integration_secret;

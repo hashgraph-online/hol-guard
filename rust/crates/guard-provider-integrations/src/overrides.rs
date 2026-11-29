@@ -105,6 +105,12 @@ impl OverrideLedger {
         self.quieted.remove(&key)
     }
 
+    /// Reload a reason the person quieted earlier, for a resident that rebuilds the ledger from its
+    /// store. The acceptance was checked when it was made; this never offers or quiets anything new.
+    pub fn restore_quieted(&mut self, provider_id: &str, reason_code: &str) {
+        self.quieted.insert(key(provider_id, reason_code));
+    }
+
     pub fn is_quieted(&self, provider_id: &str, reason_code: &str) -> bool {
         self.quieted.contains(&key(provider_id, reason_code))
     }

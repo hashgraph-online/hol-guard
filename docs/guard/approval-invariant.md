@@ -59,6 +59,12 @@ away under "More choices". A request that is not exact-action eligible, has no
 artifact scope, is Watch-only, or carries `retry_cannot_reuse_approval` gets
 the full decision controls instead.
 
+A call the MCP relay queues binds its context token as the exact version, the
+same `tool-target` identity the hook path records, so its card offers Always
+allow under every grant target the call earns, `session-site` included. A
+relayed call whose hash is not a context token has no exact version and is
+offered once only.
+
 A prompt has no execution binding, so a review held at the prompt could offer
 neither choice. When a prompt's only risks are ones a later tool call carries
 out (reading local secrets, sending data out, deleting files, running a
@@ -193,6 +199,7 @@ Changing any of these produces a new command, and Guard asks again.
 - `rust/crates/guard-runtime/src/hook_decision_containment_route_tests.rs` (`a_review_keeps_allow_once_and_always_allow`, `a_host_with_no_sink_says_so`, `the_edge_carries_the_route_the_query_answers`)
 - `tests/test_containment_route_wire.py` (`test_a_review_keeps_allow_once_and_always_allow`, `test_a_malformed_route_is_an_outage_not_a_route`, `test_a_host_without_a_sink_keeps_the_receipt_and_says_so`)
 - `rust/crates/guard-runtime/src/native_admitted_call_tests.rs` and `rust/crates/guard-runtime/src/policy_enforcement_admitted_call_tests.rs` (`approved_call_output_is_not_held_again_by_the_subprocess_floor`, `approval_witness_never_releases_secret_output_or_a_block_floor`, `own_approval_wait_passes_the_subprocess_floor`)
+- `rust/crates/guard-runtime/src/mcp_relay_decide_ask_invariant_tests.rs` (`every_grant_target_leaves_allow_once_and_always_allow_on_the_card`, `a_relayed_call_names_its_context_token_as_the_exact_version`, `a_call_on_the_approval_center_is_a_block_with_no_choice_to_offer`)
 - `ci/gauntlet/approval_retry.json` (`approved-retry-waited-command`)
 - `dashboard/src/approval-retry-ux.test.ts`, `dashboard/e2e/approval-scope-ui.spec.ts`
 - `rust/crates/guard-runtime/src/temporary_mcp_grant_durable_tests.rs` (`a_routine_verb_in_an_own_profile_offers_the_durable_allow`, `the_durable_allow_is_saved_without_an_expiry_under_verb_site_and_profile`, `the_durable_allow_takes_only_its_own_duration_and_no_other_target_takes_it`), `rust/crates/guard-runtime/src/guard_store_temporary_mcp_site_tests.rs` (`a_durable_verb_site_allow_covers_the_same_verb_and_profile_only`), `dashboard/src/temporary-mcp-approval.test.tsx`

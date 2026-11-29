@@ -182,13 +182,52 @@ pub(super) fn explain_home_redirect(
     command: Option<&CanonicalCommandV1>,
     matches: impl FnOnce(&CanonicalCommandV1) -> bool,
 ) {
+    explain_redirect(
+        result,
+        command,
+        matches,
+        project_home_target,
+        HOME_REDIRECT_REASON,
+    );
+}
+
+/// A redirect into a path that starts with another shell variable, such as
+/// `> "$TMPDIR/out.txt"`, is no more knowable before the command runs than
+/// one into the home folder, so Guard keeps the same block. The agent is told
+/// the variable is the problem, and that spelling the path out works, rather
+/// than about a script it never ran. As with the home folder, the message
+/// changes only when that redirect is what stopped the match.
+pub(super) fn explain_variable_redirect(
+    result: &mut PreToolResultV1,
+    command: Option<&CanonicalCommandV1>,
+    matches: impl FnOnce(&CanonicalCommandV1) -> bool,
+) {
+    explain_redirect(
+        result,
+        command,
+        matches,
+        project_variable_target,
+        VARIABLE_REDIRECT_REASON,
+    );
+}
+
+/// Replace a "could not be evaluated" reason with `reason` when the command
+/// matches once every redirect that `project` recognises points at the
+/// project. The verdict itself never changes; only the message does.
+fn explain_redirect(
+    result: &mut PreToolResultV1,
+    command: Option<&CanonicalCommandV1>,
+    matches: impl FnOnce(&CanonicalCommandV1) -> bool,
+    project: fn(&str) -> Option<String>,
+    reason: &str,
+) {
     if result.reason_code != "native_command_extension_evaluation_failed" {
         return;
     }
     let Some(command) = command else {
         return;
     };
-    let Some(text) = without_home_redirects(&command.normalized_text) else {
+    let Some(text) = with_redirects_projected(&command.normalized_text, project) else {
         return;
     };
     let probe = crate::parse_command(&crate::CommandModelRequestV1 {
@@ -198,17 +237,17 @@ pub(super) fn explain_home_redirect(
         extraction_provenance: command.extraction_provenance.clone(),
     });
     if probe.is_ok_and(|probe| matches(&probe)) {
-        result.reason = HOME_REDIRECT_REASON.to_owned();
+        result.reason = reason.to_owned();
     }
 }
 
-/// The command with every output redirect into the home folder pointed at
-/// the project instead, or `None` when it writes to no such path. The
+/// The command with every output redirect that `project` recognises pointed
+/// at the project instead, or `None` when it has no such redirect. The
 /// shell-aware redirect scan skips quoted text and heredoc bodies, so a
 /// `> ~/notes` that is only an argument's words is not a redirect. Only the
-/// home prefix is replaced, so the rest of the target, such as a `$(...)`
-/// that fails evaluation on its own, stays in the probe.
-fn without_home_redirects(text: &str) -> Option<String> {
+/// recognised prefix is replaced, so the rest of the target, such as a
+/// `$(...)` that fails evaluation on its own, stays in the probe.
+fn with_redirects_projected(text: &str, project: fn(&str) -> Option<String>) -> Option<String> {
     let heredocs = crate::shell_structure::extract_heredocs(text);
     let masked = crate::shell_structure::mask_complete_heredocs(text, &heredocs);
     let redirects = crate::command_structure::extract_command_redirects(&masked, &heredocs);
@@ -223,7 +262,7 @@ fn without_home_redirects(text: &str) -> Option<String> {
             continue;
         };
         let target = rest.trim_start();
-        let Some(projected) = project_home_target(target) else {
+        let Some(projected) = project(target) else {
             continue;
         };
         let replacement = format!(
@@ -275,13 +314,50 @@ fn project_home_target(target: &str) -> Option<String> {
     Some(format!("{quote}{path}"))
 }
 
+/// The redirect target with a leading shell variable other than `HOME`
+/// replaced by the project folder, or `None` when it does not start with
+/// one. Single quotes keep `$` literal; double quotes still expand it. A
+/// name ends at its closing brace or at the first character a name cannot
+/// hold, so `${OUT}.json` and `$OUT.json` keep their suffix.
+fn project_variable_target(target: &str) -> Option<String> {
+    static VARIABLE: OnceLock<Regex> = OnceLock::new();
+    let (quote, inner) = match target.strip_prefix('"') {
+        Some(inner) => ("\"", inner),
+        None if target.starts_with('\'') => return None,
+        None => ("", target),
+    };
+    let captures = VARIABLE
+        .get_or_init(|| {
+            Regex::new(r"^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+                .expect("bounded variable redirect target")
+        })
+        .captures(inner)?;
+    let (name, end) = match (captures.get(1), captures.get(2)) {
+        (Some(bare), _) => (bare.as_str(), bare.end()),
+        (None, Some(braced)) => (braced.as_str(), braced.end() + 1),
+        (None, None) => return None,
+    };
+    if name == "HOME" {
+        return None;
+    }
+    let rest = &inner[end..];
+    let path = if rest.starts_with('/') {
+        format!(".{rest}")
+    } else {
+        format!("./guard-variable-redirect.out{rest}")
+    };
+    Some(format!("{quote}{path}"))
+}
+
+pub(super) const VARIABLE_REDIRECT_REASON: &str = "HOL Guard could not match this command to the installed extension controls, so it stays blocked. It writes to a path that starts with a shell variable (such as `$TMPDIR`), which the shell only works out when the command runs. Spell the path out in full, inside the project or a temporary folder, or use the built-in write tool.";
+
 pub(super) const HOME_REDIRECT_REASON: &str = "HOL Guard could not match this command to the installed extension controls, so it stays blocked. It writes to a path under the home folder (`~` or `$HOME`), which the shell only works out when the command runs. Write the output inside the project or a temporary folder instead, or use the built-in edit tool for a file in the home folder.";
 
 pub(super) const STARTUP_SHELL_REASON: &str = "HOL Guard blocked this because the shell options run code that is not in the command text: startup files (`-l`, `-i`, `--login`, `--rcfile`, or any `zsh`) or modes that change how the script's words are read (`--posix`, `-O expand_aliases`, `-O nullglob`, `-a`, `-k`). Guard cannot review that code, so this cannot be approved. Run the script's commands directly, or as `bash -c '...'` with no other options; Guard reviews those the usual way.";
 
 /// A check that ran out of time inspected nothing, so Guard asks rather
 /// than deciding for the user. The card keeps Allow once and Always allow.
-pub(super) const TIMED_OUT_REVIEW_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it has not inspected the command and is asking you instead of deciding for you. This is usually temporary while the machine is busy, and running the same command again in a moment normally clears it. If it keeps happening, run each chained step as its own command, or run `hol-guard doctor`.";
+pub(crate) const TIMED_OUT_REVIEW_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it has not inspected the command and is asking you instead of deciding for you. This is usually temporary while the machine is busy, and running the same command again in a moment normally clears it. If it keeps happening, run each chained step as its own command, or run `hol-guard doctor`.";
 
 pub(super) const EXPIRED_DEADLINE_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it stays blocked. This is usually temporary while the machine is busy: run the same command again in a moment. If it keeps happening, run each chained step as its own command, or ask the user to run `hol-guard doctor`.";
 
@@ -342,6 +418,10 @@ impl super::CompiledNativeCommandControls {
 #[cfg(test)]
 #[path = "native_command_startup_shell_tests.rs"]
 mod startup_shell_tests;
+
+#[cfg(test)]
+#[path = "native_command_variable_redirect_tests.rs"]
+mod variable_redirect_tests;
 
 #[cfg(test)]
 mod expired_proof_tests {

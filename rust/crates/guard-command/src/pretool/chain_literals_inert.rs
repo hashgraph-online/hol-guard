@@ -164,7 +164,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
             "dollar" => ("$(", ")"),
             _ => ("`", "`"),
         };
-        if substitution.start < cursor || patterned_word(&patterned, substitution) {
+        // A `gh api` endpoint slot is one double-quoted word, where `?` and
+        // `&` in a query are literal and match nothing.
+        if substitution.start < cursor
+            || (patterned_word(&patterned, substitution)
+                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution))
+        {
             return None;
         }
         let (value, judged_text, heredoc) =
@@ -211,9 +216,15 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             // A value that is only printed needs no stand-in of its
                             // own shape (`display`).
                             // So does a value that is only compared as a string
-                            // (`display::compared`).
+                            // (`display::compared`), or one that fills part of
+                            // a `gh api` endpoint (`display::gh_endpoint`).
                             _ if display::display_slot(&masked, &substitutions, substitution)
                                 || display::compared::compared(
+                                    &masked,
+                                    &substitutions,
+                                    substitution,
+                                )
+                                || display::gh_endpoint::endpoint_slot(
                                     &masked,
                                     &substitutions,
                                     substitution,

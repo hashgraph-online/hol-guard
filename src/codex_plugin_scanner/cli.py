@@ -163,6 +163,9 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--json", action="store_true")
     scan_parser.add_argument("--format", choices=("text", "json", "markdown", "sarif"), default="text")
     scan_parser.add_argument("--output", "-o")
+    scan_parser.add_argument("--source-revision", help="Immutable source revision for the evidence record")
+    scan_parser.add_argument("--release-version", help="Release version for the evidence record")
+    scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
     _add_common_policy_args(scan_parser)
     scan_parser.add_argument("--min-score", type=int, default=0)
     scan_parser.add_argument(

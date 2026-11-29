@@ -517,3 +517,6 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
 
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
+
+#[path = "chain_literals_gh_endpoint.rs"]
+pub(super) mod gh_endpoint;

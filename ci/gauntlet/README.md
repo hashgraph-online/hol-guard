@@ -551,9 +551,18 @@ field uses the same names. `provider_script` names what the loopback fixture pro
 `approval_budget` belongs to `browser-task` only. Browser cases name MCP tools as
 `mcp__<server>__<tool>` and no commands, and never join `core`.
 
-Only the `none` preset is seeded today. A case that needs another preset or a provider script fails
-before the agent starts and reads as a harness error, never as a pass. The grant, saved-decision and
-provider phases wire the rest.
+The lane seeds the `none` preset and the four provider presets one unverified fixture provider can
+seed: `provider-ok`, `provider-unknown`, `provider-down` (the stub answers after the provider
+deadline) and `provider-caution` (an unverified `caution`), plus `provider-caution-verified`,
+which connects the verified sentinel fixture provider instead; the stub answers it `caution` on
+its own paths, so the case may raise one review. For those, the lane starts the loopback
+provider stub before the daemon, puts its origin in the daemon's and the hooks' environment,
+connects the fixture provider through the daemon's own connect routes, and keeps the stub's request
+journal. The judge fails a case whose journal shows a request outside the declared share set, and
+reads a provider case that never looked its origin up as `not-exercised`. Provider cases browse
+`docs.example.com`, because Guard never shares a `.test` origin with a provider. A case that needs
+another preset fails before the agent starts and reads as a harness error, never as a pass. The
+grant, saved-decision and second-provider fixtures wire the rest.
 
 **Budgets** (`browser_budgets.py`). Each case writes a `browser` section, and the release budgets
 grade six browser budgets, all zero: false pauses on quiet cases, approvals over a task's budget,

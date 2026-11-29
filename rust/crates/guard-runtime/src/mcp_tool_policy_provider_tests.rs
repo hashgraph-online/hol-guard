@@ -11,6 +11,11 @@ use crate::provider_integration_store::{
     CapabilitySetting, ProviderConnection,
 };
 
+#[path = "mcp_tool_policy_provider_grant_tests.rs"]
+mod grants;
+#[path = "mcp_tool_policy_provider_noise_tests.rs"]
+mod noise;
+
 const SITE: &str = "https://shop.example.com";
 const OBSERVED: u64 = 600_000;
 const EXPIRES: u64 = 1_200_000;
@@ -115,9 +120,9 @@ fn unchanged(result: &Current, action: GuardAction) {
 
 #[test]
 fn no_shipped_provider_leaves_the_call_as_guard_decided() {
-    // This build ships no provider manifest, so neither the hook nor the relay opens or reads
-    // anything for a provider, whatever the call.
-    assert!(shipped_providers().is_empty());
+    // This build ships no provider manifest and the test process starts with no fixture origin, so
+    // neither the hook nor the relay opens or reads anything for a provider, whatever the call.
+    assert!(served_providers().is_empty());
     let connection = connected(V::Danger);
     for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
         let result = with_provider_floor(Some(&connection), None, current(action));
@@ -152,6 +157,39 @@ fn an_enforced_danger_answer_blocks_even_a_reviewed_call() {
     }
 }
 
+/// BP-T126: the provider floor is applied before saved authority is composed, as `evaluate_pass`
+/// does. A saved Always allow for the exact call answers a provider review, as the approval
+/// invariant requires. An enforced block pauses it: reuse is rejected and nothing is claimed, and
+/// once the block's answer expires the same saved approval answers again.
+#[test]
+fn a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it() {
+    use crate::mcp_tool_policy_flow::compose;
+    use guard_command::approval_reuse::{APPROVAL_REUSE_ACCEPTED, APPROVAL_REUSE_CURRENT_BLOCK};
+
+    let saved = serde_json::json!("allow");
+    let reviewed = run(&connected(V::Danger), SITE, NOW, GuardAction::Allow);
+    assert_eq!(reviewed.source, PROVIDER_REVIEW_SOURCE);
+    let reuse = compose(reviewed.action, &saved, None, false);
+    assert_eq!(reuse.action, GuardAction::Allow);
+    assert_eq!(reuse.reason_code, APPROVAL_REUSE_ACCEPTED);
+
+    let connection = connected(V::Danger);
+    enforce(&connection);
+    let blocked = run(&connection, SITE, NOW, GuardAction::Review);
+    assert_eq!(blocked.source, PROVIDER_BLOCK_SOURCE);
+    let paused = compose(blocked.action, &saved, None, false);
+    assert_eq!(paused.action, GuardAction::Block);
+    assert_eq!(paused.status, "rejected");
+    assert_eq!(paused.reason_code, APPROVAL_REUSE_CURRENT_BLOCK);
+    assert!(!paused.should_claim);
+
+    let expired = run(&connection, SITE, EXPIRES + 1, GuardAction::Review);
+    unchanged(&expired, GuardAction::Review);
+    let resumed = compose(expired.action, &saved, None, false);
+    assert_eq!(resumed.action, GuardAction::Allow);
+    assert_eq!(resumed.reason_code, APPROVAL_REUSE_ACCEPTED);
+}
+
 #[test]
 fn provider_answers_never_loosen_guard() {
     for verdict in [V::Ok, V::Caution, V::Danger, V::Unknown] {
@@ -175,6 +213,66 @@ fn provider_answers_never_loosen_guard() {
 fn a_review_guard_raises_anyway_keeps_its_own_reason() {
     let result = run(&connected(V::Danger), SITE, NOW, GuardAction::Review);
     unchanged(&result, GuardAction::Review);
+}
+
+/// Re-records the cached `danger` answer for `SITE` in `state`, as a failed or held lookup leaves it.
+fn restate(connection: &Connection, state: ProviderSignalStateV1) {
+    let (_, subject) = origin_subject(SITE).unwrap();
+    put_signal(
+        connection,
+        &ProviderSignalV1 {
+            version: PROVIDER_SIGNAL_V1_VERSION,
+            provider_id: SHIELD.to_owned(),
+            capability: Cap::OriginReputation,
+            subject,
+            verdict: V::Danger,
+            reason_codes: vec!["phishing".to_owned()],
+            observed_at_ms: OBSERVED,
+            expires_at_ms: EXPIRES,
+            inventory: ProviderInventoryV1::ProviderSide,
+            state,
+        },
+    )
+    .unwrap();
+}
+
+/// BP-T152: with the provider unreachable, rate limited, refusing the key or disabled, every
+/// decision is the one Guard makes with no provider, even with its blocks enforced. With "Require a
+/// fresh check" on, the same outage reviews an action Guard would allow and never loosens a block.
+#[test]
+fn a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_required() {
+    let outages = [
+        ProviderSignalStateV1::Unavailable,
+        ProviderSignalStateV1::RateLimited,
+        ProviderSignalStateV1::KeyInvalid,
+        ProviderSignalStateV1::Stale,
+        ProviderSignalStateV1::Disabled,
+    ];
+    for state in outages {
+        let connection = connected(V::Danger);
+        enforce(&connection);
+        restate(&connection, state);
+        for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
+            unchanged(&run(&connection, SITE, NOW, action), action);
+        }
+        put_capability_setting(
+            &connection,
+            SHIELD,
+            Cap::OriginReputation,
+            CapabilitySetting {
+                effect_level: Level::Enforce,
+                require_fresh: true,
+            },
+        )
+        .unwrap();
+        let first = run(&connection, SITE, NOW, GuardAction::Allow);
+        assert_eq!(first.action, GuardAction::Review, "{state:?}");
+        assert_eq!(first.source, PROVIDER_FRESH_CHECK_SOURCE, "{state:?}");
+        unchanged(
+            &run(&connection, SITE, NOW, GuardAction::Block),
+            GuardAction::Block,
+        );
+    }
 }
 
 #[test]
@@ -327,4 +425,70 @@ fn the_snapshot_nests_in_a_caller_transaction_and_is_always_ended() {
         GuardAction::Review
     );
     assert!(connection.is_autocommit(), "no snapshot is left open");
+}
+
+fn queued(connection: &Connection, now_ms: u64) -> Vec<(String, String)> {
+    crate::provider_integration_queue::take_lookups(connection, now_ms, 16)
+        .unwrap()
+        .into_iter()
+        .map(|lookup| (lookup.provider_id, lookup.origin))
+        .collect()
+}
+
+#[test]
+fn a_call_without_a_live_answer_queues_one_lookup_and_a_fresh_answer_queues_none() {
+    let connection = connected(V::Ok);
+    run(&connection, SITE, NOW, GuardAction::Allow);
+    assert!(queued(&connection, NOW).is_empty(), "the answer is live");
+
+    run(&connection, SITE, EXPIRES, GuardAction::Allow);
+    run(
+        &connection,
+        "HTTPS://Shop.Example.Com:443/",
+        EXPIRES,
+        GuardAction::Allow,
+    );
+    assert_eq!(
+        queued(&connection, EXPIRES),
+        vec![(SHIELD.to_owned(), SITE.to_owned())],
+        "one canonical request however the origin is spelled"
+    );
+}
+
+#[test]
+fn private_origins_old_manifests_and_a_store_without_a_queue_queue_nothing() {
+    let connection = connected(V::Ok);
+    run(
+        &connection,
+        "http://127.0.0.1:3000",
+        EXPIRES,
+        GuardAction::Allow,
+    );
+    assert!(queued(&connection, EXPIRES).is_empty());
+
+    let old_manifest = store(V::Ok, &format!("{:064x}", 9));
+    run(&old_manifest, SITE, EXPIRES, GuardAction::Allow);
+    assert!(queued(&old_manifest, EXPIRES).is_empty());
+
+    let without_queue = connected(V::Ok);
+    without_queue
+        .execute_batch("drop table pending_provider_lookups")
+        .unwrap();
+    unchanged(
+        &run(&without_queue, SITE, EXPIRES, GuardAction::Allow),
+        GuardAction::Allow,
+    );
+}
+
+#[test]
+fn queueing_puts_the_connection_busy_timeout_back() {
+    let connection = connected(V::Ok);
+    connection
+        .busy_timeout(Duration::from_millis(4_321))
+        .unwrap();
+    run(&connection, SITE, EXPIRES, GuardAction::Allow);
+    let restored: i64 = connection
+        .query_row("pragma busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(restored, 4_321);
 }

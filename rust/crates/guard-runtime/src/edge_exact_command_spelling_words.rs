@@ -9,7 +9,7 @@
 /// escapes can hide a quote or spell `#`, and a `#` right after an unquoted
 /// `;|&()<>`, where bash starts a comment without whitespace.
 pub(super) fn comment_cut(text: &str, arguments: &[String]) -> Result<Option<usize>, ()> {
-    if text.contains('#') && (text.contains("$'") || text.contains("$\"") || glued_comment(text)) {
+    if text.contains('#') && (dollar_quote(text) || glued_comment(text)) {
         return Err(());
     }
     let words = words(text);
@@ -61,6 +61,31 @@ fn glued_comment(text: &str) -> bool {
                 previous = Some('#');
             }
             (None, _) => previous = Some(c),
+        }
+    }
+    false
+}
+
+/// Whether the text opens an ANSI-C `$'…'` or locale `$"…"` string, whose
+/// escapes or translation this reader does not follow. Only a `$` outside
+/// quotes opens one: inside double quotes `$"` is a literal `$` before the
+/// closing quote, as in the regex anchor of `rg -v "^#\d+ +$"`, and inside
+/// single quotes `$` is plain text. Matching the pair anywhere in the line
+/// sent every such search to review as a line the spellings could not be read
+/// from.
+fn dollar_quote(text: &str) -> bool {
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('"') | None, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '$') if matches!(chars.peek(), Some('\'' | '"')) => return true,
+            (None, _) => {}
         }
     }
     false

@@ -402,7 +402,7 @@ fn safe_expression(expression: &[String], reference: &dyn Fn(&str) -> bool) -> b
                 depth = next;
             }
             "!" | "-not" | "-a" | "-and" | "-o" | "-or" | "-print" | "-print0" | "-prune"
-            | "-empty" => {}
+            | "-empty" | "-quit" => {}
             // Age and size tests compare each entry's own metadata with a
             // number written in the command, so they only narrow which names
             // are printed. `-newer FILE` reads another path's modification

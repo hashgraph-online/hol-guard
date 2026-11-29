@@ -54,6 +54,50 @@ fn the_tsx_loader_names_the_package_the_image_is_found_from() {
 }
 
 #[test]
+fn only_vitest_and_tsx_runs_need_the_transform_image() {
+    let loader = "file:///w/node_modules/tsx/dist/loader.mjs";
+    for command in [
+        words(&["/usr/bin/node", "/w/node_modules/vitest/vitest.mjs", "run"]),
+        words(&["/usr/bin/node", "/w/node_modules/vitest/dist/cli.js", "run"]),
+        words(&[
+            "/usr/bin/node",
+            "--max-old-space-size=4096",
+            "/w/node_modules/.bin/vitest",
+            "run",
+        ]),
+        words(&["/usr/bin/node", "--import", loader, "--test", "x.test.ts"]),
+    ] {
+        assert!(transforms_through_esbuild(&command), "{command:?}");
+    }
+    // Jest and the other runners load esbuild only when the project's own
+    // configuration asks for it, so an esbuild some other dependency left in
+    // `node_modules` is not a reason to refuse their run.
+    for command in [
+        words(&["/usr/bin/node", "/w/node_modules/jest/bin/jest.js", "--ci"]),
+        words(&[
+            "/usr/bin/node",
+            "/w/node_modules/mocha/bin/mocha.js",
+            "--watch=false",
+        ]),
+        words(&["/usr/bin/node", "/w/node_modules/ava/entrypoints/cli.js"]),
+        // A test or argument merely named for Vitest is not its entry.
+        words(&[
+            "/usr/bin/node",
+            "/w/node_modules/jest/bin/jest.js",
+            "vitest.mjs",
+        ]),
+        words(&[
+            "/usr/bin/node",
+            "/w/node_modules/jest/bin/jest.js",
+            "src/vitest/x.test.js",
+        ]),
+        words(&["/usr/bin/node", "--require", loader]),
+    ] {
+        assert!(!transforms_through_esbuild(&command), "{command:?}");
+    }
+}
+
+#[test]
 fn the_image_starts_only_when_the_resident_allows_it_or_reads_it_as_this_run() {
     let route = readonly::VITEST_ROUTE;
     let allowed = response(json!({"decision": "allow", "policy_action": "allow"}));
