@@ -5,7 +5,15 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from codex_plugin_scanner.models import Finding, IntegrationResult, ScanResult, Severity, build_severity_counts
+from codex_plugin_scanner.models import (
+    CategoryResult,
+    CheckResult,
+    Finding,
+    IntegrationResult,
+    ScanResult,
+    Severity,
+    build_severity_counts,
+)
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
@@ -40,7 +48,8 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
     assert universal["artifact"]["sourceRevision"] == "abc123"
-    assert universal["decision"]["securityScore"] == 0
+    assert universal["decision"]["securityScore"] == 42
+    assert universal["decision"]["weightedScore"] == 0
     assert universal["decision"]["scoreVersion"] == "security-score.v2"
     assert universal["decision"]["scoreDimensions"]["securityBehavior"]["weight"] == 35
     assert universal["decision"]["safetyGate"] == "blocked"
@@ -147,7 +156,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     result = ScanResult(
         score=100,
         grade="A",
-        categories=(),
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         severity_counts=build_severity_counts(()),

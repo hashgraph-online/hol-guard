@@ -581,11 +581,12 @@
     "universalDecision": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["eligibility", "safetyGate", "securityScore", "rawSecurityScore", "scoreVersion", "scoreDimensions", "confidence", "tier", "reasonCodes", "profile"],
+      "required": ["eligibility", "safetyGate", "securityScore", "weightedScore", "rawSecurityScore", "scoreVersion", "scoreDimensions", "confidence", "tier", "reasonCodes", "profile"],
       "properties": {
         "eligibility": {"type": "string", "enum": ["eligible", "unassessed"]},
         "safetyGate": {"type": "string", "enum": ["pass", "review", "blocked"]},
         "securityScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weightedScore": {"type": "integer", "minimum": 0, "maximum": 100},
         "rawSecurityScore": {"type": "integer", "minimum": 0, "maximum": 100},
         "scoreVersion": {"type": "string", "minLength": 1},
         "scoreDimensions": {

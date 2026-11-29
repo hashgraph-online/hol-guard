@@ -147,7 +147,7 @@ def build_universal_result(
     elif high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
-    elif has_identity and runtime_verified and effective_score >= 90:
+    elif has_identity and runtime_verified and security_score >= 90:
         safety_gate = "pass"
         tier = "verified"
     else:
@@ -249,7 +249,8 @@ def build_universal_result(
         "decision": {
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
             "safetyGate": safety_gate,
-            "securityScore": security_score,
+            "securityScore": effective_score,
+            "weightedScore": security_score,
             "rawSecurityScore": raw_score,
             "scoreVersion": SECURITY_SCORE_VERSION,
             "scoreDimensions": score_dimensions,
