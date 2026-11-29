@@ -83,6 +83,9 @@ fn the_routes_need_the_token_and_stay_off_the_hosted_list() {
         "/v1/browser/grants",
         "/v1/browser/grants/revoke/preview",
         "/v1/browser/grants/revoke",
+        "/v1/browser/sites",
+        "/v1/browser/sites/forget/preview",
+        "/v1/browser/sites/forget",
     ] {
         assert!(requires_header_token(path), "{path}");
         assert!(!hosted_dashboard_api_path(path), "{path}");
@@ -144,6 +147,48 @@ fn a_revoke_clears_exactly_the_previewed_row() {
     );
     let again = edge.call("POST", "/v1/browser/grants/revoke", body, &no_clear);
     assert_eq!(again.status, 403);
+}
+
+#[test]
+fn a_site_forget_clears_exactly_the_previewed_rows() {
+    let edge = Edge::new();
+    edge.file_grant();
+    let origin = guard_policy_snapshot::digest_bytes(b"https://shop.example.test");
+    let deny = format!("browser-deny:v1:site:{origin}");
+    let store = edge.store();
+    store
+        .execute(
+            "insert into policy_decisions (harness, scope, artifact_id, action, source, \
+             created_at, updated_at) values ('codex', 'artifact', ?1, 'block', \
+             'approval-gate', '2027-01-15T07:00:00+00:00', '2027-01-15T07:00:00+00:00')",
+            [&deny],
+        )
+        .unwrap();
+    let id = store.last_insert_rowid();
+    drop(store);
+    let listed = edge.call("GET", "/v1/browser/sites", Value::Null, &no_clear);
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let site = json!({ "site": "https://shop.example.test" });
+    let preview = edge.call("POST", "/v1/browser/sites/forget/preview", site, &no_clear);
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    let proof = preview.body["challenge"].as_str().unwrap().to_owned();
+    let seen = RefCell::new(Vec::new());
+    let clear = |filters: &Map<String, Value>| {
+        seen.borrow_mut().push(Value::Object(filters.clone()));
+        Some(1)
+    };
+    let body = json!({ "site": "https://shop.example.test", "proof": proof });
+    let forgot = edge.call("POST", "/v1/browser/sites/forget", body, &clear);
+    assert_eq!(forgot.status, 200, "{}", forgot.body);
+    assert_eq!(forgot.body["forgotten"], 1);
+    assert_eq!(
+        seen.borrow().as_slice(),
+        [json!({
+            "decision_ids": [id],
+            "scope": "artifact",
+            "source": "approval-gate",
+        })]
+    );
 }
 
 #[test]

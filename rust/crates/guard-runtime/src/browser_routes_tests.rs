@@ -104,19 +104,22 @@ fn run(
 fn done(step: Step) -> RouteAnswer {
     match step {
         Step::Done(answer) => answer,
-        Step::Revoke(grant) => panic!("unexpected revoke of {grant:?}"),
+        other => panic!("unexpected step {other:?}"),
     }
 }
 
 #[test]
-fn owns_only_the_four_routes() {
+fn owns_only_the_browser_routes() {
     assert!(owns("GET", "/v1/browser/sessions"));
     assert!(owns("GET", "/v1/browser/grants"));
     assert!(owns("POST", "/v1/browser/grants/revoke/preview"));
     assert!(owns("POST", "/v1/browser/grants/revoke"));
     assert!(!owns("POST", "/v1/browser/sessions"));
     assert!(!owns("GET", "/v1/browser/grants/revoke"));
-    assert!(!owns("GET", "/v1/browser/sites"));
+    assert!(owns("GET", "/v1/browser/sites"));
+    assert!(owns("POST", "/v1/browser/sites/forget/preview"));
+    assert!(owns("POST", "/v1/browser/sites/forget"));
+    assert!(!owns("POST", "/v1/browser/sites"));
     let connection = store();
     let context = BrowserContext {
         connection: &connection,

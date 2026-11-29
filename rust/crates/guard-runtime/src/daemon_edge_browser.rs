@@ -6,7 +6,7 @@
 //! the hosted dashboard API list, so a hosted origin's session is refused.
 //!
 //! The reads and the proof run with the store open under the storage gate. A
-//! revoke whose proof was spent clears its row afterwards, with the gate
+//! revoke or site forget whose proof was spent clears its rows afterwards, with the gate
 //! released, through the resident store under the policy generation lock, so
 //! the rows left are re-signed exactly as `/v1/policy/clear` leaves them.
 
@@ -24,6 +24,7 @@ use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
 use crate::browser_session_store::ensure_browser_session_schema;
+use crate::browser_sites_routes as sites;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
@@ -116,6 +117,9 @@ pub(super) fn serve(
         Some(Some(Step::Done(answer))) => answer,
         Some(Some(Step::Revoke(grant))) => {
             routes::revoked(&grant, clear(&routes::clear_filters(&grant)))
+        }
+        Some(Some(Step::Forget(forget))) => {
+            sites::forgotten(&forget, clear(&sites::forget_filters(&forget)))
         }
     }
 }

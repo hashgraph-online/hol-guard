@@ -581,8 +581,12 @@ transcript in the pull request (after BP-T052).
     grant revoke (`/v1/browser/grants/revoke/preview` issues a one-use proof bound to the row; the
     revoke spends it and clears the row through the resident store). `daemon_edge_browser.rs` serves
     them on the edge with the header token or a local dashboard session.
-  - Open: `/v1/browser/sites` (list, block, forget), after the deny-site and durable site allow
-    items land.
+  - Done: `browser_sites_routes.rs` answers `GET /v1/browser/sites` (saved site blocks and durable
+    verb allows) and the site forget (`/v1/browser/sites/forget/preview` lists the rows and issues a
+    one-use proof bound to the site and that exact row set; the forget spends it and clears the
+    rows). An origin forgets its site block and every site grant on it; a bare site group forgets
+    its group block and group grants. With nothing remembered both answer `nothing_remembered`.
+  - Open: the site block route (`/v1/browser/sites/block/preview` and `/v1/browser/sites/block`).
 - [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.

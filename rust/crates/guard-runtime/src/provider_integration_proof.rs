@@ -22,6 +22,9 @@ pub enum ProofAction {
     /// Revoking one browser grant (`browser_routes.rs`, BP-T073). Its ledger
     /// is its own, and the subject names the grant row.
     BrowserGrantRevoke,
+    /// Forgetting what Guard remembers for one site (`browser_sites_routes.rs`,
+    /// BP-T073). The subject names the site and the digest the rows.
+    BrowserSiteForget,
     /// Stop asking for one reason code (BP-T177).
     Quiet,
 }
