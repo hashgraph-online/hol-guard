@@ -450,3 +450,16 @@ fn env_prefixed_docker_reads_remain_reviewed() {
         assert_ne!(action(&controls, command), "allow", "{command}");
     }
 }
+
+#[test]
+fn env_prefixed_lsof_reads_are_not_auto_allowed() {
+    let controls = controls_with(&[]);
+    // These are evaluator inputs only; do not run the commands.
+    for command in [
+        "LD_PRELOAD=/tmp/example.so lsof +D . -Fpcn",
+        "env LD_PRELOAD=/tmp/example.so lsof +D . -Fpcn",
+        "sudo lsof +D . -Fpcn",
+    ] {
+        assert_ne!(action(&controls, command), "allow", "{command}");
+    }
+}
