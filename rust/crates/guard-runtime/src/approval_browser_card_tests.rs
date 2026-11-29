@@ -1,8 +1,13 @@
 use serde_json::{json, Value};
 
-/// The card with no provider cache.
+/// The card with no filed intent and no provider cache.
 fn approval_browser_card(envelope: &Value, harness: &str) -> Option<Value> {
-    super::approval_browser_card(envelope, harness, &|_| Vec::new())
+    filed_card(envelope, harness, &Value::Null)
+}
+
+/// The card for a call filed with `intent`, with no provider cache.
+fn filed_card(envelope: &Value, harness: &str, intent: &Value) -> Option<Value> {
+    super::approval_browser_card(envelope, harness, intent, &|_| Vec::new())
 }
 
 fn hook_envelope(tool: &str, input: Value) -> Value {
@@ -138,21 +143,23 @@ fn an_unknown_harness_is_named_generically() {
 
 #[test]
 fn a_call_filed_after_leaving_the_granted_site_is_marked_with_its_page_site() {
-    let mut card = approval_browser_card(
-        &hook_envelope("browser_click", json!({"ref": "e3"})),
-        "claude-code",
-    )
-    .expect("card");
-    assert!(card["site"]["origin"].is_null());
-    assert_eq!(card["site"]["left_granted_site"], false);
+    let click = hook_envelope("browser_click", json!({"ref": "e3"}));
+    let plain = approval_browser_card(&click, "claude-code").expect("card");
+    assert!(plain["site"]["origin"].is_null());
+    assert_eq!(plain["site"]["left_granted_site"], false);
     let intent = json!({
         "target_origin": "https://pay.example.invalid",
         "origin_source": "page",
         "left_granted_site": true,
     });
-    super::mark_left_granted_site(&mut card, &intent);
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
     assert_eq!(card["site"]["left_granted_site"], true);
     assert_eq!(card["site"]["origin"], "https://pay.example.invalid");
+    // The headline names the page's site too, not a site-less action.
+    assert_ne!(card["headline"], plain["headline"]);
+    assert!(card["headline"]
+        .as_str()
+        .is_some_and(|headline| headline.contains("pay.example.invalid")));
 }
 
 #[test]
@@ -161,17 +168,15 @@ fn an_unmarked_intent_leaves_the_card_alone() {
         "browser_navigate",
         json!({"url": "https://shop.example.test/cart"}),
     );
-    let mut card = approval_browser_card(&navigate, "claude-code").expect("card");
-    let before = card.clone();
+    let before = approval_browser_card(&navigate, "claude-code").expect("card");
     let intent = json!({"target_origin": "https://pay.example.invalid"});
-    super::mark_left_granted_site(&mut card, &intent);
-    assert_eq!(card, before);
+    assert_eq!(filed_card(&navigate, "claude-code", &intent), Some(before));
     // A marked intent never replaces the origin the call names itself.
     let marked = json!({
         "target_origin": "https://pay.example.invalid",
         "left_granted_site": true,
     });
-    super::mark_left_granted_site(&mut card, &marked);
+    let card = filed_card(&navigate, "claude-code", &marked).expect("card");
     assert_eq!(card["site"]["origin"], "https://shop.example.test");
     assert_eq!(card["site"]["left_granted_site"], true);
 }
