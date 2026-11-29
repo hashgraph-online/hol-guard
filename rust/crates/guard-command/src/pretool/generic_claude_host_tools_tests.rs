@@ -128,3 +128,42 @@ fn the_output_check_reads_the_same_call_with_its_result_removed() {
     output["mcp_server"] = json!({"name": "ccd_session_mgmt", "source": "stdio"});
     assert!(!host_tool_output(&output));
 }
+
+#[test]
+fn only_a_result_the_scanner_reads_in_full_is_recognized() {
+    let mut output = call(
+        "mcp__ccd_session_mgmt__list_sessions",
+        sdk("ccd_session_mgmt"),
+        json!({"linked": true}),
+    );
+    output["hook_event_name"] = json!("PostToolUse");
+    for (result, expected) in [
+        (json!("Plan updated."), true),
+        (json!(""), true),
+        (json!(null), true),
+        (json!({}), true),
+        (json!([]), true),
+        (json!([{"type": "text", "text": "[]"}]), true),
+        (json!({"content": [{"type": "text", "text": "[]"}]}), true),
+        (
+            json!({"content": [{"type": "text", "text": "Plan updated."}], "structuredContent": {"note": "unread"}}),
+            false,
+        ),
+        (
+            json!([{"type": "text", "text": "ok", "annotations": {"note": "unread"}}]),
+            false,
+        ),
+        (
+            json!([{"type": "text", "text": "ok"}, {"type": "resource", "uri": "file:///workspace/notes"}]),
+            false,
+        ),
+        (json!({"result": "ok"}), false),
+        (json!(42), false),
+        (json!("x".repeat(70_000)), false),
+    ] {
+        output["tool_response"] = result.clone();
+        assert_eq!(host_tool_output(&output), expected, "{result}");
+    }
+    output.as_object_mut().unwrap().remove("tool_response");
+    assert!(!host_tool_output(&output));
+}

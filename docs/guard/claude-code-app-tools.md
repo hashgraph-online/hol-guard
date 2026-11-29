@@ -57,8 +57,11 @@ carries an exception such as "unless".
 
 The output of an allowed call is still scanned. A literally empty result (an
 empty string, list or object) counts as clean. A result that holds a secret is
-withheld as usual, and a structured result the scanner cannot read, or a result
-under a key the scanner does not read, keeps the review.
+withheld as usual. Only a result the scanner reads in full is released: plain
+text, or a list of text parts with nothing else in them. A result with any other
+field beside its text (a `structuredContent` record, a resource link, an
+annotation), or a result under a key the scanner does not read, keeps the
+review.
 
 ## Tightening the defaults
 

@@ -322,11 +322,15 @@ fn in_process_server(value: &Value, server: &str) -> bool {
 /// removed, and what is left must be the admitted call. Only `tool_response`
 /// is removed, because the output scanner reads it; a result under any other
 /// spelling stays in the envelope and fails the check, so nothing unscanned
-/// is released.
+/// is released. The result itself must also be a shape the scanner reads in
+/// full (see `result_read_in_full`).
 pub(super) fn host_tool_output(payload: &Value) -> bool {
     let Some(root) = payload.as_object() else {
         return false;
     };
+    if !root.get("tool_response").is_some_and(result_read_in_full) {
+        return false;
+    }
     let call: Map<String, Value> = root
         .iter()
         .filter(|(key, value)| match key.as_str() {
@@ -337,6 +341,39 @@ pub(super) fn host_tool_output(payload: &Value) -> bool {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     host_tool(&Value::Object(call)).is_some()
+}
+
+/// Whether the output scanner reads every byte of a host tool's result. The
+/// scanner reads a text part's `text` and only some keys of other objects,
+/// so a result that mixes readable text with another field (a
+/// `structuredContent` record, a resource link, an annotation) would pass the
+/// scan with that field unread. Only these shapes qualify: a string, null,
+/// an empty object, a bounded list of `{"type": "text", "text": ...}` parts
+/// with no other keys, or that list under a lone `content` key. The result
+/// is capped so the scanner's character budget never truncates it.
+fn result_read_in_full(value: &Value) -> bool {
+    const MAX_TEXT_PARTS: usize = 24;
+    fn text_parts(value: &Value) -> bool {
+        value.as_array().is_some_and(|items| {
+            items.len() <= MAX_TEXT_PARTS
+                && items.iter().all(|item| {
+                    item.as_object().is_some_and(|part| {
+                        part.len() == 2
+                            && part.get("type").and_then(Value::as_str) == Some("text")
+                            && part.get("text").is_some_and(Value::is_string)
+                    })
+                })
+        })
+    }
+    let shape = match value {
+        Value::Null | Value::String(_) => true,
+        Value::Array(_) => text_parts(value),
+        Value::Object(map) => {
+            map.is_empty() || (map.len() == 1 && map.get("content").is_some_and(text_parts))
+        }
+        _ => false,
+    };
+    shape && serde_json::to_vec(value).is_ok_and(|bytes| bytes.len() <= MAX_INPUT_BYTES)
 }
 
 #[cfg(test)]

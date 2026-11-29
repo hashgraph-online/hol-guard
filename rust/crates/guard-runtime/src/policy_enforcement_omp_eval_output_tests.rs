@@ -291,6 +291,12 @@ fn a_structured_claude_host_tool_result_the_scanner_cannot_read_keeps_the_floor(
     for structured in [
         json!({"structuredContent": {"sessions": [{"title": "synthetic"}]}}),
         json!([{"type": "resource", "uri": "file:///workspace/notes"}]),
+        // Readable text beside an unread field: the scan is clean, but it
+        // did not read the structured record.
+        json!({
+            "content": [{"type": "text", "text": "Plan updated."}],
+            "structuredContent": {"note": "synthetic unread field"}
+        }),
     ] {
         assert_eq!(
             claude_host_output(("tool_response", structured.clone())),
