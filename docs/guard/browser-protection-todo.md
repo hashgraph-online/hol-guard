@@ -179,16 +179,24 @@ place to put its cases.
     restores without a proof.
   - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
     managed policy composes, so a managed floor still holds, one unquieted reason keeps the
-    configured level and a reason quieted for one provider still counts from another. Still open:
-    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
-    allow-throughs and the card offer, so it lands with the card.
+    configured level and a reason quieted for one provider still counts from another.
+  - Card offer done: a fresh provider row carries `quiet_offers`, each reason on the answer that the
+    stored ledger offers, labelled from the manifest. The card shows "Stop asking for "<reason>"
+    from <provider>", which calls `quiet/preview` and spends its proof on `quiet`; it never answers
+    the card it sits on. A stale or unavailable row, a reason without a manifest label and a quieted
+    reason get no offer. Still open: the Gauntlet case, which reaches a quieted reason only through
+    three real allow-throughs and the card offer.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
-- [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
+- [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
   - `compose.rs` holds the vectors (order, "N more", arrival order, stale rows, one review per
-    subject). The Playwright spec waits for the provider rows on the card (BP-T047).
+    subject). The browser card's `ordered_findings` uses the same order, keeps three rows and sends
+    the rest as `more_provider_findings`; a compose test checks the two agree for every arrival
+    order with sponsored rows mixed in. Each row carries the manifest's `publisher_verified`.
+  - `browser-approval-card.spec.ts` shows four providers as three rows and "1 more provider" at
+    320 and 1024 px.
 - [x] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
   `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`, modeled on `HOL_GUARD_DISCOVERY_FIXTURE_ORIGIN`. One Rust test
   per restriction: loopback only; `provider.fixture-` ids only; the compiler rejects that prefix under
@@ -495,7 +503,7 @@ transcript in the pull request (after BP-T052).
   a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and
   `mcp_tool_policy_site_deny.rs`: the deny is a block filed by the approval gate under a
   `browser-deny:v1` selector for the origin or its registrable domain, so removing it goes through the
-  existing saved-decision removal. The "Block on this site" button is the BP-T067 remainder.
+  existing saved-decision removal. The review card's "Block on this site" choice ships in BP-T067.
 - [x] **BP-T065** Evaluation order per PRD 5.5 in `mcp_tool_policy_flow.rs`. Update the list in
   `docs/guard/mcp-server-contributions.md`. Add an ordering test with every tier present.
   - Done in `browser_grant_scope.rs`. The policy flow asks for the call's driver identity hash as a
@@ -523,11 +531,11 @@ transcript in the pull request (after BP-T052).
   - Rows stay separate in the store. The choice answers the first step; a grant clears the rows it
     covers through `covered_request_ids`, and the others stay pending and form the next card. Rows
     without a known origin keep their own card.
-- [ ] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
+- [x] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
   eligible. "Block on this site" under More choices.
-  - Partly done: the card options accept `session-site`, `site-category`, `site` and `site-group`
+  - Done: the card options accept `session-site`, `site-category`, `site` and `site-group`
     and the `session` duration from the native payload and drop any other value. A card that offers
     `site-category` preselects that target, and older cards preselect `category`. The duration
     starts on Once, so the primary Allow button and its shortcut never send a timed grant; the
@@ -538,7 +546,11 @@ transcript in the pull request (after BP-T052).
   - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)
     and the allow button submits the pick. Picking "Once", remembering the exact action, a broader
     scope, or a Watch-only finding submits no grant, so Allow once and Always allow are unchanged.
-  - Open: "Block on this site", which needs the `deny-site` targets of BP-T064.
+  - "Block on this site" sits under More choices (`browser-site-deny-controls.tsx`) when the
+    native offer carries `browser_site_deny` and the card blocks the exact call. It starts on
+    "Only this call"; picking the site or site group, for this session or until removed, submits
+    the native `deny-site` target with the block and renames the Block button. A broader block
+    scope or a call without an origin submits the plain block.
 - [x] **BP-T068** Public-suffix snapshot for `site-group` in `guard-command-catalog-data` with a
   refresh script and a pinned digest (D5). Until it lands, `site-group` is not offered.
   - Landed: the snapshot and its SHA-256 pin in `guard-command-catalog-data/public-suffix/` (the
@@ -596,7 +608,8 @@ transcript in the pull request (after BP-T052).
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
-  `grants list|revoke`.
+  `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship in
+  `browser_state_command.py` over the BP-T073 routes; `sites allow` waits on its daemon route.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.

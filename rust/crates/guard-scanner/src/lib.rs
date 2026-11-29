@@ -6,6 +6,7 @@ pub mod repository_scanner;
 pub mod secret_detection;
 pub mod staged_scanner;
 
+mod case_label;
 mod code_cursor;
 mod code_expression;
 mod code_shapes;
@@ -387,6 +388,7 @@ fn is_sample(
             || code_value::is_block_header(matched, preceding)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
+            || case_label::is_case_outcome(matched, rest_of_line)
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })

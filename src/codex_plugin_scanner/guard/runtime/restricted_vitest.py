@@ -73,6 +73,11 @@ def run_restricted_vitest(
     plan = prepared_plan or prepare_restricted_vitest(command, workspace=workspace, cwd=cwd)
     if plan.profile_version != VITEST_READ_ONLY_PROFILE_VERSION:
         raise RestrictedPytestError("vitest_restricted_invalid_command", "Unexpected Vitest profile.")
+    if plan.backend == "windows-appcontainer":
+        # The native runner stages a private copy and publishes nothing back.
+        from .restricted_node_tool import _run_windows_node_tool
+
+        return _run_windows_node_tool(plan, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
     return run_restricted_node_plan(
         plan,
         env=env,

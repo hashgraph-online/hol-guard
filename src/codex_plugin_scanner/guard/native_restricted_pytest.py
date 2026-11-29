@@ -250,8 +250,9 @@ def decode_native_plan(result: dict[str, Any], profiles: tuple[str, ...]):
             result["backend"] in {"macos-seatbelt", "linux-bubblewrap"}
             # The Windows runner contains an installed Python interpreter, a
             # virtual environment's own interpreter running the project's
-            # tests, or a staged local Node tool: a Vite build, or a lint,
-            # typecheck or format check that publishes nothing back.
+            # tests, or a staged local Node tool: a Vite build, a lint,
+            # typecheck or format check, or a test run (Vitest, Jest or
+            # node --test); only the build publishes anything back.
             or (
                 result["backend"] == "windows-appcontainer"
                 and sys.platform == "win32"
@@ -261,6 +262,8 @@ def decode_native_plan(result: dict[str, Any], profiles: tuple[str, ...]):
                     "node-eval-readonly-v1",
                     "node-build-output-v1",
                     "node-tool-readonly-v1",
+                    "vitest-readonly-v1",
+                    "node-test-readonly-v1",
                     "pytest-readonly-v2",
                 }
             )

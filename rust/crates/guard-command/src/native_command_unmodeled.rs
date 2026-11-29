@@ -973,7 +973,7 @@ fn background_pipeline(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
-        || leading_words(literal).any(|(word, standalone)| {
+        || pieces_leading_words(command_pieces(literal)).any(|(word, standalone)| {
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
@@ -1557,28 +1557,71 @@ fn command_words(literal: &str) -> impl Iterator<Item = &str> {
 /// [`command_words`], each paired with whether its statement holds only
 /// assignments, so that none of them is a prefix to a program's environment.
 fn leading_words(literal: &str) -> impl Iterator<Item = (&str, bool)> {
-    literal
-        .split(|character: char| {
-            matches!(
+    pieces_leading_words(
+        literal
+            .split(|character: char| {
+                matches!(
+                    character,
+                    ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The leading words of each piece, as [`leading_words`] reads them.
+fn pieces_leading_words(pieces: Vec<&str>) -> impl Iterator<Item = (&str, bool)> {
+    pieces.into_iter().flat_map(|piece| {
+        let words = piece
+            .split_whitespace()
+            .skip_while(|word| SHELL_PREFIXES.contains(word));
+        let mut leading = Vec::new();
+        let mut standalone = true;
+        for word in words {
+            leading.push(word);
+            if !is_assignment(word) {
+                standalone = false;
+                break;
+            }
+        }
+        leading.into_iter().map(move |word| (word, standalone))
+    })
+}
+
+/// The pieces of `literal` between command separators the shell acts on, for
+/// [`moves_data`] alone: it refuses a substitution or a backtick first, so a
+/// double-quoted span holds nothing the shell would run. A
+/// separator inside double quotes is part of a word: in
+/// `hol-guard command explain "grep -E 'a|token=' f"` the `|` is a character
+/// of the argument, so `token=` after it starts no command. Reading it as a
+/// pipe made that text an assignment of a credential name, which refused the
+/// review floor and blocked the command with no approval left to give it.
+fn command_pieces(literal: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut start, mut double, mut single, mut escaped) = (0, false, false, false);
+    for (index, character) in literal.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if !double
+            && matches!(
                 character,
                 ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
             )
-        })
-        .flat_map(|piece| {
-            let words = piece
-                .split_whitespace()
-                .skip_while(|word| SHELL_PREFIXES.contains(word));
-            let mut leading = Vec::new();
-            let mut standalone = true;
-            for word in words {
-                leading.push(word);
-                if !is_assignment(word) {
-                    standalone = false;
-                    break;
-                }
-            }
-            leading.into_iter().map(move |word| (word, standalone))
-        })
+        {
+            pieces.push(&literal[start..index]);
+            start = index + character.len_utf8();
+        }
+    }
+    pieces.push(&literal[start..]);
+    pieces
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
