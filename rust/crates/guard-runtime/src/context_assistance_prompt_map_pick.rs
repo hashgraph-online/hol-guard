@@ -52,9 +52,14 @@ pub(super) fn named_definitions(
     let spelled = |file: &File, at: usize| {
         written_name(file.opening(at)).is_some_and(|word| asked.spellings.contains(&word))
     };
+    // `Buf` written as code is the `Buf` type, not the `mod buf;` beside it;
+    // a plain word ("a dedicated error") can still name a module.
+    let code_name = |name: &str| (asked.spellings.iter()).any(|word| term_form(word) == name);
     let top = |file: &File, name: &str| {
         let mut found = (0..file.sections.len()).filter(|&at| {
-            file.parent[at].is_none() && file.sections[at].name.as_deref() == Some(name)
+            file.parent[at].is_none()
+                && file.sections[at].name.as_deref() == Some(name)
+                && (!module::declares_module(file, at) || !code_name(name) || spelled(file, at))
         });
         let first = found.next()?;
         if spelled(file, first) {

@@ -301,3 +301,39 @@ fn a_rust_macro_is_a_definition_the_map_can_place() {
         assert!(!text.contains("fn next("), "{prompt}: {text}");
     }
 }
+
+/// `Buf` written as code is the `Buf` trait, not the `pub mod buf;` named
+/// like it; and a module named by a plain word never stands for the
+/// `mod buf_impl;` lines of a `mod.rs` that only lists its modules.
+#[test]
+fn a_type_written_as_code_is_not_the_module_named_like_it() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"bytes\"\n");
+    let lib = "pub mod buf;\n\npub struct Bytes {\n    len: usize,\n}\n";
+    let listing = "mod buf_impl;\nmod buf_mut;\n\npub use self::buf_impl::Buf;\n";
+    let buf_impl = r#"pub trait Buf {
+    fn remaining(&self) -> usize;
+
+    fn get_int(&mut self, nbytes: usize) -> i64 {
+        0
+    }
+}
+"#;
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", lib),
+            ("src/buf/mod.rs", listing),
+            ("src/buf/buf_impl.rs", buf_impl),
+            ("src/buf/buf_mut.rs", "pub trait BufMut {}\n"),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, "`Buf` reads too few bytes").unwrap_or_default();
+    assert!(
+        text.contains("src/buf/buf_impl.rs:1-7 pub trait Buf {"),
+        "{text}"
+    );
+    assert!(!text.contains("mod buf"), "{text}");
+    let text = prompt_map(home.path(), &root, "Speed up the buf module").unwrap_or_default();
+    assert!(!text.contains("mod buf_impl;"), "{text}");
+}

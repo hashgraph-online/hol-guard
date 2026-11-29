@@ -15,22 +15,19 @@ const MAX_MODULE_OUTLINE: usize = 3;
 /// somewhere this does not follow, so such a declaration stays as it is.
 pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<Vec<Pick>> {
     let item = &files[file];
-    if !item.path.ends_with(".rs") {
-        return None;
-    }
     let opening = item.opening(at);
-    let declared = opening
-        .split_whitespace()
-        .find(|word| *word != "pub" && !word.starts_with("pub("))
-        == Some("mod");
-    if !declared || !opening.ends_with(';') || moved(item, at) {
+    if !declares_module(item, at) || !opening.ends_with(';') || moved(item, at) {
         return None;
     }
     let name = written_name(opening)?;
     let target = candidates(item.path, &name)
         .into_iter()
         .find_map(|path| (files.iter()).position(|f| f.path == path && f.kind == Kind::Source))?;
-    let picks: Vec<Pick> = more::outline(&files[target])
+    // A `mod.rs` that only lists its own modules (`mod buf_impl;`) says
+    // nothing about the change: its outline is the definitions it holds.
+    let held = &files[target];
+    let picks: Vec<Pick> = more::outline(held)
+        .filter(|&at| !declares_module(held, at))
         .take(MAX_MODULE_OUTLINE)
         .map(|at| Pick {
             file: target,
@@ -40,6 +37,15 @@ pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<V
         })
         .collect();
     (!picks.is_empty()).then_some(picks)
+}
+
+/// Whether the section at `at` in a Rust `file` declares a module, as
+/// `mod error;` or `pub(crate) mod tests {` do.
+pub(super) fn declares_module(file: &File, at: usize) -> bool {
+    file.path.ends_with(".rs")
+        && (file.opening(at).split_whitespace())
+            .find(|word| *word != "pub" && !word.starts_with("pub("))
+            == Some("mod")
 }
 
 /// Whether a `#[path = ...]` attribute above the declaration names its file.
