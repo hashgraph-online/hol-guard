@@ -194,6 +194,11 @@ pub(crate) fn resolve_ids(
     ids: &[String],
     resolution: &[Value; 4],
 ) -> StoreResult<()> {
+    // Sweeps and duplicate groups answer browser reviews too; count each while it is still
+    // pending, so a row resolved here is counted once like one resolved on its own (BP-T171).
+    for id in ids {
+        crate::browser_prompt_stats::record_answer(connection, id, &resolution[0]);
+    }
     for chunk in ids.chunks(ID_BATCH) {
         let mut params = resolution.to_vec();
         params.extend(chunk.iter().map(|id| Value::from(id.as_str())));

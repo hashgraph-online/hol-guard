@@ -102,7 +102,7 @@ jobs:
 
       - name: Scan, check, attest, and register
         id: release
-        uses: hashgraph-online/hol-guard/plugin-release@6b0c1bedfc13b3a17f7121ed0e71ad3e454f2aab
+        uses: hashgraph-online/hol-guard/plugin-release@3bdcb8302db3928ca8094b3bd3439ab002e2e1c4
         with:
           plugin_dir: ${{ inputs.plugin_dir }}
           profile: ${{ inputs.profile }}

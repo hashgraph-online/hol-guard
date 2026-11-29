@@ -8,17 +8,19 @@
 //! stays in the copy and is discarded with it, so the live workspace is never
 //! written.
 //!
-//! Only the direct runner spellings are planned here, and Bun's own `bun
-//! test`. A tsx loader run, a Bun runner run and a package script keep the
-//! review prompt on Windows, as does a pnpm
-//! store or a linked package, which the snapshot cannot stage.
+//! Only the direct runner spellings are planned here, Bun's own `bun test`,
+//! and a `tsx --test` run, which starts tsx's own launcher on the paths it
+//! names. Bun handed an installed runner entry is planned as Node on that
+//! entry. Any other Bun run and a package script keep the review prompt on
+//! Windows, as does a pnpm store or a linked package, which the snapshot
+//! cannot stage.
 use crate::windows_node_build::{
     dependencies, node_executable, runtime_option, staged_entry, MINIMUM_RUNTIME_BYTES,
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::contained_argv::{
-    bun_test_invocation, bun_test_script_invocation, contained_runner_invocation,
-    node_runtime_args, runner_package_entries, tsx_test_invocation,
+    bun_runs_runner_entry, bun_test_invocation, bun_test_script_invocation,
+    contained_runner_invocation, node_runtime_args, runner_package_entries, tsx_test_call,
 };
 use guard_command::restricted_command::{normalized_command, RestrictedPytestError};
 use serde_json::{json, Value};
@@ -85,11 +87,25 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(invalid)?;
     let argv = normalized_command(&command)?;
     let name = program(&argv[0]);
-    // A tsx loader run and a Bun run have no Windows plan yet.
-    if matches!(name.as_str(), "bun" | "bunx") || tsx_test_invocation(&argv)?.is_some() {
+    // Bun handed an installed runner entry runs it the way Node does, so the
+    // plan starts Node on that entry, as the Unix sink does. Any other Bun run
+    // has no Windows plan yet.
+    let bun_entry = bun_runs_runner_entry(&argv);
+    if matches!(name.as_str(), "bun" | "bunx") && !bun_entry {
         return Err(invalid());
     }
-    let (tool, arguments) = contained_runner_invocation(&argv)?;
+    let tsx = tsx_test_call(&argv)?;
+    let (tool, arguments) = match &tsx {
+        // tsx's own launcher takes the call's words as they were written:
+        // Node's test-runner flags, then the script or paths it names.
+        Some(call) => {
+            let mut tail = call.flags.clone();
+            tail.extend(call.script.clone());
+            tail.extend(call.arguments.clone());
+            ("tsx", tail)
+        }
+        None => contained_runner_invocation(&argv)?,
+    };
     let runtime = node_runtime_args(&argv)?;
     if runtime.len() > 1 || !runtime.iter().all(|argument| runtime_option(argument)) {
         return Err(invalid());
@@ -99,6 +115,30 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         &path("workspace").ok_or_else(invalid)?,
         &path("cwd").ok_or_else(invalid)?,
     )?;
+    // In test-runner mode every word after the flags is a path Node loads, so
+    // each has to resolve inside the workspace; a script run names the file.
+    // The launcher runs from the staged copy, so a drive-qualified or rooted
+    // spelling would name the live workspace file instead and is refused.
+    if let Some(call) = &tsx {
+        let mut files: Vec<&String> = call.script.iter().collect();
+        if call.test_mode {
+            files.extend(call.arguments.iter());
+        }
+        let inside = |file: &&String| {
+            let host_absolute = matches!(
+                Path::new(file.as_str()).components().next(),
+                Some(std::path::Component::Prefix(_) | std::path::Component::RootDir)
+            );
+            !host_absolute
+                && canonical(&cwd.join(file.as_str())).is_some_and(|path| {
+                    (path.is_file() || (call.test_mode && path.is_dir()))
+                        && path.starts_with(&workspace)
+                })
+        };
+        if !files.iter().all(inside) {
+            return Err(invalid());
+        }
+    }
     let search_path = input
         .get("search_path")
         .and_then(Value::as_str)
@@ -115,7 +155,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let entry = runner_entry(tool, &workspace, &cwd).ok_or_else(missing)?;
     // A call that spelled the entry point has to run the file it spelled.
     // Vitest's `bin` shim and the CLI module it imports name the same runner.
-    if matches!(name.as_str(), "node" | "nodejs") {
+    if bun_entry || matches!(name.as_str(), "node" | "nodejs") {
         let spelled = argv
             .get(1 + runtime.len())
             .and_then(|word| canonical(&cwd.join(word)));

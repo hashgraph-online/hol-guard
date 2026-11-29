@@ -36,7 +36,9 @@ Guard allows a call only when all of these hold:
 
 The turn tools, `ccd_turn` `update_plan` and `wrap_up`, are not on this list.
 Guard allows them through a separate check of their closed input shape: a step
-list or an end-of-turn card with no other keys.
+list or an end-of-turn card with no other keys. The app's own server record,
+`mcp_server` set to `{"name": "ccd_turn", "source": "sdk"}`, may come with
+them; any other server record keeps the review.
 
 These tools show, read or label the app's own state. Tools that run a command,
 change a setting, or change a session's permission mode, model, effort or

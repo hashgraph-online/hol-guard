@@ -26,6 +26,8 @@ GITHUB_DIRECTORY_CHANGE_CASE = "github-allow-directory-change-then-merge-with-re
 GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tail"
 # A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
 GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
+# A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
+GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -37,6 +39,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_DIRECTORY_CHANGE_CASE,
         GITHUB_SIBLING_CLIMB_CASE,
         GITHUB_RUN_LOG_CASE,
+        GITHUB_ENDPOINT_READ_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
