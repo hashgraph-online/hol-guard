@@ -112,7 +112,7 @@ pub(crate) fn draft(
     let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
     if let Some(harness) = raw(row, "harness").as_str() {
         let envelope = &projection["action_envelope_json"];
-        if let Some(card) = approval_browser_card(envelope, harness, &cached) {
+        if let Some(card) = approval_browser_card(envelope, harness, &browser_intent, &cached) {
             if let Some(key) = approval_browser_burst_key(envelope, harness, &card, &browser_intent)
             {
                 put("browser_burst_key", Value::String(key));

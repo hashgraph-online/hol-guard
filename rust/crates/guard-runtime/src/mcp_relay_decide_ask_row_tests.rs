@@ -79,6 +79,35 @@ fn intent(categories: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
+    let paged = json!({"target_origin": "https://pay.example.invalid", "origin_source": "page"});
+    let mut on_page = projection(Some(paged));
+    mark_left_granted_site(&mut on_page);
+    assert_eq!(
+        on_page.browser_intent.as_ref().unwrap()["left_granted_site"],
+        true
+    );
+    // A call that names its own URL is not judged by the page it left.
+    let named = json!({"target_origin": "https://pay.example.invalid"});
+    let mut by_url = projection(Some(named.clone()));
+    mark_left_granted_site(&mut by_url);
+    assert_eq!(by_url.browser_intent, Some(named));
+    let mut none = projection(None);
+    mark_left_granted_site(&mut none);
+    assert!(none.browser_intent.is_none());
+}
+
+#[test]
+fn a_page_outside_the_granted_site_reaches_the_decide_request() {
+    let wire = json!({"url": "https://pay.example.invalid/", "left_granted_site": true});
+    let page: crate::mcp_relay_decide::BrowserPageV1 = serde_json::from_value(wire).unwrap();
+    assert!(page.left_granted_site && !page.confirmed);
+    let plain: crate::mcp_relay_decide::BrowserPageV1 =
+        serde_json::from_value(json!({"url": "https://shop.example.test/"})).unwrap();
+    assert!(!plain.left_granted_site);
+}
+
+#[test]
 fn the_review_item_carries_the_projection_and_the_decision_signals() {
     let artifact = artifact();
     let decision = decision("approval-gate");

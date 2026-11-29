@@ -88,9 +88,16 @@ fn agent_name(harness: &str) -> &'static str {
 }
 
 /// The card for one stored approval, or `None` when no first-party profile classifies the call.
+///
+/// BP-T062: when the relay filed the call on a page whose site differs from the one a grant last
+/// covered in the session (`left_granted_site` on `browser_intent`, see
+/// `mcp_relay_decide_ask_row.rs`), the card says "Outside the site you allowed". A call that names
+/// no URL has no origin of its own; it then takes the page's site the intent was filed on, so the
+/// headline, the site line and the provider findings all name where the session went.
 pub(crate) fn approval_browser_card(
     envelope: &Value,
     harness: &str,
+    browser_intent: &Value,
     provider_rows: ProviderRows<'_>,
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
@@ -124,6 +131,16 @@ pub(crate) fn approval_browser_card(
             input.preview_class = BrowserInputPreviewClassV1::LooksLikeSecret;
         }
     }
+    let left_granted_site = browser_intent
+        .get("left_granted_site")
+        .and_then(Value::as_bool)
+        == Some(true);
+    if left_granted_site && action.target.origin.is_none() {
+        action.target.origin = browser_intent
+            .get("target_origin")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+    }
     let provider_findings = action
         .target
         .origin
@@ -134,7 +151,7 @@ pub(crate) fn approval_browser_card(
         action: *action,
         agent: agent_name(harness).to_owned(),
         first_visit_in_task: false,
-        left_granted_site: false,
+        left_granted_site,
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;

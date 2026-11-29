@@ -491,9 +491,12 @@ transcript in the pull request (after BP-T052).
       (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
       reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
       probe is Guard's own call: the host never sees it and it spends no approval.
-    - Still open: the "left the granted site" marker on the card, the receipt recording that the
-      page came from Guard's probe, and marking the session when a covered call reports another
-      origin.
+    - When a call is allowed on a confirmed page, the relay keeps that page's origin as the
+      session's granted site (`mcp_relay_browser_page.rs`). While the known page is on another
+      origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
+      the page files it on its intent, and its card shows "Outside the site you allowed" with the
+      page's site (`approval_browser_card.rs`). The decision itself does not change.
+    - Still open: the receipt recording that the page came from Guard's probe.
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
