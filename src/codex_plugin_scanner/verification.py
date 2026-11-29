@@ -806,7 +806,7 @@ def _probe_mcp_stdio_server(
     evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
-        name=f"stdio:{name}",
+        name="stdio",
         # Any argument, including the executable path, can carry private data.
         command=(),
         returncode=result.returncode,
