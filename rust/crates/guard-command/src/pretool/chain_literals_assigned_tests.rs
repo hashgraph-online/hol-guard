@@ -208,7 +208,7 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "cd src && P=$(ls); cat $P",
         // Quoting this scan does not read.
         "P=$(ls) # note",
-        "P=$(ls); echo $'a'",
+        "P=$(ls); echo $'\\x61'",
     ] {
         assert!(inlined(command).is_none(), "{command}");
     }

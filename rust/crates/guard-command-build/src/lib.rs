@@ -361,6 +361,8 @@ mod shell_secret_read_glob;
 mod shell_secret_read_stdin_search;
 #[path = "../../guard-command/src/shell_secret_read_support.rs"]
 mod shell_secret_read_support;
+#[path = "../../guard-command/src/shell_plain_ansi_c.rs"]
+mod shell_plain_ansi_c;
 #[path = "../../guard-command/src/shell_structure.rs"]
 mod shell_structure;
 #[path = "../../guard-command/src/shell_template_reads.rs"]

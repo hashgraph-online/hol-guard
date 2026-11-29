@@ -485,6 +485,7 @@ pub mod shell_execution_context;
 mod shell_execution_context_support;
 pub mod shell_helpers;
 mod shell_model_limits;
+mod shell_plain_ansi_c;
 mod shell_read_literal_wrapper;
 pub mod shell_request_authority;
 #[cfg(test)]

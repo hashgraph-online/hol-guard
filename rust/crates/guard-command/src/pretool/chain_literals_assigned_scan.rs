@@ -464,7 +464,10 @@ pub(super) fn commented_or_dollar_quoted(
                 && at.checked_sub(1).is_none_or(|before| {
                     masked[before].is_ascii_whitespace() || ";&|()".contains(masked[before])
                 }))
-                || (character == '$' && matches!(masked.get(at + 1), Some('\'' | '"'))))
+                || (character == '$'
+                    && (masked.get(at + 1) == Some(&'"')
+                        || (masked.get(at + 1) == Some(&'\'')
+                            && super::super::display::escaped_ansi_c(masked, at)))))
     })
 }
 

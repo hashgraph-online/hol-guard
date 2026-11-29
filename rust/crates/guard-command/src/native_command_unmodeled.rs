@@ -201,8 +201,10 @@ impl CompiledNativeCommandControls {
             environment,
             Some(&self.candidate_index),
         ) {
+            // An escape-free `$'word'` is the word `'word'`, so the floor is
+            // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => self
-                .unmodeled_floor(command, context)
+                .unmodeled_floor(&with_plain_ansi_c_words(command), context)
                 .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
@@ -1737,3 +1739,10 @@ mod substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;
+
+/// `command` with each escape-free ANSI-C word written single-quoted.
+fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
+    let mut plain = command.clone();
+    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
+    plain
+}

@@ -35,3 +35,38 @@ fn an_ansi_c_program_name_answers_as_the_program_it_spells() {
         decision(&controls, "docker ps")
     );
 }
+
+/// An escape-free `$'word'` beside a substitution is the word `'word'`.
+/// Refusing every `$'` blocked `[ "$(uname)" = $'Darwin' ]` with no approval
+/// left to give it, while the same test written `'Darwin'` reached review.
+#[test]
+fn an_escape_free_ansi_c_word_beside_a_substitution_reads_as_quoted() {
+    let controls = controls(github("enabled", None), false);
+    for (written, spelled) in [
+        (
+            "[ \"$(uname)\" = $'Darwin' ] && echo mac",
+            "[ \"$(uname)\" = 'Darwin' ] && echo mac",
+        ),
+        ("echo $(pwd) $'a'", "echo $(pwd) 'a'"),
+    ] {
+        assert_ne!(decision(&controls, written).0, "block", "{written}");
+        assert_eq!(
+            decision(&controls, written),
+            decision(&controls, spelled),
+            "{written}"
+        );
+    }
+}
+
+/// An escape can still spell a program name, so a word holding one keeps the
+/// refusal beside a substitution.
+#[test]
+fn an_escaped_ansi_c_word_beside_a_substitution_stays_refused() {
+    let controls = controls(github("enabled", None), false);
+    for written in [
+        "echo $(pwd) && $'\\x72m' -rf build",
+        "echo \"$(pwd)\" $'a\\tb'",
+    ] {
+        assert_eq!(decision(&controls, written).0, "block", "{written}");
+    }
+}
