@@ -1270,6 +1270,7 @@ fn evaluate_envelope(
                     | "native_node_eval_readonly_containment_required"
                     | "native_pytest_readonly_containment_required"
                     | "native_vitest_readonly_containment_required"
+                    | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
             // The AppContainer runs only a Program Files Python; a virtual
