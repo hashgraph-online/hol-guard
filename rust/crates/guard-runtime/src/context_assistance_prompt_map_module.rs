@@ -2,7 +2,7 @@
 //! is. When a prompt's word names such a module ("add a dedicated error"),
 //! the map points into the module's own file, `src/error.rs`, by its outline
 //! instead, which is where the change goes.
-use super::super::{more, written_name, File, Kind};
+use super::super::{written_name, File, Kind};
 use super::Pick;
 
 /// The most of the module file's outline that stands for its declaration, so
@@ -12,21 +12,31 @@ const MAX_MODULE_OUTLINE: usize = 3;
 /// The outline of the file a Rust `mod name;` declaration at `at` in `file`
 /// loads, from `files`, or `None` when the section is no such declaration or
 /// the module's file was not read. A `#[path]` attribute moves the file
-/// somewhere this does not follow, so such a declaration stays as it is.
+/// somewhere this does not follow, and a declaration inside an inline
+/// `mod outer { mod inner; }` loads from a folder this does not resolve, so
+/// either declaration stays as it is.
 pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<Vec<Pick>> {
     let item = &files[file];
     let opening = item.opening(at);
-    if !declares_module(item, at) || !opening.ends_with(';') || moved(item, at) {
+    // `mod error; // parsing errors` is still a declaration.
+    let code = opening.split("//").next().unwrap_or(opening).trim_end();
+    if !declares_module(item, at)
+        || !code.ends_with(';')
+        || item.parent[at].is_some()
+        || moved(item, at)
+    {
         return None;
     }
-    let name = written_name(opening)?;
+    let name = written_name(code)?;
     let target = candidates(item.path, &name)
         .into_iter()
         .find_map(|path| (files.iter()).position(|f| f.path == path && f.kind == Kind::Source))?;
     // A `mod.rs` that only lists its own modules (`mod buf_impl;`) says
-    // nothing about the change: its outline is the definitions it holds.
+    // nothing about the change: its outline is the definitions it holds,
+    // however many `mod` lines come first.
     let held = &files[target];
-    let picks: Vec<Pick> = more::outline(held)
+    let picks: Vec<Pick> = (0..held.sections.len())
+        .filter(|&at| held.parent[at].is_none() && held.sections[at].name.is_some())
         .filter(|&at| !declares_module(held, at))
         .take(MAX_MODULE_OUTLINE)
         .map(|at| Pick {
@@ -40,12 +50,20 @@ pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<V
 }
 
 /// Whether the section at `at` in a Rust `file` declares a module, as
-/// `mod error;` or `pub(crate) mod tests {` do.
+/// `mod error;`, `pub(crate) mod tests {` or `pub(in crate::a) mod b;` do.
 pub(super) fn declares_module(file: &File, at: usize) -> bool {
-    file.path.ends_with(".rs")
-        && (file.opening(at).split_whitespace())
-            .find(|word| *word != "pub" && !word.starts_with("pub("))
-            == Some("mod")
+    if !file.path.ends_with(".rs") {
+        return false;
+    }
+    let mut rest = file.opening(at).trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        let after = after.trim_start();
+        rest = match after.strip_prefix('(') {
+            Some(scope) => scope.split_once(')').map_or("", |(_, tail)| tail),
+            None => after,
+        };
+    }
+    rest.split_whitespace().next() == Some("mod")
 }
 
 /// Whether a `#[path = ...]` attribute above the declaration names its file.

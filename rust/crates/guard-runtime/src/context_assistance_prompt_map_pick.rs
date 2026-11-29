@@ -144,13 +144,19 @@ pub(super) fn named_definitions(
                 }
                 continue;
             }
-            if !picks.iter().any(|pick| pick.file == file && pick.at == at) {
-                picks.push(Pick {
+            // A module outline may already hold it as an outline entry; a
+            // name the prompt writes is still shown whole.
+            match picks
+                .iter_mut()
+                .find(|pick| pick.file == file && pick.at == at)
+            {
+                Some(existing) => existing.whole = true,
+                None => picks.push(Pick {
                     file,
                     at,
                     base: false,
                     whole: true,
-                });
+                }),
             }
         }
     }

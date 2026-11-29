@@ -257,6 +257,33 @@ fn a_rust_module_named_by_the_prompt_maps_its_own_file() {
     );
     let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
     assert!(!text.contains("src/error.rs:7-10"), "{text}");
+    // A scoped visibility and a trailing comment still declare the module.
+    let scoped = LIB_RS.replace("mod error;", "pub(in crate) mod error; // parse errors");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", scoped.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(
+        text.contains("src/error.rs:7-10 pub(crate) enum ErrorKind {"),
+        "{text}"
+    );
+    // `mod outer { mod error; }` loads from `src/outer/`, not `src/error.rs`.
+    let nested = LIB_RS.replace("mod error;", "mod outer {\n    mod error;\n}");
+    let (home, _project, root) = project(
+        ON,
+        &[
+            cargo,
+            ("src/lib.rs", nested.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
+    );
+    let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+    assert!(!text.contains("src/error.rs:7-10"), "{text}");
 }
 
 const MACROS_RS: &str = r#"/// Return early with an error if a condition is not satisfied.
