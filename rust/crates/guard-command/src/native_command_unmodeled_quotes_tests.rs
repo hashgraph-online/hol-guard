@@ -19,6 +19,7 @@ fn a_backtick_in_single_quotes_inside_a_substitution_is_a_character() {
             "grep -F \"| \\xf\\x |\" notes.md",
         ),
         ("echo $((1 + 2)) '`'", "echo $((1 + 2)) 'x'"),
+        ("(( (1 + 2) * 3 )); echo '`'", "(( (1 + 2) * 3 )); echo 'x'"),
     ] {
         assert_eq!(read_quotes(text).as_deref(), Some(read), "{text}");
     }
@@ -62,6 +63,14 @@ fn a_live_backtick_or_unfollowable_quoting_is_not_read() {
         "echo $'a\\'b'",
         "echo $'a\\nb'",
         "echo $'\\x27'",
+        "echo $(( '`id`' ))",
+        "printf 1; (( '`id`' ))",
+        "echo \"$(( '`id`' ))\"",
+        "echo $(( $(echo '`') ))",
+        "[[ 'a[`id`]' -eq 1 ]]",
+        "let 'a[`id`]'",
+        "declare -i x='a[`id`]'",
+        "echo ${x:'a[`id`]'}",
     ] {
         assert_eq!(read_quotes(text), None, "{text}");
     }

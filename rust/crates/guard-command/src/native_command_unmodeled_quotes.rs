@@ -20,8 +20,11 @@
 //! this reader cannot follow exactly answers `None`, and the caller keeps its
 //! older, stricter reading: a live backtick, a comment, a `case` (whose `)`
 //! does not close a substitution), a heredoc, a locale string `$"…"`, an
-//! unterminated quote, an unbalanced substitution, or an ANSI-C word whose
-//! spelling holds a quote or a control character.
+//! unterminated quote, an unbalanced substitution, an ANSI-C word whose
+//! spelling holds a quote or a control character, or a context that may read
+//! quoted text as arithmetic: an arithmetic body holding a quote, `[[`, a
+//! parameter expansion, or `let`, `declare` and the other builtins that take
+//! `-i`.
 
 /// Where the reader is, outside any single-quoted span.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,7 +40,12 @@ enum Context {
 /// the single-quoted word it spells, or `None` when the quoting cannot be
 /// followed exactly.
 pub(super) fn read_quotes(text: &str) -> Option<String> {
-    if text.contains("<<") || text.contains("$\"") || has_case_word(text) {
+    if text.contains("<<")
+        || text.contains("$\"")
+        || text.contains("[[")
+        || text.contains("${")
+        || has_unfollowable_word(text)
+    {
         return None;
     }
     let chars: Vec<char> = text.chars().collect();
@@ -67,6 +75,18 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
                     stack.push(Context::Double);
                 }
                 out.push('"');
+            }
+            '$' if chars.get(index + 1) == Some(&'(') && chars.get(index + 2) == Some(&'(') => {
+                out.push('$');
+                index = copy_arithmetic(&chars, index + 1, &mut out)?;
+                continue;
+            }
+            '(' if chars.get(index + 1) == Some(&'(')
+                && context != Context::Double
+                && starts_word(&chars, index) =>
+            {
+                index = copy_arithmetic(&chars, index, &mut out)?;
+                continue;
             }
             '$' if chars.get(index + 1) == Some(&'(') => {
                 stack.push(Context::Shell(0));
@@ -130,11 +150,45 @@ fn starts_word(chars: &[char], index: usize) -> bool {
         || matches!(chars[index - 1], ';' | '&' | '|' | '(' | ')')
 }
 
-/// Whether `case` appears as a word, whose pattern `)` closes no
-/// substitution.
-fn has_case_word(text: &str) -> bool {
+/// Copies an arithmetic expansion `$((…))` or command `((…))` that opens at
+/// `open`, and answers the index after it. The shell expands an arithmetic
+/// body as if it were double-quoted, so a `'` there protects nothing and a
+/// backtick between two of them still runs: a body holding any quote,
+/// backtick or backslash is not read.
+fn copy_arithmetic(chars: &[char], open: usize, out: &mut String) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, character) in chars[open..].iter().enumerate() {
+        match character {
+            '\'' | '"' | '`' | '\\' => return None,
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    let close = open + offset;
+                    if chars[close - 1] != ')' {
+                        return None;
+                    }
+                    out.extend(&chars[open..=close]);
+                    return Some(close + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a word appears that this reader cannot follow: `case`, whose
+/// pattern `)` closes no substitution, or a builtin that may evaluate its
+/// quoted arguments as arithmetic, where an array subscript's expansion runs.
+fn has_unfollowable_word(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|word| word == "case" || word == "esac")
+        .any(|word| {
+            matches!(
+                word,
+                "case" | "esac" | "let" | "declare" | "typeset" | "local" | "export" | "readonly"
+            )
+        })
 }
 
 #[cfg(test)]

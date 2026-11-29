@@ -8968,7 +8968,8 @@
         "command": "$'\\x72m' -rf build"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-shell-ansi-c-assignment-beside-substitution",
