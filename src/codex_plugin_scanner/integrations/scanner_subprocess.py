@@ -140,6 +140,7 @@ def run_bounded_scanner_process(
                 timeout_seconds=timeout_seconds,
                 working_directory=Path(working_directory),
                 input_text=input_text,
+                deny_network=deny_network,
             )
         process = _spawn_scanner_process(
             command,
@@ -197,8 +198,11 @@ def _run_windows_scanner_through_native(
     timeout_seconds: float,
     working_directory: Path,
     input_text: str | None,
+    deny_network: bool,
 ) -> ScannerProcessResult:
     """Run the scanner in a native-owned Job Object with the memory and process limits."""
+    if deny_network:
+        raise RuntimeError("network-denied subprocess containment is unavailable on Windows")
     from ..guard.codex_hook_launch_runtime import run_isolated_hook_process
 
     result = run_isolated_hook_process(
@@ -394,8 +398,10 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
             )
         )
     denied_syscalls = list(syscall_numbers)
-    if deny_network and machine in {"x86_64"}:
+    if deny_network and machine == "x86_64":
         denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 288))
+    elif deny_network and machine in {"aarch64", "arm64"}:
+        denied_syscalls.extend((198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 210, 211, 212, 242))
     for syscall_number in denied_syscalls:
         instructions.extend(
             (

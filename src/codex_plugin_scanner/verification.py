@@ -726,13 +726,24 @@ def _probe_mcp_stdio_server(
                 "XDG_STATE_HOME": isolated_home,
             }
         )
-        result = run_bounded_scanner_process(
-            command,
-            env=env,
-            timeout_seconds=MCP_BEHAVIOR_TIMEOUT_SECONDS,
-            input_text=_mcp_probe_input(MCP_PROTOCOL_VERSIONS[0]),
-            deny_network=True,
-        )
+        try:
+            result = run_bounded_scanner_process(
+                command,
+                env=env,
+                timeout_seconds=MCP_BEHAVIOR_TIMEOUT_SECONDS,
+                input_text=_mcp_probe_input(MCP_PROTOCOL_VERSIONS[0]),
+                deny_network=True,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            return [
+                VerificationCase(
+                    "mcp",
+                    f"stdio execution:{name}",
+                    False,
+                    f"Bounded behavior probe could not start safely: {exc}",
+                    "sandbox",
+                )
+            ], None
     messages = _parse_mcp_messages(result.stdout)
     initialize = next((message for message in messages if message.get("id") == 1), None)
     init_result = initialize.get("result") if isinstance(initialize, dict) else None

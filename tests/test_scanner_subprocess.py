@@ -191,6 +191,14 @@ def test_linux_mcp_lockdown_denies_network_syscalls() -> None:
     assert {41, 42, 44, 46, 49, 50, 288}.issubset(denied_syscalls)
 
 
+def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
+    instructions = scanner_subprocess_module._linux_process_group_lockdown_instructions("aarch64", deny_network=True)
+    encoded = [(item.code, item.jt, item.jf, item.k) for item in instructions]
+
+    denied_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
+    assert {198, 203, 206, 211, 242}.issubset(denied_syscalls)
+
+
 def test_cpu_limit_stays_beyond_parent_wall_deadline(monkeypatch) -> None:
     if scanner_subprocess_module._resource is None:
         pytest.skip("POSIX resource limits are unavailable")
