@@ -409,3 +409,34 @@ fn daemon_failures_keep_their_code() {
     let refusal: Failure = daemon_answer(&down).unwrap_err();
     assert_eq!(refusal.code, "daemon_unavailable");
 }
+
+struct BrokenPipe;
+
+impl std::io::Write for BrokenPipe {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_answer_that_cannot_be_written_is_not_a_success() {
+    let mut daemon = FakeDaemon::with(vec![json!({"grants": []})]);
+    let command = command(&["grants", "list"]);
+    let mut err = Vec::new();
+    let code = execute(
+        &command,
+        &mut daemon,
+        &mut prompt(false, ""),
+        &mut BrokenPipe,
+        &mut err,
+    );
+    assert_eq!(code, 2);
+    assert_eq!(
+        String::from_utf8(err).expect("utf-8 err"),
+        "output_failed: Guard could not write the answer.\n"
+    );
+}

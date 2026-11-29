@@ -93,8 +93,11 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             2
         }
     };
-    let _ = out.flush();
-    code
+    // An answer that never reached its reader is not a success.
+    match out.flush() {
+        Ok(()) => code,
+        Err(_) => 2,
+    }
 }
 
 fn execute(
@@ -163,8 +166,9 @@ impl Session<'_> {
         } else {
             render(answer)
         };
-        let _ = self.out.write_all(text.as_bytes());
-        Ok(())
+        self.out
+            .write_all(text.as_bytes())
+            .map_err(|_| failure("output_failed", "Guard could not write the answer."))
     }
 
     /// With `--json` the preview and the question go to standard error, so standard output

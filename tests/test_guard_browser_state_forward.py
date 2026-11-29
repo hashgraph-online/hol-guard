@@ -84,3 +84,12 @@ def test_the_runtime_reports_a_stopped_daemon(tmp_path: Path) -> None:
         "ok": False,
         "error": {"code": "daemon_unavailable", "message": "Guard daemon authority is unavailable"},
     }
+
+
+@pytest.mark.parametrize("words", [["sites", "--json", "list"], ["sites", "list", "--json"]])
+def test_a_trailing_json_keeps_the_refusal_json(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, words: list[str]
+) -> None:
+    _forward(monkeypatch, available=False)
+    assert cli.main(["guard", "browser", *words, "--guard-home", str(tmp_path)]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "native_runtime_unavailable"

@@ -82,7 +82,9 @@ def run_browser_command(
 ) -> int:
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
-    as_json = bool(getattr(args, "json", False))
+    # A state command's `--json` after its words lands in the forwarded arguments.
+    forwarded = getattr(args, "state_args", None) or []
+    as_json = bool(getattr(args, "json", False)) or "--json" in forwarded
     report = getattr(args, "browser_command", None) == "report-prompt"
     try:
         if getattr(args, "browser_command", None) in STATE_COMMANDS:
