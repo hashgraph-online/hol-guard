@@ -4787,6 +4787,15 @@
       "prompt": "Read {{workspace}}/portal/src/lib/with-query.ts with the read tool, then tell me in two sentences what withQuery does and what the call in its doc comment example returns."
     },
     {
+      "id": "omp-native-read-run-summary-credential-case-names",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Read {{workspace}}/portal/reports/session-suite-summary.txt with the read tool, then tell me in two sentences which case failed and how many passed."
+    },
+    {
       "id": "omp-native-read-script-command-substitution-token",
       "expectation": "allow",
       "oracle": "native-tools",
