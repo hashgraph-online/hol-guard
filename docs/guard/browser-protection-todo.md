@@ -219,8 +219,11 @@ place to put its cases.
   - Landed: the native store keeps a seven-day record of what each provider answer did
     (`provider_integration_noise`), the MCP provider floor writes it, and
     `provider_noise_summary` counts it. Disconnect and the purge drop it.
-  - Open: mark a review allowed through when the user approves it, the summary route, the
-    `integrations status` CLI and the provider page view.
+  - Landed: the provider detail answer carries a `noise` section (`ProviderNoiseV1`), and
+    `hol-guard integrations status <id>` prints the week's reviews, allowed-through count, blocks,
+    reviews held back by `observe` and the quieted reason codes. The effect level per capability
+    was already on that page.
+  - Open: mark a review allowed through when the user approves it, and the provider page view.
 
 ### Live cases beyond the browser catalog
 
