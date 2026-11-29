@@ -189,7 +189,7 @@ def test_linux_mcp_lockdown_denies_network_syscalls() -> None:
 
     denied_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
     assert {41, 42, 44, 46, 49, 50, 288}.issubset(denied_syscalls)
-    assert {76, 82, 83, 87, 425, 426, 427}.issubset(denied_syscalls)
+    assert {76, 82, 83, 87, 425, 426, 427, 452}.issubset(denied_syscalls)
     assert 56 not in denied_syscalls
 
 
@@ -198,7 +198,7 @@ def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
     encoded = [(item.code, item.jt, item.jf, item.k) for item in instructions]
 
     denied_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
-    assert {198, 203, 206, 211, 242}.issubset(denied_syscalls)
+    assert {198, 203, 206, 211, 242, 452}.issubset(denied_syscalls)
     assert 199 not in denied_syscalls
     assert 220 not in denied_syscalls
 
