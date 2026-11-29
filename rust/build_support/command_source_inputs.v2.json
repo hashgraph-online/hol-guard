@@ -409,6 +409,7 @@
       "src/pretool/gem_reads.rs",
       "src/pretool/generic.rs",
       "src/pretool/generic_build_review.rs",
+      "src/pretool/generic_claude_host_tools.rs",
       "src/pretool/generic_cline_view.rs",
       "src/pretool/generic_command_rewrite.rs",
       "src/pretool/generic_content_reviews.rs",
