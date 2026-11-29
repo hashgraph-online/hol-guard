@@ -17,6 +17,9 @@ fn a_script_that_keeps_its_argument_an_argument_is_read() {
         "#!/bin/sh\nrg -n \"$1\" notes.txt\n",
         // A comment that mentions the argument still runs nothing.
         "#!/bin/sh\n# Pass $1 on to gh.\ngh pr view \"$1\"\n",
+        // A comment's own quotes open no string.
+        "#!/bin/sh\n# Don't call tools/merge.sh with $1.\ngh pr view \"$1\"\n",
+        "#!/bin/sh\necho done # it's \"fine\"\n# Run ./tools/x.sh after.\ngh pr view \"$1\"\n",
     ] {
         assert!(!shell_script_runs_unnamed_programs(text), "{text}");
     }
@@ -50,6 +53,12 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "cat <<EOF\n# $($1)\nEOF\n",
         "cat <<EOF\n# `$1`\nEOF\n",
         "echo \"\n# $($1)\n\"\n",
+        // A `#` line that closes a multi-line string runs what follows.
+        "echo \"\n# \" ; . lib.sh\n",
+        "echo '\n# ' ; . lib.sh\n",
+        "echo \"a \\\" b\n# \" ; . lib.sh\n",
+        "cat <<EOF\nx\nEOF\necho '\n# ' ; . lib.sh\n",
+        "echo $'\\'\n# ' ; . lib.sh\n",
         "echo \"$1\" | xargs\n",
         "trap \"$1\" EXIT\n",
         "time \"$1\"\n",

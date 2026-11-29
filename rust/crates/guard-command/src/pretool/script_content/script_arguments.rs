@@ -51,13 +51,57 @@ const RESERVED: &[&str] = &[
 pub(super) fn shell_script_runs_unnamed_programs(text: &str) -> bool {
     // A label such as `--help)` is read only in a script that opens a `case`.
     let labels = text.split_whitespace().any(|word| word == "case");
-    // A whole-line comment, the `#!` line among them, runs nothing. Inside an
-    // unquoted heredoc or a multi-line double-quoted string the same line is
-    // text the shell still expands, so a `#` line holding an expansion or a
-    // backtick is screened like any other.
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with('#') || line.contains(['$', '`']))
-        .any(|line| shell_line_runs_unnamed_programs(line, labels))
+    // A whole-line comment, the `#!` line among them, runs nothing. Inside a
+    // multi-line string the same line is text, and a quote on it can close the
+    // string and go on to run a command, so a `#` line is skipped only when no
+    // string is open where it starts. Heredoc bodies are not followed: with a
+    // heredoc or an ANSI-C `$'` string, a `#` line is skipped only when it
+    // holds nothing that could expand or close a quote.
+    let heredoc = text.contains("<<") || text.contains("$'");
+    let mut open = None;
+    text.lines().any(|line| {
+        let comment = line.trim_start().starts_with('#');
+        if heredoc {
+            return !(comment && !line.contains(['$', '`', '"', '\'', '\\']))
+                && shell_line_runs_unnamed_programs(line, labels);
+        }
+        if comment && open.is_none() {
+            return false;
+        }
+        open = quote_open_after(line, open);
+        shell_line_runs_unnamed_programs(line, labels)
+    })
+}
+
+/// The quote still open after `line`, given the one open before it. Outside
+/// a quote, a `#` that starts a word ends the line as a comment.
+fn quote_open_after(line: &str, mut open: Option<char>) -> Option<char> {
+    let mut chars = line.chars();
+    let mut previous = ' ';
+    while let Some(character) = chars.next() {
+        match open {
+            Some('\'') => {
+                if character == '\'' {
+                    open = None;
+                }
+            }
+            Some(quote) => {
+                if character == '\\' {
+                    chars.next();
+                } else if character == quote {
+                    open = None;
+                }
+            }
+            None if character == '\\' => {
+                chars.next();
+            }
+            None if character == '#' && previous.is_whitespace() => break,
+            None if matches!(character, '"' | '\'') => open = Some(character),
+            None => {}
+        }
+        previous = character;
+    }
+    open
 }
 
 fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
