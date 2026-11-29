@@ -214,7 +214,11 @@ impl CommandSequenceConfig {
         if !segment_matches_executable(segment, &self.executables)? {
             return Ok(false);
         }
-        for argument in &segment.arguments {
+        for argument in segment
+            .arguments
+            .iter()
+            .take_while(|argument| argument.as_str() != "--")
+        {
             if self.forbidden_flags.contains(&normalize_option_token(
                 argument.split('=').next().unwrap_or(""),
             )?) {

@@ -150,7 +150,7 @@
               "rule_version": "1.0.0",
               "permission_id": "command.xcomm.permission.device-input",
               "title": "xcomm serial device input",
-              "description": "Identifies xcomm ctl send and ctl run, which put text, --hex bytes or a --file's bytes on the serial line. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match. No help-flag exemption is granted: xcomm takes the word after a value option as its value, so --help can be a --until pattern while the send still happens. xcomm ctl status, read, wait and sessions only observe the session and are outside these rules.",
+              "description": "Identifies xcomm ctl send and ctl run, which put text, --hex bytes or a --file's bytes on the serial line. Matches the subcommand after the device or pane selector in an xcomm ctl invocation, including when `--` ends option parsing before the selector. The sequence matcher handles that delimiter while the argument matcher preserves the existing option-order coverage. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match. No help-flag exemption is granted: xcomm takes the word after a value option as its value, so --help can be a --until pattern while the send still happens. xcomm ctl status, read, wait and sessions only observe the session and are outside these rules.",
               "severity": "high",
               "risk_classes": [
                 "execution"
@@ -218,6 +218,34 @@
                       "options_with_values": [],
                       "forbidden_flags": []
                     }
+                  },
+                  {
+                    "op": "command-sequence.v1",
+                    "config": {
+                      "executables": [
+                        "xcomm"
+                      ],
+                      "command_arities": [
+                        [
+                          "ctl",
+                          2
+                        ],
+                        [
+                          "send",
+                          0
+                        ],
+                        [
+                          "run",
+                          0
+                        ]
+                      ],
+                      "target_commands": [
+                        "send",
+                        "run"
+                      ],
+                      "options_with_values": [],
+                      "forbidden_flags": []
+                    }
                   }
                 ]
               }
@@ -227,7 +255,7 @@
               "rule_version": "1.0.0",
               "permission_id": "command.xcomm.permission.line-control",
               "title": "xcomm serial line control",
-              "description": "Identifies xcomm ctl break, dtr, rts and set. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+              "description": "Identifies xcomm ctl break, dtr, rts and set. Matches the subcommand after the device or pane selector in an xcomm ctl invocation, including when `--` ends option parsing before the selector. The sequence matcher handles that delimiter while the argument matcher preserves the existing option-order coverage. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
               "severity": "high",
               "risk_classes": [
                 "execution"
@@ -427,6 +455,62 @@
                       "options_with_values": [],
                       "forbidden_flags": []
                     }
+                  },
+                  {
+                    "op": "command-sequence.v1",
+                    "config": {
+                      "executables": [
+                        "xcomm"
+                      ],
+                      "command_arities": [
+                        [
+                          "ctl",
+                          2
+                        ],
+                        [
+                          "break",
+                          0
+                        ],
+                        [
+                          "set",
+                          0
+                        ],
+                        [
+                          "dtr",
+                          0
+                        ],
+                        [
+                          "rts",
+                          0
+                        ],
+                        [
+                          "on",
+                          0
+                        ],
+                        [
+                          "off",
+                          0
+                        ],
+                        [
+                          "toggle",
+                          0
+                        ],
+                        [
+                          "pulse",
+                          0
+                        ]
+                      ],
+                      "target_commands": [
+                        "break",
+                        "set",
+                        "on",
+                        "off",
+                        "toggle",
+                        "pulse"
+                      ],
+                      "options_with_values": [],
+                      "forbidden_flags": []
+                    }
                   }
                 ]
               }
@@ -436,7 +520,7 @@
               "rule_version": "1.0.0",
               "permission_id": "command.xcomm.permission.transfer",
               "title": "xcomm serial file transfer",
-              "description": "Identifies xcomm ctl xfer send and recv with zmodem, ymodem or xmodem. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+              "description": "Identifies xcomm ctl xfer send and recv with zmodem, ymodem or xmodem. Matches the subcommand after the device or pane selector in an xcomm ctl invocation, including when `--` ends option parsing before the selector. The sequence matcher handles that delimiter while the argument matcher preserves the existing option-order coverage. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
               "severity": "high",
               "risk_classes": [
                 "execution",
@@ -481,36 +565,126 @@
                     }
                   },
                   {
-                    "op": "command-sequence.v1",
-                    "config": {
-                      "executables": [
-                        "xcomm"
-                      ],
-                      "command_arities": [
-                        [
-                          "ctl",
-                          1
-                        ],
-                        [
-                          "xfer",
-                          0
-                        ],
-                        [
-                          "send",
-                          0
-                        ],
-                        [
-                          "recv",
-                          0
-                        ]
-                      ],
-                      "target_commands": [
-                        "send",
-                        "recv"
-                      ],
-                      "options_with_values": [],
-                      "forbidden_flags": []
-                    }
+                    "op": "all.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "command-sequence.v1",
+                        "config": {
+                          "executables": [
+                            "xcomm"
+                          ],
+                          "command_arities": [
+                            [
+                              "ctl",
+                              1
+                            ],
+                            [
+                              "xfer",
+                              0
+                            ]
+                          ],
+                          "target_commands": [
+                            "xfer"
+                          ],
+                          "options_with_values": [],
+                          "forbidden_flags": []
+                        }
+                      },
+                      {
+                        "op": "command-sequence.v1",
+                        "config": {
+                          "executables": [
+                            "xcomm"
+                          ],
+                          "command_arities": [
+                            [
+                              "ctl",
+                              1
+                            ],
+                            [
+                              "xfer",
+                              0
+                            ],
+                            [
+                              "send",
+                              0
+                            ],
+                            [
+                              "recv",
+                              0
+                            ]
+                          ],
+                          "target_commands": [
+                            "send",
+                            "recv"
+                          ],
+                          "options_with_values": [],
+                          "forbidden_flags": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "op": "all.v1",
+                    "config": {},
+                    "matchers": [
+                      {
+                        "op": "command-sequence.v1",
+                        "config": {
+                          "executables": [
+                            "xcomm"
+                          ],
+                          "command_arities": [
+                            [
+                              "ctl",
+                              2
+                            ],
+                            [
+                              "xfer",
+                              0
+                            ]
+                          ],
+                          "target_commands": [
+                            "xfer"
+                          ],
+                          "options_with_values": [],
+                          "forbidden_flags": []
+                        }
+                      },
+                      {
+                        "op": "command-sequence.v1",
+                        "config": {
+                          "executables": [
+                            "xcomm"
+                          ],
+                          "command_arities": [
+                            [
+                              "ctl",
+                              2
+                            ],
+                            [
+                              "xfer",
+                              0
+                            ],
+                            [
+                              "send",
+                              0
+                            ],
+                            [
+                              "recv",
+                              0
+                            ]
+                          ],
+                          "target_commands": [
+                            "send",
+                            "recv"
+                          ],
+                          "options_with_values": [],
+                          "forbidden_flags": []
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -520,7 +694,7 @@
               "rule_version": "1.0.0",
               "permission_id": "command.xcomm.permission.capture",
               "title": "xcomm local capture write",
-              "description": "Identifies xcomm ctl capture start and stop, which append device output to a caller-chosen local file. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+              "description": "Identifies xcomm ctl capture start and stop, which append device output to a caller-chosen local file. Matches the subcommand after the device or pane selector in an xcomm ctl invocation, including when `--` ends option parsing before the selector. The sequence matcher handles that delimiter while the argument matcher preserves the existing option-order coverage. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
               "severity": "medium",
               "risk_classes": [
                 "local_write"
@@ -573,6 +747,38 @@
                         [
                           "ctl",
                           1
+                        ],
+                        [
+                          "capture",
+                          0
+                        ],
+                        [
+                          "start",
+                          0
+                        ],
+                        [
+                          "stop",
+                          0
+                        ]
+                      ],
+                      "target_commands": [
+                        "start",
+                        "stop"
+                      ],
+                      "options_with_values": [],
+                      "forbidden_flags": []
+                    }
+                  },
+                  {
+                    "op": "command-sequence.v1",
+                    "config": {
+                      "executables": [
+                        "xcomm"
+                      ],
+                      "command_arities": [
+                        [
+                          "ctl",
+                          2
                         ],
                         [
                           "capture",
@@ -1659,6 +1865,75 @@
     {
       "id": "capture-after-double-dash",
       "command": "xcomm ctl -- ttyUSB1 capture start boot.log",
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "rule_id": "command.xcomm.capture"
+    },
+    {
+      "id": "transfer-after-double-dash-disabled",
+      "command": "xcomm ctl -- ttyUSB1 xfer recv ymodem",
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "disabled_permissions": [
+        "command.xcomm.permission.transfer"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "rule_id": "command.xcomm.transfer"
+    },
+    {
+      "id": "capture-after-double-dash-disabled",
+      "command": "xcomm ctl -- ttyUSB1 capture start boot.log",
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "disabled_permissions": [
+        "command.xcomm.permission.capture"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "rule_id": "command.xcomm.capture"
+    },
+    {
+      "id": "ordinary-send-transfer-disabled",
+      "command": "xcomm ctl ttyUSB1 send ls",
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "disabled_permissions": [
+        "command.xcomm.permission.transfer"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "rule_id": "command.xcomm.transfer"
+    },
+    {
+      "id": "capture-after-double-dash-unicode",
+      "command": "xcomm ctl ttyUSB1 capture start -- --capté.log",
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "disabled_permissions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "rule_id": "command.xcomm.capture"
+    },
+    {
+      "id": "capture-after-double-dash-ascii",
+      "command": "xcomm ctl ttyUSB1 capture start -- --capture.log",
       "enabled_extensions": [
         "command.xcomm"
       ],
