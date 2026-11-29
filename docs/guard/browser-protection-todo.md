@@ -455,7 +455,12 @@ transcript in the pull request (after BP-T052).
     - No page origin is used, so the call is reviewed, while a forwarded call has no answer yet,
       when the driver reported no page or two different pages, for a navigation without a URL,
       and for a call aimed at a frame.
-    - Still open: the "left the granted site" marker on the card.
+    - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
+      reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
+      declare one.
+    - Still open: the relay sending that probe before a site grant covers a call with no URL, so a
+      navigation that lands after the last report is seen, and the "left the granted site" marker
+      on the card.
 - [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through

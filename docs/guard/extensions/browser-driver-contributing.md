@@ -22,6 +22,9 @@ A profile is evidence about a driver. It never allows a call, lowers a review or
 - A shipped first-party profile wins over a contributed one for the same server, package or tool
   namespace.
 - A merged profile is bound as `external`, so it stays off until a user turns it on.
+- Only a shipped first-party profile may declare `pageProbe`, the read-only call Guard sends to
+  learn which page a call with no URL acts on. A contributed profile that declares one is refused
+  with `browser_driver_page_probe_first_party_only`.
 
 ## 1. Check what already exists
 
