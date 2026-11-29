@@ -99,6 +99,12 @@ pub(super) fn safe_resolved_path_arguments(
         && operands.iter().all(|operand| {
             super::safe_reads::command_read_target(operand, context, true)
                 || package_tree_lookup(operand, context)
+                // `readlink ~/.local/bin/tool` answers where an installed
+                // launcher points, which `ls -l` and `stat` of the same path
+                // already print without a review. The metadata screen checks
+                // the spelled and the resolved path, so a link into a
+                // credential store keeps its review.
+                || super::home_program_metadata::home_program_metadata(operand, context)
         })
 }
 
