@@ -131,3 +131,58 @@ fn only_a_sequential_step_joins_the_write_to_the_launch() {
         context
     ));
 }
+
+#[test]
+fn a_write_that_may_be_skipped_or_is_negated_does_not_count() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    // A step joined to the write by `&&` still runs it before the launch.
+    assert!(runs_only_scripts_it_wrote(
+        "true && cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        context
+    ));
+    for text in [
+        // `a || write && launch` is `(a || write) && launch`: the write is
+        // skipped whenever `a` succeeds, and the launch still runs.
+        "true || cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        "[ -f g.py ] || cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        "true || cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        "true | cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        // Under `!` the `&&` runs the launch only when the write failed.
+        "! cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        "if ! cat > g.py <<'PY'; then python3 g.py; fi\nprint(1)\nPY",
+        // A negated launch of a file this text never wrote is still a launch.
+        "cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py; ! python3 other.py",
+    ] {
+        assert!(!runs_only_scripts_it_wrote(text, context), "{text:?}");
+    }
+    // Skipped or negated, the old text of a file already there would run.
+    std::fs::write(root.path().join("g.py"), "print(0)\n").unwrap();
+    assert!(!runs_only_scripts_it_wrote(
+        "true || cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        context
+    ));
+}
+
+#[test]
+fn a_directory_change_anywhere_in_a_step_keeps_the_failure() {
+    let root = tempfile::tempdir().unwrap();
+    // The hook's directory holds no `g.py`; the one the shell moves to does.
+    std::fs::create_dir(root.path().join("sub")).unwrap();
+    std::fs::write(root.path().join("sub/g.py"), "print(0)\n").unwrap();
+    let context = context(root.path());
+    assert!(runs_only_scripts_it_wrote(
+        "cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        context
+    ));
+    for change in [
+        "builtin cd sub",
+        "command cd sub",
+        "time cd sub",
+        "DIR=1 cd sub",
+        "builtin pushd sub",
+    ] {
+        let text = format!("{change}\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py");
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+}

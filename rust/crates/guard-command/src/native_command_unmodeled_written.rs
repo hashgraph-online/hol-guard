@@ -26,6 +26,9 @@ struct Step {
     writes: Option<String>,
     /// The separator between the step before and this one.
     joined_by: String,
+    /// Whether a `!` inverts the step's status, so a step after `&&` runs
+    /// when it failed.
+    negated: bool,
 }
 
 /// Whether every script file the text launches through an interpreter is one
@@ -42,10 +45,12 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
     let Some(steps) = steps(text) else {
         return false;
     };
+    // Any `cd` word counts, not only a leading one: `builtin cd`,
+    // `command cd`, `time cd` and `DIR=x cd` change directory too.
     let moves = steps.iter().any(|step| {
         step.words
-            .first()
-            .is_some_and(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
+            .iter()
+            .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
     });
     let mut launched = false;
     for (index, step) in steps.iter().enumerate() {
@@ -78,6 +83,11 @@ fn launched_script(words: &[String]) -> Option<&str> {
 /// heredoc writes joined to each other and to the launch in sequence. The
 /// answer says whether every join is `&&`, so the launch runs only once the
 /// write succeeded and a file already at the path cannot keep its old text.
+///
+/// The write itself must run whenever the steps before it let the launch run:
+/// after `||`, a pipe or a background job it may be skipped, and under `!` the
+/// `&&` after it runs the launch only when the write failed. Either way the
+/// launch would run whatever the file already held, so neither counts.
 fn written_just_before(steps: &[Step], path: &str) -> Option<bool> {
     let (launch, before) = steps.split_last()?;
     let mut joined_by = launch.joined_by.as_str();
@@ -88,7 +98,10 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<bool> {
         }
         only_on_success &= joined_by == "&&";
         match step.writes.as_deref() {
-            Some(written) if written == path => return Some(only_on_success),
+            Some(written) if written == path => {
+                let runs = SEQUENTIAL.contains(&step.joined_by.as_str()) && !step.negated;
+                return runs.then_some(only_on_success);
+            }
             Some(_) => joined_by = step.joined_by.as_str(),
             None => return None,
         }
@@ -121,7 +134,7 @@ fn steps(text: &str) -> Option<Vec<Step>> {
     while let Some(line) = lines.next() {
         let mut pending = None;
         for (piece, after) in pieces(line)? {
-            let words: Vec<String> = past_reserved_words(&piece);
+            let (words, negated) = past_reserved_words(&piece);
             let writes = if piece.contains("<<") {
                 if pending.is_some() {
                     return None;
@@ -139,6 +152,7 @@ fn steps(text: &str) -> Option<Vec<Step>> {
                     words,
                     writes,
                     joined_by: std::mem::replace(&mut joined_by, after),
+                    negated,
                 });
             }
         }
@@ -229,18 +243,22 @@ fn plain_path(word: &str) -> bool {
         })
 }
 
-/// The words of a step, past the reserved words that only say when it runs.
-fn past_reserved_words(piece: &str) -> Vec<String> {
-    piece
+/// The words of a step, past the reserved words that only say when it runs,
+/// and whether a `!` among them inverts the step's status.
+fn past_reserved_words(piece: &str) -> (Vec<String>, bool) {
+    let mut negated = false;
+    let words = piece
         .split_whitespace()
         .skip_while(|word| {
+            negated |= *word == "!";
             matches!(
                 *word,
                 "do" | "then" | "else" | "if" | "elif" | "while" | "until" | "!"
             )
         })
         .map(str::to_owned)
-        .collect()
+        .collect();
+    (words, negated)
 }
 
 /// The pieces of one line, each with the separator that follows it. A quote
