@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 from codex_plugin_scanner.models import Finding, IntegrationResult, ScanResult, Severity, build_severity_counts
 from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 
 def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
@@ -137,3 +139,64 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert universal["decision"]["safetyGate"] == "review"
     assert universal["decision"]["tier"] == "reviewed"
     assert "verification_failed" in universal["decision"]["reasonCodes"]
+
+
+def test_universal_behavior_receipts_omit_trace_names() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="/private/worktree",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio:/private/maintainer-host",
+                command=(),
+                returncode=0,
+                stdout="[]",
+                stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
+                transport="stdio",
+                protocol_version="2025-11-25",
+                capabilities=("tools",),
+                evidence_hash="1" * 64,
+            ),
+        ),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=verification,
+    )["universal"]
+    assert universal["decision"]["tier"] == "verified"
+    assert universal["decision"]["confidence"] == "high"
+    behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
+    assert behavior["receipts"][0]["name"] is None
+    assert "private/maintainer-host" not in json.dumps(universal)
+
+
+def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
+    )["universal"]
+    assert universal["decision"]["tier"] == "reviewed"
+    assert universal["decision"]["confidence"] == "medium"

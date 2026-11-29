@@ -589,7 +589,7 @@
         "rawSecurityScore": {"type": "integer", "minimum": 0, "maximum": 100},
         "scoreVersion": {"type": "string", "minLength": 1},
         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
-        "tier": {"type": "string", "enum": ["reviewed", "blocked"]},
+        "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
         "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "profile": {"type": "string", "minLength": 1}
       }

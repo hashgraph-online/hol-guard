@@ -205,6 +205,28 @@ pub fn has_queued_lookups(connection: &Connection) -> ProviderStoreResult<bool> 
     )?)
 }
 
+/// Whether an unexpired request for this provider, capability and subject still waits for the
+/// worker. Reads only; a store with no queue table has none.
+pub fn lookup_is_queued(
+    connection: &Connection,
+    provider_id: &str,
+    capability: ProviderCapabilityV1,
+    subject_digest: &str,
+    now_ms: u64,
+) -> ProviderStoreResult<bool> {
+    if !queue_table_exists(connection)? {
+        return Ok(false);
+    }
+    let cutoff = ms(now_ms.saturating_sub(QUEUED_LOOKUP_TTL_MS))?;
+    Ok(connection.query_row(
+        "select exists(select 1 from pending_provider_lookups \
+         where provider_id = ?1 and capability = ?2 and subject_digest = ?3 \
+         and requested_at_ms >= ?4)",
+        params![provider_id, capability.as_str(), subject_digest, cutoff],
+        |row| row.get(0),
+    )?)
+}
+
 fn queue_table_exists(connection: &Connection) -> ProviderStoreResult<bool> {
     Ok(connection
         .query_row(

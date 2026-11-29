@@ -226,6 +226,16 @@ fn unrolled<'a>(
     if patterned && spaced {
         return None;
     }
+    // A word written inside a substitution is read by a shell of its own,
+    // where the body's quotes no longer hold it to one field or keep its
+    // pattern unexpanded, so only a plain word may stand there.
+    if (patterned || spaced)
+        && items
+            .iter()
+            .any(|(text, _)| body::reads_the_variable_in_a_substitution(text))
+    {
+        return None;
+    }
     let items = if patterned {
         let items: Vec<(String, &'static str)> = items
             .into_iter()

@@ -21,7 +21,10 @@ approval the user has given.
    is present, and keeps the command, working directory, session and policy.
    A harness spells that session id in its own field: Cursor sends no
    `session_id` and names its session `conversation_id`, so Cursor's binding
-   reads that field instead.
+   reads that field instead. Claude Code's Bash tool also carries a
+   `description`, a label the model writes for the person watching that the
+   shell never sees and that the retry often rewords; the binding leaves out
+   that one field of that one tool and keeps every other argument.
 3. Always allow is saved against the command's hash. Every part of Guard (the
    Rust resident, the Python daemon, the hook paths and the dashboard) honors
    it.

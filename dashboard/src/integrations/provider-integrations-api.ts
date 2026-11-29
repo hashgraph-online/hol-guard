@@ -271,6 +271,21 @@ export async function connectProvider(
   return normalizeProviderDetail(await readProviderJson(response));
 }
 
+/**
+ * Stops asking about one reason from the provider, after the person chose it on the card (BP-T177).
+ * The preview issues a one-use proof only while the offer stands; the apply spends it.
+ */
+export async function quietProviderReason(providerId: string, reasonCode: string): Promise<boolean> {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const base = `/v1/integrations/providers/${providerId}/quiet`;
+  const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
+  const challenge = isRecord(preview) ? text(preview.challenge) : "";
+  if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
+  const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
+  return isRecord(payload) && payload.quieted === true;
+}
+
 /** Asks again about a quieted reason. Needs no proof: undo only restores Guard's prompt. */
 export async function undoProviderQuiet(providerId: string, reasonCode: string): Promise<boolean> {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);

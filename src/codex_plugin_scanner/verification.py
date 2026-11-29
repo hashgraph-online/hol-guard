@@ -42,9 +42,7 @@ INTERFACE_REQUIRED_FIELDS = (
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
-MCP_BEHAVIOR_OUTPUT_LIMIT = 64 * 1024
 MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
-_REDACTED_VALUE = "[redacted]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -547,41 +545,6 @@ def _check_mcp_http(remotes: list[object], *, online: bool) -> list[Verification
     return cases
 
 
-def _redact_runtime_text(value: str) -> str:
-    redacted = re.sub(
-        r"(?i)(authorization|token|secret|password|api[_-]?key)(\s*[=:]\s*)[^\s,;]+",
-        rf"\1\2{_REDACTED_VALUE}",
-        value,
-    )
-    redacted = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", f"Bearer {_REDACTED_VALUE}", redacted)
-    return redacted[:MCP_BEHAVIOR_OUTPUT_LIMIT]
-
-
-def _redacted_command(command: list[str]) -> tuple[str, ...]:
-    result: list[str] = []
-    redact_next = False
-    credential_option = re.compile(r"(?i)^--?(?:token|secret|password|api[-_]?key|authorization|auth)$")
-    for value in command:
-        if redact_next:
-            result.append("<inline-code-redacted>")
-            redact_next = False
-            continue
-        if value in {"-c", "--command", "--eval", "-e"}:
-            result.append(value)
-            redact_next = True
-            continue
-        if credential_option.fullmatch(value):
-            result.append(value)
-            redact_next = True
-            continue
-        option, separator, _option_value = value.partition("=")
-        if separator and credential_option.fullmatch(option):
-            result.append(f"{option}={_REDACTED_VALUE}")
-            continue
-        result.append(_redact_runtime_text(value))
-    return tuple(result)
-
-
 def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[str] | None, str | None]:
     if not isinstance(server, dict):
         return None, "MCP stdio server entry must be an object"
@@ -843,13 +806,14 @@ def _probe_mcp_stdio_server(
     evidence_hash = hashlib.sha256(f"{summary}\n{stderr_digest}".encode()).hexdigest()
     trace = RuntimeTrace(
         component="mcp",
-        name=f"stdio:{name}",
-        command=_redacted_command(command),
+        name="stdio",
+        # Any argument, including the executable path, can carry private data.
+        command=(),
         returncode=result.returncode,
         stdout=summary,
         stderr=redacted_stderr,
         timed_out=result.timed_out,
-        protocol_version=protocol_version,
+        protocol_version=protocol_version if protocol_version in MCP_PROTOCOL_VERSIONS else None,
         transport="stdio",
         capabilities=capability_names,
         evidence_hash=evidence_hash,

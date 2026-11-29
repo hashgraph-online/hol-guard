@@ -815,3 +815,28 @@ fn a_case_clause_that_can_start_a_program_keeps_the_failure() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A separator inside double quotes belongs to the word, so a credential-named
+/// assignment after it starts no command. Outside the quotes it still does.
+#[test]
+fn a_quoted_separator_starts_no_assignment() {
+    for literal in [
+        "hol-guard command explain \"grep -E fix|token= notes.txt\"",
+        "hol-guard command explain \"fix;API_KEY=x\"",
+        "hol-guard command explain \"fix&&SECRET=x\"",
+        // An escaped quote leaves the word open, so its `|` is still text.
+        "hol-guard command explain \"fix\\\"|token=x\"",
+    ] {
+        assert!(!super::moves_data(literal), "{literal}");
+    }
+    for literal in [
+        "hol-guard command explain \"fix\" | TOKEN=x grep fix",
+        "hol-guard command explain fix; API_KEY=x grep fix",
+        "hol-guard command explain \"fix\" \"x\"|TOKEN=x grep fix",
+        // A double quote inside single quotes opens no word, so the pipe
+        // after it is live.
+        "hol-guard command explain '\"' | TOKEN=x grep '\"'",
+    ] {
+        assert!(super::moves_data(literal), "{literal}");
+    }
+}

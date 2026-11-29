@@ -179,9 +179,13 @@ place to put its cases.
     restores without a proof.
   - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
     managed policy composes, so a managed floor still holds, one unquieted reason keeps the
-    configured level and a reason quieted for one provider still counts from another. Still open:
-    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
-    allow-throughs and the card offer, so it lands with the card.
+    configured level and a reason quieted for one provider still counts from another.
+  - Card offer done: a fresh provider row carries `quiet_offers`, each reason on the answer that the
+    stored ledger offers, labelled from the manifest. The card shows "Stop asking for "<reason>"
+    from <provider>", which calls `quiet/preview` and spends its proof on `quiet`; it never answers
+    the card it sits on. A stale or unavailable row, a reason without a manifest label and a quieted
+    reason get no offer. Still open: the Gauntlet case, which reaches a quieted reason only through
+    three real allow-throughs and the card offer.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
@@ -629,9 +633,12 @@ transcript in the pull request (after BP-T052).
   new field is not classified as shareable or not.
 - [x] **BP-T102** Origin exclusion: loopback, private ranges, link-local, `.local`, `.internal`,
   `.test`, single-label hosts and IP literals never leave the device. Table-driven tests.
-- [ ] **BP-T103** Ship the synthetic reference manifest `provider.exampleshield` as a test fixture
+- [x] **BP-T103** Ship the synthetic reference manifest `provider.exampleshield` as a test fixture
   under `tests/fixtures/provider_integrations/` only. Do not add any real provider manifest in this
   phase without that provider's confirmed API contract.
+  - `tests/fixtures/provider_integrations/exampleshield/` holds the manifest and its recordings,
+    which the conformance kit and the runtime tests load. `contributions/provider-integrations/`
+    holds only its README.
 
 ### Crate
 
@@ -895,7 +902,7 @@ transcript in the pull request (after BP-T052).
     private and link-local ranges, every IP spelling, single-label hosts, each
     local-only suffix in either case, and origins with a path, query, fragment, user info, port 0
     or another scheme), end in `provider_fact_refused` with no request for any capability.
-- [ ] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
+- [x] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
   decision plus a `provider_unavailable` finding; with "Require a fresh check" on, the first action on
   a subject is a review.
   - [x] Decisions: `a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_required`
@@ -903,8 +910,9 @@ transcript in the pull request (after BP-T052).
     enforced. A failed lookup caches nothing (the worker keeps its own negative cache), which the
     floor tests already cover as "no answer". The conformance kit's `no-added-prompt` check runs the
     benign browser corpus with each manifest failing.
-  - [ ] The `provider_unavailable` finding: `ProviderDecision::unavailable` lists the providers, but
-    neither the decision nor the card shows it yet.
+  - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
+    reputation but has no cached answer for the origin as "Could not reach the provider", with no
+    verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
 - [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`

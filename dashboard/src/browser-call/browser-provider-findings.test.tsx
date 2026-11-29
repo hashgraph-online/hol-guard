@@ -59,6 +59,31 @@ const staleHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { 
 assert.match(staleHtml, /Provider is limiting requests/);
 assert.doesNotMatch(staleHtml, /Flagged as dangerous|Reported for phishing/);
 
+// A provider that never answered for the site (BP-T152) shows the outage and no answer age.
+const missing = parseProviderFindings([
+  { ...row, verdict: "unknown", state: "unavailable", reason_labels: [], observed_at_ms: 0 },
+]);
+const missingHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: missing, nowMs: 41_000 }));
+assert.match(missingHtml, /Could not reach the provider/);
+assert.doesNotMatch(missingHtml, /checked/);
+
+// "Stop asking for this reason" (BP-T177): only on a fresh row, only valid codes with plain labels.
+const offer = { reason_code: "phishing", reason_label: "Reported for phishing" };
+const offered = parseProviderFindings([
+  {
+    ...row,
+    quiet_offers: [offer, offer, { reason_code: "Bad Code", reason_label: "Bad" }, { reason_code: "scam", reason_label: "Scam‮" }, "x"],
+  },
+  { ...row, provider_id: "provider.stale", state: "stale", quiet_offers: [offer] },
+]);
+assert.deepEqual(offered[0].quiet_offers, [offer], "one offer per code; malformed offers dropped");
+assert.deepEqual(offered[1].quiet_offers, [], "a row without a fresh answer offers nothing");
+assert.deepEqual(rows[0].quiet_offers, [], "no offer unless Core sent one");
+const offeredHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: offered, nowMs: 41_000 }));
+assert.equal(offeredHtml.match(/Stop asking for/g)?.length, 1);
+assert.match(offeredHtml, /<button type="button"[^>]*>Stop asking for “Reported for phishing” from ExampleShield<\/button>/);
+assert.doesNotMatch(html, /Stop asking for/);
+
 assert.equal(renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: [] })), "");
 
 // The card parser keeps Guard's own facts and adds the rows Core attached.

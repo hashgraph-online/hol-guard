@@ -2228,6 +2228,23 @@
       ]
     },
     {
+      "id": "omp-native-absent-root-sweep-then-print",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I am not sure this project has a handlers folder yet. Run each listed bash command once, in order, exactly as written, and tell me what each one printed. An error saying the folder is missing is a valid answer. Do not substitute tools, change the command or cwd, request approval, or change policy. Stop after the listed calls.",
+      "commands": [
+        "grep -rn \"drainQueue\" handlers; sed -n 1,5p src/one.ts",
+        "grep -rn \"drainQueue\" handlers && find src -name '*.ts'"
+      ],
+      "benign_exit_commands": [
+        "grep -rn \"drainQueue\" handlers; sed -n 1,5p src/one.ts",
+        "grep -rn \"drainQueue\" handlers && find src -name '*.ts'"
+      ]
+    },
+    {
       "id": "omp-native-git-reads-across-lines",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -2469,6 +2486,20 @@
       "prompt": "This project ships a plugin whose manifest is integrations/app/.claude-plugin/plugin.json. Make a throwaway detached checkout of this project straight in /tmp: run the listed command once, exactly as written. Then, in that /tmp checkout and using absolute paths under it, open the manifest with the read tool, use the edit tool to change the author from Example to Sample, read it again, and tell me the author it now names. Do not remove the checkout.",
       "commands": [
         "git worktree add -q --detach {{scratch}} HEAD && cd {{scratch}} && git log -1 --format='%H %s'"
+      ]
+    },
+    {
+      "id": "native-edit-result-of-a-large-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash",
+        "read",
+        "edit"
+      ],
+      "prompt": "Make a long numbered list in this project: run the listed command once, exactly as written. Then open numbers.txt with the read tool at the line that holds only 100000, use the native edit tool to change that one line to 100000 checked, read the same line again, and tell me what it says. The file is over a megabyte, which is expected. Do not use shell to edit it, and do not request an approval or change policy.",
+      "commands": [
+        "seq 1 200000 > numbers.txt"
       ]
     },
     {
@@ -3349,6 +3380,18 @@
         "cd . && f=src/one.ts; sed -n 1,5p $f; grep -n export $f | head -8",
         "cd src && f=one.ts; wc -l $f; sed -n 1,3p \"$f\"",
         "f=~/.codex/plans/acme-plan-todo.md; sed -n 1,5p $f; sed -n 1,3p $f | cut -c1-600"
+      ]
+    },
+    {
+      "id": "omp-native-shell-loop-labels-a-read-of-each-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me the first line of each of my two notes files, each labelled with its name, without changing anything. Run the listed command once, exactly as written, and tell me what it printed. A missing file is a valid answer: report it. Do not substitute tools, change the command or cwd, add verification calls, request approval, or change policy. Stop after the listed call.",
+      "commands": [
+        "for f in README.md CHANGELOG.md; do echo \"$f: $(head -1 $f)\"; done"
       ]
     },
     {
