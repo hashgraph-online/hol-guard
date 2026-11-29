@@ -145,7 +145,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xcomm.permission.device-input",
         "title": "xcomm serial device input",
-        "description": "Identifies xcomm ctl send and ctl run, which put text, --hex bytes or a --file's bytes on the serial line. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, and the sequence matcher also covers the same subcommands after a `--` delimiter, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match. No help-flag exemption is granted: xcomm takes the word after a value option as its value, so --help can be a --until pattern while the send still happens. xcomm ctl status, read, wait and sessions only observe the session and are outside these rules.",
+        "description": "Identifies xcomm ctl send and ctl run, which put text, --hex bytes or a --file's bytes on the serial line. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match. No help-flag exemption is granted: xcomm takes the word after a value option as its value, so --help can be a --until pattern while the send still happens. xcomm ctl status, read, wait and sessions only observe the session and are outside these rules.",
         "severity": "high",
         "risk_classes": [
           "execution"
@@ -222,7 +222,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xcomm.permission.line-control",
         "title": "xcomm serial line control",
-        "description": "Identifies xcomm ctl break, dtr, rts and set. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, and the sequence matcher also covers the same subcommands after a `--` delimiter, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+        "description": "Identifies xcomm ctl break, dtr, rts and set. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
         "severity": "high",
         "risk_classes": [
           "execution"
@@ -388,11 +388,11 @@
                   ],
                   [
                     "dtr",
-                    1
+                    0
                   ],
                   [
                     "rts",
-                    1
+                    0
                   ],
                   [
                     "on",
@@ -431,7 +431,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xcomm.permission.transfer",
         "title": "xcomm serial file transfer",
-        "description": "Identifies xcomm ctl xfer send and recv with zmodem, ymodem or xmodem. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, and the sequence matcher also covers the same subcommands after a `--` delimiter, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+        "description": "Identifies xcomm ctl xfer send and recv with zmodem, ymodem or xmodem. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
         "severity": "high",
         "risk_classes": [
           "execution",
@@ -488,7 +488,7 @@
                   ],
                   [
                     "xfer",
-                    1
+                    0
                   ],
                   [
                     "send",
@@ -515,7 +515,7 @@
         "rule_version": "1.0.0",
         "permission_id": "command.xcomm.permission.capture",
         "title": "xcomm local capture write",
-        "description": "Identifies xcomm ctl capture start and stop, which append device output to a caller-chosen local file. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, and the sequence matcher also covers the same subcommands after a `--` delimiter, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
+        "description": "Identifies xcomm ctl capture start and stop, which append device output to a caller-chosen local file. Matches the subcommand word anywhere in an xcomm ctl invocation before `--`, because the device name (or --pane) comes between ctl and the subcommand and the word can follow options. Two limits follow. A subcommand after `--` (xcomm ctl -- ttyUSB1 send ls) is not seen, so it keeps only the unknown-executable review floor and a disabled permission does not block it. A matching word elsewhere in the line counts as the subcommand: option text or a wait pattern (--fail-on set, wait run), the text of a send or run (send set), or xfer's direction (xfer send also hits device input). A disabled permission then also blocks that command; this fails closed. dtr, rts, xfer and capture also need the word xcomm requires after them (on/off/toggle/pulse, send/recv, start/stop), so a status field such as status capture does not match.",
         "severity": "medium",
         "risk_classes": [
           "local_write"
@@ -571,7 +571,7 @@
                   ],
                   [
                     "capture",
-                    1
+                    0
                   ],
                   [
                     "start",
