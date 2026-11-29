@@ -150,13 +150,13 @@ fn matches(pattern: &[u8], name: &[u8]) -> bool {
     let (mut p, mut n) = (0, 0);
     let (mut star, mut resume) = (None, 0);
     while n < name.len() {
-        if p < pattern.len() && (pattern[p] == b'?' || pattern[p] == name[n]) {
-            p += 1;
-            n += 1;
-        } else if p < pattern.len() && pattern[p] == b'*' {
+        if p < pattern.len() && pattern[p] == b'*' {
             star = Some(p);
             resume = n;
             p += 1;
+        } else if p < pattern.len() && (pattern[p] == b'?' || pattern[p] == name[n]) {
+            p += 1;
+            n += 1;
         } else if let Some(position) = star {
             p = position + 1;
             resume += 1;
@@ -178,6 +178,9 @@ mod tests {
             ("*", "v25.2.1"),
             ("v2?.*", "v25.2.1"),
             ("*posthog*", "posthog"),
+            ("*", "*foo"),
+            ("*foo", "*foo"),
+            ("v*", "v*"),
         ] {
             assert!(
                 matches(pattern.as_bytes(), name.as_bytes()),
