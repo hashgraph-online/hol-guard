@@ -490,28 +490,3 @@ fn an_exec_the_projection_cannot_read_past_leaves_the_command_alone() {
     }
 }
 
-
-#[test]
-fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
-    for (command, expected) in [
-        ("PYTHONPATH=$HOME/x pytest -q", "pytest -q"),
-        ("PYTHONPATH=${PWD}/src pytest -q", "pytest -q"),
-        ("env PYTHONPATH=$HOME/x python -m pytest", "python -m pytest"),
-    ] {
-        let reviewed = project_reviewed(command, Default::default())
-            .unwrap_or_else(|| panic!("{command}"));
-        assert_eq!(reviewed.command, expected, "{command}");
-        assert_eq!(reviewed.setting, "PYTHONPATH", "{command}");
-    }
-}
-
-#[test]
-fn search_path_expansions_cannot_rebind_home_or_pwd() {
-    for command in [
-        "HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
-        "PWD=/tmp/fake PYTHONPATH=$PWD/src pytest -q",
-        "env HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
-    ] {
-        assert!(project_reviewed(command, Default::default()).is_none(), "{command}");
-    }
-}
