@@ -66,6 +66,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "approved-retry-heredoc-written-script-run",
         "relayed-desktop-approval-link-held-command",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
@@ -147,6 +148,15 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # proves can be approved and retried.
     assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
         "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
+    # A script written from a quoted heredoc and launched right after it was
+    # refused outright, because the file it runs did not exist yet when the
+    # command was read, while the write alone and the launch alone were each
+    # reviewed. The row it now queues is what the lane proves can be approved
+    # and retried.
+    assert by_id["approved-retry-heredoc-written-script-run"].commands == (
+        "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
+        "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
     )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
