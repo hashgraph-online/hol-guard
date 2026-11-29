@@ -255,6 +255,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
         .payload
         .as_object()
         .ok_or_else(|| "hook_payload_facts_payload_invalid".to_owned())?;
+    let harness = payload.get("_guard_hook_harness").and_then(Value::as_str);
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
@@ -272,6 +273,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
             "command": command,
             "tool_name": tool_name.clone(),
             "launch_target": launch_target(input.as_ref(), command.as_deref(), &tool_name),
+            "artifact_id": harness.map(|harness| format!("{harness}:native-pretool:{tool_name}")),
         },
     });
     let encoded = serde_json::to_vec(&response)

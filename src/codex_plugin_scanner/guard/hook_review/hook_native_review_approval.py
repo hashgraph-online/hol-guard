@@ -68,11 +68,12 @@ def pause_native_pre_tool_for_approval(
     custom = None if local_cli_rule is None else cast("dict[str, object]", local_cli_rule["harness_response"])
     if local_cli_rule is not None and local_cli_rule["blocked"] is True:
         return cast("dict[str, object]", custom)
-    facts = native_hook_facts(payload, guard_home, deadline=deadline)
+    facts = native_hook_facts(payload, guard_home, deadline=deadline, harness=harness)
     if facts is None:
         return _policy_binding_failed(harness, native_result, guard_home)
     launch_target = facts.launch_target
     tool_name = facts.tool_name
+    artifact_id = getattr(facts, "artifact_id", None) or _legacy_native_review_artifact_id(harness, tool_name)
     # A custom block denies whatever the policy binding holds, so it settles
     # before the binding is checked. The edge answered the receipt's policy
     # binding, the retry binding and the exact-action token in the same round
@@ -102,7 +103,7 @@ def pause_native_pre_tool_for_approval(
         store,
         harness=harness,
         token=exact_token,
-        artifact_id=_native_review_artifact_id(harness, tool_name),
+        artifact_id=artifact_id,
         native_result=native_result,
         workspace=workspace,
         deadline=deadline,
@@ -117,7 +118,7 @@ def pause_native_pre_tool_for_approval(
         store,
         harness=harness,
         tool_name=tool_name,
-        artifact_id=_native_review_artifact_id(harness, tool_name),
+        artifact_id=artifact_id,
         launch_target=launch_target,
         workspace=workspace,
         identity=identity,
@@ -314,7 +315,7 @@ def _connector_setup(queued: object) -> Mapping[str, object]:
     return cast(Mapping[str, object], setup) if isinstance(setup, dict) else {}
 
 
-def _native_review_artifact_id(harness: str, tool_name: str) -> str:
+def _legacy_native_review_artifact_id(harness: str, tool_name: str) -> str:
     return f"{harness}:native-pretool:{tool_name}"
 
 
