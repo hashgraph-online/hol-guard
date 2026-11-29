@@ -1,8 +1,9 @@
 //! BP-T182: the provider floor records what each answer did for the noise view.
 
 use super::*;
-use crate::provider_integration_noise::provider_noise_summary;
+use crate::provider_integration_noise::{mark_allowed_through, provider_noise_summary};
 use crate::provider_integration_purge::forget_all_providers;
+use crate::provider_integration_routes::origin_subject;
 use crate::provider_integration_store::forget_provider;
 
 fn set_level(connection: &Connection, effect_level: Level) {
@@ -95,6 +96,44 @@ fn a_verified_caution_review_is_recorded_as_a_review() {
     let summary = provider_noise_summary(&connection, SHIELD, NOW).unwrap();
     assert_eq!(summary.reviews, 1);
     assert!(summary.quieted_reason_codes.is_empty());
+}
+
+fn allow_through(connection: &Connection) {
+    let (_, subject) = origin_subject(SITE).unwrap();
+    let cap = Cap::OriginReputation;
+    let marked = mark_allowed_through(connection, SHIELD, cap, &subject.digest, NOW);
+    assert!(marked.unwrap());
+}
+
+#[test]
+fn a_verified_caution_the_user_allowed_through_does_not_ask_again() {
+    let connection = connected(V::Caution);
+    assert_eq!(run_as(&connection, true).action, GuardAction::Review);
+    // Not yet allowed through: the next call on the subject asks again.
+    assert_eq!(run_as(&connection, true).action, GuardAction::Review);
+    allow_through(&connection);
+    unchanged(&run_as(&connection, true), GuardAction::Allow);
+    // Guard's own review stays.
+    let mut shield = provider();
+    shield.verified = true;
+    let providers = [shield];
+    let reviewed = floor(&Floor {
+        connection: &connection,
+        providers: &providers,
+        managed: Some(&ManagedProviderSettings::none()),
+        origin: SITE,
+        now_ms: NOW,
+        current: current(GuardAction::Review),
+    });
+    assert_eq!(reviewed.action, GuardAction::Review);
+}
+
+#[test]
+fn a_danger_the_user_allowed_through_still_asks() {
+    let connection = connected(V::Danger);
+    assert_eq!(run_as(&connection, true).source, PROVIDER_REVIEW_SOURCE);
+    allow_through(&connection);
+    assert_eq!(run_as(&connection, true).source, PROVIDER_REVIEW_SOURCE);
 }
 
 #[test]
