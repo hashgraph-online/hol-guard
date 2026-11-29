@@ -36018,7 +36018,7 @@ function ProviderFindingRow({ row, nowMs }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(VerdictChip, { row })
     ] }),
     row.state === "fresh" && row.reason_labels.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 flex flex-wrap gap-1.5", "aria-label": "Reasons", children: row.reason_labels.map((label) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-xs text-brand-dark/80", children: label }, label)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-brand-dark/50", children: checkedAgo(row.observed_at_ms, nowMs) })
+    row.observed_at_ms > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-brand-dark/50", children: checkedAgo(row.observed_at_ms, nowMs) })
   ] });
 }
 function useNow(intervalMs, enabled) {

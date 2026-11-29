@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::approval_browser_card::approval_browser_card;
+use crate::provider_integration_queue::{request_lookup, take_lookups, QUEUED_LOOKUP_TTL_MS};
 use crate::provider_integration_routes::tests::{provider, SHIELD};
 use crate::provider_integration_store::{
     ensure_provider_integration_schema, put_connection, put_signal, ProviderConnection,
@@ -84,25 +85,66 @@ fn an_expired_answer_is_listed_as_stale() {
 }
 
 #[test]
-fn another_site_a_disconnected_provider_or_a_changed_manifest_lists_nothing() {
-    let now = OBSERVED + 1;
-    assert!(provider_rows(
+fn a_connected_provider_with_no_answer_for_the_site_is_listed_as_unavailable() {
+    let rows = provider_rows(
         &connected(),
         &[provider()],
         "https://other.example.org",
-        now
-    )
-    .is_empty());
-    let digest = provider().manifest_digest;
-    for state in [State::Disabled, State::KeyInvalid] {
-        assert!(provider_rows(&store(state, &digest), &[provider()], SITE, now).is_empty());
-    }
-    let changed = store(State::Connected, &format!("{:064x}", 9));
-    assert!(provider_rows(&changed, &[provider()], SITE, now).is_empty());
-    assert!(
-        provider_rows(&connected(), &[], SITE, now).is_empty(),
-        "a provider that no longer ships lists nothing"
+        OBSERVED + 1,
     );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider_id, SHIELD);
+    assert_eq!(rows[0].capability, Cap::OriginReputation);
+    assert_eq!(rows[0].state, ProviderSignalStateV1::Unavailable);
+    assert_eq!(rows[0].verdict, V::Unknown);
+    assert!(rows[0].reason_labels.is_empty());
+    assert_eq!(rows[0].observed_at_ms, 0, "no answer, so no answer time");
+}
+
+#[test]
+fn a_lookup_still_queued_for_the_site_is_not_an_outage() {
+    let store = connected();
+    let other = "https://other.example.org";
+    let queued = request_lookup(&store, SHIELD, Cap::OriginReputation, other, OBSERVED);
+    assert!(queued.unwrap());
+    let rows = |now: u64| provider_rows(&store, &[provider()], other, now);
+    assert!(
+        rows(OBSERVED + 1).is_empty(),
+        "the worker has not sent it yet"
+    );
+    let lapsed = rows(OBSERVED + QUEUED_LOOKUP_TTL_MS + 1);
+    assert_eq!(
+        lapsed.len(),
+        1,
+        "an expired request no longer hides the outage"
+    );
+    assert_eq!(lapsed[0].state, ProviderSignalStateV1::Unavailable);
+    take_lookups(&store, OBSERVED + 1, 8).unwrap();
+    let sent = rows(OBSERVED + 1);
+    assert_eq!(
+        sent.len(),
+        1,
+        "a sent lookup that cached nothing is the outage"
+    );
+    assert_eq!(sent[0].state, ProviderSignalStateV1::Unavailable);
+}
+
+#[test]
+fn a_disconnected_provider_or_a_changed_manifest_lists_nothing() {
+    let now = OBSERVED + 1;
+    let other = "https://other.example.org";
+    let digest = provider().manifest_digest;
+    for site in [SITE, other] {
+        for state in [State::Disabled, State::KeyInvalid] {
+            assert!(provider_rows(&store(state, &digest), &[provider()], site, now).is_empty());
+        }
+        let changed = store(State::Connected, &format!("{:064x}", 9));
+        assert!(provider_rows(&changed, &[provider()], site, now).is_empty());
+        assert!(
+            provider_rows(&connected(), &[], site, now).is_empty(),
+            "a provider that no longer ships lists nothing"
+        );
+    }
 }
 
 #[test]
@@ -157,7 +199,12 @@ fn the_approval_card_carries_the_rows_for_its_site() {
         &rows,
     )
     .expect("card");
-    assert_eq!(elsewhere["provider_findings"], json!([]));
+    let missing = elsewhere["provider_findings"]
+        .as_array()
+        .expect("provider rows");
+    assert_eq!(missing.len(), 1, "no answer for the site lists the outage");
+    assert_eq!(missing[0]["state"], "unavailable");
+    assert_eq!(missing[0]["verdict"], "unknown");
 }
 
 #[test]

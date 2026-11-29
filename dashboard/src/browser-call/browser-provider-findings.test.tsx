@@ -59,6 +59,14 @@ const staleHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { 
 assert.match(staleHtml, /Provider is limiting requests/);
 assert.doesNotMatch(staleHtml, /Flagged as dangerous|Reported for phishing/);
 
+// A provider that never answered for the site (BP-T152) shows the outage and no answer age.
+const missing = parseProviderFindings([
+  { ...row, verdict: "unknown", state: "unavailable", reason_labels: [], observed_at_ms: 0 },
+]);
+const missingHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: missing, nowMs: 41_000 }));
+assert.match(missingHtml, /Could not reach the provider/);
+assert.doesNotMatch(missingHtml, /checked/);
+
 assert.equal(renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: [] })), "");
 
 // The card parser keeps Guard's own facts and adds the rows Core attached.
