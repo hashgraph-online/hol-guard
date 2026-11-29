@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/supply-chain-workspace-BFN3Dke6.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/supply-chain-issues-CT5KwzaZ.js","assets/chunks/feed-health-workspace-CpmFx9MP.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-workspace-details-CcRg2d0M.js","assets/chunks/audit-workspace-BBiyGDY9.js","assets/chunks/workspace-findings-status-CS4Nh9hN.js","assets/chunks/workspace-findings-workspace-TW6NqTtO.js"])))=>i.map(i=>d[i]);
-import { eL as isSupplyChainAuditIncomplete, eM as isSupplyChainAuditEvidence, eN as readString$1, bu as isRecord$1, ep as GuardHarnessActionError, r as reactExports, j as jsxRuntimeExports, k as HiMiniArrowPath, T as Tag, eO as IconActionButton, aS as HiMiniXCircle, er as HiMiniTrash, ad as HiMiniShieldCheck, aM as HiMiniWrenchScrewdriver, eP as HiMiniBeaker, s as formatRelativeTime, A as ActionButton, eQ as HiMiniBugAnt, eR as ActivationSummary, eS as ActionResultPanel, h as HiMiniMagnifyingGlass, aq as HiMiniExclamationTriangle, x as HiMiniChevronDown, eT as fetchSupplyChainBundle, ap as useFocusTrap, G as HiMiniCheckCircle, ak as HiMiniXMark, eU as closeOnEscape, bs as buildApprovalProofCredentials, bh as GuardModalLayer, eV as ConnectFlowCard, eW as ApprovalProofInline, bv as HiMiniArrowTopRightOnSquare, eX as HiMiniCloudArrowDown, eY as SUPPLY_CHAIN_SYNC_TIMEOUT_MS, d5 as useResolvedApprovalGate, eZ as fetchPackageFirewallStatus, e_ as runPackageAudit, e$ as resolveSupplyChainAuditFailure, f0 as runPackageSync, f1 as GuardOperationTimeoutError, f2 as startPackageFirewallConnect, aI as openPackageFirewallAuthorizeFallback, f3 as PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE, f4 as repairSupplyChainProtection, f5 as runPackageFirewallAction, f6 as parseInterceptProofSnapshot, f7 as activatePackageFirewallRuntime, f8 as EntitlementNotice, aY as ApprovalProofModal, f9 as chooseSupplyChainAuditFolder, fa as fetchReceipts, cC as WorkspacePageHeader, fb as lazyWorkspace, _ as __vitePreload } from "../guard-dashboard.js";
-import { i as isGuardHarnessActionError, a as isSupplyChainSyncConnectError, r as readHarnessActionErrorCode, b as isPackageFirewallOperationInProgressError, c as isSupplyChainSyncRetryableError, d as readHarnessActionUserMessage, e as resolveApprovalGateSyncFailure, f as isApprovalGateRequiredError, g as readPackageFirewallActionFailure } from "./harness-action-errors-gSKzCk2t.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/supply-chain-workspace-BCRK4A2i.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/supply-chain-issues-CcZBbE36.js","assets/chunks/feed-health-workspace-DMDblRCf.js","assets/chunks/home-protection-module-DoUZ2yYW.js","assets/chunks/supply-chain-protection-stats-BWHly45u.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/harness-action-errors-DmiyYm1s.js","assets/chunks/supply-chain-workspace-details-C-4hxvp3.js","assets/chunks/audit-workspace-DRCde4Hu.js","assets/chunks/workspace-findings-status-Bl00bDOg.js","assets/chunks/workspace-findings-workspace-DDaZEZzL.js"])))=>i.map(i=>d[i]);
+import { eS as isSupplyChainAuditIncomplete, eT as isSupplyChainAuditEvidence, eU as readString$1, bu as isRecord$1, ew as GuardHarnessActionError, r as reactExports, j as jsxRuntimeExports, k as HiMiniArrowPath, T as Tag, eV as IconActionButton, aS as HiMiniXCircle, ey as HiMiniTrash, ad as HiMiniShieldCheck, aM as HiMiniWrenchScrewdriver, eW as HiMiniBeaker, s as formatRelativeTime, A as ActionButton, eX as HiMiniBugAnt, eY as ActivationSummary, eZ as ActionResultPanel, h as HiMiniMagnifyingGlass, aq as HiMiniExclamationTriangle, x as HiMiniChevronDown, e_ as fetchSupplyChainBundle, ap as useFocusTrap, G as HiMiniCheckCircle, ak as HiMiniXMark, e$ as closeOnEscape, bs as buildApprovalProofCredentials, bh as GuardModalLayer, f0 as ConnectFlowCard, f1 as ApprovalProofInline, bv as HiMiniArrowTopRightOnSquare, f2 as HiMiniCloudArrowDown, f3 as SUPPLY_CHAIN_SYNC_TIMEOUT_MS, d5 as useResolvedApprovalGate, f4 as fetchPackageFirewallStatus, f5 as runPackageAudit, f6 as resolveSupplyChainAuditFailure, f7 as runPackageSync, f8 as GuardOperationTimeoutError, f9 as startPackageFirewallConnect, aI as openPackageFirewallAuthorizeFallback, fa as PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE, fb as repairSupplyChainProtection, fc as runPackageFirewallAction, fd as parseInterceptProofSnapshot, fe as activatePackageFirewallRuntime, ff as EntitlementNotice, aY as ApprovalProofModal, fg as chooseSupplyChainAuditFolder, fh as fetchReceipts, cC as WorkspacePageHeader, fi as lazyWorkspace, _ as __vitePreload } from "../guard-dashboard.js";
+import { i as isGuardHarnessActionError, a as isSupplyChainSyncConnectError, r as readHarnessActionErrorCode, b as isPackageFirewallOperationInProgressError, c as isSupplyChainSyncRetryableError, d as readHarnessActionUserMessage, e as resolveApprovalGateSyncFailure, f as isApprovalGateRequiredError, g as readPackageFirewallActionFailure } from "./harness-action-errors-DmiyYm1s.js";
 const SEVERITY_RANK = {
   critical: 4,
   high: 3,
@@ -2881,23 +2881,23 @@ function useSupplyChainAuditSession({
 }
 const SupplyChainWorkspace = lazyWorkspace(
   "supply-chain-workspace",
-  () => __vitePreload(() => import("./supply-chain-workspace-BFN3Dke6.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0).then((m) => ({ default: m.SupplyChainWorkspace }))
+  () => __vitePreload(() => import("./supply-chain-workspace-BCRK4A2i.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0).then((m) => ({ default: m.SupplyChainWorkspace }))
 );
 const SupplyChainWorkspaceDetails = lazyWorkspace(
   "supply-chain-workspace-details",
-  () => __vitePreload(() => import("./supply-chain-workspace-details-CcRg2d0M.js"), true ? __vite__mapDeps([9,1,2,4,6,3,5,8]) : void 0).then((m) => ({ default: m.SupplyChainWorkspaceDetails }))
+  () => __vitePreload(() => import("./supply-chain-workspace-details-C-4hxvp3.js"), true ? __vite__mapDeps([9,1,2,4,6,3,5,8]) : void 0).then((m) => ({ default: m.SupplyChainWorkspaceDetails }))
 );
 const AuditWorkspace = lazyWorkspace(
   "audit-workspace",
-  () => __vitePreload(() => import("./audit-workspace-BBiyGDY9.js"), true ? __vite__mapDeps([10,1,2,8,6,11]) : void 0).then((m) => ({ default: m.AuditWorkspace }))
+  () => __vitePreload(() => import("./audit-workspace-DRCde4Hu.js"), true ? __vite__mapDeps([10,1,2,8,6,11]) : void 0).then((m) => ({ default: m.AuditWorkspace }))
 );
 const WorkspaceFindingsWorkspace = lazyWorkspace(
   "workspace-findings-workspace",
-  () => __vitePreload(() => import("./workspace-findings-workspace-TW6NqTtO.js"), true ? __vite__mapDeps([12,1,2,11]) : void 0).then((m) => ({ default: m.WorkspaceFindingsWorkspace }))
+  () => __vitePreload(() => import("./workspace-findings-workspace-DDaZEZzL.js"), true ? __vite__mapDeps([12,1,2,11]) : void 0).then((m) => ({ default: m.WorkspaceFindingsWorkspace }))
 );
 const FeedHealthWorkspace = lazyWorkspace(
   "feed-health-workspace",
-  () => __vitePreload(() => import("./feed-health-workspace-CpmFx9MP.js").then((n) => n.c), true ? __vite__mapDeps([4,1,2]) : void 0).then((m) => ({ default: m.FeedHealthWorkspace }))
+  () => __vitePreload(() => import("./feed-health-workspace-DMDblRCf.js").then((n) => n.c), true ? __vite__mapDeps([4,1,2]) : void 0).then((m) => ({ default: m.FeedHealthWorkspace }))
 );
 const hubTabs = [
   { value: "supply-chain", label: "Supply Chain" },

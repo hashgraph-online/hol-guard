@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { fetchProviderIntegrationApi } from "../guard-api";
 import { followExtensionsLink, parseIntegrationsRoute } from "./integrations-route";
 import { ProviderDetailView, ProviderListView } from "./integrations-workspace";
-import { normalizeProviderDetail, normalizeProviderList, safeHttpsUrl, undoProviderQuiet } from "./provider-integrations-api";
+import {
+  normalizeProviderDetail,
+  normalizeProviderList,
+  quietProviderReason,
+  safeHttpsUrl,
+  undoProviderQuiet,
+} from "./provider-integrations-api";
 
 const SHIELD = "provider.exampleshield";
 const summary = {
@@ -164,10 +170,12 @@ assert.match(quietedPage, /aria-label="Ask again about new_domain"/);
 assert.doesNotMatch(quietedPage, /Bad Code/);
 await assert.rejects(undoProviderQuiet(SHIELD, "Bad Code"), /invalid_request/, "a malformed code never leaves the page");
 await assert.rejects(undoProviderQuiet("command.git", "phishing"), /provider_not_found/);
+// Quieting is reachable only from the card's offer, through the preview's one-use proof.
+await assert.rejects(quietProviderReason(SHIELD, "Bad Code"), /invalid_request/);
+await assert.rejects(quietProviderReason("command.git", "phishing"), /provider_not_found/);
 await assert.rejects(
-  fetchProviderIntegrationApi(`/v1/integrations/providers/${SHIELD}/quiet`),
+  fetchProviderIntegrationApi(`/v1/integrations/providers/${SHIELD}/quiet/apply`),
   /Invalid provider integration API path/,
-  "only undo is reachable from this page; quieting goes through the card's proof",
 );
 
 console.log("integrations tests passed");

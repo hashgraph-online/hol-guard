@@ -179,9 +179,13 @@ place to put its cases.
     restores without a proof.
   - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
     managed policy composes, so a managed floor still holds, one unquieted reason keeps the
-    configured level and a reason quieted for one provider still counts from another. Still open:
-    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
-    allow-throughs and the card offer, so it lands with the card.
+    configured level and a reason quieted for one provider still counts from another.
+  - Card offer done: a fresh provider row carries `quiet_offers`, each reason on the answer that the
+    stored ledger offers, labelled from the manifest. The card shows "Stop asking for "<reason>"
+    from <provider>", which calls `quiet/preview` and spends its proof on `quiet`; it never answers
+    the card it sits on. A stale or unavailable row, a reason without a manifest label and a quieted
+    reason get no offer. Still open: the Gauntlet case, which reaches a quieted reason only through
+    three real allow-throughs and the card offer.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per

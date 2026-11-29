@@ -10,14 +10,17 @@
 use guard_command::browser_card_provider::provider_finding_row;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
-    BrowserCardProviderFindingV1, ProviderCapabilityV1, ProviderConnectionStateV1,
-    ProviderSignalStateV1, ProviderVerdictV1,
+    BrowserCardProviderFindingV1, BrowserCardQuietOfferV1, ProviderCapabilityV1,
+    ProviderConnectionStateV1, ProviderSignalStateV1, ProviderSignalV1, ProviderVerdictV1,
 };
 use rusqlite::Connection;
 
 use crate::provider_integration_purge::has_provider_tables;
+use crate::provider_integration_quiet::quiet_offers;
 use crate::provider_integration_routes::origin_subject;
-use crate::provider_integration_store::{provider_connection, signals_for_subject};
+use crate::provider_integration_store::{
+    provider_connection, signals_for_subject, ProviderStoreResult,
+};
 
 /// Every capability, in card order. A subject digest is the hash of one canonical origin, so only
 /// signals cached for this origin can match it.
@@ -87,6 +90,12 @@ fn rows_in_snapshot(
             if row.state == ProviderSignalStateV1::Fresh && now_ms >= stored.signal.expires_at_ms {
                 row.state = ProviderSignalStateV1::Stale;
             }
+            if row.state == ProviderSignalStateV1::Fresh {
+                match offers_for(connection, provider, &stored.signal, now_ms) {
+                    Ok(offers) => row.quiet_offers = offers,
+                    Err(_) => return Vec::new(),
+                }
+            }
             rows.push(row);
         }
     }
@@ -116,6 +125,43 @@ fn rows_in_snapshot(
     rows
 }
 
+/// The "Stop asking for this reason" offers on a fresh row (BP-T177): each reason the signal carries
+/// that the stored allow-through ledger offers, labelled from the manifest. A reason the capability
+/// does not declare, or one without a declared label, gets no offer. Accepting still goes through
+/// `quiet/preview` and `quiet`, which check the ledger again.
+fn offers_for(
+    connection: &Connection,
+    provider: &CompiledProviderIntegrationV1,
+    signal: &ProviderSignalV1,
+    now_ms: u64,
+) -> ProviderStoreResult<Vec<BrowserCardQuietOfferV1>> {
+    let Some(codes) = provider
+        .capabilities
+        .iter()
+        .find(|declared| declared.capability == signal.capability)
+        .and_then(|declared| declared.reason_codes.as_ref())
+    else {
+        return Ok(Vec::new());
+    };
+    let offered = quiet_offers(connection, &provider.id, now_ms)?;
+    let mut offers: Vec<BrowserCardQuietOfferV1> = Vec::new();
+    for code in &signal.reason_codes {
+        if !offered.contains(code)
+            || !codes.allow.contains(code)
+            || offers.iter().any(|offer| &offer.reason_code == code)
+        {
+            continue;
+        }
+        if let Some(label) = codes.labels.get(code) {
+            offers.push(BrowserCardQuietOfferV1 {
+                reason_code: code.clone(),
+                reason_label: label.clone(),
+            });
+        }
+    }
+    Ok(offers)
+}
+
 /// The `provider_unavailable` finding (BP-T152): a connected provider that checks site reputation
 /// has no cached answer for the card's origin. The decision path queued a lookup when it saw the
 /// action, and a failed lookup caches nothing, so by the time a person reads the card the provider
@@ -130,6 +176,7 @@ fn unavailable_row(provider: &CompiledProviderIntegrationV1) -> BrowserCardProvi
         reason_labels: Vec::new(),
         observed_at_ms: 0,
         sponsored: false,
+        quiet_offers: Vec::new(),
     }
 }
 

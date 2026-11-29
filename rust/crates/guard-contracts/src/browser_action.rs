@@ -380,6 +380,19 @@ pub struct BrowserCardProviderFindingV1 {
     /// The discovery feed marks the listing as paid. Shown as "Sponsor" beside the name.
     #[serde(default)]
     pub sponsored: bool,
+    /// Reasons on this row the person may stop being asked about (BP-T177): the person allowed
+    /// three reviews for the same provider and reason in seven days. Empty on every other row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quiet_offers: Vec<BrowserCardQuietOfferV1>,
+}
+
+/// One "Stop asking for this reason" offer on a provider row. The label comes from the compiled
+/// manifest, like the row's reason labels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardQuietOfferV1 {
+    pub reason_code: String,
+    pub reason_label: String,
 }
 
 /// Native card projection every approval surface renders.

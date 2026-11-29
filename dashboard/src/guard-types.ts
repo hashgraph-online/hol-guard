@@ -1361,6 +1361,14 @@ export type GuardBrowserProviderFindingV1 = {
   reason_labels: string[];
   observed_at_ms: number;
   sponsored: boolean;
+  /** "Stop asking for this reason" offers (BP-T177); Core sends them only on a fresh row. */
+  quiet_offers: GuardBrowserQuietOfferV1[];
+};
+
+/** One reason the person may stop being asked about. The label is manifest text. */
+export type GuardBrowserQuietOfferV1 = {
+  reason_code: string;
+  reason_label: string;
 };
 
 export type GuardBrowserCardV1 = {
