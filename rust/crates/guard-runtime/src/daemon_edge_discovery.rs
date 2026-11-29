@@ -42,15 +42,8 @@ const ORIGIN: &str = "https://hol.org";
 /// A loopback stand-in for [`ORIGIN`], for integration runs that fixture the
 /// discovery service. Only `http://127.0.0.1:<port>` is honoured.
 const FIXTURE_ORIGIN_ENV: &str = "HOL_GUARD_DISCOVERY_FIXTURE_ORIGIN";
-const PLACEMENTS_PATH: &str = "/api/guard/extensions/discovery/v1/placements";
-const RENDERS_PATH: &str = "/api/guard/extensions/discovery/v1/renders";
-const EVENTS_PATH: &str = "/api/guard/extensions/discovery/v1/events";
-
 const LOCAL_PREFIX: &str = "/v1/discovery/extensions/";
-const LOCAL_PLACEMENTS: &str = "/v1/discovery/extensions/placements";
 const LOCAL_SETTINGS: &str = "/v1/discovery/extensions/settings";
-const LOCAL_RENDERS: &str = "/v1/discovery/extensions/renders";
-const LOCAL_EVENTS: &str = "/v1/discovery/extensions/events";
 
 /// `MAX_DISCOVERY_RESPONSE_BYTES`.
 const MAX_RESPONSE_BYTES: u64 = 65_536;
@@ -65,7 +58,6 @@ const IO_DEADLINE_SECONDS: f64 = 2.0;
 const FRESH_RESULT: Duration = Duration::from_secs(10);
 
 const DISCOVERY_RESULT_SCHEMA: &str = "guard-discovery-project-result.v1";
-const DISCOVERY_REQUEST_SCHEMA: &str = "guard-discovery-project-request.v1";
 
 /// The store keys holding the user's and the managed discovery settings.
 const SETTINGS_KEY: &str = "guard_sponsored_discovery_settings_v1";
@@ -82,9 +74,9 @@ pub(in crate::daemon_edge) struct Snapshot {
     fetched: Instant,
 }
 
-/// `_cached_snapshot` under `_fetch_lock`: the lock is the single bounded
-/// worker, so at most one upstream read is in flight per daemon.
-static CACHE: Mutex<Option<Snapshot>> = Mutex::new(None);
+#[path = "daemon_edge_discovery_family.rs"]
+mod family;
+pub(in crate::daemon_edge) use family::Family;
 
 /// What the route writes.
 #[derive(Debug, PartialEq)]
@@ -153,7 +145,8 @@ pub(in crate::daemon_edge) fn read(
     let settings = settings(config, reads)?;
     // A device whose user or administrator turned sponsored discovery off
     // answers that before anything that can fail.
-    if request.path == LOCAL_PLACEMENTS && !flag(&settings, DISCOVERY_ENABLED) {
+    let family = Family::of_placements(request.path);
+    if family.is_some() && !flag(&settings, DISCOVERY_ENABLED) {
         return Some(error(403, OPTED_OUT));
     }
     if !rollout() {
@@ -162,12 +155,13 @@ pub(in crate::daemon_edge) fn read(
     if request.path == LOCAL_SETTINGS {
         return Some(Answer::Json(200, Value::Object(settings)));
     }
-    if request.path != LOCAL_PLACEMENTS {
+    let Some(family) = family else {
         return Some(error(404, "not_found"));
-    }
-    Some(placements(
+    };
+    Some(placements_in(
+        family,
         flag(&settings, DISCOVERY_ENABLED),
-        fetch_placements,
+        |etag| fetch_placements(family, etag),
         now_wall_ms,
     ))
 }
@@ -182,11 +176,7 @@ pub(in crate::daemon_edge) fn write(
     if !rollout() {
         return Some(error(503, UNAVAILABLE));
     }
-    let upstream = match request.path {
-        LOCAL_RENDERS => Some(RENDERS_PATH),
-        LOCAL_EVENTS => Some(EVENTS_PATH),
-        _ => None,
-    };
+    let upstream = Family::relay_upstream(request.path);
     if let Some(upstream) = upstream {
         let settings = settings(config, reads)?;
         // Measurement off still allows discovery but emits no render or
@@ -286,13 +276,26 @@ pub(in crate::daemon_edge) type Exchange =
 
 /// `discovery_placement_projection` after the gates, with the upstream read
 /// supplied by `fetcher`. The wall clock is read once the read is done, so
-/// the time spent fetching counts against the lease.
+/// the time spent fetching counts against the lease. The routes call
+/// [`placements_in`] with the requested family; this is its v1 form.
+#[cfg(test)]
 pub(in crate::daemon_edge) fn placements(
     policy_allowed: bool,
     fetcher: impl FnOnce(Option<&str>) -> Exchange,
     now_wall_ms: impl FnOnce() -> i64,
 ) -> Answer {
-    let snapshot = match snapshot(fetcher) {
+    placements_in(Family::V1, policy_allowed, fetcher, now_wall_ms)
+}
+
+/// [`placements`] for one path family, with that family's cache and
+/// projector contract.
+pub(in crate::daemon_edge) fn placements_in(
+    family: Family,
+    policy_allowed: bool,
+    fetcher: impl FnOnce(Option<&str>) -> Exchange,
+    now_wall_ms: impl FnOnce() -> i64,
+) -> Answer {
+    let snapshot = match snapshot(family.cache(), fetcher) {
         Ok(snapshot) => snapshot,
         Err((status, code)) => return error(status, code),
     };
@@ -301,7 +304,7 @@ pub(in crate::daemon_edge) fn placements(
         return error(503, TRANSPORT_FAILED);
     };
     let request = DiscoveryPlacementProjectRequest {
-        schema: DISCOVERY_REQUEST_SCHEMA.to_owned(),
+        schema: family.request_schema().to_owned(),
         body,
         server_date_ms: snapshot.server_date_ms,
         now_wall_ms,
@@ -362,10 +365,13 @@ fn validated(frame: &[u8]) -> Option<Answer> {
 /// `fetch_discovery_snapshot`: the fresh cached snapshot, or one read now. A
 /// 304 reuses the original body and server date; it never restamps the
 /// eligibility observation.
+/// `cache` is the family's: its lock is the single bounded worker, so at most
+/// one upstream read per family is in flight per daemon.
 fn snapshot(
+    cache: &Mutex<Option<Snapshot>>,
     fetcher: impl FnOnce(Option<&str>) -> Exchange,
 ) -> Result<Snapshot, (u16, &'static str)> {
-    let mut cache = CACHE
+    let mut cache = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let now = Instant::now();
@@ -419,7 +425,7 @@ fn headers(extra: &[(&str, &str)]) -> BTreeMap<String, String> {
 /// The placements read under the machine's managed network policy. No
 /// redirect is followed and no Authorization, Cookie or local identifier is
 /// attached.
-fn fetch_placements(etag: Option<&str>) -> Exchange {
+fn fetch_placements(family: Family, etag: Option<&str>) -> Exchange {
     let policy = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native())
         .map_err(|_| TRANSPORT_FAILED)?;
     let extra: Vec<(&str, &str)> = etag
@@ -428,7 +434,7 @@ fn fetch_placements(etag: Option<&str>) -> Exchange {
         .collect();
     match policy_send(
         "GET",
-        &format!("{}{PLACEMENTS_PATH}", origin()),
+        &format!("{}{}", origin(), family.placements_upstream()),
         headers(&extra),
         None,
         IO_DEADLINE_SECONDS,
@@ -649,9 +655,12 @@ fn error(status: u16, code: &str) -> Answer {
 
 #[cfg(test)]
 pub(in crate::daemon_edge) fn reset_cache_for_tests() {
-    *CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    for family in [Family::V1, Family::V2] {
+        *family
+            .cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
 }
 
 #[cfg(all(test, unix))]
