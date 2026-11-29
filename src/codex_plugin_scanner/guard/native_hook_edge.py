@@ -358,6 +358,9 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return record_native_hook_result("native_fail_safe", None)
+    rust_probe_request_id = _rust_probe_request_id(payload)
+    if rust_probe_request_id == "":
+        return record_native_hook_result("native_fail_safe", None)
     # Older residents have the envelope field but cannot queue daemon activity
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
