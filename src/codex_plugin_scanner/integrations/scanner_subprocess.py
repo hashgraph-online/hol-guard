@@ -29,7 +29,7 @@ else:
 MAX_SCANNER_OUTPUT_BYTES = 8 * 1024 * 1024
 _MAX_SCANNER_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
 _MACOS_SCANNER_SANDBOX = "(version 1)(allow default)(deny process-fork)"
-_MACOS_MCP_SANDBOX = "(version 1)(allow default)(deny process-fork)(deny network*)"
+_MACOS_MCP_SANDBOX = "(version 1)(allow default)(deny process-fork)(deny network*)(deny file-write*)"
 _POSIX_LOCKDOWN_BOOTSTRAP = (
     "from codex_plugin_scanner.integrations.scanner_subprocess import "
     "_exec_posix_scanner_with_lockdown; _exec_posix_scanner_with_lockdown()"
@@ -130,6 +130,7 @@ def run_bounded_scanner_process(
     timeout_seconds: float,
     input_text: str | None = None,
     deny_network: bool = False,
+    stdin_close_markers: Sequence[str] = (),
 ) -> ScannerProcessResult:
     command = _validated_scanner_argv(argv)
     with tempfile.TemporaryDirectory(prefix="hol-guard-scanner-") as working_directory:
@@ -140,6 +141,7 @@ def run_bounded_scanner_process(
                 timeout_seconds=timeout_seconds,
                 working_directory=Path(working_directory),
                 input_text=input_text,
+                stdin_close_markers=stdin_close_markers,
                 deny_network=deny_network,
             )
         process = _spawn_scanner_process(
@@ -154,16 +156,22 @@ def run_bounded_scanner_process(
         stderr_buffer = bytearray()
         stdout_thread = _start_bounded_drain(cast(BinaryIO | None, process.stdout), stdout_buffer)
         stderr_thread = _start_bounded_drain(cast(BinaryIO | None, process.stderr), stderr_buffer)
+        deadline = time.monotonic() + timeout_seconds
         if process.stdin is not None:
             try:
                 if input_text is not None:
                     process.stdin.write(input_text.encode("utf-8"))
                     process.stdin.flush()
+                    while stdin_close_markers and time.monotonic() < deadline:
+                        captured = bytes(stdout_buffer).decode("utf-8", errors="replace")
+                        normalized = captured.replace(": ", ":")
+                        if all(marker in normalized for marker in stdin_close_markers):
+                            break
+                        time.sleep(0.01)
             except (BrokenPipeError, OSError):
                 pass
             finally:
                 process.stdin.close()
-        deadline = time.monotonic() + timeout_seconds
         timed_out = False
         try:
             timed_out = not _wait_for_posix_leader_without_reaping(process, deadline)
@@ -199,6 +207,7 @@ def _run_windows_scanner_through_native(
     working_directory: Path,
     input_text: str | None,
     deny_network: bool,
+    stdin_close_markers: Sequence[str],
 ) -> ScannerProcessResult:
     """Run the scanner in a native-owned Job Object with the memory and process limits."""
     if deny_network:
@@ -325,6 +334,8 @@ def _scanner_argv_with_posix_lockdown(argv: Sequence[str], *, deny_network: bool
             _POSIX_LOCKDOWN_BOOTSTRAP,
             json.dumps({"argv": command, "deny_network": deny_network}),
         ]
+    if deny_network:
+        raise OSError("network-denied subprocess containment is unavailable on this platform")
     return command
 
 
@@ -404,6 +415,9 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
         denied_syscalls.extend(
             (198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269)
         )
+    if deny_network:
+        denied_syscalls.extend((425, 426, 427))
+        denied_syscalls.extend(_linux_file_mutation_syscalls(machine))
     for syscall_number in denied_syscalls:
         instructions.extend(
             (
@@ -411,8 +425,72 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
                 _SockFilter(bpf_return, 0, 0, seccomp_errno),
             )
         )
+    if deny_network:
+        instructions.extend(_linux_write_flag_denials(machine, seccomp_errno))
     instructions.append(_SockFilter(bpf_return, 0, 0, seccomp_allow))
     return tuple(instructions)
+
+
+def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
+    if machine == "x86_64":
+        return (
+            56,
+            57,
+            58,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            258,
+            259,
+            260,
+            263,
+            264,
+            265,
+            266,
+            268,
+            280,
+            316,
+            437,
+            442,
+        )
+    if machine in {"aarch64", "arm64"}:
+        return (33, 34, 35, 36, 37, 38, 45, 46, 47, 53, 54, 220, 276, 435, 437, 442)
+    return ()
+
+
+def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFilter]:
+    if machine == "x86_64":
+        open_syscalls = (2, 85, 257, 437)
+    elif machine in {"aarch64", "arm64"}:
+        open_syscalls = (56, 437)
+    else:
+        return []
+    bpf_load_argument = 0x20
+    bpf_jump_equal = 0x15
+    bpf_jump_bits_set = 0x45
+    bpf_return = 0x06
+    write_flags = 0x410643
+    instructions: list[_SockFilter] = []
+    for syscall_number in open_syscalls:
+        instructions.extend(
+            (
+                _SockFilter(bpf_jump_equal, 0, 3, syscall_number),
+                _SockFilter(bpf_load_argument, 0, 0, 32),
+                _SockFilter(bpf_jump_bits_set, 0, 1, write_flags),
+                _SockFilter(bpf_return, 0, 0, seccomp_errno),
+            )
+        )
+    return instructions
 
 
 def _start_bounded_drain(stream: BinaryIO | None, output: bytearray) -> threading.Thread:
@@ -421,7 +499,8 @@ def _start_bounded_drain(stream: BinaryIO | None, output: bytearray) -> threadin
 
     def drain() -> None:
         try:
-            while chunk := stream.read(65_536):
+            read_chunk = getattr(stream, "read1", stream.read)
+            while chunk := read_chunk(65_536):
                 remaining = MAX_SCANNER_OUTPUT_BYTES - len(output)
                 if remaining > 0:
                     output.extend(chunk[:remaining])

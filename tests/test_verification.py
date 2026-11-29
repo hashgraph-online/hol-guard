@@ -1,6 +1,7 @@
 """Tests for runtime verification engine."""
 
 import json
+import os
 import socket
 import sys
 import threading
@@ -25,12 +26,17 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
     line_message = '{"jsonrpc":"2.0","id":1,"result":{}}\n'
-    body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
+    body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[],"label":"é"}}'
     framed_message = f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
 
     messages = _parse_mcp_messages(line_message + framed_message)
 
     assert [message["id"] for message in messages] == [1, 2]
+
+
+def test_mcp_message_parser_rejects_stdout_banners() -> None:
+    with pytest.raises(ValueError, match="non-JSON"):
+        _parse_mcp_messages("startup banner\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}")
 
 
 def test_verify_plugin_passes_for_good_fixture():
@@ -283,6 +289,7 @@ def test_verify_plugin_reports_stdio_servers_without_spawning_them(tmp_path: Pat
     assert any(case.message == expected_message for case in result.cases)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_behavior_verification_runs_redacted_read_only_stdio_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -301,7 +308,12 @@ import sys
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
-    if method == "initialize":
+    if method == "server/discover":
+        result = {
+            "capabilities": {"tools": {}, "resources": {}},
+            "serverInfo": {"name": "fixture", "version": "1"},
+        }
+    elif method == "initialize":
         result = {
             "protocolVersion": request["params"]["protocolVersion"],
             "capabilities": {"tools": {}, "resources": {}},
@@ -374,7 +386,7 @@ def test_behavior_verification_rejects_configured_environment_variables(tmp_path
 
 
 def test_behavior_verification_keeps_virtualenv_launcher_path(tmp_path: Path) -> None:
-    launcher = tmp_path / "python-launcher"
+    launcher = tmp_path.parent / f"{tmp_path.name}-python-launcher"
     launcher.symlink_to(sys.executable)
 
     command, error = _resolve_mcp_stdio_command(tmp_path, {"command": str(launcher), "args": []})

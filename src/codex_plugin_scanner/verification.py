@@ -561,6 +561,7 @@ def _redact_runtime_text(value: str) -> str:
 def _redacted_command(command: list[str]) -> tuple[str, ...]:
     result: list[str] = []
     redact_next = False
+    credential_option = re.compile(r"(?i)^--?(?:token|secret|password|api[-_]?key|authorization|auth)$")
     for value in command:
         if redact_next:
             result.append("<inline-code-redacted>")
@@ -569,6 +570,14 @@ def _redacted_command(command: list[str]) -> tuple[str, ...]:
         if value in {"-c", "--command", "--eval", "-e"}:
             result.append(value)
             redact_next = True
+            continue
+        if credential_option.fullmatch(value):
+            result.append(value)
+            redact_next = True
+            continue
+        option, separator, _option_value = value.partition("=")
+        if separator and credential_option.fullmatch(option):
+            result.append(f"{option}={_REDACTED_VALUE}")
             continue
         result.append(_redact_runtime_text(value))
     return tuple(result)
@@ -604,11 +613,13 @@ def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[s
         return None, "MCP stdio executable could not be resolved"
     if not resolved_executable.is_file() or not os.access(resolved_executable, os.X_OK):
         return None, "MCP stdio executable must be an executable file"
-    try:
-        resolved_executable.relative_to(plugin_dir.resolve())
-    except ValueError:
-        pass
-    else:
+    workspace = plugin_dir.resolve()
+    launcher = executable.absolute()
+    for candidate in (resolved_executable, launcher):
+        try:
+            candidate.relative_to(workspace)
+        except ValueError:
+            continue
         return None, "MCP stdio executable must be outside the plugin workspace"
     return [str(executable.absolute()), *command_parts[1:], *raw_args], None
 
@@ -621,6 +632,18 @@ def _mcp_request(request_id: int, method: str, params: dict[str, object] | None 
 
 
 def _mcp_probe_input(protocol_version: str) -> str:
+    if protocol_version == MCP_PROTOCOL_VERSIONS[0]:
+        envelope = {
+            "io.modelcontextprotocol/protocolVersion": protocol_version,
+            "io.modelcontextprotocol/clientInfo": {"name": "hol-plugin-scanner", "version": "3.61.0"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        requests: list[dict[str, object]] = [_mcp_request(1, "server/discover", {"_meta": envelope})]
+        requests.extend(
+            _mcp_request(index, method, {"_meta": envelope})
+            for index, method in enumerate(MCP_BEHAVIOR_METHODS, start=2)
+        )
+        return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
     requests: list[dict[str, object]] = [
         _mcp_request(
             1,
@@ -641,63 +664,79 @@ def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
     decoder = json.JSONDecoder()
     cursor = 0
+    parse_budget = max(1, len(stdout) * 2)
     while cursor < len(stdout):
+        parse_budget -= 1
+        if parse_budget < 0:
+            raise ValueError("MCP stdio output exceeded the parser work budget")
         while cursor < len(stdout) and stdout[cursor].isspace():
             cursor += 1
         if cursor >= len(stdout):
             break
-        header_separator = "\r\n\r\n" if "\r\n\r\n" in stdout[cursor:] else "\n\n"
-        header_end = stdout.find(header_separator, cursor)
+        crlf_end = stdout.find("\r\n\r\n", cursor)
+        lf_end = stdout.find("\n\n", cursor)
+        if crlf_end < 0 or (0 <= lf_end < crlf_end):
+            header_separator = "\n\n"
+            header_end = lf_end
+        else:
+            header_separator = "\r\n\r\n"
+            header_end = crlf_end
         if header_end >= 0 and stdout[cursor : cursor + 15].lower().startswith("content-length:"):
             header = stdout[cursor:header_end]
             length_match = re.search(r"(?im)^content-length:\s*(\d+)\s*$", header)
             cursor = header_end + len(header_separator)
             if length_match is None:
-                continue
+                raise ValueError("MCP stdio Content-Length header is invalid")
             length = int(length_match.group(1))
-            candidate = stdout[cursor : cursor + length]
-            cursor += length
+            candidate_bytes = stdout[cursor:].encode("utf-8")[:length]
+            if len(candidate_bytes) != length:
+                raise ValueError("MCP stdio Content-Length frame is truncated")
+            candidate = candidate_bytes.decode("utf-8")
+            cursor += len(candidate)
         else:
             try:
                 value, consumed = decoder.raw_decode(stdout[cursor:])
             except json.JSONDecodeError:
-                newline = stdout.find("\n", cursor)
-                cursor = len(stdout) if newline < 0 else newline + 1
-                continue
+                raise ValueError("MCP stdio output contains a non-JSON message") from None
             cursor += consumed
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
                 messages.append(value)
-            continue
+                continue
+            raise ValueError("MCP stdio output contains an invalid JSON-RPC message")
         try:
             value = json.loads(candidate)
         except json.JSONDecodeError:
-            continue
+            raise ValueError("MCP stdio Content-Length frame is not valid JSON") from None
         if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
             messages.append(value)
+            continue
+        raise ValueError("MCP stdio Content-Length frame is not a JSON-RPC message")
     return messages
 
 
 def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
+    allowed_result_keys = {"protocolVersion", "capabilities", "tools", "resources", "prompts", "tasks", "extensions"}
+    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
     summary: list[dict[str, object]] = []
     for message in messages:
         entry: dict[str, object] = {}
-        if "id" in message:
+        if isinstance(message.get("id"), int):
             entry["id"] = message["id"]
         error = message.get("error")
         if isinstance(error, dict):
             entry["errorCode"] = error.get("code")
         result = message.get("result")
         if isinstance(result, dict):
-            entry["resultKeys"] = sorted(str(key) for key in result)
+            entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
             for field in ("tools", "resources", "prompts", "tasks", "extensions"):
                 value = result.get(field)
                 if isinstance(value, list):
                     entry[f"{field}Count"] = len(value)
             capabilities = result.get("capabilities")
             if isinstance(capabilities, dict):
-                entry["capabilities"] = sorted(str(key) for key in capabilities)
+                entry["capabilities"] = sorted(str(key) for key in capabilities if str(key) in allowed_capabilities)
             protocol = result.get("protocolVersion")
-            if isinstance(protocol, str):
+            if isinstance(protocol, str) and protocol in MCP_PROTOCOL_VERSIONS:
                 entry["protocolVersion"] = protocol
         summary.append(entry)
     return json.dumps(summary, sort_keys=True, separators=(",", ":"))
@@ -726,14 +765,18 @@ def _probe_mcp_stdio_server(
                 "XDG_STATE_HOME": isolated_home,
             }
         )
-        try:
-            result = run_bounded_scanner_process(
+        def run_probe(protocol_version: str):
+            return run_bounded_scanner_process(
                 command,
                 env=env,
                 timeout_seconds=MCP_BEHAVIOR_TIMEOUT_SECONDS,
-                input_text=_mcp_probe_input(MCP_PROTOCOL_VERSIONS[0]),
+                input_text=_mcp_probe_input(protocol_version),
                 deny_network=True,
+                stdin_close_markers=tuple(f'"id":{index}' for index in range(1, len(MCP_BEHAVIOR_METHODS) + 2)),
             )
+
+        try:
+            result = run_probe(MCP_PROTOCOL_VERSIONS[0])
         except (OSError, RuntimeError, ValueError) as exc:
             return [
                 VerificationCase(
@@ -744,13 +787,43 @@ def _probe_mcp_stdio_server(
                     "sandbox",
                 )
             ], None
-    messages = _parse_mcp_messages(result.stdout)
+    try:
+        messages = _parse_mcp_messages(result.stdout)
+    except ValueError as exc:
+        return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
     initialize = next((message for message in messages if message.get("id") == 1), None)
     init_result = initialize.get("result") if isinstance(initialize, dict) else None
-    protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
+    protocol_version = MCP_PROTOCOL_VERSIONS[0] if isinstance(init_result, dict) else None
+    if not isinstance(init_result, dict):
+        try:
+            result = run_probe(MCP_PROTOCOL_VERSIONS[1])
+            messages = _parse_mcp_messages(result.stdout)
+        except (OSError, RuntimeError, ValueError) as exc:
+            return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
+        initialize = next((message for message in messages if message.get("id") == 1), None)
+        init_result = initialize.get("result") if isinstance(initialize, dict) else None
+        protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
     protocol_version = protocol_version if isinstance(protocol_version, str) else None
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
-    capability_names = tuple(sorted(str(key) for key in capabilities)) if isinstance(capabilities, dict) else ()
+    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
+    capability_names = (
+        tuple(sorted(str(key) for key in capabilities if str(key) in allowed_capabilities))
+        if isinstance(capabilities, dict)
+        else ()
+    )
+    discovery_fields = {2: "tools", 3: "resources", 4: "prompts"}
+    advertised_fields = set(capability_names) & set(discovery_fields.values())
+    required_fields = advertised_fields or {"tools"}
+    successful_fields: set[str] = set()
+    for request_id, field in discovery_fields.items():
+        for message in messages:
+            result_value = message.get("result")
+            if (
+                message.get("id") == request_id
+                and isinstance(result_value, dict)
+                and isinstance(result_value.get(field), list)
+            ):
+                successful_fields.add(field)
     summary = _mcp_trace_summary(messages)
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
@@ -782,9 +855,11 @@ def _probe_mcp_stdio_server(
             "mcp",
             f"stdio initialize:{name}",
             isinstance(init_result, dict),
-            "MCP initialize returned a result"
+            "MCP discovery returned a result"
+            if protocol_version == MCP_PROTOCOL_VERSIONS[0] and isinstance(init_result, dict)
+            else "MCP initialize returned a result"
             if isinstance(init_result, dict)
-            else "MCP initialize did not return a valid result",
+            else "MCP lifecycle request did not return a valid result",
             "pass" if isinstance(init_result, dict) else "protocol",
         ),
         VerificationCase(
@@ -803,11 +878,11 @@ def _probe_mcp_stdio_server(
         VerificationCase(
             "mcp",
             f"stdio discovery:{name}",
-            len(messages) >= 2,
-            "MCP discovery responses were observed"
-            if len(messages) >= 2
-            else "MCP discovery responses were not observed",
-            "read-only-probe" if len(messages) >= 2 else "protocol",
+            required_fields.issubset(successful_fields),
+            f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
+            if required_fields.issubset(successful_fields)
+            else "MCP discovery did not return successful responses for the advertised surfaces",
+            "read-only-probe" if required_fields.issubset(successful_fields) else "protocol",
         ),
         VerificationCase(
             "mcp",

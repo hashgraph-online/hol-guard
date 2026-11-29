@@ -127,7 +127,6 @@ def build_universal_result(
     )
     evidence = {**evidence_core, "evidenceHash": evidence_hash}
     evidence_entries: list[dict[str, Any]] = [evidence]
-    observed_capabilities: set[str] = set()
     if isinstance(verification, Mapping):
         traces = verification.get("traces")
         behavior_receipts: list[dict[str, object]] = []
@@ -136,8 +135,6 @@ def build_universal_result(
                 if not isinstance(trace, Mapping):
                     continue
                 capabilities = trace.get("capabilities")
-                if isinstance(capabilities, list):
-                    observed_capabilities.update(str(value) for value in capabilities)
                 behavior_receipts.append(
                     {
                         "name": trace.get("name"),
@@ -182,11 +179,7 @@ def build_universal_result(
             "reasonCodes": reason_codes,
             "profile": profile,
         },
-        "drift": {
-            "status": "observed" if observed_capabilities else "unknown",
-            "changedCapabilities": [],
-            "observedCapabilities": sorted(observed_capabilities),
-        },
+        "drift": {"status": "unknown", "changedCapabilities": []},
         "coverage": coverage,
     }
     payload["resultHash"] = _json_hash(payload)

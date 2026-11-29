@@ -599,9 +599,8 @@
       "additionalProperties": false,
       "required": ["status", "changedCapabilities"],
       "properties": {
-        "status": {"enum": ["unknown", "observed"]},
-        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
-        "observedCapabilities": {"type": "array", "items": {"type": "string"}}
+        "status": {"const": "unknown"},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}}
       }
     },
     "universalCoverage": {
