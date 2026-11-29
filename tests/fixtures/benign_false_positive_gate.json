@@ -43857,6 +43857,27 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-post-tool-grep-three-word-setting-numeric-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -rH password config"
+      },
+      "tool_response": {
+        "stdout": "config/app.properties:prod-db-password:4829137\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-post-tool-source-read-credential-field-literal-fallback",
       "fix_area": "secrets",
       "harnesses": [

@@ -10,8 +10,10 @@
 //!
 //! A match is a location when all of these hold:
 //!
-//! - the name is lowercase kebab-case with at least three words, as rule ids
-//!   are, where settings such as `db-password` or `api-key` are shorter;
+//! - the name is lowercase kebab-case with at least three words, starts with
+//!   a scanner rule family such as `generic-` or `aws-`, and ends in the
+//!   credential kind a rule looks for, such as `-api-key` or `-access-token`;
+//!   settings such as `db-password` or `prod-db-password` do not;
 //! - a `:` joins it to its value with no space, and the value is a line
 //!   number of at most seven digits that ends the word;
 //! - a file path, a word with a `/` or a file extension, ends right before
@@ -25,6 +27,53 @@ const MAX_LINE_DIGITS: usize = 7;
 
 /// The fewest kebab-case words in a rule id.
 const MIN_RULE_WORDS: usize = 3;
+
+/// First words of scanner rule ids: the generic rule and the providers the
+/// common rule sets name.
+const RULE_FAMILIES: &[&str] = &[
+    "generic",
+    "aws",
+    "gcp",
+    "azure",
+    "github",
+    "gitlab",
+    "bitbucket",
+    "slack",
+    "stripe",
+    "twilio",
+    "sendgrid",
+    "mailgun",
+    "mailchimp",
+    "npm",
+    "pypi",
+    "openai",
+    "anthropic",
+    "heroku",
+    "digitalocean",
+    "discord",
+    "shopify",
+    "datadog",
+    "jfrog",
+    "okta",
+    "atlassian",
+    "hashicorp",
+    "doppler",
+    "pulumi",
+];
+
+/// Credential kinds rule ids end in.
+const RULE_KINDS: &[&str] = &[
+    "-api-key",
+    "-api-token",
+    "-access-token",
+    "-access-key",
+    "-secret-key",
+    "-private-key",
+    "-client-secret",
+    "-auth-token",
+    "-bot-token",
+    "-refresh-token",
+];
 
 pub(crate) fn is_finding_location(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
     let Some((name, value)) = matched.split_once(':') else {
@@ -42,6 +91,8 @@ pub(crate) fn is_finding_location(matched: &str, preceding: &str, rest_of_line: 
 fn rule_id(name: &str) -> bool {
     let words: Vec<&str> = name.split('-').collect();
     words.len() >= MIN_RULE_WORDS
+        && RULE_FAMILIES.contains(&words[0])
+        && RULE_KINDS.iter().any(|kind| name.ends_with(kind))
         && words.iter().all(|word| {
             !word.is_empty()
                 && word
@@ -116,6 +167,9 @@ mod tests {
             "src/a.rs:generic-api-key:11300000000\n".to_owned(),
             "src/a.rs:generic-api-key:113abc\n".to_owned(),
             "config/app.properties:db-password:123456\n".to_owned(),
+            "config/app.properties:prod-db-password:4829137\n".to_owned(),
+            "config/app.properties:prod-api-key:4829137\n".to_owned(),
+            "config/app.properties:generic-db-password:4829137\n".to_owned(),
             "service SECRET:shared-api-key:482913\n".to_owned(),
         ] {
             assert!(credential_assignment(&text), "{text}");
@@ -138,6 +192,17 @@ mod tests {
             "x"
         ));
         assert!(!is_finding_location("api-key:113", "src/a.rs:", ""));
+        assert!(!is_finding_location("prod-api-key:113", "src/a.rs:", ""));
+        assert!(!is_finding_location(
+            "generic-db-password:113",
+            "src/a.rs:",
+            ""
+        ));
+        assert!(is_finding_location(
+            "github-access-token:113",
+            "src/a.rs:",
+            ""
+        ));
         assert!(!is_finding_location("Generic-API-Key:113", "src/a.rs:", ""));
         assert!(!is_finding_location("generic-api-key:", "src/a.rs:", ""));
         assert!(!is_finding_location("generic-api-key=113", "src/a.rs:", ""));
