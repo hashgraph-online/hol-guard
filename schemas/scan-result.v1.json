@@ -581,13 +581,26 @@
     "universalDecision": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["eligibility", "safetyGate", "securityScore", "rawSecurityScore", "scoreVersion", "confidence", "tier", "reasonCodes", "profile"],
+      "required": ["eligibility", "safetyGate", "securityScore", "rawSecurityScore", "scoreVersion", "scoreDimensions", "confidence", "tier", "reasonCodes", "profile"],
       "properties": {
         "eligibility": {"type": "string", "enum": ["eligible", "unassessed"]},
         "safetyGate": {"type": "string", "enum": ["pass", "review", "blocked"]},
         "securityScore": {"type": "integer", "minimum": 0, "maximum": 100},
         "rawSecurityScore": {"type": "integer", "minimum": 0, "maximum": 100},
         "scoreVersion": {"type": "string", "minLength": 1},
+        "scoreDimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior", "maintenanceReliability", "transparency"],
+          "properties": {
+            "securityBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "packageProtocolConformance": {"$ref": "#/$defs/scoreDimension"},
+            "sourceDependencyProvenance": {"$ref": "#/$defs/scoreDimension"},
+            "runtimeBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "maintenanceReliability": {"$ref": "#/$defs/scoreDimension"},
+            "transparency": {"$ref": "#/$defs/scoreDimension"}
+          }
+        },
         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
         "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
         "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
@@ -615,6 +628,16 @@
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
         "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100}
+      }
+    },
+    "scoreDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "weight", "evidence"],
+      "properties": {
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weight": {"type": "integer", "minimum": 0, "maximum": 100},
+        "evidence": {"type": "string", "minLength": 1}
       }
     },
     "guardCoverage": {

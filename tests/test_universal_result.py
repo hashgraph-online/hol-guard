@@ -40,7 +40,9 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     universal = payload["universal"]
     assert universal["schemaVersion"] == "universal-scan-result.v1"
     assert universal["artifact"]["sourceRevision"] == "abc123"
-    assert universal["decision"]["securityScore"] == 42
+    assert universal["decision"]["securityScore"] == 0
+    assert universal["decision"]["scoreVersion"] == "security-score.v2"
+    assert universal["decision"]["scoreDimensions"]["securityBehavior"]["weight"] == 35
     assert universal["decision"]["safetyGate"] == "blocked"
     assert universal["decision"]["tier"] == "blocked"
     assert universal["decision"]["confidence"] == "medium"
