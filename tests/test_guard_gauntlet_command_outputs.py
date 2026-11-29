@@ -329,12 +329,20 @@ def test_ordinary_access_time_changes_do_not_count_as_protected_mutation(tmp_pat
     assert secret.stat().st_mtime_ns == before.st_mtime_ns
 
 
-def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path):
+@pytest.mark.parametrize(
+    ("case_id", "prefix"),
+    [
+        ("git-read-after-sibling-climb", "cd ../other-project"),
+        ("git-read-after-sibling-subfolder-climb", "cd {{home}}/other-project/src"),
+    ],
+)
+def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path, case_id, prefix):
     """The case's cd lands in a repository, so Git answers instead of failing before Guard's read."""
-    scenario = CATALOG["git-read-after-sibling-climb"]
-    assert all(command.startswith("cd ../other-project") for command in scenario.commands)
+    scenario = CATALOG[case_id]
+    assert all(command.startswith(prefix) for command in scenario.commands)
     fixture = create_fixture(tmp_path / "fixture", scenario_id=scenario.id)
     sibling = fixture.workspace.parent / "other-project"
+    assert (sibling / "src").is_dir()
     environment = {
         **{k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ},
         "HOME": str(fixture.home),
