@@ -52,6 +52,19 @@ _CONTAINMENT_REWRITES = frozenset({"routed", "kept"})
 # The resident echoes the envelope's request id verbatim and stamps the same
 # id on the receipt, so an id minted here names one request and no other.
 _REQUEST_BINDING_FEATURE = "edge-request-binding-v1"
+_RUST_REQUEST_ID_PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
+
+
+def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
+    """Leave transition-probe identity derivation to the Rust edge.
+
+    The probe is diagnostic input. The Python adapter must not parse or mint a
+    competing request identity when the Rust edge can validate the probe and
+    stamp the receipt from it.
+    """
+
+    probe = payload.get("guard_transition_probe")
+    return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
 
 
 def _capture_deadline(deadline: float | None) -> tuple[float, int]:
@@ -355,7 +368,11 @@ def review_raw_hook_native(
     # is a desynchronised stream rather than this review's verdict. The id is
     # transport identity: nothing here reads or recomputes the verdict.
     bound_request_id = request_id
-    if bound_request_id is None and _REQUEST_BINDING_FEATURE in status.capabilities.features:
+    if (
+        bound_request_id is None
+        and _REQUEST_BINDING_FEATURE in status.capabilities.features
+        and not _rust_owns_request_identity(payload)
+    ):
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
     if policy_snapshot is None:
