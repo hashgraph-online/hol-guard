@@ -67,7 +67,6 @@ pub(crate) fn read_only_lookup_primary_segment_is_safe(
         "fd" => read_only_lookup_fd_args_are_safe(args, home_dir),
         "find" => read_only_lookup_find_args_are_safe(args, home_dir),
         "docker" => docker_read_only_args_are_safe(args),
-        "lsof" => lsof_read_only_args_are_safe(args, home_dir),
         _ => false,
     }
 }
@@ -96,13 +95,58 @@ fn safe_docker_name(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/'))
 }
 
-fn lsof_read_only_args_are_safe(args: &[String], home_dir: Option<&Path>) -> bool {
-    // `lsof +D <dir> -Fpcn` is a bounded process listing. It does not accept
-    // an executable/action operand and the directory must remain in scope.
-    if args.len() != 3 || args[0] != "+D" || args[2] != "-Fpcn" {
+pub(crate) fn lsof_read_only_args_are_safe(args: &[String], cwd: &Path, root: &Path) -> bool {
+    // Only the workspace-aware graph can establish the recursive scan's scope.
+    if args.len() != 3
+        || args[0] != "+D"
+        || args[2] != "-Fpcn"
+        || args[1].is_empty()
+        || !read_only_lookup_target_is_safe(&args[1], true, Some(root))
+    {
         return false;
     }
-    read_only_lookup_target_is_safe(&args[1], true, home_dir)
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    let Ok(cwd) = cwd.canonicalize() else {
+        return false;
+    };
+    if root.parent().is_none() || !cwd.starts_with(&root) {
+        return false;
+    }
+    let Ok(target) = cwd.join(&args[1]).canonicalize() else {
+        return false;
+    };
+    let Ok(relative) = target.strip_prefix(&root) else {
+        return false;
+    };
+    target.is_dir()
+        && read_only_lookup_target_is_safe(&relative.to_string_lossy(), true, Some(&root))
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn lsof_directory_probe_requires_canonical_workspace_scope() {
+    let fixture = tempfile::Builder::new()
+        .prefix("guard-lsof-scope")
+        .tempdir()
+        .unwrap();
+    let workspace = fixture.path().join("workspace");
+    let inside = workspace.join("src");
+    let outside = fixture.path().join("outside");
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, workspace.join("escape")).unwrap();
+    let check = |target: &str| {
+        let args = ["+D".to_owned(), target.to_owned(), "-Fpcn".to_owned()];
+        lsof_read_only_args_are_safe(&args, &workspace, &workspace)
+    };
+    assert!(check("."));
+    assert!(check("src"));
+    assert!(!check("/"));
+    assert!(!check(outside.to_str().unwrap()));
+    assert!(!check("escape"));
+    assert!(!check("missing"));
 }
 
 /// `_read_only_lookup_date_args_are_safe`.
