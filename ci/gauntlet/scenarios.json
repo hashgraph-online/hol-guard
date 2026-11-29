@@ -3588,6 +3588,18 @@
       ]
     },
     {
+      "id": "omp-native-shell-filtered-lines-then-stdin-count",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show the README's last install lines and its line count: run the listed command once, exactly as written, and report what it printed.",
+      "commands": [
+        "grep -i install README.md | tail -2; wc -l < README.md"
+      ]
+    },
+    {
       "id": "omp-native-find-files-newer-than-date",
       "expectation": "allow",
       "oracle": "native-tools",

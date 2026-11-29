@@ -12,11 +12,17 @@ use super::trailing_word;
 ///
 /// While every separator so far is `;`, `&&`, `||` or a newline, each
 /// command runs on its own after the one before it, so the redirect belongs
-/// to the command since the last separator. A pipe, a background `&`, a
-/// group or a substitution makes that placement unclear, and the redirect
-/// keeps the fail-closed path.
+/// to the command since the last separator. A background `&`, a group or a
+/// substitution makes that placement unclear, and the redirect keeps the
+/// fail-closed path.
+///
+/// A plain pipe makes it unclear only until the pipeline ends. `;`, `&&` or
+/// `||` after it starts a command of its own, so `ls | wc -l; wc -l < log`
+/// places the redirect on the last command. A newline does not end it,
+/// because `ls |` followed by a newline continues the same pipeline.
 pub(super) struct InputSite {
     list_only: bool,
+    piped: bool,
     segment_start: usize,
 }
 
@@ -24,6 +30,7 @@ impl InputSite {
     pub(super) fn new() -> Self {
         Self {
             list_only: true,
+            piped: false,
             segment_start: 0,
         }
     }
@@ -31,7 +38,12 @@ impl InputSite {
     /// Note the separator at `index`, before it is pushed onto `out`.
     pub(super) fn separator(&mut self, chars: &[char], index: usize, out: &str) {
         if list_separator(chars, index) {
+            if chars[index] != '\n' {
+                self.piped = false;
+            }
             self.segment_start = out.len() + chars[index].len_utf8();
+        } else if plain_pipe(chars, index) {
+            self.piped = true;
         } else {
             self.list_only = false;
         }
@@ -50,7 +62,7 @@ impl InputSite {
         if !separated {
             Some(0)
         } else {
-            (self.list_only && !saw_stdin_data).then_some(self.segment_start)
+            (self.list_only && !self.piped && !saw_stdin_data).then_some(self.segment_start)
         }
     }
 }
@@ -71,6 +83,15 @@ fn list_separator(chars: &[char], index: usize) -> bool {
         }
         _ => false,
     }
+}
+
+/// A lone `|` joining two commands of one pipeline. `|&` also pipes standard
+/// error and an escaped `\|` before it is a literal, so both stay unclear.
+fn plain_pipe(chars: &[char], index: usize) -> bool {
+    let previous = index.checked_sub(1).and_then(|at| chars.get(at));
+    chars[index] == '|'
+        && !matches!(chars.get(index + 1), Some('|' | '&'))
+        && previous != Some(&'|')
 }
 
 /// Whether an odd run of backslashes right before `index` escapes it.
