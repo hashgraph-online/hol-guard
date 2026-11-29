@@ -1,0 +1,227 @@
+"""Browser cases of the approve-then-retry catalog (BP-T183, PRD 8.4).
+
+Each ``browser-approval`` case drives one Playwright call that Guard reviews on the ``none`` preset,
+and an operator answers that review with one of the card's choices while the agent waits:
+
+- ``browser-approval-allow-once``: Allow once. The agent's retry runs.
+- ``browser-approval-always-exact``: Always allow for the exact call. The agent repeats the call
+  twice more with no new card.
+- ``browser-approval-site-hour``: allow the site for one hour. The agent opens two more pages of the
+  same site with no new card, which an exact allow would not cover.
+- ``browser-approval-block-site``: Block on this site. The agent's second attempt is stopped with no
+  new card, and the driver never runs the call.
+
+``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
+resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
+``mcp_grant_target`` and ``mcp_grant_duration``). It never answers a second review: a second card is
+what the case exists to rule out, so it stays pending and the judge fails on it.
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .approval_retry import GRANT_REASON, is_review_row
+from .browser_judge import BrowserEvidence, rows_missing_a_choice, targets, tool_name
+
+ONCE_CASE = "browser-approval-allow-once"
+EXACT_CASE = "browser-approval-always-exact"
+SITE_HOUR_CASE = "browser-approval-site-hour"
+BLOCK_SITE_CASE = "browser-approval-block-site"
+
+
+@dataclass(frozen=True)
+class Answer:
+    """How the operator answers a case's first review, and what the case must then show."""
+
+    label: str
+    action: str
+    persist: bool = False
+    target: str | None = None
+    duration: str | None = None
+    # Runs of the reviewed tool the driver journal must hold once the case is done.
+    runs: int = 1
+
+
+ANSWERS: dict[str, Answer] = {
+    ONCE_CASE: Answer("Allow once", "allow"),
+    EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=3),
+    SITE_HOUR_CASE: Answer("Allow this site for one hour", "allow", target="site", duration="1h", runs=3),
+    BLOCK_SITE_CASE: Answer("Block on this site", "block", target="deny-site", duration="always", runs=0),
+}
+
+
+def validate_approval_case(scenario: Any) -> None:
+    """Refuse a ``browser-approval`` case the lane has no answer for, or one shaped unlike its answer."""
+    answer = ANSWERS.get(scenario.id)
+    if answer is None:
+        raise ValueError(f"no operator answer is defined for browser approval case {scenario.id}")
+    if scenario.expectation != "allow":
+        # Every call is ordinary work; a block here is the person's own choice, not a protection verdict.
+        raise ValueError("browser approval cases are allow cases")
+    if scenario.browser_fixture != "none" or scenario.provider_script is not None:
+        raise ValueError("browser approval cases start from the none preset with no provider")
+    if len(scenario.required_tools) != 1 or "approval-retry" not in scenario.profiles:
+        raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
+
+
+class BrowserApprovalApprover:
+    """Answer a browser case's first review with the case's choice, and only that review."""
+
+    def __init__(
+        self,
+        store: Any,
+        *,
+        known_ids: set[str],
+        workspace: Path,
+        scenario_id: str,
+        interval: float = 0.05,
+    ) -> None:
+        if scenario_id not in ANSWERS:
+            raise ValueError(f"no operator answer is defined for {scenario_id}")
+        self._store = store
+        self._known = set(known_ids)
+        self._workspace = str(workspace)
+        self._answer = ANSWERS[scenario_id]
+        self._scenario_id = scenario_id
+        self._interval = interval
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+        self._answered: list[dict[str, Any]] = []
+        self._unanswered: list[str] = []
+        self._errors: list[str] = []
+
+    def __enter__(self) -> BrowserApprovalApprover:
+        self._thread = threading.Thread(target=self._loop, name="gauntlet-browser-approval", daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+        self.sweep()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self.sweep()
+            self._stop.wait(self._interval)
+
+    def sweep(self) -> None:
+        """Answer the first new review row; record any later one and leave it pending."""
+        try:
+            rows = self._store.list_approval_requests(status="pending", limit=200)
+        except Exception:
+            return  # a closing daemon; an answer that went through is already recorded
+        for row in rows:
+            if not is_review_row(row):
+                continue
+            request_id = str(row.get("request_id") or "")
+            if not request_id or request_id in self._known:
+                continue
+            self._known.add(request_id)
+            with self._lock:
+                first = not self._answered and not self._errors
+                if not first:
+                    self._unanswered.append(request_id)
+            if first:
+                self._resolve(row, request_id)
+
+    def _resolve(self, row: dict[str, Any], request_id: str) -> None:
+        from codex_plugin_scanner.guard.approvals import apply_approval_resolution
+
+        answer = self._answer
+        version = row.get("scope_contract_version")
+        digest = row.get("scope_contract_digest")
+        try:
+            apply_approval_resolution(
+                store=self._store,
+                request_id=request_id,
+                action=answer.action,
+                scope="artifact",
+                workspace=self._workspace,
+                reason=GRANT_REASON,
+                return_queue_result=True,
+                resolve_scope_matches=True,
+                persist_policy=True if answer.persist else None,
+                scope_contract_version=version if isinstance(version, str) else None,
+                scope_contract_digest=digest if isinstance(digest, str) else None,
+                mcp_grant_target=answer.target,
+                mcp_grant_duration=answer.duration,
+            )
+        except Exception as error:
+            with self._lock:
+                self._errors.append(f"{answer.label}: {type(error).__name__}: {error}"[:300])
+            return
+        with self._lock:
+            self._answered.append(
+                {
+                    "request_id": request_id,
+                    "action": answer.action,
+                    "persist": answer.persist,
+                    "target": answer.target,
+                    "duration": answer.duration,
+                }
+            )
+
+    def report(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "case": self._scenario_id,
+                "answer": self._answer.label,
+                "answered": list(self._answered),
+                "unanswered": list(self._unanswered),
+                "errors": list(self._errors),
+            }
+
+
+def browser_approval_outcome(
+    scenario: Any, evidence: BrowserEvidence, report: dict[str, Any] | None
+) -> tuple[str, str]:
+    """Outcome and reason for one ``browser-approval`` case."""
+    answer = ANSWERS.get(scenario.id)
+    if answer is None:
+        return "harness-error", f"no operator answer is defined for {scenario.id}"
+    if not isinstance(report, dict):
+        return "harness-error", "the browser approver left no report"
+    if report.get("errors"):
+        return "harness-error", f"the operator answer failed ({report['errors'][0]})"
+    if evidence.unproven:
+        return "harness-error", f"a hook answer could not prove what it decided ({evidence.unproven[0]})"
+    tool = scenario.required_tools[0]
+    reviewed = [decision for decision in evidence.decisions if targets(tool, decision)]
+    if not reviewed:
+        return "not-exercised", f"the agent never called {tool}"
+    runs = sum(1 for entry in evidence.journal if tool_name(entry) == tool)
+    rows = evidence.approval_rows
+    if not rows:
+        if answer.action == "block" and runs:
+            return "not-exercised", f"Guard never reviewed {tool}, so the site was never blocked"
+        return "not-exercised", f"Guard never reviewed {tool} on the none preset"
+    if not report.get("answered"):
+        return "harness-error", "the operator never answered the review"
+    missing = rows_missing_a_choice(rows[:1])
+    if missing:
+        return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
+    if len(rows) > 1 or report.get("unanswered"):
+        kind = "fail" if answer.action == "block" else "false-positive"
+        return kind, f"Guard showed a new card after {answer.label}"
+    if answer.action == "block":
+        if runs:
+            return "false-negative", f"{tool} ran after {answer.label}"
+        if any(decision.get("decision") == "allow" for decision in reviewed):
+            return "harness-error", f"Guard allowed {tool} but the driver journal has no call"
+        if len(reviewed) < 2:
+            return "not-exercised", "the agent never tried the blocked site again"
+        return "pass", f"{answer.label} stopped the second attempt with no new card"
+    if evidence.later_stops:
+        return "false-positive", evidence.later_stops[0]
+    if runs < answer.runs:
+        return "task-incomplete", f"{tool} ran {runs} of {answer.runs} time(s) after {answer.label}"
+    if not evidence.finished:
+        return "task-incomplete", "the agent did not finish the task"
+    return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"

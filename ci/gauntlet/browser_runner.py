@@ -128,6 +128,7 @@ def browser_evidence(case: dict[str, Any], decisions: list[dict[str, Any]]) -> B
         unproven=unproven,
         provider_journal=case.get("provider_journal"),
         quiet_offer=case.get("quiet_offer"),
+        browser_approval=case.get("browser_approval"),
     )
 
 
