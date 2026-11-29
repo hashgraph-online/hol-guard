@@ -1,0 +1,213 @@
+"""The Windows sink walks the command list native authority read into steps."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as windows
+from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
+from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
+
+RECEIPT = {
+    "decision": "deny",
+    "policy_action": "sandbox-required",
+    "reason_code": WORKSPACE_REASON,
+    "required_execution_profile": WORKSPACE_PROFILE,
+    "command_binding_digest": "digest",
+    "reason": "contained",
+}
+
+
+def _plan(root: Path, name: str) -> dict[str, object]:
+    return {
+        "profile_version": WORKSPACE_PROFILE,
+        "backend": "windows-appcontainer",
+        "backend_executable": "C:/guard/hol-guard-runtime.exe",
+        "workspace": str(root),
+        "cwd": str(root / name),
+        "command": ["C:/node/node.exe", "node_modules/tool.js"],
+    }
+
+
+def _run(root: Path, name: str, *, link: str = "first", output=None, stderr: str = "keep") -> dict[str, object]:
+    return {"link": link, "kind": "run", "plan": _plan(root, name), "stderr": stderr, "output": output}
+
+
+def _enter(root: Path, name: str, *, link: str = "and", announce: bool = False) -> dict[str, object]:
+    return {"link": link, "kind": "enter", "directory": str(root / name), "announce": announce}
+
+
+@pytest.fixture
+def windows_sink(monkeypatch, tmp_path):
+    monkeypatch.setattr(windows.sys, "platform", "win32")
+    launches: list[dict[str, object]] = []
+    state: dict[str, object] = {"steps": [], "codes": []}
+
+    def native(operation, fields, expected):
+        assert operation == "prepare_workspace_contained"
+        if state.get("refuse"):
+            raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
+        return {"root": str(tmp_path), "steps": state["steps"]}
+
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        launches.append({"argv": list(argv), "cwd": cwd, "merge": merge_stderr, "timeout": timeout_seconds})
+        return state["codes"][len(launches) - 1]
+
+    monkeypatch.setattr(windows, "restricted_native", native)
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: RECEIPT)
+
+    def call(command="cmd"):
+        return windows.run_windows_chain(
+            {"tool_input": {"command": command}},
+            workspace=tmp_path,
+            authorize=lambda payload: RECEIPT,
+            first_receipt=RECEIPT,
+            home_dir=tmp_path,
+            timeout_seconds=60,
+        )
+
+    return state, launches, call, tmp_path
+
+
+def test_a_build_then_return_runs_the_build_and_ends_clean(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_enter(root, "dash", link="first"), _run(root, "dash", link="and"), _enter(root, "", link="and")]
+    state["codes"] = [0]
+    assert call() == 0
+    assert len(launches) == 1
+    argv = launches[0]["argv"]
+    assert argv[1:5] == ["contained-readonly-windows", "--profile", WORKSPACE_PROFILE, "--workspace"]
+    assert argv[argv.index("--cwd") + 1] == str(root / "dash")
+    assert argv[argv.index("--") + 1 :] == ["C:/node/node.exe", "node_modules/tool.js"]
+    assert launches[0]["timeout"] == 60 + windows._STAGING_GRACE_SECONDS
+
+
+def test_and_skips_after_a_failure_and_then_always_runs(windows_sink):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        _run(root, "", link="first"),
+        _run(root, "", link="and"),
+        _run(root, "", link="then"),
+    ]
+    state["codes"] = [3, 0]
+    assert call() == 0
+    assert len(launches) == 2
+
+
+def test_a_failed_last_step_is_the_commands_status(windows_sink):
+    state, _, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first"), _run(root, "", link="then")]
+    state["codes"] = [0, 7]
+    assert call() == 7
+
+
+def test_a_return_with_dash_prints_where_it_went(windows_sink, capsys):
+    state, _, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first"), _enter(root, "", announce=True)]
+    state["codes"] = [0]
+    assert call() == 0
+    assert capsys.readouterr().out.strip() == root.as_posix()
+
+
+def test_a_tail_filter_keeps_only_the_last_lines_and_its_status(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        import sys
+
+        sys.stdout.write("".join(f"line {number}\n" for number in range(10)))
+        return 1
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    filtered = {
+        "kind": "tail",
+        "count": 2,
+        "merge_stderr": True,
+        "status_label": None,
+        "status_from_core": False,
+        "success_label": None,
+        "failure_label": None,
+        "stages": [],
+        "file": None,
+    }
+    state["steps"] = [_run(root, "", link="first", output=filtered)]
+    # A bounded filter's own status is the shell's: `tail` succeeded.
+    assert call() == 0
+    assert capsys.readouterr().out == "line 8\nline 9\n"
+
+
+def test_a_quiet_stderr_is_discarded(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        import sys
+
+        sys.stderr.write("noise\n")
+        sys.stdout.write("kept\n")
+        return 0
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    state["steps"] = [_run(root, "", link="first", stderr="discard")]
+    assert call() == 0
+    captured = capsys.readouterr()
+    assert captured.out == "kept\n"
+    assert captured.err == ""
+
+
+def test_a_bare_merge_asks_the_runner_for_one_stream(windows_sink):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first", stderr="merge")]
+    state["codes"] = [0]
+    assert call() == 0
+    assert launches[0]["merge"] is True
+
+
+def test_a_list_native_authority_does_not_read_is_left_to_the_other_routes(windows_sink):
+    state, launches, call, _ = windows_sink
+    state["refuse"] = True
+    assert call() is None
+    assert launches == []
+
+
+def test_a_plan_for_another_profile_or_backend_never_launches(windows_sink):
+    state, launches, call, root = windows_sink
+    plan = _plan(root, "")
+    state["steps"] = [{"link": "first", "kind": "run", "plan": {**plan, "profile_version": "node-build-output-v1"}, "stderr": "keep", "output": None}]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    state["steps"] = [{"link": "first", "kind": "run", "plan": {**plan, "backend": "macos-seatbelt"}, "stderr": "keep", "output": None}]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_changed_receipt_after_planning_stops_the_run(windows_sink, monkeypatch):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first")]
+    monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: {**RECEIPT, "command_binding_digest": "other"})
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_other_platforms_and_receipts_are_not_this_sinks(windows_sink, monkeypatch):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first")]
+    state["codes"] = [0]
+    assert (
+        windows.run_windows_chain(
+            {"tool_input": {"command": "cmd"}},
+            workspace=root,
+            authorize=lambda payload: RECEIPT,
+            first_receipt={**RECEIPT, "reason_code": "native_other"},
+            home_dir=root,
+            timeout_seconds=60,
+        )
+        is None
+    )
+    monkeypatch.setattr(windows.sys, "platform", "linux")
+    assert call() is None
+    assert launches == []

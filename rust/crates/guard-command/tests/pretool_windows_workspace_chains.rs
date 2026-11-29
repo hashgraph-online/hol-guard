@@ -1,0 +1,104 @@
+#![cfg(windows)]
+
+//! A command list of local tool runs and `cd` steps runs in the Windows
+//! workspace sandbox for the harnesses with a sink command. The sandbox has no
+//! shell, so only the lists the planner reads into steps are admitted; every
+//! other shape keeps its review.
+
+use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+const WORKSPACE: &str = "native_workspace_containment_required";
+
+fn touch(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "x").unwrap();
+}
+
+/// A home below the target directory holding the workspace and a sibling
+/// repository, each with a flat install.
+fn project() -> (PathBuf, PathBuf, PathBuf) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/windows-workspace-chains/{}",
+        std::process::id()
+    ));
+    let work = root.join("work");
+    let other = root.join("other-project");
+    for project in [&work, &other] {
+        touch(&project.join("package.json"));
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        touch(&project.join("node_modules/jest/bin/jest.js"));
+    }
+    touch(&work.join("dashboard/package.json"));
+    touch(&work.join("dashboard/node_modules/.bin/vite"));
+    touch(&work.join("dashboard/node_modules/vite/bin/vite.js"));
+    touch(&other.join("jest.config.js"));
+    let home = std::fs::canonicalize(&root).unwrap();
+    let home = PathBuf::from(home.to_str().unwrap().trim_start_matches(r"\\?\"));
+    (home.clone(), home.join("work"), home.join("other-project"))
+}
+
+fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String, String) {
+    let result = evaluate_pre_tool_envelope_with_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        home.to_str(),
+        cwd.to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+fn contained(weighed: &(String, String)) -> bool {
+    weighed.0 == "sandbox-required" && weighed.1 == WORKSPACE
+}
+
+#[test]
+fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
+    let (home, work, other) = project();
+    let other = other.to_str().unwrap().replace('\\', "/");
+    let commands = [
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..".to_owned(),
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15; cd ..".to_owned(),
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd -".to_owned(),
+        format!("node --max-old-space-size=4096 {other}/node_modules/jest/bin/jest.js --config {other}/jest.config.js"),
+        format!("cd {other} && node node_modules/jest/bin/jest.js 2>/dev/null | head -40"),
+        format!("cd {other} && node node_modules/jest/bin/jest.js 2>&1 | head -20; node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"),
+    ];
+    for harness in ["codex", "claude-code", "omp"] {
+        for command in &commands {
+            let verdict = weighed(&home, &work, harness, command);
+            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+        }
+    }
+}
+
+#[test]
+fn other_shapes_and_harnesses_keep_their_review() {
+    let (home, work, other) = project();
+    let other = other.to_str().unwrap().replace('\\', "/");
+    for command in [
+        // A program the sandbox does not run, or one that leaves the root.
+        "rm -rf node_modules".to_owned(),
+        "node scripts/build.js".to_owned(),
+        "cd .. && node node_modules/jest/bin/jest.js".to_owned(),
+        // Redirects and background runs the sink cannot reproduce.
+        "node node_modules/jest/bin/jest.js > out.txt".to_owned(),
+        "node node_modules/jest/bin/jest.js &".to_owned(),
+        // Bun is not staged by the snapshot runner.
+        format!("bun {other}/node_modules/jest/bin/jest.js --config {other}/jest.config.js"),
+    ] {
+        let verdict = weighed(&home, &work, "claude-code", &command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
+    let verdict = weighed(
+        &home,
+        &work,
+        "zcode",
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+    );
+    assert!(!contained(&verdict), "zcode: {verdict:?}");
+}

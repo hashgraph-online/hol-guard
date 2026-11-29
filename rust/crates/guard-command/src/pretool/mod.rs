@@ -82,6 +82,7 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,

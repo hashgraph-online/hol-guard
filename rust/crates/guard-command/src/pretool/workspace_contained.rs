@@ -528,7 +528,7 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
-    if !host_eligible(harness, event, payload)
+    if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
@@ -581,6 +581,15 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) {
+        // Windows runs no shell in its sandbox: only the command lists the
+        // planner reads into steps are admitted, and Git steps keep their
+        // review.
+        if generic && !git_floor && !package {
+            windows_chain(result, model, controls, context, cwd, command_text);
+        }
+        return;
+    }
     let (launch_context, sent_text) = (context, command_text);
     // The sink expands a leading `cd ~/<dir>` itself and runs the rest from
     // the directory it reaches, so the checks below see that directory.
@@ -716,6 +725,50 @@ pub(super) fn convert(
             )
             .into();
         }
+        return;
+    }
+    mark_contained(result);
+}
+
+/// Whether Windows runs the workspace sandbox for this harness hook: the
+/// harnesses whose rewritten command reaches the sink on a Windows shell.
+fn windows_eligible(harness: &str, event: &str) -> bool {
+    cfg!(windows)
+        && event == "PreToolUse"
+        && matches!(
+            harness,
+            "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi"
+        )
+        && !super::in_process_scope::active()
+}
+
+/// Admit a command list the Windows sink can step. `split` is the planner's
+/// own reading, so a list admitted here is one the runtime plans.
+fn windows_chain(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    controls: &CompiledNativeCommandControls,
+    context: PathContext<'_>,
+    cwd: &str,
+    command_text: Option<&str>,
+) {
+    use super::windows_workspace::{Action, Program};
+    let Some(text) = command_text else {
+        return;
+    };
+    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
+    else {
+        return;
+    };
+    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
+    if chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
+    }) {
+        return;
+    }
+    if !extensions_contain(result, controls, model, false)
+        || credential_names::names_credential_path(model, &chain.root)
+    {
         return;
     }
     mark_contained(result);

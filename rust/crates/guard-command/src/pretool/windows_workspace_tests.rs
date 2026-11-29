@@ -1,0 +1,217 @@
+use super::{split, Action, Chain, Link, Program, Run, Stderr};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+struct Fixture {
+    _temp: tempfile::TempDir,
+    home: PathBuf,
+    app: PathBuf,
+    other: PathBuf,
+}
+
+fn touch(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "x").unwrap();
+}
+
+fn fixture() -> Fixture {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap().join("home");
+    let app = home.join("app");
+    let other = home.join("other-project");
+    for root in [&app, &other] {
+        touch(&root.join("package.json"));
+        fs::create_dir_all(root.join(".git")).unwrap();
+    }
+    touch(&app.join("dashboard/package.json"));
+    touch(&app.join("dashboard/node_modules/.bin/vite"));
+    touch(&app.join("dashboard/node_modules/vite/bin/vite.js"));
+    touch(&app.join("node_modules/jest/bin/jest.js"));
+    touch(&other.join("node_modules/jest/bin/jest.js"));
+    touch(&other.join("jest.config.js"));
+    Fixture {
+        _temp: temp,
+        home,
+        app,
+        other,
+    }
+}
+
+fn chain(fixture: &Fixture, command: &str) -> Option<Chain> {
+    split(command, &fixture.app, fixture.home.to_str())
+}
+
+fn run(step: &super::Step) -> &Run {
+    match &step.action {
+        Action::Run(run) => run,
+        other => panic!("expected a run, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_build_then_return_to_the_root_is_two_steps_in_one_root() {
+    let f = fixture();
+    for (command, link, announce) in [
+        (
+            "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+            Link::And,
+            false,
+        ),
+        (
+            "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15; cd ..",
+            Link::Then,
+            false,
+        ),
+        (
+            "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd -",
+            Link::And,
+            true,
+        ),
+    ] {
+        let chain = chain(&f, command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(chain.root, f.app.clone(), "{command}");
+        assert_eq!(chain.steps.len(), 3, "{command}");
+        assert!(matches!(chain.steps[0].action, Action::Enter { announce: false, .. }));
+        let build = run(&chain.steps[1]);
+        assert_eq!(build.cwd, f.app.join("dashboard"));
+        assert_eq!(build.program, Program::Shim { tool: "vite".into() });
+        assert_eq!(build.arguments, ["build"]);
+        let output = build.output.as_ref().unwrap();
+        assert_eq!((output.kind, output.count, output.merge_stderr), ("tail", 15, true));
+        assert_eq!(chain.steps[2].link, link, "{command}");
+        match &chain.steps[2].action {
+            Action::Enter {
+                directory,
+                announce: printed,
+            } => {
+                assert_eq!(directory, &f.app, "{command}");
+                assert_eq!(*printed, announce, "{command}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_sibling_repository_roots_the_chain_there() {
+    let f = fixture();
+    let other = f.other.display();
+    let entry = format!("{other}/node_modules/jest/bin/jest.js");
+    let config = format!("{other}/jest.config.js");
+    // The heap flag, the sibling's own entry and an absolute config.
+    let heap = chain(
+        &f,
+        &format!("node --max-old-space-size=4096 {entry} --config {config}"),
+    )
+    .unwrap();
+    assert_eq!(heap.root, f.other);
+    let first = run(&heap.steps[0]);
+    assert_eq!(first.cwd, f.other);
+    assert_eq!(first.arguments, ["--config", "jest.config.js"]);
+    match &first.program {
+        Program::Node {
+            runtime_arguments,
+            entry,
+        } => {
+            assert_eq!(runtime_arguments, &["--max-old-space-size=4096"]);
+            assert!(entry.ends_with("node_modules/jest/bin/jest.js") || entry.ends_with("jest.js"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let bun = chain(&f, &format!("bun {entry} --config {config}")).unwrap();
+    assert!(matches!(run(&bun.steps[0]).program, Program::Bun { .. }));
+    // A `cd` into the sibling with a relative entry and a quiet stderr.
+    let quiet = chain(
+        &f,
+        &format!("cd {other} && node node_modules/jest/bin/jest.js 2>/dev/null | head -40"),
+    )
+    .unwrap();
+    assert_eq!(quiet.root, f.other);
+    let jest = run(&quiet.steps[1]);
+    assert_eq!(jest.stderr, Stderr::Discard);
+    let output = jest.output.as_ref().unwrap();
+    assert_eq!((output.kind, output.count, output.merge_stderr), ("head", 40, false));
+}
+
+#[test]
+fn sequenced_runs_keep_their_own_filters_and_links() {
+    let f = fixture();
+    let other = f.other.display();
+    let chain = chain(
+        &f,
+        &format!(
+            "cd {other} && node node_modules/jest/bin/jest.js 2>&1 | head -20; node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"
+        ),
+    )
+    .unwrap();
+    assert_eq!(chain.steps.len(), 3);
+    assert_eq!(chain.steps[2].link, Link::Then);
+    assert_eq!(run(&chain.steps[1]).output.as_ref().unwrap().kind, "head");
+    let last = run(&chain.steps[2]);
+    assert_eq!(last.arguments, ["--ci"]);
+    assert_eq!(last.output.as_ref().unwrap().kind, "tail");
+}
+
+#[test]
+fn a_bare_merge_and_a_pipe_chain_are_kept() {
+    let f = fixture();
+    let merged = chain(&f, "node node_modules/jest/bin/jest.js 2>&1").unwrap();
+    assert_eq!(run(&merged.steps[0]).stderr, Stderr::Merge);
+    let piped = chain(&f, "node node_modules/jest/bin/jest.js 2>&1 | grep -E fail | head -5").unwrap();
+    let output = run(&piped.steps[0]).output.as_ref().unwrap();
+    assert_eq!((output.kind, output.merge_stderr), ("pipe", true));
+    assert_eq!(output.stages.len(), 2);
+}
+
+#[test]
+fn shapes_the_sandbox_cannot_step_are_not_chains() {
+    let f = fixture();
+    let other = f.other.display();
+    for command in [
+        // A program no step reads.
+        "rm -rf node_modules",
+        "git status --short",
+        "node scripts/build.js",
+        "node -e 1",
+        "python3 -c 1",
+        // A program named by a path that is not the installed shim.
+        "./node_modules/.bin/vite-evil build",
+        "/usr/bin/node node_modules/jest/bin/jest.js",
+        "C:/tools/node.exe node_modules/jest/bin/jest.js",
+        // Shell syntax: substitution, redirects to files, backgrounds, or.
+        "node node_modules/jest/bin/jest.js $(whoami)",
+        "node node_modules/jest/bin/jest.js > out.txt",
+        "node node_modules/jest/bin/jest.js &",
+        "node node_modules/jest/bin/jest.js || true",
+        "node node_modules/jest/bin/jest.js && ",
+        "&& node node_modules/jest/bin/jest.js",
+        // A `cd` that leaves the root or has no place to go.
+        "cd .. && node node_modules/jest/bin/jest.js",
+        "cd missing && node node_modules/jest/bin/jest.js",
+        "cd - && node node_modules/jest/bin/jest.js",
+        // A filter the sink cannot read.
+        "node node_modules/jest/bin/jest.js | sort",
+        // An entry outside any install.
+        "node jest.config.js",
+        // A heap option outside the bounds.
+        "node --max-old-space-size=1 node_modules/jest/bin/jest.js",
+        "node --inspect node_modules/jest/bin/jest.js",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    // A chain with nothing to run, or the home directory as its root.
+    assert!(chain(&f, &format!("cd {other}")).is_none());
+    assert!(split("node node_modules/jest/bin/jest.js", &f.home, f.home.to_str()).is_none());
+    // No home, no sibling proof.
+    assert!(split("node node_modules/jest/bin/jest.js", &f.app, None).is_none());
+}
+
+#[test]
+fn more_steps_than_the_limit_are_refused() {
+    let f = fixture();
+    let one = "node node_modules/jest/bin/jest.js";
+    let ok = vec![one; 8].join("; ");
+    assert!(chain(&f, &ok).is_some());
+    let too_many = vec![one; 9].join("; ");
+    assert!(chain(&f, &too_many).is_none());
+}

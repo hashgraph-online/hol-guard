@@ -84,6 +84,10 @@ pub struct BuildRun<'a> {
     pub outputs: &'a [PathBuf],
     pub max_output_entries: usize,
     pub max_output_bytes: usize,
+    /// A workspace-contained run: whatever the run changed anywhere in the
+    /// snapshot is copied back afterwards, through `publish_changes`, not only
+    /// the declared outputs.
+    pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
 }
 
 struct Limits<'a> {
@@ -192,6 +196,12 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         staged_search_path(&mut environment, &executable);
     }
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
+    // Taken last, so the activation contexts built above are part of the
+    // starting state and are never mistaken for the run's own writes.
+    let manifest = match run.build.as_ref().and_then(|build| build.workspace_writes.as_ref()) {
+        Some(writes) => Some(super::publish_changes::capture(&snapshot, run.withhold, writes)?),
+        None => None,
+    };
     let command = PinnedCommand::new(&executable, &arguments, &snapshot.join(&cwd), &environment)?;
     let output = command.capture(
         &[],
@@ -206,7 +216,17 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         },
     )?;
     if let Some(build) = &run.build {
-        if output.exit_code == Some(0) && !output.timed_out {
+        if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
+            // A failing run keeps the writes it made, as it does on Unix, so
+            // they are copied back whatever the exit status.
+            super::publish_changes::publish_changes(
+                run.workspace,
+                &snapshot,
+                manifest,
+                run.withhold,
+                writes,
+            )?;
+        } else if output.exit_code == Some(0) && !output.timed_out {
             super::publish::publish_outputs(run.workspace, &snapshot, build, run.withhold)?;
         }
     }

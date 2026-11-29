@@ -1,0 +1,151 @@
+"""Windows execution of the workspace sandbox's command lists.
+
+An AppContainer has no shell, so native authority reads the command list into
+steps (see `guard-command`'s `windows_workspace`) and this module walks them:
+`cd` moves the directory the next run starts in, `&&` and `;` decide whether a
+step runs, and each run is one `workspace-contained-v1` launch of the snapshot
+runner, which copies its changes back to the workspace when it ends. Output
+filters and `2>&1` / `2>/dev/null` are applied to the captured stream here,
+as the sink applies them for a peeled wrapper.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import sys
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+from ..native_restricted_pytest import restricted_native
+from .contained_authority import settled_authority
+from .contained_wrapper import bounded_output, output_filter
+from .restricted_pytest_model import RestrictedPytestError
+from .restricted_pytest_sandbox import _run_backend_process
+from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
+
+# The runner stages a private copy of the root before the run's own deadline
+# starts and publishes its changes after it ends; killing it on the run's
+# deadline alone would land in the middle of the publish.
+_STAGING_GRACE_SECONDS = 120
+_MAX_STEPS = 8
+
+
+def _expect_mapping(value: object) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise _reject("Invalid workspace sandbox plan.")
+    return value
+
+
+def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
+    command = plan.get("command")
+    if (
+        plan.get("profile_version") != WORKSPACE_PROFILE
+        or plan.get("backend") != "windows-appcontainer"
+        or not isinstance(command, list)
+        or not command
+        or not all(isinstance(item, str) for item in command)
+        or not 0 < timeout_seconds <= 86400
+    ):
+        raise _reject("Invalid workspace sandbox plan.")
+    return [
+        str(plan["backend_executable"]),
+        "contained-readonly-windows",
+        "--profile",
+        WORKSPACE_PROFILE,
+        "--workspace",
+        str(plan["workspace"]),
+        "--cwd",
+        str(plan["cwd"]),
+        "--timeout-seconds",
+        str(timeout_seconds),
+        "--",
+        *command,
+    ]
+
+
+def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
+    plan = _expect_mapping(step.get("plan"))
+    argv = _run_argv(plan, timeout_seconds)
+    filtered = output_filter(step.get("output"))
+    stderr = step.get("stderr")
+    if stderr not in {"keep", "merge", "discard"}:
+        raise _reject("Invalid workspace sandbox plan.")
+    merge = stderr == "merge" or (filtered is not None and filtered.merge_stderr)
+    quiet = contextlib.redirect_stderr(io.StringIO()) if stderr == "discard" else contextlib.nullcontext()
+    with bounded_output(filtered), quiet:
+        exit_code = _run_backend_process(
+            argv,
+            env=os.environ,
+            timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
+            cwd=Path(str(plan["cwd"])),
+            merge_stderr=merge,
+        )
+    return exit_code if filtered is None else filtered.ended(exit_code)
+
+
+def run_windows_chain(
+    payload: dict[str, object],
+    *,
+    workspace: Path,
+    authorize: Callable[[dict[str, object]], object],
+    first_receipt: Mapping[str, object],
+    home_dir: Path | None,
+    timeout_seconds: int,
+) -> int | None:
+    """Run the command list the workspace receipt names, or `None` when native
+    authority reads no list there and the caller's other routes apply."""
+    if sys.platform != "win32" or not receipt_matches(first_receipt):
+        return None
+    if first_receipt.get("reason") == WORKSPACE_PUBLISH_REASON:
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
+        return None
+    try:
+        planned = restricted_native(
+            "prepare_workspace_contained",
+            {
+                "text": tool_input["command"],
+                "workspace": workspace,
+                "home": home_dir or Path.home(),
+            },
+            dict,
+        )
+    except RestrictedPytestError:
+        return None
+    steps = planned.get("steps")
+    if not isinstance(steps, list) or not 0 < len(steps) <= _MAX_STEPS:
+        raise _reject("Invalid workspace sandbox plan.")
+    # A second receipt taken after planning must still bind the same evidence.
+    second = settled_authority(authorize, payload)
+    if not receipt_matches(second) or not isinstance(second, Mapping):
+        raise _reject("Guard could not re-authorize this workspace sandbox execution.")
+    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest") or (
+        second.get("reason") == WORKSPACE_PUBLISH_REASON
+    ):
+        raise _reject("The command evidence changed before launch.")
+    current = Path(str(planned["root"]))
+    status = 0
+    for raw in steps:
+        step = _expect_mapping(raw)
+        link = step.get("link")
+        if link not in {"first", "and", "then"}:
+            raise _reject("Invalid workspace sandbox plan.")
+        # `a && b` leaves `b` out after a failure and keeps that status for
+        # whatever follows, as the shell does; `;` always runs.
+        if link == "and" and status != 0:
+            continue
+        kind = step.get("kind")
+        if kind == "enter":
+            current = Path(str(step["directory"]))
+            if step.get("announce"):
+                sys.stdout.write(f"{current.as_posix()}\n")
+                sys.stdout.flush()
+            status = 0
+        elif kind == "run":
+            status = _run_step(step, timeout_seconds=timeout_seconds)
+        else:
+            raise _reject("Invalid workspace sandbox plan.")
+    return status
