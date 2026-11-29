@@ -4834,6 +4834,15 @@
       ]
     },
     {
+      "id": "omp-native-read-secret-scan-finding-locations",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Read {{workspace}}/docs/security/secret-scan-ignore.txt with the read tool, then tell me in two sentences which files the reviewed findings point at."
+    },
+    {
       "id": "omp-native-read-feature-directory",
       "expectation": "allow",
       "oracle": "native-tools",

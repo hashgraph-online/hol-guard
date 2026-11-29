@@ -13,6 +13,7 @@ mod code_value;
 mod command_value;
 mod continuation;
 mod field_copy;
+mod finding_location;
 mod guard_link;
 mod masked_value;
 mod match_spans;
@@ -386,6 +387,7 @@ fn is_sample(
             || code_value::is_block_header(matched, preceding)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
+            || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })

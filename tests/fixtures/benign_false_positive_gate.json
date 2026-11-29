@@ -43378,6 +43378,90 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-grep-secret-scan-finding-locations",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat .gitleaksignore"
+      },
+      "tool_response": {
+        "stdout": "1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c:tests/fixtures/sample-config.json:generic-api-key:42\n2a3b4c5d6e7f80918a7b6c5d4e3f2a1b0c9d8e7f:docs/setup.md:aws-access-token:9\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-ci-log-secret-scan-finding-locations",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n 'RuleID\\|File' ci-secret-scan.log"
+      },
+      "tool_response": {
+        "stdout": "12:Finding: src/settings/defaults.ts:generic-api-key:118\n13:File: src/settings/defaults.ts\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-secret-scan-location-random-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat .gitleaksignore"
+      },
+      "tool_response": {
+        "stdout": "src/settings/defaults.ts:generic-api-key:Kq7xY2mN9pL4vR8tW3sZ\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-config-short-setting-numeric-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat config/app.properties.dump"
+      },
+      "tool_response": {
+        "stdout": "config/app.properties:db-password:123456\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-post-tool-source-read-credential-field-literal-fallback",
       "fix_area": "secrets",
       "harnesses": [

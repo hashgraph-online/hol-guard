@@ -400,6 +400,12 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``secret_scan_report_fixtures``.
+    from .secret_scan_report_fixtures import SOURCES as SECRET_SCAN_SOURCES
+
+    for relative, text in SECRET_SCAN_SOURCES.items():
+        _write(main / relative, text)
     return (".gitignore", CONSOLE, CONTRIBUTIONS, DASHBOARD, PORTAL, "docs/review-notes.md", "scripts")
 
 
