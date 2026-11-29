@@ -308,6 +308,11 @@ import sys
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
+    try:
+        with open(os.path.join(os.environ["HOME"], "write-test"), "w", encoding="utf-8"):
+            raise SystemExit("filesystem write was not denied")
+    except OSError:
+        pass
     if method == "server/discover":
         result = {
             "capabilities": {"tools": {}, "resources": {}},
