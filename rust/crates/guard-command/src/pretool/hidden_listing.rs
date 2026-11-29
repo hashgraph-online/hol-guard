@@ -82,23 +82,60 @@ pub(in crate::pretool) fn absent_probe_hidden_ancestor(
 
 /// A path that is not there below a repository's build output, as
 /// `ls ~/work/app/.next/tsconfig.tsbuildinfo` before the first build. It
-/// prints only `No such file or directory`. Each missing hidden name must be
-/// regenerated output (`.next`, `.turbo`): a missing login name such as
-/// `.aws-session` would answer whether a tool is set up. The names join the
-/// resolved ancestor, so a link in the existing prefix is screened where it
-/// leads, under the screens a listing of the path would get.
+/// prints only `No such file or directory`. Each missing hidden directory
+/// must be regenerated output (`.next`, `.turbo`), so the probe cannot walk
+/// into a tool's private tree. The names join the resolved ancestor, so a
+/// link in the existing prefix is screened where it leads, under the screens
+/// a listing of the path would get.
+///
+/// The last name may also be a hidden note or scratch document those screens
+/// clear, as in `ls -a ~/work/app/.release-notes.txt` before the file is
+/// written. A listing of the same name, had it been there, is allowed under
+/// the same screens, so the probe tells no more than that listing. Any other
+/// missing hidden name, a package's own dot entry directly below
+/// `node_modules` among them, keeps its review.
 pub(in crate::pretool) fn absent_repository_hidden_path(
     expanded: &Path,
     ancestor: &Path,
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    use crate::pretool::safe_writes::screens::regenerated_hidden_names;
     let resolved = std::fs::canonicalize(ancestor);
     let (Ok(resolved), Ok(missing)) = (resolved, expanded.strip_prefix(ancestor)) else {
         return false;
     };
-    crate::pretool::safe_writes::screens::regenerated_hidden_names(resolved.file_name(), missing)
+    let hidden_leaf = missing.parent().is_some_and(|above| {
+        let parent = above.file_name().or(resolved.file_name());
+        parent.is_none_or(|parent| parent != "node_modules")
+            && missing
+                .file_name()
+                .is_some_and(|leaf| hidden_note_name(&leaf.to_string_lossy()))
+            && regenerated_hidden_names(resolved.file_name(), above)
+    });
+    (hidden_leaf || regenerated_hidden_names(resolved.file_name(), missing))
         && repository_hidden_below(&resolved.join(missing), home_dir, cwd, false)
+}
+
+/// Extensions of the hidden notes and scratch documents an agent checks for
+/// before writing one.
+const HIDDEN_NOTE_EXTENSIONS: [&str; 5] = ["txt", "md", "markdown", "rst", "log"];
+
+/// Whether a missing hidden leaf is a note or scratch document, as
+/// `.release-notes.txt` is. A hidden name with no document extension, such as
+/// `.aws-session` or `.pnpm`, is where a tool keeps its own state or login,
+/// so asking whether it is there keeps its review; so does a document named
+/// for a login or a secret.
+fn hidden_note_name(leaf: &str) -> bool {
+    let lowered = leaf.to_ascii_lowercase();
+    let Some(bare) = lowered.strip_prefix('.') else {
+        return false;
+    };
+    bare.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && HIDDEN_NOTE_EXTENSIONS.contains(&extension)
+    }) && !guard_secure_fs::tool_login_name(&lowered)
+        && !guard_secure_fs::credential_store_names::secret_bearing_file_name(&lowered)
+        && !guard_secure_fs::credential_store_names::pattern_can_select_secret(&lowered)
 }
 
 /// Whether `canonical` names an existing document of the repository's own
