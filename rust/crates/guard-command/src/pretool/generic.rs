@@ -1253,8 +1253,9 @@ fn evaluate_envelope(
     // macOS runs every credential-filtering profile, and Linux runs every
     // read-only one under bubblewrap where the mount is available. Windows
     // runs the Python and Node evaluation profiles, the read-only pytest
-    // profile, the Vite build and the read-only Node tools (lint, typecheck
-    // and format checks) in an AppContainer, for harnesses whose shell runs a
+    // profile, the Vite build, the read-only Node tools (lint, typecheck and
+    // format checks) and the Node test runners from a flat local install in an
+    // AppContainer, for harnesses whose shell runs a
     // sink command written for it: Claude Code (Git Bash) and the Pi family (a bash
     // implementation) take the POSIX-quoted one, Codex a PowerShell one. The
     // sink command names only the profile, so every profile routes the same
@@ -1268,6 +1269,8 @@ fn evaluate_envelope(
                     | "native_node_tool_readonly_containment_required"
                     | "native_node_eval_readonly_containment_required"
                     | "native_pytest_readonly_containment_required"
+                    | "native_vitest_readonly_containment_required"
+                    | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
             // The AppContainer runs only a Program Files Python; a virtual
