@@ -4856,6 +4856,15 @@
       ]
     },
     {
+      "id": "omp-native-read-source-with-format-string-token-placeholder",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Read {{workspace}}/portal/native/src/login_report.rs with the read tool, then tell me in one sentence what the function returns."
+    },
+    {
       "id": "omp-native-read-feature-directory",
       "expectation": "allow",
       "oracle": "native-tools",
