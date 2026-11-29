@@ -9,7 +9,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ci.gauntlet.fixtures import HOME_TOOLCHAIN_INIT_TEXT
+from ci.gauntlet.fixtures import (
+    HOME_TOOLCHAIN_INIT_TEXT,
+    HOME_TOOLCHAIN_LAUNCHER,
+    HOME_TOOLCHAIN_LAUNCHER_TEXT,
+)
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -77,6 +81,9 @@ def write_home_tree(home: Path) -> None:
     # call its words a tame set of settings the way it can an activation
     # script's. Sourcing it still has to reach an approval the user can give.
     _write(home / ".nvm" / "nvm.sh", HOME_TOOLCHAIN_INIT_TEXT)
+    # The launcher the toolchain installed for that package. Its bytes stay
+    # behind the content screen; the path it resolves to does not.
+    _write(home / HOME_TOOLCHAIN_LAUNCHER, HOME_TOOLCHAIN_LAUNCHER_TEXT)
     _write(
         home / ".github/workflows/inert-check.yml",
         "name: inert-check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n",

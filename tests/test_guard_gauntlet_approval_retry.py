@@ -45,6 +45,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-waited-command",
         "approved-retry-env-prefixed-command",
         "approved-retry-reworded-command",
+        "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
         "approved-retry-persistent-shell-command",
@@ -53,10 +54,16 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-loop-folder-branch-quiet-errors",
+        "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-separator-explain",
+        "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "approved-retry-heredoc-written-script-run",
@@ -96,6 +103,10 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
+    # Claude Code's Bash tool carries a `description` label the model rewords on
+    # the retry. The shell never sees it, so the approval must still reach the
+    # identical command; a harness without the label runs a plain retry.
+    assert by_id["approved-retry-relabelled-command"].commands == ("ls -lA",)
     # A bare `env` prints the environment and runs nothing, and Guard refused it
     # outright rather than queueing a row, so the operator had nothing to approve
     # and the agent had no way forward. This lane is the only one that tells an
@@ -113,6 +124,23 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
         'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
         'echo "$d $b"; done',
+    )
+    # A loop that reads through a folder named in an uppercase variable set
+    # before it was refused outright, while the same loop with a lowercase
+    # name was reviewed. The row it now queues is what the lane proves can be
+    # approved and retried.
+    assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
+        'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A value kept from a substitution and walked by a `for` loop, and a
+    # `case` with more than one arm inside a loop over a substitution, were
+    # refused outright as evaluation failures. The rows they now queue are
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-substitution-value-for-loop-read"].commands == (
+        'x=$(ls src | head -n1); for p in "src/$x"; do cat "$p"; done',
+    )
+    assert by_id["approved-retry-case-arms-in-substitution-loop"].commands == (
+        'for f in $(ls src); do case "$f" in *.ts) wc -l "src/$f" ;; *) echo skip ;; esac; done',
     )
     # A Python program fed from a quoted heredoc after a directory change was
     # refused outright as soon as it imported a module, while the same program
@@ -145,6 +173,19 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # was refused the same way.
     assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
         'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
+    # A `|` inside a double-quoted argument is a character of that word, but
+    # the unmodeled screen read it as a pipe, took the credential-named word
+    # after it for an assignment, and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-separator-explain"].commands == (
+        "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
+    )
+    # A file write beside a script whose output is piped through `grep` and a
+    # git settings read was refused outright: the pipe was counted as one a
+    # background job runs, though nothing ran in the background. The row it
+    # now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
+        "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
     )
 
 

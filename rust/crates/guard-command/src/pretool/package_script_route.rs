@@ -39,6 +39,8 @@ const PACKAGE_TEST: &str = "native_package_test_readonly_containment_required";
 const NODE_TOOL: &str = "native_node_tool_readonly_containment_required";
 const NODE_BUILD: &str = "native_node_build_output_containment_required";
 const GIT: &str = "native_git_readonly_containment_required";
+#[cfg(not(unix))]
+const VITEST: &str = "native_vitest_readonly_containment_required";
 
 /// `readonly_test_reason` for the command or its verified wrapper core, with
 /// package-manager script routes kept only when the sink can run the script.
@@ -136,6 +138,9 @@ fn resolved(
     cwd: Option<PathBuf>,
     context: PathContext<'_>,
 ) -> Option<&'static str> {
+    if reason == VITEST {
+        return staged_runner(model, cwd, context).then_some(reason);
+    }
     if reason != NODE_BUILD && reason != NODE_TOOL {
         return Some(reason);
     }
@@ -169,6 +174,59 @@ fn resolved(
         staged_tool_entries(manager, arguments)?
     };
     staged_install(&directory, &session, entries).then_some(reason)
+}
+
+/// Whether a Node test runner call is one the Windows sink plans: the
+/// runner's own spelling, `npx`, a manager's `exec` spelling or Node started
+/// on the runner's entry, run inside the session from a flat install the
+/// snapshot can stage. A tsx loader run, a Bun run and a package script have
+/// no Windows plan, so they keep the review prompt.
+#[cfg(not(unix))]
+fn staged_runner(
+    model: &CanonicalCommandV1,
+    cwd: Option<PathBuf>,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(segment) = model.segments.first() else {
+        return false;
+    };
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
+    };
+    if matches!(crate::program_basename(executable), "bun" | "bunx") {
+        return false;
+    }
+    let argv: Vec<String> = std::iter::once(executable.to_owned())
+        .chain(segment.arguments.iter().cloned())
+        .collect();
+    if !matches!(crate::contained_argv::tsx_test_invocation(&argv), Ok(None)) {
+        return false;
+    }
+    let Ok((tool, _)) = crate::contained_argv::contained_runner_invocation(&argv) else {
+        return false;
+    };
+    // The sink takes one runtime option, the heap bound.
+    let heap = |argument: &String| {
+        argument
+            .strip_prefix("--max-old-space-size=")
+            .is_some_and(|size| {
+                !size.is_empty() && size.len() <= 6 && size.bytes().all(|b| b.is_ascii_digit())
+            })
+    };
+    match crate::contained_argv::node_runtime_args(&argv) {
+        Ok(runtime) if runtime.len() <= 1 && runtime.iter().all(heap) => {}
+        _ => return false,
+    }
+    let (Some(session), Some(directory)) = (
+        context
+            .cwd
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+    ) else {
+        return false;
+    };
+    let (_, entries) = crate::contained_argv::runner_package_entries(tool);
+    directory.starts_with(&session) && staged_install(&directory, &session, entries)
 }
 
 /// The entrypoints a read-only tool run stages, for the invocation forms the

@@ -59,6 +59,31 @@ const staleHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { 
 assert.match(staleHtml, /Provider is limiting requests/);
 assert.doesNotMatch(staleHtml, /Flagged as dangerous|Reported for phishing/);
 
+// A provider that never answered for the site (BP-T152) shows the outage and no answer age.
+const missing = parseProviderFindings([
+  { ...row, verdict: "unknown", state: "unavailable", reason_labels: [], observed_at_ms: 0 },
+]);
+const missingHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: missing, nowMs: 41_000 }));
+assert.match(missingHtml, /Could not reach the provider/);
+assert.doesNotMatch(missingHtml, /checked/);
+
+// "Stop asking for this reason" (BP-T177): only on a fresh row, only valid codes with plain labels.
+const offer = { reason_code: "phishing", reason_label: "Reported for phishing" };
+const offered = parseProviderFindings([
+  {
+    ...row,
+    quiet_offers: [offer, offer, { reason_code: "Bad Code", reason_label: "Bad" }, { reason_code: "scam", reason_label: "Scam‮" }, "x"],
+  },
+  { ...row, provider_id: "provider.stale", state: "stale", quiet_offers: [offer] },
+]);
+assert.deepEqual(offered[0].quiet_offers, [offer], "one offer per code; malformed offers dropped");
+assert.deepEqual(offered[1].quiet_offers, [], "a row without a fresh answer offers nothing");
+assert.deepEqual(rows[0].quiet_offers, [], "no offer unless Core sent one");
+const offeredHtml = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: offered, nowMs: 41_000 }));
+assert.equal(offeredHtml.match(/Stop asking for/g)?.length, 1);
+assert.match(offeredHtml, /<button type="button"[^>]*>Stop asking for “Reported for phishing” from ExampleShield<\/button>/);
+assert.doesNotMatch(html, /Stop asking for/);
+
 assert.equal(renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: [] })), "");
 
 // The card parser keeps Guard's own facts and adds the rows Core attached.
@@ -75,5 +100,29 @@ const card = parseBrowserCard({
 if (card === null) throw new Error("card parses");
 assert.deepEqual(card.risk_chips, ["cookies"]);
 assert.equal(card.provider_findings.length, 1);
+assert.equal(card.more_provider_findings, 0, "no count when Core folded nothing");
+
+// Core shows three rows and counts the rest (BP-T178); a malformed count is no count.
+const folded = (more: unknown) =>
+  parseBrowserCard({
+    headline: "Example Agent wants to open shop.example.test",
+    verb: "navigate",
+    site: {},
+    profile_line: "shared",
+    detail: {},
+    risk_chips: [],
+    provider_findings: [row],
+    more_provider_findings: more,
+    choices: [],
+  })?.more_provider_findings;
+assert.equal(folded(1), 1);
+assert.equal(folded(-2), 0);
+assert.equal(folded("3"), 0);
+assert.equal(folded(1.5), 0);
+const oneMore = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, more: 1, nowMs: 41_000 }));
+assert.match(oneMore, /data-provider-more="1"[^>]*>1 more provider</);
+const twoMore = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, more: 2, nowMs: 41_000 }));
+assert.match(twoMore, />2 more providers</);
+assert.doesNotMatch(html, /more provider/);
 
 console.log("browser provider findings tests passed");

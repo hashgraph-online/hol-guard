@@ -158,6 +158,10 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
         })
 }
 
+/// `df` with display flags and plain path operands. Besides the shared
+/// flags, macOS `df` takes `-g` (1 GiB blocks), `-c` (a grand total) and
+/// `-I` (no inode columns); each only changes what is printed. Flags that
+/// take a value, such as `-t`, keep the review.
 pub(super) fn safe_df_arguments(arguments: &[String]) -> bool {
     let mut operands = 0_usize;
     for argument in arguments {
@@ -170,7 +174,7 @@ pub(super) fn safe_df_arguments(arguments: &[String]) -> bool {
                 return false;
             }
         } else if let Some(flags) = option.strip_prefix('-') {
-            if flags.is_empty() || !flags.bytes().all(|flag| b"aHhiklmP".contains(&flag)) {
+            if flags.is_empty() || !flags.bytes().all(|flag| b"acgHhIiklmP".contains(&flag)) {
                 return false;
             }
         } else if plain_path(option) {

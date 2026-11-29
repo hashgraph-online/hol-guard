@@ -89,6 +89,9 @@
               }
             }
           }
+        },
+        "universal": {
+          "type": "object"
         }
       }
     },
@@ -112,6 +115,13 @@
               "message": {"type": "string"},
               "classification": {"type": "string", "minLength": 1}
             }
+          }
+        },
+        "traces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
           }
         }
       }

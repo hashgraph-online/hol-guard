@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { fetchProviderIntegrationApi } from "../guard-api";
 import { followExtensionsLink, parseIntegrationsRoute } from "./integrations-route";
 import { ProviderDetailView, ProviderListView } from "./integrations-workspace";
-import { normalizeProviderDetail, normalizeProviderList, safeHttpsUrl } from "./provider-integrations-api";
+import {
+  normalizeProviderDetail,
+  normalizeProviderList,
+  quietProviderReason,
+  safeHttpsUrl,
+  undoProviderQuiet,
+} from "./provider-integrations-api";
 
 const SHIELD = "provider.exampleshield";
 const summary = {
@@ -100,5 +106,76 @@ const connectedPage = renderToStaticMarkup(createElement(ProviderDetailView, { d
 assert.match(connectedPage, /Verified publisher: Example Publisher/);
 assert.match(connectedPage, /Ask before risky actions/);
 assert.match(connectedPage, />Replace key</);
+
+// The loopback test provider is marked on the list and the page; a shipped provider never is.
+const fixtureSummary = { ...summary, id: "provider.fixture-shield", fixture: true };
+assert.equal(normalizeProviderList({ providers: [summary] })[0].fixture, false, "a missing mark reads as not a fixture");
+assert.throws(() => normalizeProviderList({ providers: [{ ...summary, fixture: "yes" }] }));
+const markedList = renderToStaticMarkup(createElement(ProviderListView, {
+  providers: normalizeProviderList({ providers: [summary, fixtureSummary] }),
+}));
+assert.equal(markedList.match(/Test fixture/g)?.length, 1, "only the fixture row is marked");
+assert.doesNotMatch(list, /Test fixture/);
+assert.doesNotMatch(page, /Test fixture/);
+const fixturePage = renderToStaticMarkup(createElement(ProviderDetailView, {
+  detail: normalizeProviderDetail({ ...rawDetail, summary: fixtureSummary }),
+  onConnect: () => undefined,
+}));
+assert.match(fixturePage, /Test fixture/);
+
+// The noise view: a connected provider shows its week; an answer without `noise` reads as an empty week.
+assert.deepEqual(detail.noise, {
+  windowDays: 7, reviews: 0, allowedThrough: 0, blocks: 0, wouldHaveReviewed: 0, quietedReasonCodes: [],
+});
+assert.doesNotMatch(page, /Reviews it caused/, "a provider that is not connected shows no noise view");
+assert.match(connectedPage, /Last 7 days/);
+assert.match(connectedPage, /This provider has not changed any decision/);
+const noisy = normalizeProviderDetail({
+  ...rawDetail,
+  summary: { ...summary, state: "connected" },
+  noise: {
+    window_days: 7, reviews: 3, allowed_through: 2, blocks: 1, would_have_reviewed: 4,
+    quieted_reason_codes: { phishing: 1, new_domain: 5, bogus: -2 },
+  },
+});
+assert.deepEqual(noisy.noise.quietedReasonCodes, [{ code: "new_domain", count: 5 }, { code: "phishing", count: 1 }]);
+const noisyPage = renderToStaticMarkup(createElement(ProviderDetailView, { detail: noisy, onConnect: () => undefined }));
+assert.match(noisyPage, /Reviews it caused<\/dt><dd[^>]*>3</);
+assert.match(noisyPage, /Of those, you allowed<\/dt><dd[^>]*>2</);
+assert.match(noisyPage, /Blocks<\/dt><dd[^>]*>1</);
+assert.match(noisyPage, /Reviews held back by Observe<\/dt><dd[^>]*>4</);
+assert.match(noisyPage, /new_domain<\/span> · 5 times/);
+assert.match(noisyPage, /phishing<\/span> · 1 time</);
+assert.doesNotMatch(noisyPage, /bogus/, "a malformed count is dropped, not shown");
+
+// Quieted reasons (BP-T177): listed once each with Undo; nothing shows when none is quieted.
+assert.deepEqual(detail.quietedReasons, []);
+assert.doesNotMatch(connectedPage, /Reasons you stopped being asked about/);
+const quieted = normalizeProviderDetail({
+  ...rawDetail,
+  summary: { ...summary, state: "connected" },
+  settings: [
+    { capability: "browser.origin-reputation", effect: "tighten", require_fresh_check: false,
+      quieted_reason_codes: ["phishing", "new_domain", "Bad Code", 7] },
+    { capability: "browser.download-reputation", effect: "observe", require_fresh_check: false,
+      quieted_reason_codes: ["phishing"] },
+  ],
+});
+assert.deepEqual(quieted.quietedReasons, ["new_domain", "phishing"], "deduplicated, sorted, malformed codes dropped");
+const quietedPage = renderToStaticMarkup(createElement(ProviderDetailView, { detail: quieted, onConnect: () => undefined }));
+assert.match(quietedPage, /Reasons you stopped being asked about/);
+assert.match(quietedPage, /Guard still records these from ExampleShield as findings/);
+assert.equal(quietedPage.match(/>Undo</g)?.length, 2);
+assert.match(quietedPage, /aria-label="Ask again about new_domain"/);
+assert.doesNotMatch(quietedPage, /Bad Code/);
+await assert.rejects(undoProviderQuiet(SHIELD, "Bad Code"), /invalid_request/, "a malformed code never leaves the page");
+await assert.rejects(undoProviderQuiet("command.git", "phishing"), /provider_not_found/);
+// Quieting is reachable only from the card's offer, through the preview's one-use proof.
+await assert.rejects(quietProviderReason(SHIELD, "Bad Code"), /invalid_request/);
+await assert.rejects(quietProviderReason("command.git", "phishing"), /provider_not_found/);
+await assert.rejects(
+  fetchProviderIntegrationApi(`/v1/integrations/providers/${SHIELD}/quiet/apply`),
+  /Invalid provider integration API path/,
+);
 
 console.log("integrations tests passed");

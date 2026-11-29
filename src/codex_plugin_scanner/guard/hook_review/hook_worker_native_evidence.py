@@ -64,6 +64,7 @@ def _record_unavailable_native(
     reason: str | None = None,
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
+    submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
     default_reason = "HOL Guard could not identify this hook event safely."
     resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
     prompt_reason = resolved_reason if resolved_reason != default_reason else None
@@ -73,6 +74,7 @@ def _record_unavailable_native(
         guard_home=guard_home,
         deadline=deadline,
         record_post_tool_activity=False,
+        record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
         reason_code=reason_code,
         reason=resolved_reason,
         prompt_reason=prompt_reason,
@@ -119,16 +121,18 @@ def _record_unavailable_native(
             or response
         )
     host.metrics.record_route("native_fail_safe")
-    if event_name == "PreToolUse":
-        submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
-        if callable(submit):
-            run_resident_evidence(
-                host,
-                lambda: submit(
-                    harness=harness,
-                    payload=payload,
-                    response=response,
-                    settled=False,
-                ),
-            )
+    if (
+        event_name == "PreToolUse"
+        and callable(submit)
+        and (not isinstance(native, dict) or native.get("activity_recorded") is not True)
+    ):
+        run_resident_evidence(
+            host,
+            lambda: submit(
+                harness=harness,
+                payload=payload,
+                response=response,
+                settled=False,
+            ),
+        )
     return response

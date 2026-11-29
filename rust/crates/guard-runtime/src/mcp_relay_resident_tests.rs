@@ -390,6 +390,7 @@ fn without_a_resident_every_call_is_blocked() {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     };
     assert_eq!(unbound.decide(&message, &call, None, &catalog), expected);
     // A claim goes only to the resident that decided the call.
@@ -409,6 +410,7 @@ fn without_a_resident_every_call_is_blocked() {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     };
     assert_eq!(
         unreachable.decide(&message, &call, None, &catalog),
@@ -435,6 +437,7 @@ fn authority() -> ResidentRelayAuthority {
         report: None,
         inline_available: false,
         inline_answer: None,
+        page: Default::default(),
     }
 }
 

@@ -26,6 +26,12 @@ fn a_logged_launch_a_rooted_find_and_a_looped_inline_program_reach_review() {
     for command in [
         "node server.js > /tmp/x.log 2>&1 &",
         "node server.js > /tmp/x.log 2>&1 & echo started",
+        // The exit status appended to the log is a number, and the log's
+        // name holds no digit, so it cannot name the file the run loads.
+        "node server.js > /tmp/x.log 2>&1; echo \"exit $?\" >> /tmp/x.log",
+        "node --max-old-space-size=12288 server.js > /tmp/x.log 2>&1; echo \"exit $?\" >> /tmp/x.log",
+        "node server.js; echo exit $? >> /tmp/x.log",
+        "node server.js; echo \"$# args\" > /tmp/x.log",
         "node server.js > /tmp/x.log 2>&1 & server_pid=$!; trap 'kill \"$server_pid\" 2>/dev/null || true' EXIT; curl --silent --fail http://127.0.0.1:3000/",
         "find \"$HOME/Downloads/widgets-1.4.0\" -type f -exec basename {} \\; | sort",
         "find \"$HOME/Downloads/widgets-1.4.0\" -type f -exec basename {} \\; | sort && shasum -a 256 \"$HOME/Downloads/widgets-1.4.0\"/*",
@@ -34,6 +40,11 @@ fn a_logged_launch_a_rooted_find_and_a_looped_inline_program_reach_review() {
         "for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'const p = require(process.argv[1]); console.log(p.name || \"\", p.version || \"\")' \"$f\"; done",
+        // An uppercase scratch directory set before the loop that reads it.
+        "D=/tmp/x; for t in a b; do cat \"$D/$t.output\"; done",
+        "D=src; for f in settings; do cat \"$D/$f.ts\"; done",
+        "OUT=\"/tmp/run\" && for f in a b; do echo \"$OUT/$f\"; done",
+        "D=/tmp/x; for t in a b; do node -e 'console.log(1)' \"$D/$t\"; done",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert!(
@@ -86,8 +97,30 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         "printf x > index.js && node ./ > /tmp/x.log 2>&1 &",
         "printf 'require(1)'>run.js && node run.js > /tmp/x.log 2>&1 &",
         "printf x > lib/index.js && node lib/ > /tmp/x.log 2>&1 &",
+        // A status is digits, so it can spell a file named with one.
+        "printf x > 0.js; node $?.js > /tmp/x.log 2>&1 &",
+        "printf x > 0.js; node \"$?.js\"; echo \"exit $?\" >> /tmp/x.log",
+        "node server.js; echo \"exit $?\" >> /tmp/run1.log",
+        // The digit can sit in a directory the status names, not only in the
+        // last component.
+        "mkdir -p 0 && printf x > 0/index.js; node $? > /tmp/x.log 2>&1 &",
+        "printf x > lib0/index.js; node lib$? > /tmp/x.log 2>&1 &",
+        // A braced status and any other parameter keep the failure.
+        "node server.js; echo \"exit ${?}\" >> /tmp/x.log",
+        "node server.js; echo \"exit $x\" >> /tmp/x.log",
         "find \"$HOME/x\" -type f -exec env FOO=bar gh {} \\;",
         "x=$SECRET; for f in a; do node -e 'console.log(1)' \"$x\"; done",
+        // An uppercase name keeps the failure when its value expands a
+        // parameter or it is one a shell or a program reads.
+        "ROOT=\"$HOME/x\"; for f in a; do node -e 'console.log(1)' \"$ROOT/$f\"; done",
+        "ROOT=$SECRET; for f in a; do node -e 'console.log(1)' \"$ROOT\"; done",
+        "TMPDIR=/tmp/x; for f in a; do node -e 'console.log(1)' \"$f\"; done",
+        "NODE_PATH=/tmp/x; for f in a; do node -e 'console.log(1)' \"$f\"; done",
+        // A command word built from the variable still names no program.
+        "P=/bin/rm; for f in a; do $P \"$f\"; done",
+        // As a prefix the name enters the environment of the program it
+        // precedes, which may read it.
+        "for f in a; do D=/tmp/x node -e 'console.log(1)' \"$f\"; done",
         // A redirect on the compound command rides along in the closer's own
         // word, so the loop is still a loop: `done>/dev/null` kept none of
         // the keywords the plain-sequence reading looks for.

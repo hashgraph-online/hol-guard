@@ -9,6 +9,8 @@ import {
   type TemporaryMcpApprovalOptions,
 } from "./temporary-mcp-approval";
 
+export { BrowserSiteDenyControls } from "./browser-site-deny-controls";
+
 type Props = {
   options: TemporaryMcpApprovalOptions;
   target: GuardTemporaryMcpGrantTarget;
@@ -35,12 +37,15 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
     case "session-site":
       return "Routine calls on this site in the current browser session only.";
+    case "site-verb":
+      return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
     default:
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
 
 function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | null): string | null {
+  if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;

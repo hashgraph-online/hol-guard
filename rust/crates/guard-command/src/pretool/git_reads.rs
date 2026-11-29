@@ -72,13 +72,47 @@ fn tracked_target(value: &str, leading: &[String], context: super::PathContext<'
 /// and a value before `--`, where Git may read it as an index object name,
 /// keep the review.
 fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
-    let value = arguments[index].as_str();
+    arguments[..index].iter().any(|argument| argument == "--") && exclusion_magic(&arguments[index])
+}
+
+/// A plain glob pathspec after `--`, such as `'scripts/*deploy*'` or
+/// `'src/*.ts'`, whose only concern is that it might match a credential
+/// file name. A `git grep` pathspec only narrows the files the search reads:
+/// the same search with no pathspec reads every one of them, and the screens
+/// already let it run. A glob that spells a credential name once its
+/// wildcards are filled in (`.env*` names `.envx`) or that some filling turns
+/// into one (`id_r?a` matches `id_rsa`, `.ss?/*` a file below `.ssh`), one that asks for key
+/// files by extension (`keys/*.pem`) or leaves the extension open
+/// (`config/*.*`), a character class, a magic pathspec, an absolute path, a
+/// `..` step and a word before `--` keep the review.
+fn glob_pathspec(arguments: &[String], index: usize) -> bool {
+    let value = &arguments[index];
+    arguments[..index].iter().any(|argument| argument == "--")
+        && value.contains(['*', '?'])
+        && !value.contains(['[', ']', '\\'])
+        && log_names::listed_pathspec(value)
+        && !super::sensitive_read_path_argument(&value.replace(['*', '?'], "x"))
+        && !super::search::literal_glob_names_sensitive_path(value)
+        && !glob_names_key_files(value)
+}
+
+/// The last component of a glob pathspec names key files by extension
+/// (`*.pem`) or leaves the extension to a wildcard (`*.*`, `x.p*`).
+fn glob_names_key_files(value: &str) -> bool {
+    let name = value.rsplit('/').next().unwrap_or(value);
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.contains(['*', '?']) || super::search::key_file_name(name)
+    })
+}
+
+/// The spelling of a plain exclusion pathspec, wherever it stands. Only a
+/// word after `--` is certain to be read as one.
+pub(super) fn exclusion_magic(value: &str) -> bool {
     let path = value
         .strip_prefix(":!")
         .or_else(|| value.strip_prefix(":^"))
         .or_else(|| value.strip_prefix(":(exclude)"));
-    arguments[..index].iter().any(|argument| argument == "--")
-        && path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
+    path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
 }
 
 /// A pathspec after `--` that names a sign-in or token feature directory
@@ -178,6 +212,7 @@ pub(super) fn safe_git_arguments(
                             && !rest.iter().any(|argument| argument == "--cached");
                         !targets.iter().enumerate().any(|(index, value)| {
                             !exclusion_pathspec(targets, index)
+                                && !glob_pathspec(targets, index)
                                 && (value.starts_with(':')
                                     || (super::sensitive_read_path_argument(value)
                                         && !(working_tree

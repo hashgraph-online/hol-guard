@@ -95,13 +95,18 @@ fn command_and_launch_facts_are_resident_owned() {
         request_id: "facts-3".to_owned(),
         payload: json!({
             "toolName": "Bash",
-            "toolInput": {"command": "  echo hi  "}
+            "toolInput": {"command": "  echo hi  "},
+            "_guard_hook_harness": "claude-code"
         }),
     };
     let output: Value = serde_json::from_slice(&evaluate(&request).expect("facts")).expect("json");
     assert_eq!(output["result"]["command"], "  echo hi  ");
     assert_eq!(output["result"]["tool_name"], "Bash");
     assert_eq!(output["result"]["launch_target"], "  echo hi  ");
+    assert_eq!(
+        output["result"]["artifact_id"],
+        "claude-code:native-pretool:Bash"
+    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! An `if … fi` statement inside a `for` loop body.
+//! An `if … fi` statement or an `until`/`while` loop inside a `for` loop body.
 //!
 //! The body grammar reads a conditional as the plain items between its
 //! keywords: `if [ -x "$p" ]`, `then echo "$p"` and `fi`. Those items only
@@ -9,6 +9,12 @@
 //! every command in it. A statement this reader does not follow exactly
 //! (a nested `if`, a keyword in the wrong place, an empty branch, a
 //! redirection on `fi`) keeps the loop on the unmodeled path.
+//!
+//! An inner `until TEST; do LIST; done` or `while TEST; do LIST; done` is
+//! written out the same way: once per word, as one step, so the unrolled list
+//! is a run of ordinary loops that the loop rewrites read in the next round.
+//! Writing the loop out does not admit it; whatever those rewrites do not
+//! take keeps its review.
 
 use super::body::substitute;
 
@@ -21,6 +27,8 @@ enum Part {
     Then,
     /// The list after `else`.
     Else,
+    /// The list after a loop's `do`.
+    Body,
 }
 
 /// The body items written out for `word`, each with the separator that
@@ -43,9 +51,13 @@ pub(super) fn written_steps(
     for (text, separator) in items {
         let (keyword, rest) = split_keyword(text);
         match open.as_mut() {
-            None if keyword == Some("if") => {
-                let mut conditional = Conditional::default();
-                conditional.keyword("if", rest, separator, word)?;
+            None if matches!(keyword, Some("if" | "until" | "while")) => {
+                let opener = keyword?;
+                let mut conditional = Conditional {
+                    looping: opener != "if",
+                    ..Conditional::default()
+                };
+                conditional.keyword(opener, rest, separator, word)?;
                 open = Some(conditional);
             }
             None => steps.push((
@@ -56,11 +68,11 @@ pub(super) fn written_steps(
                 *separator,
             )),
             Some(conditional) => match keyword {
-                Some("fi") => {
+                Some(closer) if closer == conditional.closer() => {
                     if !rest.is_empty() || !conditional.closable() {
                         return None;
                     }
-                    conditional.text.push_str("fi");
+                    conditional.text.push_str(closer);
                     steps.push((std::mem::take(&mut conditional.text), *separator));
                     open = None;
                 }
@@ -90,7 +102,9 @@ impl Words<'_> {
 
 /// A keyword this reader follows, and the item text after it.
 fn split_keyword(text: &str) -> (Option<&'static str>, &str) {
-    for keyword in ["if", "then", "elif", "else", "fi"] {
+    for keyword in [
+        "if", "then", "elif", "else", "fi", "until", "while", "do", "done",
+    ] {
         if let Some(rest) = text.strip_prefix(keyword) {
             if rest.is_empty() || rest.starts_with([' ', '\t']) {
                 return (Some(keyword), rest.trim_start());
@@ -100,10 +114,12 @@ fn split_keyword(text: &str) -> (Option<&'static str>, &str) {
     (None, text)
 }
 
-/// One conditional being written out.
+/// One conditional or loop being written out.
 #[derive(Default)]
 struct Conditional {
     text: String,
+    /// Whether this is an `until` or `while` loop rather than an `if`.
+    looping: bool,
     part: Option<Part>,
     /// Whether the current part holds a command yet. The shell refuses an
     /// empty test or branch.
@@ -114,8 +130,21 @@ struct Conditional {
 }
 
 impl Conditional {
+    fn closer(&self) -> &'static str {
+        if self.looping {
+            "done"
+        } else {
+            "fi"
+        }
+    }
+
     fn closable(&self) -> bool {
-        self.after_list && self.has_command && matches!(self.part, Some(Part::Then | Part::Else))
+        let closing_part = if self.looping {
+            matches!(self.part, Some(Part::Body))
+        } else {
+            matches!(self.part, Some(Part::Then | Part::Else))
+        };
+        self.after_list && self.has_command && closing_part
     }
 
     fn keyword(
@@ -125,20 +154,21 @@ impl Conditional {
         separator: &'static str,
         word: &Words<'_>,
     ) -> Option<()> {
-        let next = match (keyword, self.part) {
-            ("if", None) => Part::Test,
-            ("then", Some(Part::Test)) | ("elif" | "else", Some(Part::Then))
+        let next = match (keyword, self.part, self.looping) {
+            ("if", None, false) | ("until" | "while", None, true) => Part::Test,
+            ("then", Some(Part::Test), false)
+            | ("elif" | "else", Some(Part::Then), false)
+            | ("do", Some(Part::Test), true)
                 if self.after_list && self.has_command =>
             {
-                if keyword == "elif" {
-                    Part::Test
-                } else if keyword == "else" {
-                    Part::Else
-                } else {
-                    Part::Then
+                match keyword {
+                    "elif" => Part::Test,
+                    "else" => Part::Else,
+                    "do" => Part::Body,
+                    _ => Part::Then,
                 }
             }
-            // A nested `if` and every other order keeps its review.
+            // A nested `if` or loop and every other order keeps its review.
             _ => return None,
         };
         self.part = Some(next);

@@ -6,9 +6,10 @@
 //! policy and its own one-use proof ledger:
 //!
 //! list, detail, `connect/preview`, `connect`, `settings/preview`, `settings`, `disconnect/preview`,
-//! `disconnect` and `test`. `connect` calls the provider, so it runs in three phases
-//! (`prepare_connect`, `verify_connect`, `finish_connect`) and the caller holds no store lock while
-//! the provider answers. `test` runs one worker lookup (`run_test`).
+//! `disconnect`, `quiet/preview`, `quiet`, `quiet/undo` and `test`. `connect` calls the provider,
+//! so it runs in three phases (`prepare_connect`, `verify_connect`, `finish_connect`) and the
+//! caller holds no store lock while the provider answers. `test` runs one worker lookup
+//! (`run_test`).
 //!
 //! A challenge is bound to the provider, the action and the exact previewed body. It is spent by
 //! the first apply that presents it, whether that apply succeeds or not, and it expires after
@@ -34,7 +35,7 @@ use crate::provider_integration_managed::ManagedProviderSettings;
 pub use crate::provider_integration_proof::{
     ProofAction, ProofLedger, MAX_PENDING_PROOFS, PROOF_TTL_MS,
 };
-use crate::provider_integration_secret::delete_provider_key;
+use crate::provider_integration_secret::delete_provider_key_runtime;
 use crate::provider_integration_store::{
     forget_provider, in_write_savepoint, provider_connection, put_capability_setting,
     put_connection, CapabilitySetting, ProviderConnection, ProviderStoreResult,
@@ -130,6 +131,9 @@ enum Action {
     Settings,
     DisconnectPreview,
     Disconnect,
+    QuietPreview,
+    Quiet,
+    QuietUndo,
     Test,
 }
 
@@ -156,6 +160,9 @@ fn route(path: &str) -> Option<Route<'_>> {
         ["settings"] => Action::Settings,
         ["disconnect", "preview"] => Action::DisconnectPreview,
         ["disconnect"] => Action::Disconnect,
+        ["quiet", "preview"] => Action::QuietPreview,
+        ["quiet"] => Action::Quiet,
+        ["quiet", "undo"] => Action::QuietUndo,
         ["test"] => Action::Test,
         _ => return None,
     };
@@ -252,6 +259,9 @@ fn post(
         Action::Settings => settings_apply(ledger, context, provider, body),
         Action::DisconnectPreview => disconnect_preview(ledger, context, provider, body),
         Action::Disconnect => disconnect(ledger, context, provider, body),
+        Action::QuietPreview => quiet_preview(ledger, context, provider, body),
+        Action::Quiet => quiet(ledger, context, provider, body),
+        Action::QuietUndo => quiet_undo(context, provider, body),
     };
     result.unwrap_or_else(|answer| answer)
 }
@@ -315,7 +325,7 @@ fn disconnect(
     ledger.advance(&provider.id);
     // The key goes first: a connection row without a key is harmless, a key without one is not.
     let secrets = EncryptedFileSecretStore::new(context.guard_home);
-    delete_provider_key(&secrets, &provider.id).map_err(|_| unavailable())?;
+    delete_provider_key_runtime(&secrets, &provider.id).map_err(|_| unavailable())?;
     let was_connected =
         forget_provider(context.connection, &provider.id).map_err(|_| unavailable())?;
     Ok(ok(json!({
@@ -342,6 +352,10 @@ pub use lookup::{is_test, origin_subject, run_test, WithTransport};
 #[path = "provider_integration_routes_settings.rs"]
 mod settings;
 use settings::{settings_apply, settings_preview};
+
+#[path = "provider_integration_routes_quiet.rs"]
+mod quiet;
+use quiet::{quiet, quiet_preview, quiet_undo};
 
 #[path = "provider_integration_routes_reads.rs"]
 mod reads;

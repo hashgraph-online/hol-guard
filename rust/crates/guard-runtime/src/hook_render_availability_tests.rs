@@ -114,6 +114,7 @@ fn unavailable_event_denies_pre_tool_and_preserves_post_tool_activity_marker() {
     req.cli = Some(json!({
         "payload": {"hook_event_name": "PreToolUse"},
         "record_post_tool_activity": true,
+        "record_pre_tool_activity": true,
     }));
     let response = decode(evaluate_hook_render_request(&req).expect("encoded"));
     let document = response.payload.expect("payload")["response"].clone();

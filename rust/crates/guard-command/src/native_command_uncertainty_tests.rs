@@ -695,3 +695,65 @@ mod compound_launch;
 
 #[path = "native_command_written_script_tests.rs"]
 mod written_script;
+
+/// A foreground pipe beside a logged write runs nothing in the background.
+/// The background-pipe check counted every pipe as backgrounded when the text
+/// had no job at all, so writing a file, piping a script's output through
+/// `grep`, and reading git settings blocked outright with no approval left to
+/// give it, while the same lines without the pipe reached review.
+#[test]
+fn a_foreground_pipe_beside_a_logged_write_reaches_review() {
+    let (home, project) = verified_context();
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/main.js"), "console.log(1);\n").unwrap();
+    let binding = binding_with_layers(serde_json::json!([]));
+    let write = format!("printf 'a{}n' > .gitignore", '\\');
+    for command in [
+        format!(
+            "{write}\nnode --check src/main.js && npm test --silent 2>&1 | grep -E \"^# (tests|pass|fail)\"\ngit config user.name; git config user.email; git branch --show-current"
+        ),
+        format!("{write}\nnode src/main.js | grep x\ngit config user.name"),
+        format!("{write}; node src/main.js && ls | grep x; git config user.name"),
+        format!("{write}\nnode src/main.js | grep \"a&b\"\ngit config user.name"),
+        format!("{write}\nnode src/main.js | grep a{}&b\ngit config user.name", '\\'),
+    ] {
+        let result = evaluate_in(&binding, &command, home.path(), &project);
+        assert_ne!(
+            result.reason_code, "native_command_extension_evaluation_failed",
+            "{command}"
+        );
+        assert!(
+            matches!(
+                result.minimum_action.as_str(),
+                "review" | "require-reapproval" | "sandbox-required"
+            ),
+            "{command} {} {}",
+            result.minimum_action,
+            result.reason_code
+        );
+    }
+}
+
+/// A pipe a background job runs keeps its evaluation failure, and so does a
+/// write into the script the text then runs.
+#[test]
+fn a_backgrounded_pipe_beside_a_logged_write_keeps_its_floor() {
+    let (home, project) = verified_context();
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/main.js"), "console.log(1);\n").unwrap();
+    let binding = binding_with_layers(serde_json::json!([]));
+    for command in [
+        "printf a > out.log\nnode src/main.js | grep x &\ngit config user.name",
+        "printf a > out.log; node src/main.js | grep x & git config user.name",
+        "printf a > src/main.js\nnode src/main.js | grep x\ngit config user.name",
+        "printf a > out.log; node src/main.js | grep x\\&& git config user.name",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert_ne!(
+            result.minimum_action, "review",
+            "{command} {}",
+            result.reason_code
+        );
+    }
+}

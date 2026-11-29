@@ -8,8 +8,11 @@
 //! so a line shaped that way opens one too. Without it a file in those
 //! languages had no sections at all, and a note could not place its code.
 
-/// Words that open a definition line, after any modifiers.
-const DEFINERS: [&str; 13] = [
+/// Words that open a definition line, after any modifiers. A Rust
+/// `macro_rules! name {` is one too, so the functions a macro body writes are
+/// inside it rather than definitions of the file.
+const DEFINERS: [&str; 14] = [
+    "macro_rules! ",
     "def ",
     "class ",
     "fn ",

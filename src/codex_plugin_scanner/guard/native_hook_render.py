@@ -111,6 +111,7 @@ def native_unavailable_event_response(
     guard_home: Path | None = None,
     deadline: float | None = None,
     record_post_tool_activity: bool = False,
+    record_pre_tool_activity: bool = False,
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
@@ -125,6 +126,8 @@ def native_unavailable_event_response(
         "payload": dict(payload),
         "record_post_tool_activity": record_post_tool_activity,
     }
+    if record_pre_tool_activity:
+        params["record_pre_tool_activity"] = True
     if reason_code is not None:
         params["reason_code"] = reason_code
     if reason is not None:

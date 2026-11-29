@@ -30,6 +30,29 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&provider_draft_command::run_command(&bytes))
         }
+        [command, flag] if command == secret_command::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&secret_command::run_command(&bytes))
+        }
+        [command, flag, reference]
+            if command == secret_command::COMMAND && flag == "--prompt" =>
+        {
+            write_json(&secret_command::run_prompt(reference))
+        }
+        [command, flag, reference]
+            if command == secret_command::COMMAND && flag == "--stdin-value" =>
+        {
+            write_json(&secret_command::run_stdin_value(reference))
+        }
+        [command, flag] if command == secret_exec::COMMAND && flag == "--stdin" => {
+            write_json(&secret_exec::unavailable())
+        }
+        [command, flag]
+            if command == secret_provider_conformance::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&secret_provider_conformance::run_command(&bytes))
+        }
         [command, flag] if command == browser_report_prompt_command::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&browser_report_prompt_command::run_command(&bytes))
@@ -57,6 +80,12 @@ pub(super) fn run() -> Result<(), String> {
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
+        }
+        [command, rest @ ..] if command == secrets_reference_cli::COMMAND => {
+            std::process::exit(secrets_reference_cli::run(rest))
+        }
+        [command, rest @ ..] if command == browser_state_cli::COMMAND => {
+            std::process::exit(browser_state_cli::run(rest))
         }
         [command, rest @ ..] if command == context_cli::COMMAND => {
             std::process::exit(context_cli::run(rest))

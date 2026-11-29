@@ -415,6 +415,34 @@ def _print_detail(answer: dict[str, object], stream: TextIO) -> None:
         print(f"  {row.get('capability')}: {row.get('effect')}{fresh}", file=stream)
     verified_at = answer.get("last_verified_at_ms")
     print(f"  Key last verified: {verified_at if verified_at is not None else 'never'}", file=stream)
+    _print_noise(answer.get("noise"), stream)
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _print_noise(noise: object, stream: TextIO) -> None:
+    """Renders the native noise counts; the daemon owns every number."""
+    if not isinstance(noise, dict):
+        return
+    days = _count(noise.get("window_days")) or 7
+    reviews = _count(noise.get("reviews"))
+    allowed = _count(noise.get("allowed_through"))
+    blocks = _count(noise.get("blocks"))
+    held = _count(noise.get("would_have_reviewed"))
+    print(
+        f"  Last {days} days: {reviews} reviews ({allowed} allowed through), {blocks} blocks, "
+        f"{held} held back by observe",
+        file=stream,
+    )
+    codes = noise.get("quieted_reason_codes")
+    if not isinstance(codes, dict):
+        return
+    quieted = sorted((code, _count(count)) for code, count in codes.items() if isinstance(code, str))
+    if quieted:
+        listed = ", ".join(f"{code} ({count})" for code, count in quieted)
+        print(f"  Quieted to findings: {listed}", file=stream)
 
 
 def _print_connect_preview(preview: dict[str, object], opt_in: list[str], stream: TextIO) -> None:

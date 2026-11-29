@@ -1,4 +1,5 @@
-import type { GuardBrowserProviderFindingV1 } from "../guard-types";
+import type { GuardBrowserProviderFindingV1, GuardBrowserQuietOfferV1 } from "../guard-types";
+import { isReasonCode } from "../integrations/provider-integrations-api";
 
 /**
  * Provider finding rows (PRD 6.8). Core builds each row from the provider's compiled manifest, so
@@ -63,6 +64,8 @@ function parseRow(value: unknown): GuardBrowserProviderFindingV1 | null {
   if (typeof state !== "string" || (state !== "fresh" && !Object.hasOwn(STATE_TEXT, state))) return null;
   if (typeof observed !== "number" || !Number.isSafeInteger(observed) || observed < 0) return null;
   const labels = Array.isArray(value.reason_labels) ? value.reason_labels.map(plainText) : [];
+  // An offer belongs to a fresh answer the person can see; Core never sends one elsewhere.
+  const offers = state === "fresh" ? parseQuietOffers(value.quiet_offers) : [];
   return {
     provider_id: id,
     provider_name: name,
@@ -72,7 +75,23 @@ function parseRow(value: unknown): GuardBrowserProviderFindingV1 | null {
     reason_labels: [...new Set(labels.filter((label): label is string => label !== null))].slice(0, MAX_REASON_LABELS),
     observed_at_ms: observed,
     sponsored: value.sponsored === true,
+    quiet_offers: offers,
   };
+}
+
+/** Offers with a valid reason code and plain manifest label, one per code. */
+function parseQuietOffers(value: unknown): GuardBrowserQuietOfferV1[] {
+  if (!Array.isArray(value)) return [];
+  const offers: GuardBrowserQuietOfferV1[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const code = item.reason_code;
+    const label = plainText(item.reason_label);
+    if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
+    if (offers.some((offer) => offer.reason_code === code)) continue;
+    offers.push({ reason_code: code, reason_label: label });
+  }
+  return offers;
 }
 
 /** The rows Core attached, in Core's order. A malformed row is left off; the rest still show. */

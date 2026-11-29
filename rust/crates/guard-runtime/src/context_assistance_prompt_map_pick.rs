@@ -1,6 +1,8 @@
 //! Which definitions the map shows: those the prompt names, the functions
 //! left to be written in a file it names, and the types they build on.
 use super::{more, rename, term_form, written_name, Asked, File, Kind, Sought};
+#[path = "context_assistance_prompt_map_module.rs"]
+mod module;
 #[path = "context_assistance_prompt_map_protocol.rs"]
 mod protocol;
 pub(super) use protocol::members;
@@ -50,9 +52,14 @@ pub(super) fn named_definitions(
     let spelled = |file: &File, at: usize| {
         written_name(file.opening(at)).is_some_and(|word| asked.spellings.contains(&word))
     };
+    // `Buf` written as code is the `Buf` type, not the `mod buf;` beside it;
+    // a plain word ("a dedicated error") can still name a module.
+    let code_name = |name: &str| (asked.spellings.iter()).any(|word| term_form(word) == name);
     let top = |file: &File, name: &str| {
         let mut found = (0..file.sections.len()).filter(|&at| {
-            file.parent[at].is_none() && file.sections[at].name.as_deref() == Some(name)
+            file.parent[at].is_none()
+                && file.sections[at].name.as_deref() == Some(name)
+                && (!module::declares_module(file, at) || !code_name(name) || spelled(file, at))
         });
         let first = found.next()?;
         if spelled(file, first) {
@@ -129,13 +136,27 @@ pub(super) fn named_definitions(
             (file, member.unwrap_or(at))
         });
         if let Some((file, at)) = found {
-            if !picks.iter().any(|pick| pick.file == file && pick.at == at) {
-                picks.push(Pick {
+            if let Some(outline) = module::module_outline(files, file, at) {
+                for pick in outline {
+                    if !picks.iter().any(|p| p.file == pick.file && p.at == pick.at) {
+                        picks.push(pick);
+                    }
+                }
+                continue;
+            }
+            // A module outline may already hold it as an outline entry; a
+            // name the prompt writes is still shown whole.
+            match picks
+                .iter_mut()
+                .find(|pick| pick.file == file && pick.at == at)
+            {
+                Some(existing) => existing.whole = true,
+                None => picks.push(Pick {
                     file,
                     at,
                     base: false,
                     whole: true,
-                });
+                }),
             }
         }
     }

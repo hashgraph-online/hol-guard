@@ -73,17 +73,31 @@ pub(super) fn upsert(
     let Some(row) = decision_row(&fields) else {
         return Some((DROPPED, Value::Null));
     };
-    let saved = locked(config, || {
+    Some(match file_row(config, reads, row) {
+        Some(_) => (200, body),
+        None => (DROPPED, Value::Null),
+    })
+}
+
+/// Files one policy row under the generation lock and signs it with the
+/// rows already there. The store's answer, which names the row's
+/// `decision_id`, or `None` when a step failed. The caller has already
+/// decided the row may be filed.
+pub(in crate::daemon_edge) fn file_row(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    row: Map<String, Value>,
+) -> Option<Value> {
+    locked(config, || {
         let now = now_isoformat()?;
         let mut args = row;
         args.insert("now".to_owned(), Value::String(now.clone()));
         args.extend(integrity_begin(config, &now, true)?);
-        let written = reads.store_write(config, "upsert_policy", Value::Object(args));
-        integrity_finalize(config, written.ok()?.get("next_control_state"))
-    });
-    Some(match saved {
-        Some(()) => (200, body),
-        None => (DROPPED, Value::Null),
+        let written = reads
+            .store_write(config, "upsert_policy", Value::Object(args))
+            .ok()?;
+        integrity_finalize(config, written.get("next_control_state"))?;
+        Some(written)
     })
 }
 
@@ -125,7 +139,24 @@ pub(super) fn clear(
     let Value::Object(filters) = fields else {
         return Some((DROPPED, Value::Null));
     };
-    let cleared = locked(config, || {
+    let Some(cleared) = clear_filtered(config, reads, &filters) else {
+        return Some((DROPPED, Value::Null));
+    };
+    let mut answer = Map::new();
+    answer.insert("cleared".to_owned(), Value::from(cleared));
+    answer.extend(body.as_object()?.clone());
+    Some((200, Value::Object(answer)))
+}
+
+/// Clears the policy rows `filters` match under the generation lock, re-signing
+/// the rows left when local rows go. How many rows went, or `None` when a step
+/// failed. The caller has already decided the clear may run.
+pub(in crate::daemon_edge) fn clear_filtered(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    filters: &Map<String, Value>,
+) -> Option<i64> {
+    locked(config, || {
         let now = now_isoformat()?;
         let clear = |sign: bool| {
             let mut args = filters.clone();
@@ -146,14 +177,7 @@ pub(super) fn clear(
         }
         integrity_finalize(config, answer.get("next_control_state"))?;
         answer.get("cleared")?.as_i64()
-    });
-    let Some(cleared) = cleared else {
-        return Some((DROPPED, Value::Null));
-    };
-    let mut answer = Map::new();
-    answer.insert("cleared".to_owned(), Value::from(cleared));
-    answer.extend(body.as_object()?.clone());
-    Some((200, Value::Object(answer)))
+    })
 }
 
 /// `_validate_scoped_policy_artifact_target`: a harness or global rule may

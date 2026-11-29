@@ -395,20 +395,36 @@
    "body": "183f9cc2819a"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "The Node test-runner reason code, named off Unix only because `resolved` there filters it to the runs the Windows test planner can stage. Unix reads the same string through its own route.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "const VITEST: &str",
+   "cfg": "not(unix)",
+   "body": "7e746b86d8f7"
+  },
+  {
    "verdict": "windows-unsupported",
-   "note": "Windows has no read-only package-test containment route at all: `resolved` there admits only the Node build and Node tool reasons, so no package-test receipt exists to root in a project that carries no repository. The Unix arm's wider root lookup would change nothing off Unix, and this arm returns `None` to say so.",
+   "note": "Windows has no read-only package-test containment route at all: `resolved` there filters only the Node build, Node tool and Node test-runner reasons, and `windows_contained` never admits a package-test reason, so no package-test receipt exists to root in a project that carries no repository. The Unix arm's wider root lookup would change nothing off Unix, and this arm returns `None` to say so.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn package_test_in_project( _model: &CanonicalCommandV1, _context: PathContext<'_>, ) -> Option<&'static str>",
    "cfg": "not(unix)",
    "body": "7a7a966e8274"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Only the Node build, Node tool and Node test-runner reasons are filtered here: each keeps its receipt only for a run the Windows planner can stage (a direct spelling, inside the session, from a flat npm or Yarn classic install); package scripts, pnpm stores, tsx and Bun runs keep review. Every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn resolved( model: &CanonicalCommandV1, reason: &'static str, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> Option<&'static str>",
-   "verdict": "windows-unsupported",
-   "note": "Only the Node build and Node tool reasons are filtered here; every other contained reason is passed through for `generic.rs::windows_contained` to decide. That allowlist is where a Windows containment profile is actually admitted.",
    "cfg": "not(unix)",
-   "body": "af913c8cf3ae"
+   "body": "baf4a0cfc3a0"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session; Bun, tsx loader runs and pnpm stores keep the review, matching what the Windows sink can stage.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_runner( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
+   "cfg": "not(unix)",
+   "body": "db075ed59df9"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
@@ -2699,12 +2715,12 @@
    "body": "4515fd3b278a"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, four planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "file": "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
    "item": "fn evaluate -- non-Unix block",
-   "verdict": "windows-equivalent",
-   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, three planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), and `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "cfg": "not(unix)",
-   "body": "d80461553dce"
+   "body": "563b4f04d4d6"
   },
   {
    "verdict": "windows-equivalent",
@@ -2793,6 +2809,14 @@
    "item": "fn unsafe_mode -- cfg! expression",
    "cfg": "unix",
    "body": "945ea068fd97"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The Windows native credential backend is supported, but interactive hidden prompting is unavailable without a platform console API. Windows setup uses the explicit stdin-value path, which keeps the value on the native process stdin and returns unavailable for an interactive prompt.",
+   "file": "rust/crates/guard-runtime/src/secret_command.rs",
+   "item": "pub(crate) fn run_prompt(_reference_text: &str) -> Value",
+   "cfg": "not(unix)",
+   "body": "6cf90207e6aa"
   },
   {
    "file": "rust/crates/guard-runtime/src/shell_request_inspection_host.rs",
