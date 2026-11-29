@@ -160,7 +160,7 @@ pub(crate) fn mark_left_granted_site(card: &mut Value, browser_intent: &Value) {
         return;
     };
     site.insert("left_granted_site".to_owned(), Value::Bool(true));
-    if site.get("origin").map_or(true, Value::is_null) {
+    if site.get("origin").is_none_or(Value::is_null) {
         if let Some(origin) = browser_intent
             .get("target_origin")
             .filter(|o| o.is_string())
