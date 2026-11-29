@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [target.'cfg(windows)'.dependencies]
 winapi = { workspace = true, features = [
     "combaseapi",
+    "consoleapi",
     "dpapi",
     "errhandlingapi",
     "fileapi",
@@ -32,6 +33,7 @@ winapi = { workspace = true, features = [
     "tlhelp32",
     "winbase",
     "winerror",
+    "wincon",
     "wincred",
     "wincrypt",
     "winnt",

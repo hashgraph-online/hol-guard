@@ -46,7 +46,7 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
 
 /// The payload root carries only the tool call and host context: nothing
 /// outside `tool_input` names a command, path or target.
-fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
+pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
     !root.keys().any(|key| {
         !matches!(
             key.as_str(),

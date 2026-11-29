@@ -16,6 +16,8 @@ class Ecosystem(str, Enum):
     GEMINI = "gemini"
     KIMI = "kimi"
     OPENCODE = "opencode"
+    MCP = "mcp"
+    SKILL = "skill"
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,6 +33,16 @@ const PAGE_URL_LABEL: &str = "page url:";
 /// The marker a DevTools-style driver puts after the selected page's URL.
 const SELECTED_MARKER: &str = "[selected]";
 
+/// The page one decide request carries.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SentPage<'a> {
+    pub(crate) url: &'a str,
+    /// Read from the page probe just before this decide.
+    pub(crate) confirmed: bool,
+    /// On a site other than the one a grant last covered in this session.
+    pub(crate) left_granted_site: bool,
+}
+
 /// What the relay knows about the session's page.
 #[derive(Debug, Default)]
 pub(crate) struct BrowserPage {
@@ -40,6 +50,12 @@ pub(crate) struct BrowserPage {
     url: Option<String>,
     /// Calls written to the child and not answered yet.
     in_flight: usize,
+    /// The URL came from the page probe the relay just sent, for the decide
+    /// that asked for it (`mcp_relay_core_probe.rs`). Spent by that decide.
+    confirmed: bool,
+    /// The origin of the last confirmed page a call was allowed and written
+    /// on: the site the user's grant covered.
+    granted_origin: Option<String>,
 }
 
 impl BrowserPage {
@@ -50,9 +66,42 @@ impl BrowserPage {
             .flatten()
     }
 
+    /// The page the next decide request carries, if it is known. Spends the
+    /// probe's confirmation, as `take_confirmed` does.
+    pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
+        let confirmed = self.take_confirmed();
+        let left_granted_site = self.left_granted_site();
+        self.current().map(|url| SentPage {
+            url,
+            confirmed,
+            left_granted_site,
+        })
+    }
+
     /// A decided call is about to be written to the child.
     pub(crate) fn forwarding(&mut self) {
         self.in_flight += 1;
+    }
+
+    /// A call decided on the confirmed page `url` is about to be written. The
+    /// page probe is only asked for when a site grant allowed the call, so
+    /// that page's site is the one the user allowed.
+    pub(crate) fn forwarding_on_confirmed(&mut self, url: &str) {
+        self.granted_origin = web_page_origin(url);
+        self.forwarding();
+    }
+
+    /// Whether the known page is on a site other than the one a grant last
+    /// covered in this session: the session followed a link or a redirect
+    /// away from it (BP-T062). A card shows it as "Outside the site you
+    /// allowed".
+    pub(crate) fn left_granted_site(&self) -> bool {
+        let Some(granted) = self.granted_origin.as_deref() else {
+            return false;
+        };
+        self.current()
+            .and_then(web_page_origin)
+            .is_some_and(|origin| origin != granted)
     }
 
     /// A decided call was not written after all; the page did not change.
@@ -64,6 +113,21 @@ impl BrowserPage {
     pub(crate) fn answered(&mut self, response: &Value) {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
+        self.confirmed = false;
+    }
+
+    /// The page probe answered, or was not answered (`None`). The page is the
+    /// one it reports, confirmed for the next decide; a probe that reports no
+    /// single page leaves the page unknown.
+    pub(crate) fn probed(&mut self, response: Option<&Value>) {
+        self.url = response.and_then(reported_page_url);
+        self.confirmed = self.url.is_some();
+    }
+
+    /// Whether the page the next decide carries was just confirmed. Asking
+    /// spends it, so only the decide that asked for the probe carries it.
+    pub(crate) fn take_confirmed(&mut self) -> bool {
+        std::mem::take(&mut self.confirmed)
     }
 }
 

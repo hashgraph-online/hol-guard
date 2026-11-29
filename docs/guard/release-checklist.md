@@ -19,6 +19,7 @@ Before each Guard harness release:
   through output formatters; see [GitHub CLI Capability Boundary](github-command-capability-security.md).
 - Exercise device-key and observer-credential rotation/revocation using [the Protection Credential Rotation and Revocation Runbook](protection-credential-rotation-runbook.md), and attach the redacted acceptance record.
 - Walk the confirmed deletion, false-positive/expected-offline, authorized-removal, transfer, and retirement cases in [the Protection Incident Response Runbook](protection-incident-response-runbook.md).
+- Run the browser protection lanes described in [Browser protection gate](#browser-protection-gate).
 
 For GitHub Action pin updates, keep Dependabot updates as individual pull requests. Review the upstream changelog
 between the old and new commits, verify permission and runtime changes, retain the full commit SHA, and require the
@@ -32,6 +33,34 @@ When running Guard scans against untrusted content in a container, keep the runt
 - drop ambient privileges with `--cap-drop=ALL` and `--security-opt=no-new-privileges`
 - set explicit `--memory`, `--cpus`, and `--pids-limit` caps
 - use a writable `tmpfs` only for the minimal paths the scan needs, such as `/tmp`
+
+## Browser protection gate
+
+Core qualification drives only the Oh My Pi core lane, so it never reaches the browser cases. For
+every release candidate:
+
+1. Build the exact-source wheels for the release head. Do not use an older wheel or an editable
+   install.
+2. Run the `browser` and `approval-retry` Gauntlet profiles on Claude Code, Codex and Cursor:
+
+   ```sh
+   python -m ci.gauntlet run --profile browser --harness claude-code \
+     --timeout 900 --expected-source-sha <release-head-sha> \
+     --output /absolute/path/outside-the-checkout/browser-claude
+   python -m ci.gauntlet run --profile approval-retry --harness claude-code \
+     --timeout 900 --expected-source-sha <release-head-sha> \
+     --output /absolute/path/outside-the-checkout/approval-retry-claude
+   ```
+
+   Repeat both with `--harness codex` and `--harness cursor`, each into its own output directory.
+3. Read every lane's `summary.json`, and the `false-positives.json` of each discover-mode full-task
+   lane, with the rows ranked by `policy_action`: blocks first, then reviews, then the rest.
+4. Put the browser budget table from `summary.json` in the release report: false pauses, approvals
+   over budget, repeat prompts, provider-added prompts, review rows missing a choice and failed
+   protection cases. A budget that reads `unmeasured` is not a pass.
+5. List the lanes that ran and the lanes that did not, with the reason for each lane that did not.
+6. A browser false-positive class that is new since the previous tag is fixed before the release,
+   with its gate row and live case, never waived in the report.
 
 ## Release channels
 

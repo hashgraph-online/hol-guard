@@ -128,6 +128,12 @@ pub(crate) struct McpRelayDecideRequestV1 {
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserPageV1 {
     pub(crate) url: String,
+    /// Read from the page probe just before this decide (`mcp_relay_decide_page.rs`).
+    #[serde(default)]
+    pub(crate) confirmed: bool,
+    /// On a site other than the one a grant last covered (`mcp_relay_browser_page.rs`).
+    #[serde(default)]
+    pub(crate) left_granted_site: bool,
 }
 
 /// What the relay knows about the client's inline elicitation prompt.
@@ -171,6 +177,12 @@ enum Answer {
     /// second claim of the same call spends.
     Evaluate {
         ticket: Option<String>,
+    },
+    /// Send the driver's page probe and decide again with the page it reports
+    /// (`mcp_relay_decide_page.rs`).
+    ConfirmPage {
+        tool: String,
+        arguments: Map<String, Value>,
     },
 }
 
@@ -452,6 +464,8 @@ mod package_snapshot;
 // What a claimed package call spends, and the answer it commits with.
 #[path = "mcp_relay_decide_package_spend.rs"]
 mod package_spend;
+#[path = "mcp_relay_decide_page.rs"]
+mod page;
 #[path = "mcp_relay_decide_policy.rs"]
 mod policy;
 use policy::run_policy;

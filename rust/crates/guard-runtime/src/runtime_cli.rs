@@ -81,6 +81,18 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, rest @ ..] if command == browser_cli::COMMAND => {
+            std::process::exit(browser_cli::run(rest))
+        }
+        [command, rest @ ..] if command == secrets_reference_cli::COMMAND => {
+            std::process::exit(secrets_reference_cli::run(rest))
+        }
+        [command, rest @ ..] if command == browser_state_cli::COMMAND => {
+            std::process::exit(browser_state_cli::run(rest))
+        }
+        [command, rest @ ..] if command == integrations_providers_cli::COMMAND => {
+            std::process::exit(integrations_providers_cli::run(rest))
+        }
         [command, rest @ ..] if command == context_cli::COMMAND => {
             std::process::exit(context_cli::run(rest))
         }
