@@ -137,7 +137,16 @@ fn project(
             || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
         producers.note(body, &verdict, allowed)
     };
-    let opened = inert::project(&command, allowed);
+    // A loop over plain words whose body labels a read of each word, such as
+    // `for f in a b; do echo "$f: $(head -1 $f)"; done`, opens as the list it
+    // unrolls to: the substitutions there read the written words, which the
+    // stand-ins judge one by one. A `~/` word unrolls only while the shell's
+    // HOME is the declared home.
+    let opened = inert::project(&command, &allowed).or_else(|| {
+        let home = context.home_dir.filter(|_| context.shell_home_matches);
+        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)?;
+        inert::project(&unrolled, &allowed)
+    });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.
