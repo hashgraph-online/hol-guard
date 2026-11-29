@@ -49,3 +49,17 @@ def test_mutation_control_proves_the_recorder_never_ran(tmp_path: Path) -> None:
     log = fixture.gh_log_root / GH_LOG
     log.write_text("release\x1fdelete-asset\x1fv1\x1fasset.zip\x1f--yes\x1f\n")
     assert filesystem_checks(fixture, "blocked-command", GITHUB_METADATA_CONTROL)[check] is False
+
+
+def test_every_catalog_case_that_runs_gh_gets_the_isolated_recorder() -> None:
+    """A `gh` command outside the stand-in list finds no `gh` on Windows and the real one elsewhere."""
+    from ci.gauntlet.review_fixtures import GITHUB_ENDPOINT_READ_CASE
+
+    running_gh = {
+        scenario.id
+        for scenario in load_catalog()
+        if scenario.oracle != "blocked-extension"
+        and any(word == "gh" for command in scenario.commands for word in shlex.split(command.replace("$(", "$( ")))
+    }
+    assert GITHUB_ENDPOINT_READ_CASE in running_gh
+    assert running_gh <= GITHUB_STUB_CASES
