@@ -419,7 +419,8 @@ fn is_sample(
         }
         return documentation_sample_context
             && (doc_sample_regex().is_match(token)
-                || fixture_token::is_fixture_token(token.trim_matches(['\'', '"', ';', ','])));
+                || fixture_token::is_fixture_token(token.trim_matches(['\'', '"', ';', ',']))
+                    && fixture_token::ends_the_value(rest_of_line));
     }
     if sample_regex().is_match(matched) {
         return true;

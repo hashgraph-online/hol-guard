@@ -32,6 +32,15 @@ pub(crate) fn is_fixture_token(value: &str) -> bool {
             .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()))
 }
 
+/// Whether the text after a match ends the value there: a rule's match can
+/// stop short of characters a token may still hold, such as `=` padding, and
+/// then only a prefix of the value would have been read.
+pub(crate) fn ends_the_value(rest_of_line: &str) -> bool {
+    rest_of_line.chars().next().is_none_or(|character| {
+        character.is_whitespace() || matches!(character, '\'' | '"' | ';' | ',' | ')')
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_fixture_token;
@@ -90,6 +99,9 @@ mod tests {
         assert!(flagged(&data_middle, false), "{data_middle}");
         for line in [
             "  const INITIAL_TOKEN = 'tok.retention-check.sig.extra-part';\n",
+            "Authorization: Bearer tok.retention-check.sig==\n",
+            "Authorization: Bearer tok.retention-check.sig/Kq7v\n",
+            "  const INITIAL_TOKEN = tok.retention-check.sig==\n",
             "  const INITIAL_TOKEN = 'retention-check-words';\n",
         ] {
             assert!(flagged(line, false), "{line}");
