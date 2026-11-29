@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 
 import pytest
@@ -46,3 +47,24 @@ def test_hol_guard_help_alias_preserves_secrets_routing(monkeypatch, requested, 
 
     assert main(requested) == 0
     assert calls == [(routed, "hol-guard secrets")]
+
+
+def test_new_secret_commands_use_the_guard_parser(monkeypatch) -> None:
+    captured: list[str] = []
+    parser = argparse.ArgumentParser(prog="hol-guard")
+    commands = parser.add_subparsers(dest="guard_command")
+    secrets = commands.add_parser("secrets")
+    secret_commands = secrets.add_subparsers(dest="secrets_command")
+    metadata = secret_commands.add_parser("metadata")
+    metadata.add_argument("reference")
+    metadata.add_argument("--json", action="store_true")
+    monkeypatch.setattr(sys, "argv", ["hol-guard"])
+    monkeypatch.setattr("codex_plugin_scanner.cli._build_parser", lambda *_args, **_kwargs: parser)
+    monkeypatch.setattr("codex_plugin_scanner.cli._load_guard_command_hub", lambda: None)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.cli.run_guard_command",
+        lambda args: captured.append(args.secrets_command) or 0,
+    )
+
+    assert main(["secrets", "metadata", "guard-secret://native/example-scope/api-token", "--json"]) == 0
+    assert captured == ["metadata"]

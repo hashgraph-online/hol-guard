@@ -420,11 +420,19 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session; Bun, tsx loader runs and pnpm stores keep the review, matching what the Windows sink can stage.",
+   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session or inside the sibling repository a cd stepped into; Bun, tsx loader runs and pnpm stores keep the review, matching what the Windows sink can stage.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_runner( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
    "cfg": "not(unix)",
-   "body": "db075ed59df9"
+   "body": "8df1cf78d550"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Names the root a staged run copies: the session directory, or the sibling repository root the sink rebases its approved root to for a cd into it, as the Unix workspace route anchors a sibling run.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn staged_session( session: PathBuf, directory: &Path, spelled: Option<&Path>, context: PathContext<'_>, ) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "95fbd7cfc23d"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
@@ -2049,6 +2057,14 @@
    "note": "The parent-liveness pipe is a Unix descriptor. On Windows the child sits in a kill-on-close Job Object, and a caller that holds the launcher through its stdin pipe is contained by `hold_job`, so the type is unit there and the pipe is never made. Proven off Unix by the Windows job tests in guard-runtime-windows-process and the hold_job request tests.",
    "cfg": "not(unix)",
    "body": "4928f1f2006e"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
+   "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
+   "item": "pub(super) fn read_line() -> std::io::Result<String>",
+   "cfg": "not(any(unix, windows))",
+   "body": "2d76958baa8d"
   },
   {
    "file": "rust/crates/guard-runtime/src/isolation_provider_registry.rs",

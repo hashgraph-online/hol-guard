@@ -16,6 +16,8 @@ use std::path::Path;
 #[cfg(windows)]
 mod boot_environment;
 #[cfg(windows)]
+mod console_input;
+#[cfg(windows)]
 mod drives;
 #[cfg(windows)]
 mod host_name;
@@ -62,6 +64,9 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+
+#[cfg(windows)]
+pub use console_input::with_raw_console_input;
 
 #[cfg(windows)]
 pub use drives::local_drive_letters;

@@ -693,6 +693,9 @@ fn a_stderr_merging_pipe_decides_like_the_pipeline_it_spells() {
 #[path = "native_command_compound_launch_tests.rs"]
 mod compound_launch;
 
+#[path = "native_command_written_script_tests.rs"]
+mod written_script;
+
 /// A foreground pipe beside a logged write runs nothing in the background.
 /// The background-pipe check counted every pipe as backgrounded when the text
 /// had no job at all, so writing a file, piping a script's output through

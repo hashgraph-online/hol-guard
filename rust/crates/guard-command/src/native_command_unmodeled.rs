@@ -74,6 +74,8 @@ mod redirections;
 mod shapes;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_written.rs"]
+mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
 mod xargs;
 use case_labels::without_case_labels;
@@ -399,6 +401,11 @@ impl CompiledNativeCommandControls {
                 // and its own programs count toward the owners below.
                 None if crate::pretool::prefixed_launch(command, context) => {}
                 None if compound::redirected_launch(command, context) => {}
+                // A script the step right before wrote from a heredoc that
+                // expands nothing runs the body spelled in this text, whose
+                // words `named` already holds. The file was not there to read
+                // yet, which is all that made it look unopened.
+                None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => named.extend(
                     compound::listed_inline_sources(&bare, sourced_bounded, context)?
                         .iter()

@@ -6724,6 +6724,16 @@
     }
   }
 
+  .focus-within\:ring-brand-blue\/40:focus-within {
+    --tw-ring-color: var(--brand-blue);
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .focus-within\:ring-brand-blue\/40:focus-within {
+      --tw-ring-color: color-mix(in oklab, var(--brand-blue) 40%, transparent);
+    }
+  }
+
   .focus-within\:ring-brand-purple\/30:focus-within {
     --tw-ring-color: var(--brand-purple);
   }
@@ -8111,6 +8121,10 @@
 
     .sm\:grid-cols-\[auto_minmax\(0\,1fr\)_auto\] {
       grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .sm\:grid-cols-\[max-content_1fr\] {
+      grid-template-columns: max-content 1fr;
     }
 
     .sm\:grid-cols-\[minmax\(0\,1fr\)_auto\] {

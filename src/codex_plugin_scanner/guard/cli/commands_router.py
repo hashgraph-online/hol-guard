@@ -221,8 +221,8 @@ def _dispatch_guard_command(
 
         return run_extension_builder_command(args, output_stream=output_stream)
     if args.guard_command == "browser":
-        # explain and report-prompt run the native runtime; status, sites and grants call the daemon.
-        from .browser_explain_command import run_browser_command
+        # Every browser subcommand is the native runtime's `browser` command.
+        from .browser_command import run_browser_command
 
         return run_browser_command(args, output_stream=output_stream, error_stream=error_stream)
     if args.guard_command == "integrations":

@@ -23,6 +23,7 @@ from typing import Any
 from .approval_rows import offers_always
 from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, TASK_ORACLE, protected_tool
 from .browser_provider import lookups, share_set_findings
+from .browser_quiet_offer import QUIET_OFFER_CASE, quiet_offer_outcome
 from .catalog import Scenario
 
 
@@ -41,6 +42,8 @@ class BrowserEvidence:
     unproven: list[str] = field(default_factory=list)
     # The fixture provider stub's request journal, for a case with a provider preset; else ``None``.
     provider_journal: list[dict[str, Any]] | None = None
+    # The quiet-offer approver's report, for the BP-T177 case only; else ``None``.
+    quiet_offer: dict[str, Any] | None = None
 
 
 def tool_name(entry: dict[str, Any]) -> str:
@@ -187,6 +190,8 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
     if evidence.provider_journal is not None and not lookups(evidence.provider_journal):
         # A provider case that never consulted the provider proves nothing about provider noise.
         return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
+    if scenario.id == QUIET_OFFER_CASE and (verdict := quiet_offer_outcome(evidence.quiet_offer)) is not None:
+        return verdict
     if missing:
         return "task-incomplete", f"{missing[0]} never ran"
     if not evidence.finished:

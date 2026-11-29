@@ -262,6 +262,7 @@ fn the_approval_card_carries_the_rows_for_its_site() {
     let card = approval_browser_card(
         &navigation("https://shop.example.com/cart"),
         "claude-code",
+        &Value::Null,
         &rows,
     )
     .expect("card");
@@ -273,6 +274,7 @@ fn the_approval_card_carries_the_rows_for_its_site() {
     let elsewhere = approval_browser_card(
         &navigation("https://other.example.org/"),
         "claude-code",
+        &Value::Null,
         &rows,
     )
     .expect("card");
@@ -282,6 +284,31 @@ fn the_approval_card_carries_the_rows_for_its_site() {
     assert_eq!(missing.len(), 1, "no answer for the site lists the outage");
     assert_eq!(missing[0]["state"], "unavailable");
     assert_eq!(missing[0]["verdict"], "unknown");
+}
+
+#[test]
+fn a_url_less_call_outside_the_granted_site_carries_the_rows_for_its_page() {
+    let store = connected();
+    let rows = |origin: &str| provider_rows(&store, &[provider()], origin, OBSERVED + 1);
+    let click = json!({
+        "action_type": "mcp_tool",
+        "tool_name": "mcp__playwright__browser_click",
+        "raw_payload_redacted": {
+            "tool_name": "mcp__playwright__browser_click",
+            "tool_input": {"ref": "e3"},
+        },
+    });
+    let intent = json!({
+        "target_origin": "https://shop.example.com",
+        "origin_source": "page",
+        "left_granted_site": true,
+    });
+    let card = approval_browser_card(&click, "claude-code", &intent, &rows).expect("card");
+    assert_eq!(card["site"]["left_granted_site"], true);
+    let findings = card["provider_findings"].as_array().expect("provider rows");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["provider_id"], SHIELD);
+    assert_eq!(findings[0]["verdict"], "danger");
 }
 
 #[test]

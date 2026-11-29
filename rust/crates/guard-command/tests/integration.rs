@@ -398,6 +398,7 @@ pub mod pretool_vitest_title_filter;
 pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
+pub mod pretool_windows_compound_shapes;
 pub mod pretool_windows_drive_cwd;
 pub mod pretool_windows_home_writes;
 pub mod pretool_windows_node_build;
