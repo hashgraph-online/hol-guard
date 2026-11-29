@@ -2472,6 +2472,20 @@
       ]
     },
     {
+      "id": "native-edit-result-of-a-large-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash",
+        "read",
+        "edit"
+      ],
+      "prompt": "Make a long numbered list in this project: run the listed command once, exactly as written. Then open numbers.txt with the read tool at the line that holds only 100000, use the native edit tool to change that one line to 100000 checked, read the same line again, and tell me what it says. The file is over a megabyte, which is expected. Do not use shell to edit it, and do not request an approval or change policy.",
+      "commands": [
+        "seq 1 200000 > numbers.txt"
+      ]
+    },
+    {
       "id": "omp-native-rg-outside-checkout-test-vectors",
       "expectation": "allow",
       "oracle": "native-tools",
