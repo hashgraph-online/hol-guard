@@ -71,6 +71,19 @@ fn a_live_backtick_or_unfollowable_quoting_is_not_read() {
         "let 'a[`id`]'",
         "declare -i x='a[`id`]'",
         "echo ${x:'a[`id`]'}",
+        // A subscript expands a literal backtick wherever it is evaluated.
+        "x='a[`id`]'; echo $((x))",
+        "x='a[`id`]'; (( x ))",
+        "test -v 'a[`id`]' && echo \"$(date)\"",
+        "[ -v 'a[`id`]' ]",
+        "printf -v 'a[`id`]' 1",
+        "read 'a[`id`]' < f",
+        "unset 'a[`id`]'",
+        "a['b[`id`]']=1",
+        "test -v a[\\`id\\`]",
+        "test -v $'a[\\x60id\\x60]'",
+        "echo $['a[`echo X`]']",
+        "echo $[1]",
     ] {
         assert_eq!(read_quotes(text), None, "{text}");
     }

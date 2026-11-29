@@ -22,9 +22,10 @@
 //! does not close a substitution), a heredoc, a locale string `$"…"`, an
 //! unterminated quote, an unbalanced substitution, an ANSI-C word whose
 //! spelling holds a quote or a control character, or a context that may read
-//! quoted text as arithmetic: an arithmetic body holding a quote, `[[`, a
-//! parameter expansion, or `let`, `declare` and the other builtins that take
-//! `-i`.
+//! quoted text as arithmetic: an arithmetic body holding a quote, `[[`, `$[`,
+//! a parameter expansion, `let`, `declare` and the other builtins that take
+//! `-i`, or a literal backtick in text that also holds a `[`, since an array
+//! subscript expands it wherever it is later evaluated.
 
 /// Where the reader is, outside any single-quoted span.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,10 +41,16 @@ enum Context {
 /// the single-quoted word it spells, or `None` when the quoting cannot be
 /// followed exactly.
 pub(super) fn read_quotes(text: &str) -> Option<String> {
+    // A literal backtick beside a `[` may sit in an array subscript that a
+    // later step evaluates: `$((x))` on a variable holding it, `test -v`,
+    // `printf -v`, `read`, `unset` or a nested subscript all expand it.
+    let subscript = text.contains('[');
     if text.contains("<<")
         || text.contains("$\"")
+        || text.contains("$[")
         || text.contains("[[")
         || text.contains("${")
+        || subscript && text.contains('`')
         || has_unfollowable_word(text)
     {
         return None;
@@ -96,7 +103,10 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
             }
             '$' if chars.get(index + 1) == Some(&'\'') && context != Context::Double => {
                 let (word, close) = crate::parser_segments::ansi_c_word(&chars, index)?;
-                if word.contains('\'') || word.chars().any(char::is_control) {
+                if word.contains('\'')
+                    || word.chars().any(char::is_control)
+                    || subscript && word.contains('`')
+                {
                     return None;
                 }
                 out.push('\'');
