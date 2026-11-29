@@ -148,6 +148,9 @@
     "universal": {
       "$ref": "#/$defs/universalResult"
     },
+    "verification": {
+      "type": "object"
+    },
     "guardCoverage": {
       "$ref": "#/$defs/guardCoverage"
     },
@@ -544,7 +547,7 @@
       "additionalProperties": false,
       "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
       "properties": {
-        "type": {"const": "static"},
+        "type": {"enum": ["static", "behavior"]},
         "producer": {"type": "string", "minLength": 1},
         "scannerVersion": {"type": "string", "minLength": 1},
         "rulesetVersion": {"type": "string", "minLength": 1},
@@ -554,7 +557,25 @@
         "expiresAt": {"type": ["string", "null"]},
         "redactionState": {"const": "redacted"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
-        "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "verificationPass": {"type": "boolean"},
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+            "properties": {
+              "name": {"type": ["string", "null"]},
+              "transport": {"type": ["string", "null"]},
+              "protocolVersion": {"type": ["string", "null"]},
+              "capabilities": {"type": "array", "items": {"type": "string"}},
+              "evidenceHash": {"type": ["string", "null"]},
+              "redacted": {"type": "boolean"},
+              "timedOut": {"type": "boolean"}
+            }
+          }
+        }
       }
     },
     "universalDecision": {

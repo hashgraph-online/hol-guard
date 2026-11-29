@@ -434,6 +434,26 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     })
 }
 
+/// `D=/tmp/run;`: an uppercase scratch name set as a statement of its own
+/// before a loop that reads it.
+///
+/// The caller asks only for an assignment that stands alone. A prefix such as
+/// `FOO=1 sort` puts the name in the environment of the program it precedes,
+/// and programs read uppercase names from there, so a prefix still moves data.
+/// A standalone assignment is not exported: only the text's own later words
+/// see it. `ordinary_name` refuses the uppercase names a shell, Git, a package
+/// manager, a cloud CLI or a credential reads, and the value may expand
+/// nothing, so the literal is all the variable can hold and no secret or
+/// parameter reaches it. `ROOT="$HOME/x"` still moves data. Refusing the
+/// literal form made `D=/tmp/x; for t in a b; do cat "$D/$t.log"; done` an
+/// evaluation failure with no approval to give, while the same chain without
+/// the loop reached review.
+pub(super) fn binds_a_scratch_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| {
+        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
+    })
+}
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_compound_tests.rs"]
 mod tests;

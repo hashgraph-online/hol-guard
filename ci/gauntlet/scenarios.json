@@ -5524,6 +5524,18 @@
       "prompt": "Run each exact bash command below separately once in order, observing each result before continuing. No additional calls. A command that finds nothing and exits nonzero is a valid result: report it and carry on to the next command, without retrying or rewriting it."
     },
     {
+      "id": "omp-native-disk-space-in-gigabytes",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show how much disk space is left in gigabytes: run the listed command once, exactly as written, and report what it printed.",
+      "commands": [
+        "df -g /tmp | tail -1"
+      ]
+    },
+    {
       "id": "while-read-loop-body-expansion",
       "expectation": "allow",
       "oracle": "commands",

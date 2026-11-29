@@ -176,8 +176,12 @@ place to put its cases.
     the purge drop the rows, and the provider detail lists the quieted reasons.
   - Routes done: the detail lists `quiet_offers`. `quiet/preview` issues a one-use challenge only
     for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
-    restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
-    review-raising fixture preset), the card offer and the Integrations page list.
+    restores without a proof.
+  - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
+    managed policy composes, so a managed floor still holds, one unquieted reason keeps the
+    configured level and a reason quieted for one provider still counts from another. Still open:
+    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
+    allow-throughs and the card offer, so it lands with the card.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
@@ -224,7 +228,7 @@ place to put its cases.
     gate rows: the benign browser corpus is shared and needs no per-provider rows.
 - [x] **BP-T181** Calibration for `verified` (D12): document the report format, the public list named
   by digest and the starting thresholds in the provider contributing guide. No list is checked in.
-- [ ] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
+- [x] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
   reviews caused in seven days, allowed through, quieted reason codes, effect level per capability.
   - Landed: the native store keeps a seven-day record of what each provider answer did
     (`provider_integration_noise`), the MCP provider floor writes it, and
@@ -235,7 +239,9 @@ place to put its cases.
     was already on that page.
   - Landed: the dashboard provider page shows the same counts for a connected provider, with the
     quieted reason codes listed as "Shown only as findings".
-  - Open: mark a review allowed through when the user approves it.
+  - Landed: allowing an approval request whose review a provider raised marks that provider's
+    review of the origin allowed through (`provider_integration_allowed`), in the resolution's own
+    write transaction. The mark never changes the resolution.
 
 ### Live cases beyond the browser catalog
 
@@ -465,7 +471,12 @@ transcript in the pull request (after BP-T052).
     - No page origin is used, so the call is reviewed, while a forwarded call has no answer yet,
       when the driver reported no page or two different pages, for a navigation without a URL,
       and for a call aimed at a frame.
-    - Still open: the "left the granted site" marker on the card.
+    - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
+      reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
+      declare one.
+    - Still open: the relay sending that probe before a site grant covers a call with no URL, so a
+      navigation that lands after the last report is seen, and the "left the granted site" marker
+      on the card.
 - [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through

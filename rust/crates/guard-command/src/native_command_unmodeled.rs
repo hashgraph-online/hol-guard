@@ -973,12 +973,13 @@ fn background_pipeline(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
-        || command_words(literal).any(|word| {
-            (is_assignment(word)
-                && !saves_job_pid(word)
-                && !assigns_nothing(word)
-                && !compound::binds_a_shell_variable(word)
-                && !keeps_substituted_output(word))
+        || leading_words(literal).any(|(word, standalone)| {
+            !(!is_assignment(word)
+                || saves_job_pid(word)
+                || assigns_nothing(word)
+                || compound::binds_a_shell_variable(word)
+                || standalone && compound::binds_a_scratch_name(word)
+                || keeps_substituted_output(word))
                 || matches!(
                     word,
                     "export" | "declare" | "typeset" | "readonly" | "local" | "unset" | "alias"
@@ -1550,6 +1551,12 @@ fn mask_span(quoted: &str, words: bool) -> String {
 /// The leading assignments and first word of each simple command, after
 /// any shell keyword that takes a command position.
 fn command_words(literal: &str) -> impl Iterator<Item = &str> {
+    leading_words(literal).map(|(word, _)| word)
+}
+
+/// [`command_words`], each paired with whether its statement holds only
+/// assignments, so that none of them is a prefix to a program's environment.
+fn leading_words(literal: &str) -> impl Iterator<Item = (&str, bool)> {
     literal
         .split(|character: char| {
             matches!(
@@ -1562,13 +1569,15 @@ fn command_words(literal: &str) -> impl Iterator<Item = &str> {
                 .split_whitespace()
                 .skip_while(|word| SHELL_PREFIXES.contains(word));
             let mut leading = Vec::new();
+            let mut standalone = true;
             for word in words {
                 leading.push(word);
                 if !is_assignment(word) {
+                    standalone = false;
                     break;
                 }
             }
-            leading
+            leading.into_iter().map(move |word| (word, standalone))
         })
 }
 
