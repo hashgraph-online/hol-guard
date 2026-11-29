@@ -6,6 +6,13 @@
 //! state `docker ps` already prints. The command has no option of its own
 //! beyond `--help`.
 //!
+//! The wait is unbounded: on a service that never stops it does not return.
+//! That is accepted here. Waiting reads nothing and grants nothing, so a long
+//! wait costs the session time and not protection, and the harness's own tool
+//! timeout ends the call. `docker logs --follow` is a different case: it keeps
+//! streaming container output, which the bounded `--tail` reading exists to
+//! limit.
+//!
 //! `docker volume inspect` prints the whole volume record by default, and that
 //! record holds the `--opt` values the volume was created with: a CIFS or NFS
 //! volume carries its credentials there, which is why `volume ls --format`

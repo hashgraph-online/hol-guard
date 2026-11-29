@@ -216,8 +216,8 @@ pub(super) fn safe_docker_arguments(arguments: &[String]) -> bool {
     if let ["logs", rest @ ..] | ["container", "logs", rest @ ..] = words.as_slice() {
         return logs::safe_container_logs(rest);
     }
-    // The exit code of containers already running, and the volume fields that
-    // hold no creation option (see `docker_state`).
+    // The exit code of the named containers once they stop, and the volume
+    // fields that hold no creation option (see `docker_state`).
     if let ["wait", rest @ ..] | ["container", "wait", rest @ ..] = words.as_slice() {
         return state::safe_container_wait(rest);
     }
