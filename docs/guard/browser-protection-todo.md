@@ -163,7 +163,7 @@ place to put its cases.
   - `NoiseLedger::admit` and `noise::apply` are pure; the resident wires them in with BP-T120. The
     property runs 2000 seeded sequences of 60 signals over three providers without a new
     dependency.
-- [ ] **BP-T177** Override accounting: after three allow-throughs of the same provider and reason code
+- [x] **BP-T177** Override accounting: after three allow-throughs of the same provider and reason code
   in seven days the card offers "Stop asking for this reason from <provider>". Accepting sets that
   reason code to `observe`. Integrations page lists each with undo. Tests: never automatic, never
   below Guard's own decision, undo restores.
@@ -184,8 +184,13 @@ place to put its cases.
     stored ledger offers, labelled from the manifest. The card shows "Stop asking for "<reason>"
     from <provider>", which calls `quiet/preview` and spends its proof on `quiet`; it never answers
     the card it sits on. A stale or unavailable row, a reason without a manifest label and a quieted
-    reason get no offer. Still open: the Gauntlet case, which reaches a quieted reason only through
-    three real allow-throughs and the card offer.
+    reason get no offer.
+  - Gauntlet done: `browser-task-quiet-offer` reaches a quieted reason only through three real
+    allow-throughs and the card offer. The agent opens four origins against the verified caution
+    provider; the case's approver allows each review through, reads the card and takes its offer
+    through `quiet/preview` and `quiet`. The judge fails an offer shown before the third
+    allow-through, and passes only when the provider detail lists the reason as quieted and a later
+    answer ran at `observe`, so the session cap cannot stand in for the quiet.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per

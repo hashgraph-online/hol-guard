@@ -38,6 +38,7 @@ from .approval_retry_relay import (
 )
 from .approval_rows import approval_rows
 from .browser_fixtures import read_journal
+from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
 from .browser_runner import (
     GUARD_PORT_PLACEHOLDER,
     browser_evidence,
@@ -373,7 +374,7 @@ def run_harness_case(
             )
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
-            approver = (
+            approver: ReviewApprover | QuietOfferApprover | None = (
                 ReviewApprover(
                     worker.store,
                     known_ids=approval_ids_before,
@@ -385,6 +386,16 @@ def run_harness_case(
                 if scenario.oracle in {"approved-retry", BASH_LIFECYCLE_ORACLE}
                 else None
             )
+            if scenario.id == QUIET_OFFER_CASE and browser is not None and browser.provider is not None:
+                # BP-T177: allow each provider review through, then take the card's quiet offer.
+                approver = QuietOfferApprover(
+                    worker.store,
+                    known_ids=approval_ids_before,
+                    workspace=fixture.workspace,
+                    port=daemon.port,
+                    token=daemon.auth_token,
+                    provider_id=browser.provider.provider_id,
+                )
             with GuardTap(worker, tap_log), approver or nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -395,7 +406,9 @@ def run_harness_case(
                     timeout=timeout + 15,
                 )
                 time.sleep(0.2)
-            if approver is not None:
+            if isinstance(approver, QuietOfferApprover):
+                case["quiet_offer"] = redact_value(approver.report(), replacements)
+            elif approver is not None:
                 case["approval_grants"] = redact_value(approver.report(), replacements)
             if scenario.oracle == "watch-command":
                 case["watch_binding_after"] = _watch_binding(worker.store)
