@@ -969,12 +969,42 @@ fn background_pipeline(text: &str) -> bool {
     // not place still counts every pipe before the end.
     let last_job = match found_job {
         Some(end) => end,
-        None if !unquoted_literal(text).replace("&&", "").contains('&') => return false,
+        None if !bare_ampersand(text) => return false,
         None => chars.len(),
     };
     segments
         .iter()
         .any(|segment| segment.pipeline_index > 0 && segment.start < last_job)
+}
+
+/// Whether an `&` outside quotes, not escaped and not part of `&&`, appears in
+/// the text. `grep "a&b"` and `grep a\\&b` pass `&` as an argument, so they
+/// background nothing. A heredoc or an unterminated quote keeps every `&`
+/// other than `&&` in view.
+fn bare_ampersand(text: &str) -> bool {
+    if text.contains("<<") {
+        return text.replace("&&", "").contains('&');
+    }
+    let mut chars = text.chars().peekable();
+    let (mut single, mut double, mut found) = (false, false, false);
+    while let Some(character) = chars.next() {
+        match character {
+            '\'' if !double => single = !single,
+            _ if single => {}
+            '\\' => {
+                if chars.next().is_none() {
+                    return text.replace("&&", "").contains('&');
+                }
+            }
+            '"' => double = !double,
+            '&' if !double => found |= chars.next_if_eq(&'&').is_none(),
+            _ => {}
+        }
+    }
+    if single || double {
+        return text.replace("&&", "").contains('&');
+    }
+    found
 }
 
 /// Whether shell text redirects, substitutes or sets the environment of a

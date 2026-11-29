@@ -711,6 +711,8 @@ fn a_foreground_pipe_beside_a_logged_write_reaches_review() {
         ),
         format!("{write}\nnode src/main.js | grep x\ngit config user.name"),
         format!("{write}; node src/main.js && ls | grep x; git config user.name"),
+        format!("{write}\nnode src/main.js | grep \"a&b\"\ngit config user.name"),
+        format!("{write}\nnode src/main.js | grep a{}&b\ngit config user.name", '\\'),
     ] {
         let result = evaluate_in(&binding, &command, home.path(), &project);
         assert_ne!(
@@ -741,6 +743,7 @@ fn a_backgrounded_pipe_beside_a_logged_write_keeps_its_floor() {
         "printf a > out.log\nnode src/main.js | grep x &\ngit config user.name",
         "printf a > out.log; node src/main.js | grep x & git config user.name",
         "printf a > src/main.js\nnode src/main.js | grep x\ngit config user.name",
+        "printf a > out.log; node src/main.js | grep x\\&& git config user.name",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(result.minimum_action, "allow", "{command}");

@@ -45334,7 +45334,8 @@
         "command": "printf 'require(\"child_process\")' > src/main.js\nnode src/main.js | grep ok\ngit config user.name"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "artifact-checksum-loop-against-release-notes",
