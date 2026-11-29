@@ -70,6 +70,13 @@ def _params(args: Mapping[str, Any]) -> dict[str, list[str]]:
     return parse_qs(query) if isinstance(query, str) else {}
 
 
+def _runtime_harness(params: Mapping[str, list[str]], default: str) -> str:
+    values = params.get("runtime-harness", [])
+    if values and isinstance(values[-1], str) and values[-1].strip():
+        return values[-1].strip()
+    return default
+
+
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Builds the resident's hook worker before the first hook needs it."""
 
@@ -139,12 +146,14 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     home_dir = _text(args.get("home_dir_effective"))
     guard_home = _text(args.get("guard_home_effective"))
     workspace = _text(args.get("workspace"))
+    params = _params(args)
+    default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
                 payload=_payload(args),
-                params=_params(args),
-                default_harness=_text(args.get("harness")) or "",
+                params=params,
+                default_harness=default_harness,
                 home_dir=Path(home_dir) if home_dir else server.home_dir,
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
@@ -156,7 +165,7 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 unavailable = unavailable_event_response(
                     server.hook_worker,
                     payload=_payload(args),
-                    harness=_text(args.get("harness")) or "",
+                    harness=_runtime_harness(params, default_harness),
                     guard_home=Path(guard_home) if guard_home else store.guard_home,
                     workspace=Path(workspace) if workspace else None,
                     deadline=deadline,
