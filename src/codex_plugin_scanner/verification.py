@@ -792,11 +792,16 @@ def _probe_mcp_stdio_server(
     init_result = initialize.get("result") if isinstance(initialize, dict) else None
     protocol_version = MCP_PROTOCOL_VERSIONS[0] if isinstance(init_result, dict) else None
     if not isinstance(init_result, dict):
+        # The modern-first probe runs inside a TemporaryDirectory context. Recreate
+        # its isolated home before the legacy retry so the server sees a usable path.
+        Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
         try:
             result = run_probe(MCP_PROTOCOL_VERSIONS[1])
             messages = _parse_mcp_messages(result.stdout)
         except (OSError, RuntimeError, ValueError) as exc:
             return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
+        finally:
+            shutil.rmtree(env["HOME"], ignore_errors=True)
         initialize = next((message for message in messages if message.get("id") == 1), None)
         init_result = initialize.get("result") if isinstance(initialize, dict) else None
         protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None

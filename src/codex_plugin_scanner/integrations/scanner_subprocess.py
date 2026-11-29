@@ -410,11 +410,9 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
         )
     denied_syscalls = list(syscall_numbers)
     if deny_network and machine == "x86_64":
-        denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 288, 299, 307))
+        denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 288, 299, 307))
     elif deny_network and machine in {"aarch64", "arm64"}:
-        denied_syscalls.extend(
-            (198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269)
-        )
+        denied_syscalls.extend((198, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269))
     if deny_network:
         denied_syscalls.extend((425, 426, 427))
         denied_syscalls.extend(_linux_file_mutation_syscalls(machine))
@@ -434,9 +432,7 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
 def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
     if machine == "x86_64":
         return (
-            56,
-            57,
-            58,
+            76,
             82,
             83,
             84,
@@ -464,28 +460,28 @@ def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
             442,
         )
     if machine in {"aarch64", "arm64"}:
-        return (33, 34, 35, 36, 37, 38, 45, 46, 47, 53, 54, 220, 276, 435, 437, 442)
+        return (33, 34, 35, 36, 37, 38, 45, 46, 47, 53, 54, 276, 437, 442)
     return ()
 
 
 def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFilter]:
     if machine == "x86_64":
-        open_syscalls = (2, 85, 257, 437)
+        open_syscalls = ((2, 24), (257, 32), (437, 32))
     elif machine in {"aarch64", "arm64"}:
-        open_syscalls = (56, 437)
+        open_syscalls = ((56, 32), (437, 32))
     else:
         return []
     bpf_load_argument = 0x20
     bpf_jump_equal = 0x15
     bpf_jump_bits_set = 0x45
     bpf_return = 0x06
-    write_flags = 0x410643
+    write_flags = 0x400643
     instructions: list[_SockFilter] = []
-    for syscall_number in open_syscalls:
+    for syscall_number, argument_offset in open_syscalls:
         instructions.extend(
             (
                 _SockFilter(bpf_jump_equal, 0, 3, syscall_number),
-                _SockFilter(bpf_load_argument, 0, 0, 32),
+                _SockFilter(bpf_load_argument, 0, 0, argument_offset),
                 _SockFilter(bpf_jump_bits_set, 0, 1, write_flags),
                 _SockFilter(bpf_return, 0, 0, seccomp_errno),
             )

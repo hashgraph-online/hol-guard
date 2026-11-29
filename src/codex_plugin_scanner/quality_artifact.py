@@ -62,6 +62,7 @@ def build_quality_artifact(
     scan_payload = build_json_payload(
         scan_result,
         profile=profile,
+        policy_pass=policy.policy_pass,
         verify_pass=verification.verify_pass,
         raw_score=raw_score,
         verification=verification,
