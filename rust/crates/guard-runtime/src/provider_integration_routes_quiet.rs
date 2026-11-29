@@ -128,5 +128,10 @@ pub(super) fn quiet_undo(
     let connection = context.connection;
     let now_ms = context.now_ms;
     let undone = store(undo_quiet(connection, &provider.id, &reason_code, now_ms))?;
-    Ok(ok(reason_body(&provider.id, &reason_code, "undone", undone)))
+    Ok(ok(reason_body(
+        &provider.id,
+        &reason_code,
+        "undone",
+        undone,
+    )))
 }
