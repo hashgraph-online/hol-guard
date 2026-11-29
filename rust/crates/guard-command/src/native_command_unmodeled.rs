@@ -1678,7 +1678,6 @@ mod tree_group_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_quoted_angle_tests.rs"]
 mod quoted_angle_tests;
-
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;

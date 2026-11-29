@@ -26,6 +26,12 @@ fn a_logged_launch_a_rooted_find_and_a_looped_inline_program_reach_review() {
     for command in [
         "node server.js > /tmp/x.log 2>&1 &",
         "node server.js > /tmp/x.log 2>&1 & echo started",
+        // The exit status appended to the log is a number, and the log's
+        // name holds no digit, so it cannot name the file the run loads.
+        "node server.js > /tmp/x.log 2>&1; echo \"exit $?\" >> /tmp/x.log",
+        "node --max-old-space-size=12288 server.js > /tmp/x.log 2>&1; echo \"exit $?\" >> /tmp/x.log",
+        "node server.js; echo exit $? >> /tmp/x.log",
+        "node server.js; echo \"$# args\" > /tmp/x.log",
         "node server.js > /tmp/x.log 2>&1 & server_pid=$!; trap 'kill \"$server_pid\" 2>/dev/null || true' EXIT; curl --silent --fail http://127.0.0.1:3000/",
         "find \"$HOME/Downloads/widgets-1.4.0\" -type f -exec basename {} \\; | sort",
         "find \"$HOME/Downloads/widgets-1.4.0\" -type f -exec basename {} \\; | sort && shasum -a 256 \"$HOME/Downloads/widgets-1.4.0\"/*",
@@ -86,6 +92,13 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         "printf x > index.js && node ./ > /tmp/x.log 2>&1 &",
         "printf 'require(1)'>run.js && node run.js > /tmp/x.log 2>&1 &",
         "printf x > lib/index.js && node lib/ > /tmp/x.log 2>&1 &",
+        // A status is digits, so it can spell a file named with one.
+        "printf x > 0.js; node $?.js > /tmp/x.log 2>&1 &",
+        "printf x > 0.js; node \"$?.js\"; echo \"exit $?\" >> /tmp/x.log",
+        "node server.js; echo \"exit $?\" >> /tmp/run1.log",
+        // A braced status and any other parameter keep the failure.
+        "node server.js; echo \"exit ${?}\" >> /tmp/x.log",
+        "node server.js; echo \"exit $x\" >> /tmp/x.log",
         "find \"$HOME/x\" -type f -exec env FOO=bar gh {} \\;",
         "x=$SECRET; for f in a; do node -e 'console.log(1)' \"$x\"; done",
         // A redirect on the compound command rides along in the closer's own
