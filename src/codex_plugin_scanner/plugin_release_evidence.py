@@ -91,6 +91,8 @@ class PluginReleaseEvidence:
     claim: str
     sensitive_content_included: Literal[False]
     sbom: SbomSummary | None = None
+    weighted_score: int | None = None
+    score_dimensions: dict[str, dict[str, int | str]] | None = None
 
 
 def _text(value: object, *, limit: int = _MAX_TEXT) -> str | None:
@@ -193,6 +195,8 @@ def build_plugin_release_evidence(
     check_report: Mapping[str, object],
     visibility: Visibility,
     generated_at: datetime | None = None,
+    weighted_score: int | None = None,
+    score_dimensions: Mapping[str, object] | None = None,
 ) -> PluginReleaseEvidence:
     """Builds evidence from the scanner outputs and ``hol-guard plugin check --json``."""
 
@@ -210,6 +214,10 @@ def build_plugin_release_evidence(
         raise ValueError("scan_profile is invalid")
     if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 100:
         raise ValueError("score must be an integer from 0 to 100")
+    if weighted_score is not None and (
+        isinstance(weighted_score, bool) or not isinstance(weighted_score, int) or not 0 <= weighted_score <= 100
+    ):
+        raise ValueError("weighted_score must be an integer from 0 to 100")
     if not grade or len(grade) > 8:
         raise ValueError("grade is invalid")
     if max_severity not in _SEVERITIES:
@@ -286,6 +294,20 @@ def build_plugin_release_evidence(
         visibility=visibility,
         claim=CLAIM,
         sensitive_content_included=False,
+        weighted_score=weighted_score,
+        score_dimensions={
+            str(key): {
+                "score": value["score"],
+                "weight": value["weight"],
+                "evidence": value["evidence"],
+            }
+            for key, value in (score_dimensions or {}).items()
+            if isinstance(value, Mapping)
+            and isinstance(value.get("score"), int)
+            and isinstance(value.get("weight"), int)
+            and isinstance(value.get("evidence"), str)
+        }
+        or None,
     )
 
 
@@ -294,6 +316,10 @@ def plugin_release_evidence_dict(evidence: PluginReleaseEvidence) -> dict[str, o
     if document["sbom"] is None:
         # Evidence without an SBOM keeps the exact bytes, and digest, it had before the field existed.
         del document["sbom"]
+    if document["weighted_score"] is None:
+        del document["weighted_score"]
+    if document["score_dimensions"] is None:
+        del document["score_dimensions"]
     return document
 
 

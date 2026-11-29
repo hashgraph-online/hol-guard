@@ -45,6 +45,11 @@ def _int_env(name: str) -> int:
     return int(value) if value.isdigit() else 0
 
 
+def _optional_int_env(name: str) -> int | None:
+    value = _env(name)
+    return int(value) if value.isdigit() else None
+
+
 def evidence_step() -> int:
     check_report = json.loads(Path(_env("CHECK_PATH")).read_text(encoding="utf-8"))
     if not isinstance(check_report, Mapping):
@@ -62,6 +67,7 @@ def evidence_step() -> int:
         findings_total=_int_env("FINDINGS_TOTAL"),
         check_report=check_report,
         visibility="private" if _env("VISIBILITY") == "private" else "public",
+        weighted_score=_optional_int_env("WEIGHTED_SCORE"),
     )
     sbom_path = _env("SBOM_PATH")
     sbom = (
