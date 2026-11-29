@@ -276,10 +276,13 @@ place to put its cases.
 - [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
-- [ ] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
+- [x] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
   Code, Codex and Cursor from the exact-source wheels, read every lane's `false-positives.json`
   ranked by `policy_action`, and put the browser budget table and the list of lanes run and not run
   in the release report. A new browser class since the previous tag is fixed first.
+  - `docs/guard/release-checklist.md` has a "Browser protection gate" section with these steps. The
+    `browser` and `approval-retry` profiles write `summary.json`; only discover-mode full-task lanes
+    write `false-positives.json`, so the step reads both.
 
 ## Phase 1: classification at every entry point
 
