@@ -11281,6 +11281,14 @@ function ProviderDetailPage(props) {
   const read = reactExports.useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
   const [state, retry] = useLoad(read);
   const [connecting, setConnecting] = reactExports.useState(false);
+  const connectingRef = reactExports.useRef(false);
+  const openConnect = (open) => {
+    connectingRef.current = open;
+    setConnecting(open);
+  };
+  const reloadAfterUndo = reactExports.useCallback(() => {
+    if (!connectingRef.current) retry();
+  }, [retry]);
   if (state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading provider" });
   if (state.kind === "error" && state.code === "provider_not_found") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -11296,7 +11304,7 @@ function ProviderDetailPage(props) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => setConnecting(true), onChanged: retry }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => openConnect(true), onChanged: reloadAfterUndo }),
     connecting ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProviderConnectDialog,
       {
@@ -11304,7 +11312,7 @@ function ProviderDetailPage(props) {
         name: state.value.summary.name,
         obtainUrl: state.value.obtainUrl,
         onClose: () => {
-          setConnecting(false);
+          openConnect(false);
           retry();
         }
       }

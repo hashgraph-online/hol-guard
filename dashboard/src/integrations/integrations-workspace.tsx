@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniArrowLeft, HiMiniArrowTopRightOnSquare, HiMiniCheckBadge } from "react-icons/hi2";
 
 import { EXTENSION_CHIP_CLASS, EXTENSION_PANEL_CLASS, EXTENSION_ROW_CLASS } from "../protection-center/protection-surface";
@@ -253,6 +253,16 @@ function ProviderDetailPage(props: { providerId: string }) {
   const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
   const [state, retry] = useLoad(read);
   const [connecting, setConnecting] = useState(false);
+  const connectingRef = useRef(false);
+  const openConnect = (open: boolean) => {
+    connectingRef.current = open;
+    setConnecting(open);
+  };
+  // A reload unmounts the page, so an Undo that finishes while the connection dialog is open must
+  // not reload and discard what the person typed. Closing the dialog reloads instead.
+  const reloadAfterUndo = useCallback(() => {
+    if (!connectingRef.current) retry();
+  }, [retry]);
   if (state.kind === "loading") return <ExtensionsLoadingState label="Loading provider" />;
   if (state.kind === "error" && state.code === "provider_not_found") {
     return (
@@ -268,14 +278,14 @@ function ProviderDetailPage(props: { providerId: string }) {
   }
   return (
     <>
-      <ProviderDetailView detail={state.value} onConnect={() => setConnecting(true)} onChanged={retry} />
+      <ProviderDetailView detail={state.value} onConnect={() => openConnect(true)} onChanged={reloadAfterUndo} />
       {connecting ? (
         <ProviderConnectDialog
           providerId={props.providerId}
           name={state.value.summary.name}
           obtainUrl={state.value.obtainUrl}
           onClose={() => {
-            setConnecting(false);
+            openConnect(false);
             retry();
           }}
         />
