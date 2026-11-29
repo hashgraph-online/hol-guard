@@ -9667,7 +9667,14 @@ function siteSections(data) {
   const granted = data.grants.flatMap((grant) => grant.site === null ? [] : [grant.site]);
   const settled = /* @__PURE__ */ new Set([...blockedSites, ...allowed.map((entry) => entry.site), ...granted]);
   const ask = [...new Set(data.sessions.flatMap((session) => session.currentOrigin === null ? [] : [session.currentOrigin]))].filter((origin) => !settled.has(origin) && !underGroup(origin, blockedGroups)).sort();
-  return { allowed, ask, blocked };
+  const hidden = (decision) => data.sites.filter((row) => row.decision === decision && siteKey(row) === null).length;
+  return { allowed, ask, blocked, hiddenAllowed: hidden("allow"), hiddenBlocked: hidden("block") };
+}
+function hiddenSitesNote(count, decision) {
+  if (count === 0) return null;
+  const noun = decision === "allow" ? "allow" : "block";
+  const choices = count === 1 ? `1 remembered ${noun} is` : `${count} remembered ${noun}s are`;
+  return `${choices} for a site no session has open, so Guard cannot name it here. Guard still applies ${count === 1 ? "it" : "them"}.`;
 }
 function siteRowLabel(row) {
   const what = row.verb ?? row.category;
@@ -11023,10 +11030,15 @@ function SiteList(props) {
   )) });
 }
 function SitesSection(props) {
-  const { allowed, ask, blocked } = props.sections;
+  const { allowed, ask, blocked, hiddenAllowed, hiddenBlocked } = props.sections;
+  const allowNote = hiddenSitesNote(hiddenAllowed, "allow");
+  const blockNote = hiddenSitesNote(hiddenBlocked, "block");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Section, { id: "browser-sites", title: "Sites", summary: "What Guard remembers per site. A block wins over every grant and saved allow.", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: "Allowed" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: allowed.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site has a remembered allow." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: allowed, actionLabel: "Forget", kind: "forget" }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2", children: [
+      allowed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: allowed, actionLabel: "Forget", kind: "forget" }) : allowNote === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site has a remembered allow." }) : null,
+      allowNote === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/70", children: allowNote })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Asks" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: ask.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "Every other site asks before a sensitive action." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ask.map((site) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
       Row,
@@ -11040,7 +11052,10 @@ function SitesSection(props) {
       site
     )) }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Blocked" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: blocked.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site is blocked." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: blocked, actionLabel: "Forget", kind: "forget" }) })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2", children: [
+      blocked.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: blocked, actionLabel: "Forget", kind: "forget" }) : blockNote === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site is blocked." }) : null,
+      blockNote === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/70", children: blockNote })
+    ] })
   ] });
 }
 function GrantsSection(props) {

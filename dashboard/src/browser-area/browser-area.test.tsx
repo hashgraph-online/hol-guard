@@ -91,6 +91,22 @@ const otherGroup = normalizeSites({
 });
 assert.deepEqual(siteSections({ sites: otherGroup, sessions, grants: [] }).ask, ["https://docs.example.test", "https://shop.example.test"]);
 
+// Remembered rows for a site no session has open have no name, but the page still counts them.
+const unnamed = normalizeSites({
+  sites: [
+    { decision_id: 7, harness: "*", target: "site", decision: "allow" },
+    { decision_id: 8, harness: "*", target: "site", decision: "allow" },
+    { decision_id: 10, harness: "*", target: "deny-site", decision: "block" },
+  ],
+});
+const hidden = siteSections({ sites: unnamed, sessions: [], grants: [] });
+assert.deepEqual([hidden.allowed, hidden.blocked, hidden.hiddenAllowed, hidden.hiddenBlocked], [[], [], 2, 1]);
+assert.equal(sections.hiddenAllowed + sections.hiddenBlocked, 0);
+const hiddenMarkup = renderToStaticMarkup(createElement(SitesSection, { sections: hidden, density: "simple", busy: false, onChange: () => undefined }));
+assert.match(hiddenMarkup, /2 remembered allows are for a site no session has open/);
+assert.match(hiddenMarkup, /1 remembered block is for a site no session has open/);
+assert.doesNotMatch(hiddenMarkup, /No site has a remembered allow|No site is blocked/);
+
 // Plain labels.
 assert.equal(remainingLabel(null), "Until you remove it");
 assert.equal(remainingLabel(30), "Less than a minute left");
@@ -135,7 +151,7 @@ assert.match(advancedDrivers, /first-party/);
 assert.doesNotMatch(advancedDrivers, new RegExp(DIGEST));
 
 // Every row offers its action, and every action button meets the touch target.
-const sitesMarkup = renderToStaticMarkup(createElement(SitesSection, { sections, density: "simple", busy: false, onChange: noop }));
+const sitesMarkup = renderToStaticMarkup(createElement(SitesSection, { sections, density: "simple", busy: false, onChange: () => undefined }));
 assert.match(sitesMarkup, /aria-label="Forget https:\/\/bank\.example\.test"/);
 assert.match(sitesMarkup, /aria-label="Block https:\/\/shop\.example\.test"/);
 assert.match(sitesMarkup, /aria-label="Forget https:\/\/docs\.example\.test"/);

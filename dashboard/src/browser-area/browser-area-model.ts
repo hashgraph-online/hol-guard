@@ -84,7 +84,11 @@ export type SiteEntry = {
   rows: BrowserSiteRow[];
 };
 
-export type SiteSections = { allowed: SiteEntry[]; ask: string[]; blocked: SiteEntry[] };
+/**
+ * `hiddenAllowed` and `hiddenBlocked` count remembered rows the daemon could not name: their site
+ * is open in no session, so only its digest is known. Guard still applies them.
+ */
+export type SiteSections = { allowed: SiteEntry[]; ask: string[]; blocked: SiteEntry[]; hiddenAllowed: number; hiddenBlocked: number };
 
 function siteKey(row: BrowserSiteRow): string | null {
   return row.site ?? row.siteGroup;
@@ -138,7 +142,16 @@ export function siteSections(data: Pick<BrowserAreaData, "sites" | "sessions" | 
   const ask = [...new Set(data.sessions.flatMap((session) => (session.currentOrigin === null ? [] : [session.currentOrigin])))]
     .filter((origin) => !settled.has(origin) && !underGroup(origin, blockedGroups))
     .sort();
-  return { allowed, ask, blocked };
+  const hidden = (decision: BrowserSiteRow["decision"]) => data.sites.filter((row) => row.decision === decision && siteKey(row) === null).length;
+  return { allowed, ask, blocked, hiddenAllowed: hidden("allow"), hiddenBlocked: hidden("block") };
+}
+
+/** Copy for remembered rows the page cannot name, or null when there are none. */
+export function hiddenSitesNote(count: number, decision: "allow" | "block"): string | null {
+  if (count === 0) return null;
+  const noun = decision === "allow" ? "allow" : "block";
+  const choices = count === 1 ? `1 remembered ${noun} is` : `${count} remembered ${noun}s are`;
+  return `${choices} for a site no session has open, so Guard cannot name it here. Guard still applies ${count === 1 ? "it" : "them"}.`;
 }
 
 export function siteRowLabel(row: BrowserSiteRow): string {

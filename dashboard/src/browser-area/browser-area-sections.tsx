@@ -10,6 +10,7 @@ import {
   profileModeLabel,
   remainingLabel,
   sessionHeadline,
+  hiddenSitesNote,
   shortHash,
   siteRowLabel,
   targetLabel,
@@ -139,12 +140,15 @@ function SiteList(props: Shared & { entries: SiteEntry[]; actionLabel: string; k
 }
 
 export function SitesSection(props: Shared & { sections: SiteSections }) {
-  const { allowed, ask, blocked } = props.sections;
+  const { allowed, ask, blocked, hiddenAllowed, hiddenBlocked } = props.sections;
+  const allowNote = hiddenSitesNote(hiddenAllowed, "allow");
+  const blockNote = hiddenSitesNote(hiddenBlocked, "block");
   return (
     <Section id="browser-sites" title="Sites" summary="What Guard remembers per site. A block wins over every grant and saved allow.">
       <h3 className="text-sm font-semibold text-brand-dark">Allowed</h3>
       <div className="mt-2">
-        {allowed.length === 0 ? <Empty>No site has a remembered allow.</Empty> : <SiteList {...props} entries={allowed} actionLabel="Forget" kind="forget" />}
+        {allowed.length > 0 ? <SiteList {...props} entries={allowed} actionLabel="Forget" kind="forget" /> : allowNote === null ? <Empty>No site has a remembered allow.</Empty> : null}
+        {allowNote === null ? null : <p className="mt-2 text-sm text-brand-dark/70">{allowNote}</p>}
       </div>
       <h3 className="mt-4 text-sm font-semibold text-brand-dark">Asks</h3>
       <div className="mt-2">
@@ -170,7 +174,8 @@ export function SitesSection(props: Shared & { sections: SiteSections }) {
       </div>
       <h3 className="mt-4 text-sm font-semibold text-brand-dark">Blocked</h3>
       <div className="mt-2">
-        {blocked.length === 0 ? <Empty>No site is blocked.</Empty> : <SiteList {...props} entries={blocked} actionLabel="Forget" kind="forget" />}
+        {blocked.length > 0 ? <SiteList {...props} entries={blocked} actionLabel="Forget" kind="forget" /> : blockNote === null ? <Empty>No site is blocked.</Empty> : null}
+        {blockNote === null ? null : <p className="mt-2 text-sm text-brand-dark/70">{blockNote}</p>}
       </div>
     </Section>
   );
