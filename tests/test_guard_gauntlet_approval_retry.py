@@ -53,6 +53,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-loop-folder-branch-quiet-errors",
+        "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-home-redirect-write",
@@ -112,6 +113,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
         'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
         'echo "$d $b"; done',
+    )
+    # A loop that reads through a folder named in an uppercase variable set
+    # before it was refused outright, while the same loop with a lowercase
+    # name was reviewed. The row it now queues is what the lane proves can be
+    # approved and retried.
+    assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
+        'D=src; for f in settings; do cat "$D/$f.ts"; done',
     )
     # A Python program fed from a quoted heredoc after a directory change was
     # refused outright as soon as it imported a module, while the same program

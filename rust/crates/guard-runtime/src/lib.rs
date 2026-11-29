@@ -1219,6 +1219,7 @@ mod protect_approval_plan;
 mod protect_guidance;
 mod protect_request_op;
 mod protection_health_report_op;
+mod provider_integration_allowed;
 pub mod provider_integration_decide;
 pub mod provider_integration_fixture;
 #[cfg(test)]

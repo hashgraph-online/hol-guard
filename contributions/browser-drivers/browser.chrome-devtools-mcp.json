@@ -480,5 +480,9 @@
       "name": "write_clipboard",
       "verb": "Upload"
     }
-  ]
+  ],
+  "pageProbe": {
+    "tool": "list_pages",
+    "arguments": {}
+  }
 }
