@@ -1,7 +1,7 @@
 //! On a real Windows host a quoted bracketed folder name is entered literally
 //! unless PowerShell could read the class as a wildcard that names a sibling.
 
-use crate::CommandModelRequestV1;
+use serde_json::json;
 
 fn spelled(path: &std::path::Path) -> String {
     std::fs::canonicalize(path)
@@ -11,21 +11,38 @@ fn spelled(path: &std::path::Path) -> String {
         .to_owned()
 }
 
+/// The action and reason for a Bash call, with the execution environment a
+/// real hook hands over, as the Unix proof of the same shape builds it.
 fn minimum_action(command: &str, home: &str, cwd: &str) -> String {
-    let request = CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "guard-shell".to_owned(),
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".to_owned()],
+        environment_digest: "0".repeat(64),
+        home: Some(home.to_owned()),
+        git_config_no_system: true,
+        ..Default::default()
     };
-    crate::pretool::evaluate_pre_tool_with_context(&request, Some(home), Some(cwd))
-        .unwrap()
-        .minimum_action
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        crate::pretool::PathContext {
+            home_dir: Some(home),
+            cwd: Some(cwd),
+            ..crate::pretool::PathContext::default()
+        },
+        Some(&environment),
+    );
+    format!("{} {}", result.minimum_action, result.reason_code)
 }
 
 #[test]
 fn a_quoted_route_folder_is_entered_when_no_sibling_matches_its_class() {
-    let root = std::env::temp_dir().join(format!("guard-bracket-windows-{}", std::process::id()));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/pretool-cd-quoted-bracket-windows")
+        .join(format!("home-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let route = root.join("home/site/app/items/[slug]");
     std::fs::create_dir_all(&route).unwrap();
@@ -41,6 +58,6 @@ fn a_quoted_route_folder_is_entered_when_no_sibling_matches_its_class() {
     std::fs::create_dir_all(root.join("home/site/app/items/s")).unwrap();
     let with_sibling = minimum_action(command, &home, &site);
     let _ = std::fs::remove_dir_all(&root);
-    assert_eq!(without_sibling, "allow");
-    assert_ne!(with_sibling, "allow");
+    assert!(without_sibling.starts_with("allow "), "{without_sibling}");
+    assert!(!with_sibling.starts_with("allow "), "{with_sibling}");
 }
