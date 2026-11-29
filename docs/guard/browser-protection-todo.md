@@ -611,8 +611,13 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-cross-origin-under-grant`, `browser-blocked-remembered-site`. Each quiet case has
   its `mcp_cases` twin. Evidence: every `browser-task` case inside its budget on three harnesses,
   repeat prompts 0, browser false pauses 0, no failed protect case.
-- [ ] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
+- [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
+  - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's
+    choices and grant targets, shared-profile handling, the Browser area, the `hol-guard browser`
+    commands, how to report a prompt that should not have asked, and how to quiet a provider. The
+    routes list names `/extensions/browser`, `/extensions/integrations` and
+    `/extensions/provider.<slug>`.
 
 ## Phase 3: provider integrations
 
