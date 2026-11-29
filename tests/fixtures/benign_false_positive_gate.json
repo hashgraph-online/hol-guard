@@ -43067,6 +43067,69 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-run-log-credential-case-name-outcomes",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n 'harness-error\\|failed' runs/latest/summary.log"
+      },
+      "tool_response": {
+        "stdout": "12:  printed-phone-number-shape: harness-error\n13:  curl-path-carries-a-random-token: harness-error\n14:  rejects-an-expired-refresh-token: failed\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-run-log-credential-case-name-random-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n 'harness-error\\|failed' runs/latest/summary.log"
+      },
+      "tool_response": {
+        "stdout": "13:  curl-path-carries-a-random-token: Zq8wV3nB7kL2pT6rY4sX\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-config-short-setting-name-outcome-word",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n '1,20p' config/deploy.yml"
+      },
+      "tool_response": {
+        "stdout": "github-deploy-token: passed\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-post-tool-report-db-pass-value",
       "fix_area": "secrets",
       "harnesses": [
