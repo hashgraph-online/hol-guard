@@ -44,6 +44,9 @@ fn an_id_lookup_anywhere_else_stays_opaque() {
     for command in [
         // An option value, not the verb's first operand.
         "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        // An option where the verb stands takes a value, not the id.
+        "gh run --repo $(gh run list --json databaseId --jq '.[0].databaseId') view",
+        "gh pr -R $(gh pr list --json number --jq '.[0].number') view",
         "gh run view 12 $(gh run list --json databaseId --jq '.[0].databaseId')",
         "gh pr list --limit $(gh pr list --json number --jq '.[0].number')",
         // Glued to other text.

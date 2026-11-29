@@ -194,7 +194,10 @@ pub(super) fn id_slot(
     matches!(
         words.as_slice(),
         ["gh", "run" | "pr" | "issue", verb]
-            if !verb.is_empty() && verb.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+            // An option such as `--repo` takes a value of its own, not the id.
+            if !verb.starts_with('-')
+                && !verb.is_empty()
+                && verb.chars().all(|c| c.is_ascii_lowercase() || c == '-')
     )
 }
 
