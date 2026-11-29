@@ -38690,7 +38690,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "[ \"$(uname)\" = $'Darwin' ] && echo mac"
+        "command": "[ \"$(uname)\" = $'Darwin' ] && echo mac || echo other"
       },
       "cwd": "worktree",
       "expect": "allow"
