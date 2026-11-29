@@ -27,11 +27,9 @@ pub(super) fn programs(name: &str, value: &str) -> Option<&'static [&'static str
         .iter()
         .find(|(known, _)| *known == name)?;
     (value.len() <= MAX_VALUE_CHARS
-        && value.split(':').all(|entry| {
-            !entry.is_empty()
-                && !entry.starts_with('-')
-                && known_path_entry(entry)
-        }))
+        && value
+            .split(':')
+            .all(|entry| !entry.is_empty() && !entry.starts_with('-') && known_path_entry(entry)))
     .then_some(*programs)
 }
 
@@ -49,15 +47,15 @@ fn known_path_entry(entry: &str) -> bool {
         }
         let rest: String = chars[index..].iter().collect();
         let consumed = if rest.starts_with("$HOME")
-            && chars.get(index + 5).is_none_or(|character| {
-                *character != '_' && !character.is_ascii_alphanumeric()
-            })
+            && chars
+                .get(index + 5)
+                .is_none_or(|character| *character != '_' && !character.is_ascii_alphanumeric())
         {
             5
         } else if rest.starts_with("$PWD")
-            && chars.get(index + 4).is_none_or(|character| {
-                *character != '_' && !character.is_ascii_alphanumeric()
-            })
+            && chars
+                .get(index + 4)
+                .is_none_or(|character| *character != '_' && !character.is_ascii_alphanumeric())
         {
             4
         } else if rest.starts_with("${HOME}") {
@@ -109,7 +107,12 @@ mod tests {
 
     #[test]
     fn accepts_known_home_and_pwd_expansions() {
-        for value in ["$HOME/x/target", "${HOME}/x/target", "$PWD/src", "src:$HOME/lib"] {
+        for value in [
+            "$HOME/x/target",
+            "${HOME}/x/target",
+            "$PWD/src",
+            "src:$HOME/lib",
+        ] {
             assert!(programs("PYTHONPATH", value).is_some(), "{value}");
         }
     }
