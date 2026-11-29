@@ -50,10 +50,44 @@ def _optional_int_env(name: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
+def _scanner_score_evidence() -> tuple[int | None, Mapping[str, Mapping[str, object]] | None]:
+    weighted_score = _optional_int_env("WEIGHTED_SCORE")
+    dimensions: Mapping[str, Mapping[str, object]] | None = None
+    scanner_path = _env("SCANNER_JSON_PATH")
+    if not scanner_path:
+        return weighted_score, dimensions
+    try:
+        scanner_payload = json.loads(Path(scanner_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return weighted_score, dimensions
+    if not isinstance(scanner_payload, Mapping):
+        return weighted_score, dimensions
+    universal = scanner_payload.get("universal")
+    decision = universal.get("decision") if isinstance(universal, Mapping) else None
+    if not isinstance(decision, Mapping):
+        return weighted_score, dimensions
+    candidate_weighted_score = decision.get("weightedScore")
+    if (
+        weighted_score is None
+        and isinstance(candidate_weighted_score, int)
+        and not isinstance(candidate_weighted_score, bool)
+    ):
+        weighted_score = candidate_weighted_score
+    score_dimensions = decision.get("scoreDimensions")
+    if isinstance(score_dimensions, Mapping):
+        candidate_dimensions: dict[str, Mapping[str, object]] = {}
+        for key, value in score_dimensions.items():
+            if isinstance(key, str) and isinstance(value, Mapping):
+                candidate_dimensions[key] = value
+        dimensions = candidate_dimensions or None
+    return weighted_score, dimensions
+
+
 def evidence_step() -> int:
     check_report = json.loads(Path(_env("CHECK_PATH")).read_text(encoding="utf-8"))
     if not isinstance(check_report, Mapping):
         raise ValueError("Plugin Kit check report must be a JSON object")
+    weighted_score, score_dimensions = _scanner_score_evidence()
     evidence = build_plugin_release_evidence(
         repository=_env("REPOSITORY"),
         commit_sha=_env("COMMIT_SHA"),
@@ -67,7 +101,8 @@ def evidence_step() -> int:
         findings_total=_int_env("FINDINGS_TOTAL"),
         check_report=check_report,
         visibility="private" if _env("VISIBILITY") == "private" else "public",
-        weighted_score=_optional_int_env("WEIGHTED_SCORE"),
+        weighted_score=weighted_score,
+        score_dimensions=score_dimensions,
     )
     sbom_path = _env("SBOM_PATH")
     sbom = (

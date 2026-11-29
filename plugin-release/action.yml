@@ -180,6 +180,7 @@ runs:
         PLUGIN_DIR: ${{ inputs.plugin_dir }}
         FORMAT: sarif
         OUTPUT: ${{ runner.temp }}/hol-plugin-release.sarif
+        UNIVERSAL_OUTPUT: ${{ runner.temp }}/hol-plugin-release-scan.json
         PROFILE: ${{ inputs.profile }}
         MIN_SCORE: "0"
         # The severity gate runs in the summary step, after the evidence is attested.
@@ -234,6 +235,7 @@ runs:
         GRADE: ${{ steps.scan.outputs.grade }}
         MAX_SEVERITY: ${{ steps.scan.outputs.max_severity }}
         FINDINGS_TOTAL: ${{ steps.scan.outputs.findings_total }}
+        SCANNER_JSON_PATH: ${{ steps.scan.outputs.universal_path }}
         CHECK_PATH: ${{ steps.check.outputs.check_path }}
         VISIBILITY: ${{ inputs.visibility }}
         PLUGIN_DIR: ${{ inputs.plugin_dir }}

@@ -26,6 +26,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from .plugin_release_sbom import SbomSummary
+from .universal_result import SCORE_DIMENSION_WEIGHTS
 
 SCHEMA_VERSION = "plugin-release/v1"
 CLAIM = (
@@ -106,6 +107,33 @@ def _count(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return value
+
+
+def _validated_score_dimensions(
+    score_dimensions: Mapping[str, Mapping[str, object]] | None,
+) -> dict[str, dict[str, int | str]] | None:
+    validated: dict[str, dict[str, int | str]] = {}
+    for key, value in (score_dimensions or {}).items():
+        if key not in SCORE_DIMENSION_WEIGHTS or not isinstance(value, Mapping):
+            continue
+        dimension_score = value.get("score")
+        dimension_weight = value.get("weight")
+        dimension_evidence = _text(value.get("evidence"), limit=64)
+        if (
+            isinstance(dimension_score, int)
+            and not isinstance(dimension_score, bool)
+            and 0 <= dimension_score <= 100
+            and isinstance(dimension_weight, int)
+            and not isinstance(dimension_weight, bool)
+            and 0 <= dimension_weight <= 100
+            and dimension_evidence is not None
+        ):
+            validated[key] = {
+                "score": dimension_score,
+                "weight": dimension_weight,
+                "evidence": dimension_evidence,
+            }
+    return validated or None
 
 
 def _command_name(command: str) -> str:
@@ -266,22 +294,6 @@ def build_plugin_release_evidence(
     commands = plugin.get("commands")
     agents = plugin.get("agents")
 
-    validated_dimensions: dict[str, dict[str, int | str]] = {}
-    for key, value in (score_dimensions or {}).items():
-        dimension_score = value.get("score")
-        dimension_weight = value.get("weight")
-        dimension_evidence = value.get("evidence")
-        if (
-            isinstance(dimension_score, int)
-            and isinstance(dimension_weight, int)
-            and isinstance(dimension_evidence, str)
-        ):
-            validated_dimensions[str(key)] = {
-                "score": dimension_score,
-                "weight": dimension_weight,
-                "evidence": dimension_evidence,
-            }
-
     return PluginReleaseEvidence(
         schema_version=SCHEMA_VERSION,
         repository=repository,
@@ -311,7 +323,7 @@ def build_plugin_release_evidence(
         claim=CLAIM,
         sensitive_content_included=False,
         weighted_score=weighted_score,
-        score_dimensions=validated_dimensions or None,
+        score_dimensions=_validated_score_dimensions(score_dimensions),
     )
 
 

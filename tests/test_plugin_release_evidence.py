@@ -177,6 +177,53 @@ def test_runner_builds_evidence_skips_registration_and_passes_gate(
     assert "not sent" in summary
 
 
+def test_runner_carries_weighted_score_dimensions_from_scanner_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    output = _runner_env(monkeypatch, tmp_path, CHECK_REPORT)
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(
+        json.dumps(
+            {
+                "universal": {
+                    "decision": {
+                        "weightedScore": 87,
+                        "scoreDimensions": {
+                            "securityBehavior": {"score": 91, "weight": 35, "evidence": "static-findings"},
+                            "packageProtocolConformance": {"score": 82, "weight": 20, "evidence": "manifest"},
+                        },
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    assert plugin_release_runner.main(["evidence"]) == 0
+
+    evidence = json.loads((tmp_path / "evidence.json").read_text(encoding="utf-8"))
+    assert evidence["weighted_score"] == 87
+    assert evidence["score_dimensions"]["securityBehavior"]["score"] == 91
+    assert set(evidence["score_dimensions"]) == {"securityBehavior", "packageProtocolConformance"}
+    assert "scanner.json" not in (tmp_path / "evidence.json").read_text(encoding="utf-8")
+
+
+def test_evidence_bounds_score_dimension_content() -> None:
+    dimensions = {
+        "securityBehavior": {"score": 91, "weight": 35, "evidence": "e" * 200},
+        "unknown": {"score": 100, "weight": 1, "evidence": "should not be copied"},
+        "packageProtocolConformance": {"score": True, "weight": 20, "evidence": "bool"},
+        "sourceDependencyProvenance": {"score": 82, "weight": 15, "evidence": "provenance"},
+    }
+
+    evidence = _build(score_dimensions=dimensions)
+    serialized = json.loads(plugin_release_evidence_json(evidence))
+    assert serialized["score_dimensions"]["securityBehavior"]["evidence"] == "e" * 64
+    assert "unknown" not in serialized["score_dimensions"]
+    assert "packageProtocolConformance" not in serialized["score_dimensions"]
+
+
 def test_runner_summary_fails_when_the_kit_check_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _runner_env(monkeypatch, tmp_path, {**CHECK_REPORT, "passed": False, "summary": {"errors": 1, "warnings": 0}})
     assert plugin_release_runner.main(["evidence"]) == 0
@@ -325,6 +372,8 @@ def test_composite_action_attests_before_gating_and_tolerates_check_errors() -> 
     check = text[text.index("- name: Check with the Plugin Kit") : text.index("- name: Build release evidence")]
 
     assert 'FAIL_ON: "none"' in scan
+    assert "UNIVERSAL_OUTPUT:" in scan
+    assert "SCANNER_JSON_PATH: ${{ steps.scan.outputs.universal_path }}" in text
     assert check.index("set +e") < check.index("hol-guard plugin check")
     assert "FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}" in text.split("- name: Summarize", 1)[1]
 

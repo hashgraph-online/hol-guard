@@ -118,5 +118,6 @@ jobs:
           path: |
             ${{ runner.temp }}/hol-plugin-release-evidence.json
             ${{ runner.temp }}/hol-plugin-release-sbom.cdx.json
+            ${{ runner.temp }}/hol-plugin-release-scan.json
           if-no-files-found: ignore
           retention-days: 90
