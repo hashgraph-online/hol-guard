@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use guard_contracts::{provider_id_is_valid, provider_reason_code_is_valid};
+use guard_contracts::{provider_id_is_valid, provider_reason_code_is_valid, ProviderEffectLevelV1};
 use guard_provider_integrations::overrides::{OverrideLedger, OverrideRefusal};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -150,6 +150,26 @@ pub fn quieted_reasons(
         .query_map([provider_id], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(codes)
+}
+
+/// The local effect level a signal with these reason codes runs under: `observe` when the person
+/// quieted every one of them for the provider, otherwise `configured`. Managed policy composes on top
+/// of this, so a managed floor still holds for a quieted reason.
+pub fn quieted_effect_level(
+    connection: &Connection,
+    provider_id: &str,
+    reason_codes: &[String],
+    configured: ProviderEffectLevelV1,
+) -> ProviderStoreResult<ProviderEffectLevelV1> {
+    if reason_codes.is_empty() {
+        return Ok(configured);
+    }
+    let mut ledger = OverrideLedger::new();
+    for code in quieted_reasons(connection, provider_id)? {
+        ledger.restore_quieted(provider_id, &code);
+    }
+    let codes: Vec<&str> = reason_codes.iter().map(String::as_str).collect();
+    Ok(ledger.effect_level(provider_id, &codes, configured))
 }
 
 /// The person accepted the offer. Refused, writing nothing, unless the offer is showing now.
