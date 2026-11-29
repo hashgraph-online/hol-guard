@@ -176,8 +176,12 @@ place to put its cases.
     the purge drop the rows, and the provider detail lists the quieted reasons.
   - Routes done: the detail lists `quiet_offers`. `quiet/preview` issues a one-use challenge only
     for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
-    restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
-    review-raising fixture preset), the card offer and the Integrations page list.
+    restores without a proof.
+  - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
+    managed policy composes, so a managed floor still holds, one unquieted reason keeps the
+    configured level and a reason quieted for one provider still counts from another. Still open:
+    the card offer, the Integrations page list, and the Gauntlet case, which can only reach a
+    quieted reason through three real allow-throughs and the card offer, so it lands with the card.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
