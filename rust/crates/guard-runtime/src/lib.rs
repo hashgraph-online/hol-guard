@@ -1316,6 +1316,7 @@ mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod secrets_cli;
+mod secrets_reference_cli;
 mod sensitive_request_op;
 #[cfg(all(test, unix))]
 #[allow(dead_code, clippy::pedantic)]
