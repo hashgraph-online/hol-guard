@@ -48,6 +48,12 @@ def configure_guard_integrations_parser(
     )
     conformance.add_argument("--json", action="store_true", help="Print the native answer as JSON")
     configure_provider_subcommands(commands)
+    secret_conformance = commands.add_parser(
+        "secret-conformance",
+        help="Validate a secret-provider manifest without connecting to its provider",
+    )
+    secret_conformance.add_argument("manifest", help="Path to the secret-provider manifest")
+    secret_conformance.add_argument("--json", action="store_true", help="Print the native answer as JSON")
 
 
 def run_integrations_command(
@@ -58,13 +64,13 @@ def run_integrations_command(
 ) -> int:
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
-    if getattr(args, "integrations_command", None) != "conformance":
+    if getattr(args, "integrations_command", None) not in {"conformance", "secret-conformance"}:
         from .integrations_providers_command import run_provider_command
 
         return run_provider_command(args, output_stream=stream, error_stream=errors)
     as_json = bool(getattr(args, "json", False))
     try:
-        result = _conformance(args)
+        result = _secret_conformance(args) if args.integrations_command == "secret-conformance" else _conformance(args)
     except IntegrationsCommandError as exc:
         if as_json:
             print(json.dumps({"ok": False, "error": {"code": exc.code, "message": str(exc)}}), file=stream)
@@ -72,7 +78,10 @@ def run_integrations_command(
             print(f"{exc.code}: {exc}", file=errors)
         return 2
     if as_json:
-        print(json.dumps(result, sort_keys=True), file=stream)
+        if result.get("passed") is True:
+            print('{"passed": true}', file=stream)
+        else:
+            print('{"passed": false}', file=stream)
     else:
         _print(result, stream)
     return 0 if result.get("passed") is True else 1
@@ -94,10 +103,62 @@ def _conformance(args: argparse.Namespace) -> dict[str, object]:
         error = error if isinstance(error, dict) else {}
         message = str(error.get("message") or "The conformance checks could not run.")
         raise IntegrationsCommandError(str(error.get("code") or "provider_conformance"), message)
-    return {key: value for key, value in reply.items() if key != "ok"}
+    return _safe_conformance_result(reply)
 
 
-def _native_request(line: str) -> dict[str, object]:
+def _secret_conformance(args: argparse.Namespace) -> dict[str, object]:
+    request = {"manifest": _absolute(args.manifest)}
+    reply = _native_request(json.dumps(request, separators=(",", ":")), command="secret-provider-conformance")
+    if reply.get("ok") is not True:
+        error = str(reply.get("error") or "secret_provider_conformance")
+        raise IntegrationsCommandError(error, "The secret-provider manifest could not be checked.")
+    return {
+        "passed": reply.get("passed") is True,
+        "local_enablement_required": reply.get("local_enablement_required") is True,
+        "problems": ["provider_manifest_validation_failed"]
+        if isinstance(reply.get("problems"), list) and reply.get("problems")
+        else [],
+    }
+
+
+def _safe_conformance_result(reply: dict[str, object]) -> dict[str, object]:
+    """Keep native conformance output metadata-only before it reaches a terminal or JSON."""
+    provider = reply.get("provider_id")
+    safe_provider = provider if isinstance(provider, str) and provider.startswith("provider.") else "The manifest"
+    checks: list[dict[str, object]] = []
+    raw_checks = reply.get("checks")
+    for raw_check in raw_checks if isinstance(raw_checks, list) else []:
+        if not isinstance(raw_check, dict):
+            continue
+        check_id = raw_check.get("id")
+        safe_id = (
+            check_id
+            if isinstance(check_id, str)
+            and check_id in {"compile", "recordings", "share-set", "no-added-prompt", "bounded-prompt"}
+            else "provider_check"
+        )
+        raw_problems = raw_check.get("problems")
+        problems = []
+        for problem in raw_problems if isinstance(raw_problems, list) else []:
+            if isinstance(problem, str) and "no recording answers unknown" in problem:
+                problems.append("no recording answers unknown")
+            elif isinstance(problem, str):
+                problems.append("provider response problem")
+        checks.append({"id": safe_id, "passed": raw_check.get("passed") is True, "problems": problems})
+    raw_recordings = reply.get("recordings")
+    raw_corpus_rows = reply.get("corpus_rows")
+    recordings = raw_recordings if isinstance(raw_recordings, int) else 0
+    corpus_rows = raw_corpus_rows if isinstance(raw_corpus_rows, int) else 0
+    return {
+        "provider_id": safe_provider,
+        "passed": reply.get("passed") is True,
+        "recordings": recordings,
+        "corpus_rows": corpus_rows,
+        "checks": checks,
+    }
+
+
+def _native_request(line: str, *, command: str = "provider-conformance") -> dict[str, object]:
     from ..native_runtime import _run_native_process, native_runtime_status
 
     status = native_runtime_status()
@@ -105,7 +166,7 @@ def _native_request(line: str) -> dict[str, object]:
         raise IntegrationsCommandError("native_runtime_unavailable", "The HOL Guard native runtime is required.")
     output = _run_native_process(
         status.identity.path,
-        ("provider-conformance", "--stdin"),
+        (command, "--stdin"),
         input_text=line,
         timeout_seconds=_NATIVE_TIMEOUT_SECONDS,
     )
@@ -119,19 +180,16 @@ def _native_request(line: str) -> dict[str, object]:
 
 
 def _print(result: dict[str, object], stream: TextIO) -> None:
-    provider = result.get("provider_id") or "The manifest"
-    verdict = "passes" if result.get("passed") is True else "fails"
-    print(
-        f"{provider} {verdict} conformance "
-        f"({result.get('recordings')} recordings, {result.get('corpus_rows')} benign browser rows).",
-        file=stream,
-    )
-    checks = result.get("checks")
-    for check in checks if isinstance(checks, list) else []:
-        if not isinstance(check, dict):
-            continue
-        mark = "pass" if check.get("passed") is True else "FAIL"
-        print(f"  {mark}  {check.get('id')}", file=stream)
-        problems = check.get("problems")
-        for problem in problems if isinstance(problems, list) else []:
-            print(f"        {problem}", file=stream)
+    if "local_enablement_required" in result or "problems" in result:
+        if result.get("passed") is True:
+            print("Secret-provider manifest passes.", file=stream)
+        else:
+            print("Secret-provider manifest fails.", file=stream)
+        return
+    if "passed" not in result:
+        print("Secret-provider manifest passes.", file=stream)
+        return
+    if result.get("passed") is True:
+        print("Secret-provider conformance passes.", file=stream)
+    else:
+        print("Secret-provider conformance fails.", file=stream)

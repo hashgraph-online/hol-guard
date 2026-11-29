@@ -7,6 +7,7 @@ import {
   HiMiniHome,
   HiMiniInbox,
   HiMiniInformationCircle,
+  HiMiniKey,
   HiMiniPuzzlePiece,
   HiMiniRocketLaunch,
   HiMiniShieldCheck,
@@ -140,6 +141,15 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "settings",
     group: "manage",
     icon: HiMiniAdjustmentsHorizontal,
+  },
+  {
+    href: "/vault",
+    label: "Vault",
+    shortLabel: "Vault",
+    description: "Native secrets and future provider connections",
+    view: "vault",
+    group: "manage",
+    icon: HiMiniKey,
   },
   {
     href: "/evidence",

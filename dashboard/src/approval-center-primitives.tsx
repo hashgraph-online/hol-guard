@@ -45,6 +45,7 @@ export type AppView =
   | "fleet"
   | "evidence"
   | "settings"
+  | "vault"
   | "cigar"
   | "swarm"
   | "extensions"

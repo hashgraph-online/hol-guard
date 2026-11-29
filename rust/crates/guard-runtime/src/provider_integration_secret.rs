@@ -15,9 +15,13 @@ use std::path::Path;
 
 use guard_command::provider_integration_compile::{CompiledProviderAuthV1, ProviderKeyCharsetV1};
 use guard_contracts::{provider_id_is_valid, PROVIDER_KEY_MAX_BYTES};
+#[cfg(not(test))]
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
+#[cfg(not(test))]
+use crate::secret_store_platform;
 
 const SECRET_PREFIX: &str = "provider:";
 const SECRET_SUFFIX: &str = ":api-key";
@@ -82,6 +86,19 @@ pub fn provider_secret_id(provider_id: &str) -> Option<String> {
         .then(|| format!("{SECRET_PREFIX}{provider_id}{SECRET_SUFFIX}"))
 }
 
+#[cfg(not(test))]
+fn native_account(store: &EncryptedFileSecretStore, provider_id: &str) -> Option<String> {
+    if !provider_id_is_valid(provider_id) {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"hol-guard-provider-connection-v2\0");
+    hasher.update(store.native_scope());
+    hasher.update([0]);
+    hasher.update(provider_id.as_bytes());
+    Some(hex::encode(hasher.finalize()))
+}
+
 fn charset_allows(charset: ProviderKeyCharsetV1, key: &str) -> bool {
     let bytes = key.as_bytes();
     let body_end = match charset {
@@ -139,6 +156,32 @@ pub fn store_provider_key(
         .map_err(|_| ProviderSecretError::StoreUnavailable)
 }
 
+/// Production provider-key write. The file-store argument remains in the route API for
+/// compatibility, but provider credentials are stored in the native OS secret store.
+#[cfg(not(test))]
+pub fn store_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+    key: &ProviderKey,
+    auth: &CompiledProviderAuthV1,
+) -> Result<(), ProviderSecretError> {
+    check_key_format(key.expose(), auth)?;
+    let account =
+        native_account(store, provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    secret_store_platform::write(&account, key.expose())
+        .map_err(|_| ProviderSecretError::StoreUnavailable)
+}
+
+#[cfg(test)]
+pub fn store_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+    key: &ProviderKey,
+    auth: &CompiledProviderAuthV1,
+) -> Result<(), ProviderSecretError> {
+    store_provider_key(store, provider_id, key, auth)
+}
+
 /// Puts back a key Guard stored earlier, without checking it against the current manifest's
 /// `keyFormat`: a rollback must not lose a key because the format changed since it was stored.
 pub fn restore_provider_key(
@@ -153,6 +196,27 @@ pub fn restore_provider_key(
         .map_err(|_| ProviderSecretError::StoreUnavailable)
 }
 
+#[cfg(not(test))]
+pub fn restore_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+    key: &ProviderKey,
+) -> Result<(), ProviderSecretError> {
+    let account =
+        native_account(store, provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    secret_store_platform::write(&account, key.expose())
+        .map_err(|_| ProviderSecretError::StoreUnavailable)
+}
+
+#[cfg(test)]
+pub fn restore_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+    key: &ProviderKey,
+) -> Result<(), ProviderSecretError> {
+    restore_provider_key(store, provider_id, key)
+}
+
 /// The stored key, or `None` when the provider has none or the id is outside the contract.
 pub fn load_provider_key(
     store: &mut EncryptedFileSecretStore,
@@ -162,6 +226,38 @@ pub fn load_provider_key(
     store
         .get_secret(&secret_id)
         .map(|key| ProviderKey::new(Zeroizing::new(key)))
+}
+
+#[cfg(not(test))]
+pub fn load_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<Option<ProviderKey>, ProviderSecretError> {
+    let account =
+        native_account(store, provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    if let Some(secret) =
+        secret_store_platform::read(&account).map_err(|_| ProviderSecretError::StoreUnavailable)?
+    {
+        return Ok(Some(ProviderKey::new(secret.into_inner())));
+    }
+    let secret_id =
+        provider_secret_id(provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    let Some(legacy) = store.get_secret(&secret_id) else {
+        return Ok(None);
+    };
+    let key = ProviderKey::new(Zeroizing::new(legacy));
+    if secret_store_platform::write(&account, key.expose()).is_ok() {
+        let _ = delete_provider_key(store, provider_id);
+    }
+    Ok(Some(key))
+}
+
+#[cfg(test)]
+pub fn load_provider_key_runtime(
+    store: &mut EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<Option<ProviderKey>, ProviderSecretError> {
+    Ok(load_provider_key(store, provider_id))
 }
 
 /// Disconnect: deletes one provider's key file. The store's encryption is not set up first, so an
@@ -178,6 +274,55 @@ pub fn delete_provider_key(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
+}
+
+#[cfg(not(test))]
+pub fn delete_provider_key_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> std::io::Result<()> {
+    let Some(account) = native_account(store, provider_id) else {
+        return Ok(());
+    };
+    let native = secret_store_platform::delete(&account).map_err(std::io::Error::other);
+    let legacy = delete_provider_key(store, provider_id);
+    native.and(legacy)
+}
+
+#[cfg(test)]
+pub fn delete_provider_key_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> std::io::Result<()> {
+    delete_provider_key(store, provider_id)
+}
+
+/// Reports whether the runtime store has a key for this provider before deletion.
+///
+/// Purge uses this to report the number of entries actually removed. A successful delete is
+/// intentionally idempotent, so its result alone cannot distinguish an existing key from an
+/// already-missing one.
+#[cfg(not(test))]
+pub fn provider_key_present_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<bool, ProviderSecretError> {
+    let account =
+        native_account(store, provider_id).ok_or(ProviderSecretError::ProviderIdInvalid)?;
+    Ok(secret_store_platform::read(&account)
+        .map_err(|_| ProviderSecretError::StoreUnavailable)?
+        .is_some())
+}
+
+#[cfg(test)]
+pub fn provider_key_present_runtime(
+    store: &EncryptedFileSecretStore,
+    provider_id: &str,
+) -> Result<bool, ProviderSecretError> {
+    let Some(secret_id) = provider_secret_id(provider_id) else {
+        return Err(ProviderSecretError::ProviderIdInvalid);
+    };
+    Ok(store.path_for(&secret_id).is_file())
 }
 
 /// Uninstall and "forget this device": deletes every provider key under `guard_home`. Other
