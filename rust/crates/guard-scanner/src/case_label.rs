@@ -12,6 +12,11 @@
 //! `x-auth-token` or `github-deploy-token` does not reach. The value must be
 //! one outcome word from [`OUTCOMES`]. Any other value, such as `hunter2` or
 //! a random string, stays a credential whatever the name.
+//!
+//! The outcome must end the line, or be followed by a blank and diagnostic
+//! prose such as ` - host process did not complete`. Text joined to the
+//! outcome (`harness-error,<token>`), or a credential-shaped word anywhere in
+//! the prose after it, keeps the line flagged.
 
 /// Fewest hyphen-separated words in a case name.
 const MIN_SEGMENTS: usize = 5;
@@ -46,8 +51,42 @@ const OUTCOMES: [&str; 26] = [
     "unsupported",
 ];
 
-/// Whether a credential assignment match is a case name and its outcome.
-pub(crate) fn is_case_outcome(matched: &str) -> bool {
+/// The shortest word read as credential-shaped in the prose after an outcome.
+const MIN_TOKEN_CHARS: usize = 12;
+
+/// Whether a credential assignment match is a case name and its outcome, with
+/// only diagnostic prose after it. `rest_of_line` is the text after the match.
+pub(crate) fn is_case_outcome(matched: &str, rest_of_line: &str) -> bool {
+    is_outcome_pair(matched) && trailing_prose(rest_of_line)
+}
+
+/// Whether the text after an outcome ends the line or is prose that carries
+/// no credential-shaped word.
+fn trailing_prose(rest_of_line: &str) -> bool {
+    if rest_of_line
+        .chars()
+        .next()
+        .is_some_and(|character| !character.is_whitespace())
+    {
+        return false;
+    }
+    !rest_of_line
+        .split(|character: char| {
+            !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '+' | '/' | '='))
+        })
+        .any(credential_shaped)
+}
+
+/// A word long enough to be a key that mixes letters with digits.
+fn credential_shaped(word: &str) -> bool {
+    word.len() >= MIN_TOKEN_CHARS
+        && word.chars().any(|character| character.is_ascii_digit())
+        && word
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
+}
+
+fn is_outcome_pair(matched: &str) -> bool {
     let Some((name, value)) = matched.split_once(':') else {
         return false;
     };
@@ -65,7 +104,11 @@ pub(crate) fn is_case_outcome(matched: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_case_outcome;
+    use super::is_case_outcome as outcome_and_rest;
+
+    fn is_case_outcome(matched: &str) -> bool {
+        outcome_and_rest(matched, "")
+    }
     use crate::scan_text;
     use guard_rules::MAX_SCAN_BYTES;
 
@@ -113,8 +156,24 @@ mod tests {
             "curl-path-carries-a-random-token: hunter2".to_string(),
             format!("x-github-deploy-token: passed-{}", &visible[..8]),
             "my_service_deploy_api_token: passed2".to_string(),
+            format!("curl-path-carries-a-random-token: harness-error,{visible}"),
+            format!("curl-path-carries-a-random-token: harness-error {visible}"),
+            format!("curl-path-carries-a-random-token: harness-error - retry with {visible}"),
         ] {
             assert!(credential_assignment(&line), "{line}");
         }
+    }
+
+    #[test]
+    fn only_prose_may_follow_the_outcome() {
+        let visible: String = ["q7Lm", "2Xv9", "Rt4K", "p8Wz"].concat();
+        let pair = "curl-path-carries-a-random-token: harness-error";
+        assert!(outcome_and_rest(pair, ""));
+        assert!(outcome_and_rest(pair, " - host process did not complete"));
+        assert!(outcome_and_rest(pair, " after 30s (exit 137)"));
+        assert!(!outcome_and_rest(pair, &format!(",{visible}")));
+        assert!(!outcome_and_rest(pair, &format!(" {visible}")));
+        assert!(!outcome_and_rest(pair, &format!(" - token={visible}")));
+        assert!(!outcome_and_rest(pair, "x"));
     }
 }
