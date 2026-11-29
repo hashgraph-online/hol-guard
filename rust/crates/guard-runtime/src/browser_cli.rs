@@ -63,9 +63,10 @@ pub(crate) fn run(argv: &[String]) -> i32 {
 fn state_command(argv: &[String]) -> bool {
     let mut words = argv.iter();
     while let Some(word) = words.next() {
+        // `browser-state` reads these flags anywhere, so skip them to find the command word.
         if word == "--guard-home" {
             words.next();
-        } else if !word.starts_with("--guard-home=") {
+        } else if !(word.starts_with("--guard-home=") || word == "--json" || word == "--yes") {
             return STATE_COMMANDS.contains(&word.as_str());
         }
     }
