@@ -31,7 +31,10 @@ fn a_quoted_route_folder_is_entered_when_no_sibling_matches_its_class() {
     std::fs::create_dir_all(&route).unwrap();
     std::fs::create_dir_all(root.join("home/site/.git")).unwrap();
     std::fs::write(route.join("page.tsx"), "export default 1;\n").unwrap();
-    let (home, site) = (spelled(&root.join("home")), spelled(&root.join("home/site")));
+    let (home, site) = (
+        spelled(&root.join("home")),
+        spelled(&root.join("home/site")),
+    );
     let command = r#"cd "app/items/[slug]" && grep -n "export" page.tsx"#;
     let without_sibling = minimum_action(command, &home, &site);
     // `Set-Location` reads `[slug]` as a class: a folder named `s` matches it.
