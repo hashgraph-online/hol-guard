@@ -2051,6 +2051,14 @@
    "body": "4928f1f2006e"
   },
   {
+   "verdict": "other-platform",
+   "note": "Unix turns echo off with termios and Windows clears the console echo flag in their own arms; a platform Guard does not ship for refuses to read a key rather than echo it.",
+   "file": "rust/crates/guard-runtime/src/integrations_providers_cli_hidden.rs",
+   "item": "pub(super) fn read_line() -> std::io::Result<String>",
+   "cfg": "not(any(unix, windows))",
+   "body": "2d76958baa8d"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/isolation_provider_registry.rs",
    "item": "fn writable_by_others(_metadata: &std::fs::Metadata) -> bool",
    "verdict": "windows-permissive",
