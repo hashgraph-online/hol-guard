@@ -72,12 +72,27 @@ pub struct Run {
     pub output: Option<ContainedOutput>,
 }
 
+/// A Git step that runs outside the sandbox, on the user's own repository.
+/// Guard proves `text` on its own before the hook admits the list and again
+/// when the sink reaches the step, as it does for the Git steps that end a
+/// check chain.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Host {
+    pub cwd: PathBuf,
+    /// The arguments after `git`.
+    pub words: Vec<String>,
+    /// The step as a command of its own, with the directory it runs in.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// `cd <directory>`: only moves the directory the later steps run in.
     /// `announce` is set for `cd -`, which prints where it went.
     Enter { directory: PathBuf, announce: bool },
     Run(Run),
+    /// A Git step run outside the sandbox. Only [`split_with_hosts`] reads one.
+    Host(Host),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +116,63 @@ pub struct Chain {
 /// repository instead. A chain always starts at its root, as the sink does, and
 /// every directory and entry it names must lie inside it.
 pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
+    split_in(command, workspace, home, false)
+}
+
+/// [`split`], also reading the Git steps that run outside the sandbox. The
+/// hook admits such a step only after judging its [`Host::text`] on its own.
+pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
+    split_in(command, workspace, home, true)
+}
+
+/// `command` without its Git steps, written as a command the hook can judge
+/// as the sandboxed part of the list, or `None` for any other shape.
+pub fn without_hosts(command: &str) -> Option<String> {
+    let (tokens, exact) = lex(command).ok()?;
+    if !exact || tokens.is_empty() {
+        return None;
+    }
+    let mut kept = String::new();
+    for (joiner, tokens) in commands(&tokens)? {
+        if is_git(tokens) {
+            continue;
+        }
+        if !kept.is_empty() {
+            kept.push_str(if joiner == Link::Then { " ; " } else { " && " });
+        }
+        kept.push_str(&render(tokens));
+    }
+    (!kept.is_empty()).then_some(kept)
+}
+
+/// The tokens as shell text. A word the lexer read exactly and that holds
+/// anything but plain characters is quoted whole.
+fn render(tokens: &[Token]) -> String {
+    tokens
+        .iter()
+        .map(|token| {
+            if operator(token).is_some() || plain(&token.0) {
+                token.0.clone()
+            } else {
+                format!("'{}'", token.0.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn plain(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-\\".contains(c))
+}
+
+fn is_git(tokens: &[Token]) -> bool {
+    tokens.first().is_some_and(|token| bare(word(token), "git"))
+}
+
+fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
     let (tokens, exact) = lex(command).ok()?;
     if !exact || tokens.is_empty() {
         return None;
@@ -115,7 +187,7 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&commands, &root, home))
+        .find_map(|root| rooted(&commands, &root, home, hosts))
 }
 
 /// The commands of a list, each with the operator that joined it.
@@ -191,7 +263,12 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
     !(root == home || home.starts_with(root))
 }
 
-fn rooted(commands: &[(Link, &[Token])], root: &Path, home: Option<&str>) -> Option<Chain> {
+fn rooted(
+    commands: &[(Link, &[Token])],
+    root: &Path,
+    home: Option<&str>,
+    hosts: bool,
+) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
     }
@@ -207,6 +284,11 @@ fn rooted(commands: &[(Link, &[Token])], root: &Path, home: Option<&str>) -> Opt
                 directory: python_resolved(&directory, directory.clone()),
                 announce,
             }
+        } else if is_git(tokens) {
+            if !hosts {
+                return None;
+            }
+            Action::Host(host(tokens, &current)?)
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root)?)
@@ -220,6 +302,25 @@ fn rooted(commands: &[(Link, &[Token])], root: &Path, home: Option<&str>) -> Opt
         root: python_resolved(root, root.to_path_buf()),
         steps,
     })
+}
+
+/// A Git step of plain words only: nothing the sandbox could not read back
+/// from its text, and no pipe or redirect.
+fn host(tokens: &[Token], current: &Path) -> Option<Host> {
+    if tokens.len() < 2 || tokens.iter().any(|token| operator(token).is_some()) {
+        return None;
+    }
+    let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
+    if !words.iter().all(|word| plain(word)) {
+        return None;
+    }
+    let cwd = python_resolved(current, current.to_path_buf());
+    let directory = cwd.to_string_lossy().replace('\\', "/");
+    if directory.contains('\'') {
+        return None;
+    }
+    let text = format!("cd '{directory}' && git {}", words.join(" "));
+    Some(Host { cwd, words, text })
 }
 
 /// The directory a `cd` step moves to, which must stay inside `root`, and

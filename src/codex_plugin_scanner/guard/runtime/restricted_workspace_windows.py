@@ -21,6 +21,7 @@ from pathlib import Path
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_wrapper import bounded_output, output_filter
+from .host_steps import run_git_on_host
 from .restricted_pytest_model import RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
@@ -85,6 +86,47 @@ def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     return exit_code if filtered is None else filtered.ended(exit_code)
 
 
+def _host_step(
+    step: Mapping[str, object],
+    payload: dict[str, object],
+    *,
+    root: Path,
+    workspace: Path,
+    authorize: Callable[[dict[str, object]], object],
+    timeout_seconds: int,
+) -> int:
+    """Run one Git step outside the sandbox once Guard proves it on its own.
+
+    The step is judged as the command it was planned as, with the directory it
+    runs in, so a repository the earlier steps changed is judged as it is now.
+    """
+    arguments = step.get("arguments")
+    text = step.get("text")
+    cwd = Path(str(step.get("cwd")))
+    tool_input = payload.get("tool_input")
+    if (
+        not isinstance(arguments, list)
+        or not arguments
+        or not all(isinstance(item, str) for item in arguments)
+        or not isinstance(tool_input, dict)
+        or not isinstance(text, str)
+        or not text.endswith(" && git " + " ".join(arguments))
+        or not cwd.resolve().is_relative_to(root.resolve())
+    ):
+        raise _reject("Invalid workspace sandbox plan.")
+    response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": text}})
+    if (
+        not isinstance(response, Mapping)
+        or response.get("decision") != "allow"
+        or response.get("policy_action") != "allow"
+        or response.get("observe_mode") is True
+    ):
+        raise _reject("Guard could not prove the Git step on its own; it did not run.")
+    return run_git_on_host(
+        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,)
+    )
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -146,6 +188,15 @@ def run_windows_chain(
             status = 0
         elif kind == "run":
             status = _run_step(step, timeout_seconds=timeout_seconds)
+        elif kind == "host":
+            status = _host_step(
+                step,
+                payload,
+                root=Path(str(planned["root"])),
+                workspace=workspace,
+                authorize=authorize,
+                timeout_seconds=timeout_seconds,
+            )
         else:
             raise _reject("Invalid workspace sandbox plan.")
     return status

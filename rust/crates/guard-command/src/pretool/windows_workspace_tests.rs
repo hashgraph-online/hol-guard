@@ -215,3 +215,54 @@ fn more_steps_than_the_limit_are_refused() {
     let too_many = vec![one; 9].join("; ");
     assert!(chain(&f, &too_many).is_none());
 }
+
+#[test]
+fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
+    let f = fixture();
+    let other = f.other.display().to_string().replace('\\', "/");
+    let command = format!(
+        "cd {other} && git status --short && node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\""
+    );
+    // The hook's reading does not include Git steps.
+    assert!(chain(&f, &command).is_none());
+    let chain = super::split_with_hosts(&command, &f.app, f.home.to_str()).unwrap();
+    assert_eq!(chain.steps.len(), 3);
+    let Action::Host(host) = &chain.steps[1].action else {
+        panic!("expected a Git step");
+    };
+    assert_eq!(host.words, ["status", "--short"]);
+    assert!(host.text.starts_with("cd '"), "{}", host.text);
+    assert!(host.text.ends_with("' && git status --short"), "{}", host.text);
+    assert!(matches!(chain.steps[2].action, Action::Run(_)));
+}
+
+#[test]
+fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
+    let f = fixture();
+    for command in [
+        "git status | head -3 && node node_modules/jest/bin/jest.js",
+        "git status > out.txt && node node_modules/jest/bin/jest.js",
+        "git log --format='%h %s' && node node_modules/jest/bin/jest.js",
+        "git && node node_modules/jest/bin/jest.js",
+        "git status",
+    ] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn the_sandboxed_part_of_a_list_keeps_everything_but_its_git_steps() {
+    let command = "cd other-project && git status --short && node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"; git log --oneline";
+    assert_eq!(
+        super::without_hosts(command).as_deref(),
+        Some("cd other-project && node node_modules/jest/bin/jest.js 2>&1 | grep -E jest-cli")
+    );
+    assert_eq!(super::without_hosts("git status && git log"), None);
+    assert_eq!(
+        super::without_hosts("git status && node a.js").as_deref(),
+        Some("node a.js")
+    );
+}
