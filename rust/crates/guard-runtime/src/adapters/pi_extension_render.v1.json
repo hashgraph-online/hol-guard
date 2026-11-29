@@ -2003,7 +2003,7 @@
 "        ? { node_options_inert: true } : {}),",
 "      ...((() => {",
 "        const spelled = (value) => (process.platform === 'win32'",
-"          ? value.replace(/\\\\/g, '/').replace(/\\/+$/, '').toLowerCase()",
+"          ? value.replace(/\\\\/g, '/').replace(/\\/+$/, '').replace(/[A-Z]+/g, (letters) => letters.toLowerCase())",
 "          : value.replace(/\\/+$/, ''));",
 "        const home = spelled(process.env.HOME ?? '');",
 "        const cargoHome = spelled(process.env.CARGO_HOME ?? '');",

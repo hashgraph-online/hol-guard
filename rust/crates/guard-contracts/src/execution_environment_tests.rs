@@ -235,6 +235,8 @@ fn the_default_cargo_home_is_the_same_directory_in_every_windows_spelling() {
         (r"C:\Users\dev", r"D:\Users\dev\.cargo"),
         (r"C:\Users\dev", r"C:\Users\dev\.cargo\vendor"),
         (r"C:\Users\dev", r"C:\cargo"),
+        // Only ASCII letters fold, the same in every sender.
+        ("C:/Users/D\u{c9}V", "c:/users/d\u{e9}v/.cargo"),
     ] {
         assert!(
             !cargo_home_default(Some(home), Some(cargo_home)),

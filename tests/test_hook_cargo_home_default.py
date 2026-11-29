@@ -105,6 +105,8 @@ def test_pi_sender_marks_only_a_default_cargo_home(tmp_path: Path) -> None:
         ("C:\\fixture\\home\\", "c:/fixture/home/.CARGO", True),
         ("C:\\fixture\\home", "C:\\fixture\\other\\.cargo", False),
         ("C:\\fixture\\home", "C:\\fixture\\home\\.cargo\\vendor", False),
+        # Only ASCII letters fold, the same in every sender and the receiver.
+        ("C:\\fixture\\D\u00c9V", "c:/fixture/d\u00e9v/.cargo", False),
     ],
 )
 def test_a_windows_spelling_of_the_default_cargo_home_is_marked(

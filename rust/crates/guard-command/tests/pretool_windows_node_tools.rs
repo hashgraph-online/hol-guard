@@ -274,3 +274,45 @@ fn a_tool_that_is_not_installed_locally_keeps_the_review_prompt() {
     );
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
+
+#[test]
+fn a_node_test_script_on_a_pnpm_layout_keeps_the_review_prompt() {
+    // The test files load the project's modules, which the runner cannot
+    // stage from pnpm's linked layout.
+    for marker in [".pnpm/lock.yaml", ".modules.yaml"] {
+        let (project, home) = project(Some(marker));
+        std::fs::write(
+            project.join("package.json"),
+            json!({"name": "app", "scripts": {"test": "node --test"}}).to_string(),
+        )
+        .unwrap();
+        let (action, reason) = weighed(&project, &home, "omp", "npm test --silent");
+        assert_ne!(reason, PACKAGE_TEST, "{marker}");
+        assert_ne!(action, "allow", "{marker}");
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
+    }
+}
+
+#[test]
+fn a_script_is_read_only_from_the_directory_the_run_starts_in() {
+    // A package manager starts a script in its package's directory, but the
+    // sink starts the run where it was asked to. A run from a folder below
+    // the package gets no script words, so it never runs them elsewhere.
+    let (project, _home) = project(None);
+    let source = project.join("src");
+    std::fs::create_dir_all(&source).unwrap();
+    let reply = |cwd: &Path| {
+        guard_command::windows_script_ops::evaluate(
+            "node_tool_route_resolved",
+            &json!({
+                "command": ["npm", "run", "lint"],
+                "workspace": project.to_str().unwrap(),
+                "cwd": cwd.to_str().unwrap(),
+            }),
+        )
+        .unwrap()
+    };
+    assert!(reply(&project).get("value").is_some(), "{}", reply(&project));
+    assert!(reply(&source).get("value").is_none(), "{}", reply(&source));
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}

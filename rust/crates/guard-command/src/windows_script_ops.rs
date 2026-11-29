@@ -8,8 +8,8 @@
 //! them as the run they spell. Nothing here starts a process or writes a file.
 //!
 //! The workspace the sink was approved for bounds the search. The manifest is
-//! the nearest one at or below that root, as `nearest_project_root` finds it
-//! on Unix, and only a regular file of a bounded size is read.
+//! the one in the run's own directory, where a package manager would start
+//! the script, and only a regular file of a bounded size is read.
 
 use crate::restricted_command::{error_reply, RestrictedPytestError};
 use crate::sfrs_shlex::{split_with, PLAIN_LEXER};
@@ -41,16 +41,35 @@ pub(crate) fn nearest_package_directory(directory: &Path, workspace: &Path) -> P
     directory
 }
 
-/// The `scripts` table of the nearest manifest, or `None` when there is no
-/// manifest this reading can trust: a missing file, a link, a directory, an
-/// oversized file or text that is not a JSON object.
+/// The `scripts` table of the manifest in `directory` itself, or `None` when
+/// there is none this reading can trust: a missing file, a link, a directory,
+/// an oversized file or text that is not a JSON object.
+///
+/// A package manager starts a script in its package's own directory, while
+/// the sinks start the run in the caller's directory. A run from a folder
+/// below the package would then reach different files from the ones the
+/// script names, so it is not read here and keeps its review.
 pub(crate) fn nearest_scripts(directory: &Path, workspace: &Path) -> Option<Map<String, Value>> {
-    let path = nearest_package_directory(directory, workspace).join("package.json");
+    use std::io::Read;
+
+    if nearest_package_directory(directory, workspace) != directory {
+        return None;
+    }
+    let path = directory.join("package.json");
     let metadata = std::fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_MANIFEST_BYTES {
         return None;
     }
-    let text = std::fs::read_to_string(&path).ok()?;
+    // The file can grow after the check above, so the read is bounded too.
+    let mut text = String::new();
+    std::fs::File::open(&path)
+        .ok()?
+        .take(MAX_MANIFEST_BYTES + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() as u64 > MAX_MANIFEST_BYTES {
+        return None;
+    }
     let manifest: Value = serde_json::from_str(&text).ok()?;
     manifest.get("scripts")?.as_object().cloned()
 }

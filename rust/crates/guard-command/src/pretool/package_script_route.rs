@@ -224,7 +224,9 @@ fn staged_package_test(
         "node" | "nodejs"
     ) && rest.first().is_some_and(|flag| flag == "--test")
     {
-        return true;
+        // The test files load the project's modules, so a pnpm layout, whose
+        // links the sink cannot stage, keeps its review as every tool does.
+        return !pnpm_layout(&directory, &session);
     }
     // A read-only tool body is gated as that tool, installed where the sink
     // stages it from.
@@ -348,6 +350,17 @@ fn staged_tool_entries(program: &str, arguments: &[String]) -> Option<&'static [
         return None;
     }
     crate::contained_node_tool::node_tool_modes::tool_entries(tool).map(|(_, entries)| entries)
+}
+
+/// Whether the nearest `node_modules` is a pnpm layout.
+#[cfg(not(unix))]
+fn pnpm_layout(directory: &Path, session: &Path) -> bool {
+    let modules = nearest(directory, session, "node_modules").join("node_modules");
+    std::fs::canonicalize(modules).is_ok_and(|installed| {
+        [".modules.yaml", ".pnpm"]
+            .iter()
+            .any(|marker| std::fs::symlink_metadata(installed.join(marker)).is_ok())
+    })
 }
 
 /// Whether the nearest install carrying one of `entries` is a flat npm or

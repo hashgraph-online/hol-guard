@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import string
 from collections.abc import Mapping
 
 HOOK_EXECUTION_ENVIRONMENT_KEY = "guard_execution_environment"
@@ -90,10 +91,14 @@ def cargo_home_default(home: str | None, cargo_home: str | None) -> bool:
     return bool(home) and cargo_home == f"{home}/.cargo"
 
 
+_ASCII_LOWERCASE = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
 def _spelled(path: str) -> str:
     """Windows spells a directory with either separator and any letter case."""
     if os.name == "nt":
-        return path.replace("\\", "/").rstrip("/").lower()
+        # ASCII letters only, as the native receiver and the Pi sender fold them.
+        return path.replace("\\", "/").rstrip("/").translate(_ASCII_LOWERCASE)
     return path.rstrip("/")
 
 
