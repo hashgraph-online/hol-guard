@@ -3,6 +3,7 @@ use serde_json::{json, Map, Value};
 
 use super::{key, record_answer, record_raised, site_digest};
 use crate::guard_store_approval_resolve::set_resolution;
+use crate::guard_store_approval_sweep::resolve_ids;
 
 const ORIGIN: &str = "https://shop-a.example.test";
 const PATH: &str = "/orders/481516";
@@ -119,6 +120,38 @@ fn a_row_that_is_no_longer_pending_is_not_counted_again() {
     resolve(&connection, "r-1", "allow");
     record_answer(&connection, "r-1", &json!("allow"));
     assert_eq!(counts(&connection)[0].4, 1);
+}
+
+#[test]
+fn a_sweep_or_duplicate_resolution_counts_each_answer_once() {
+    let connection = store();
+    let shop = intent(ORIGIN);
+    for id in ["r-1", "r-2", "r-3"] {
+        file(&connection, id, Some(&shop));
+    }
+    let resolution = |action: &str| {
+        [
+            json!(action),
+            json!("site"),
+            Value::Null,
+            json!("2026-11-29T00:00:00Z"),
+        ]
+    };
+    resolve_ids(
+        &connection,
+        &["r-1".to_owned(), "r-2".to_owned()],
+        &resolution("allow"),
+    )
+    .expect("sweep allow");
+    resolve_ids(
+        &connection,
+        &["r-2".to_owned(), "r-3".to_owned()],
+        &resolution("block"),
+    )
+    .expect("sweep block");
+
+    let row = &counts(&connection)[0];
+    assert_eq!((row.3, row.4, row.5), (3, 2, 1));
 }
 
 #[test]
