@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge_harness::{attributed_query, current_cursor_run};
 use crate::claude_hook_bridge_http::{remaining, MINIMUM_OPERATION};
+use crate::claude_hook_bridge_input::read_hook_input;
+#[cfg(test)]
+use crate::claude_hook_bridge_input::MAX_HOOK_INPUT_BYTES;
 use crate::claude_hook_bridge_recovery::launcher_recovery;
 use crate::claude_hook_bridge_render::{
     control_plane_failure, degraded, event_name, hook_decision, limit_denied, py_strip,
@@ -40,7 +43,6 @@ const HOOK_DEADLINE: Duration = Duration::from_secs(8);
 const DAEMON_IO_TIMEOUT: Duration = Duration::from_millis(5_500);
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const MINIMUM_RECOVERY: Duration = Duration::from_millis(1_500);
-const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 const CONTROL_PLANE_FAILURE: &str = "authenticated-control-plane-failure";
 const INVALID_CONFIG: &str = "claude hook bridge configuration is invalid";
 
@@ -381,23 +383,12 @@ impl Bridge<'_> {
     }
 }
 
-/// `read_stdin_text(limit)`: at most `limit + 1` bytes, UTF-8 with an
-/// optional BOM, invalid sequences replaced.
-fn read_hook_input(input: &mut impl Read) -> (String, bool) {
-    let mut raw = Vec::new();
-    let limit = MAX_HOOK_INPUT_BYTES as u64 + 1;
-    // A read error ends the input, as a closed pipe would.
-    let _ = input.take(limit).read_to_end(&mut raw);
-    let oversized = raw.len() > MAX_HOOK_INPUT_BYTES;
-    let body = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw);
-    (String::from_utf8_lossy(body).into_owned(), oversized)
-}
-
 /// The hook response for one Claude hook invocation, or `None` when the
 /// bridge stays silent.
 pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<String> {
     let deadline = Instant::now() + HOOK_DEADLINE;
-    let (body, oversized) = read_hook_input(input);
+    let cursor = current_cursor_run();
+    let (body, oversized) = read_hook_input(input, cursor.is_none());
     if oversized {
         return Some(limit_denied("hook input", &event_name(&body)));
     }
@@ -415,7 +406,6 @@ pub(crate) fn hook_response(config_text: &str, input: &mut impl Read) -> Option<
     let Some(config) = parse_config(config_text) else {
         return Some(degraded(INVALID_CONFIG, &data));
     };
-    let cursor = current_cursor_run();
     let bridge = Bridge {
         config: &config,
         query: attributed_query(&endpoint_query(&config.query), cursor.as_ref()),

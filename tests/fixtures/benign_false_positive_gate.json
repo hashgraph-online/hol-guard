@@ -31112,6 +31112,38 @@
       "expect": "allow"
     },
     {
+      "id": "large-numbered-list-written-into-the-workspace",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "seq 1 200000 > numbers.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-large-numbered-list-written-over-the-shell-profile",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "seq 1 200000 > ${HOME}/.zshrc"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-copy-source-name-into-ssh-directory",
       "fix_area": "negative",
       "harnesses": [
