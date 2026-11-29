@@ -12,9 +12,9 @@ use crate::guard_store_approval_read_scope::project;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, placeholders, query_all, text, Row, StoreResult};
 use crate::guard_store_json::py_strip;
-use crate::provider_integration_allowed::mark_requests_allowed;
 use crate::guard_store_policy_source_labels::artifact_family_key;
 use crate::guard_store_silent_review::py_str;
+use crate::provider_integration_allowed::mark_requests_allowed;
 
 /// `_SCOPED_RUNTIME_EXACT_FAMILIES`: families whose requests match by exact
 /// artifact id only.
