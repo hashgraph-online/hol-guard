@@ -173,9 +173,11 @@ place to put its cases.
   - Store done: `provider_integration_quiet` keeps each quieted reason natively and rebuilds the
     ledger from it, counting the provider-caused reviews the user allowed through (BP-T182). It
     computes the offers, refuses an unoffered accept, and restarts the count on undo. Disconnect and
-    the purge drop the rows, and the provider detail lists the quieted reasons. Still open: the
-    accept and undo routes, the decision wiring with its Gauntlet case, the card offer and the
-    Integrations page list.
+    the purge drop the rows, and the provider detail lists the quieted reasons.
+  - Routes done: the detail lists `quiet_offers`. `quiet/preview` issues a one-use challenge only
+    for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
+    restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
+    review-raising fixture preset), the card offer and the Integrations page list.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
