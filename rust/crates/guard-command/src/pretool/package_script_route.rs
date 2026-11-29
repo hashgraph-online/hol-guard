@@ -13,14 +13,11 @@
 //! but a conventional build directory, so a direct `vite build` or a build
 //! script keeps the narrow receipt only for an output directory it accepts.
 
-#[cfg(unix)]
 use crate::contained_package_test::lifecycle;
 #[cfg(unix)]
 use crate::contained_runner::pkg_json::{object_of, read_json_with_integrity};
-#[cfg(unix)]
 use crate::sfrs_shlex::{split_with, PLAIN_LEXER};
 use crate::CanonicalCommandV1;
-#[cfg(unix)]
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -34,7 +31,6 @@ use super::super::PathContext;
 #[path = "bun_package_entry.rs"]
 mod bun_package_entry;
 
-#[cfg(unix)]
 const PACKAGE_TEST: &str = "native_package_test_readonly_containment_required";
 const NODE_TOOL: &str = "native_node_tool_readonly_containment_required";
 const NODE_BUILD: &str = "native_node_build_output_containment_required";
@@ -127,9 +123,11 @@ fn core_cwd(model: &CanonicalCommandV1, context: PathContext<'_>) -> Option<Path
     context.cwd.map(PathBuf::from)
 }
 
-/// Windows runs the direct Vite build and the direct read-only tool sinks,
-/// which stage a flat npm or Yarn classic `node_modules` from the run
-/// directory up to the session root. A package script, a pnpm store or a
+/// Windows runs the direct Vite build, the direct read-only tool sinks and the
+/// package scripts that name one of them, which stage a flat npm or Yarn
+/// classic `node_modules` from the run directory up to the session root. A
+/// script is read from the nearest manifest as the sink reads it, and is kept
+/// only when the tool it spells is one of those direct runs. A pnpm store or a
 /// Plug'n'Play install keeps the review prompt. Other routes are unchanged.
 #[cfg(not(unix))]
 fn resolved(
@@ -141,29 +139,28 @@ fn resolved(
     if reason == VITEST {
         return staged_runner(model, cwd, context).then_some(reason);
     }
+    if reason == PACKAGE_TEST {
+        return staged_package_test(model, cwd, context).then_some(reason);
+    }
     if reason != NODE_BUILD && reason != NODE_TOOL {
         return Some(reason);
     }
     let segment = model.segments.first()?;
     let arguments = segment.arguments.as_slice();
     // The same name the build classification reads, so `npm.exe run build`
-    // is the package script `npm run build` is and keeps the review prompt.
+    // is the package script `npm run build` is.
     let manager = crate::program_basename(segment.executable.as_deref()?);
     // A manager's `exec` spelling runs a local bin, not a script body.
     let local_run = super::manager_local_bin_arguments(manager, arguments).is_some();
-    if matches!(manager, "npm" | "pnpm" | "bun" | "yarn")
-        && !local_run
-        && (arguments
-            .first()
-            .is_some_and(|word| crate::contained_argv::names_script_run_verb(manager, word))
-            || super::manager_script_task(manager, arguments).is_some())
-    {
-        return None;
-    }
     let session = std::fs::canonicalize(context.cwd?).ok()?;
     let directory = std::fs::canonicalize(cwd?).ok()?;
     if !directory.starts_with(&session) {
         return None;
+    }
+    if matches!(manager, "npm" | "pnpm" | "bun" | "yarn") && !local_run {
+        let (task, tail) = super::manager_script_task(manager, arguments)?;
+        let scripts = crate::windows_script_ops::nearest_scripts(&directory, &session)?;
+        return tool_script(&scripts, task, tail, &directory, &session);
     }
     let entries: &[&str] = if reason == NODE_BUILD {
         if !build_output_allowed(arguments, Some((&directory, &session))) {
@@ -174,6 +171,63 @@ fn resolved(
         staged_tool_entries(manager, arguments)?
     };
     staged_install(&directory, &session, entries).then_some(reason)
+}
+
+/// Whether a package manager's own test script spells a run the Windows sinks
+/// stage: the manifest's `test` body read as the sink reads it, then gated as
+/// the Node test, runner or read-only tool call it is.
+#[cfg(not(unix))]
+fn staged_package_test(
+    model: &CanonicalCommandV1,
+    cwd: Option<PathBuf>,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(segment) = model.segments.first() else {
+        return false;
+    };
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
+    };
+    let manager = crate::program_basename(executable);
+    let arguments = segment.arguments.as_slice();
+    if !matches!(manager, "npm" | "pnpm" | "bun" | "yarn")
+        // `bun test` is Bun's own runner, never the package `test` script.
+        || (manager == "bun" && arguments.first().is_some_and(|word| word == "test"))
+    {
+        return false;
+    }
+    let (Some(session), Some(directory)) = (
+        context
+            .cwd
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+    ) else {
+        return false;
+    };
+    if !directory.starts_with(&session) {
+        return false;
+    }
+    let Some(scripts) = crate::windows_script_ops::nearest_scripts(&directory, &session) else {
+        return false;
+    };
+    let Ok(tokens) = crate::contained_package_test::script_tokens(manager, arguments, Some(&scripts))
+    else {
+        return false;
+    };
+    let Some((runner, rest)) = tokens.split_first() else {
+        return false;
+    };
+    if matches!(crate::contained_argv::program_name(runner), "node" | "nodejs")
+        && rest.first().is_some_and(|flag| flag == "--test")
+    {
+        return true;
+    }
+    // A read-only tool body is gated as that tool, installed where the sink
+    // stages it from.
+    if let Some((_, entries, _)) = crate::contained_node_tool::supported_tool(runner, rest) {
+        return staged_install(&directory, &session, entries);
+    }
+    staged_runner_argv(&tokens, &directory, &session)
 }
 
 /// Whether a Node test runner call is one the Windows sink plans: the
@@ -193,16 +247,34 @@ fn staged_runner(
     let Some(executable) = segment.executable.as_deref() else {
         return false;
     };
-    if matches!(crate::program_basename(executable), "bun" | "bunx") {
-        return false;
-    }
     let argv: Vec<String> = std::iter::once(executable.to_owned())
         .chain(segment.arguments.iter().cloned())
         .collect();
-    if !matches!(crate::contained_argv::tsx_test_invocation(&argv), Ok(None)) {
+    let (Some(session), Some(directory)) = (
+        context
+            .cwd
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+    ) else {
+        return false;
+    };
+    staged_runner_argv(&argv, &directory, &session)
+}
+
+/// [`staged_runner`] for a call already spelled as words, in canonical
+/// directories.
+#[cfg(not(unix))]
+fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool {
+    let Some(executable) = argv.first() else {
+        return false;
+    };
+    if matches!(crate::program_basename(executable), "bun" | "bunx") {
         return false;
     }
-    let Ok((tool, _)) = crate::contained_argv::contained_runner_invocation(&argv) else {
+    if !matches!(crate::contained_argv::tsx_test_invocation(argv), Ok(None)) {
+        return false;
+    }
+    let Ok((tool, _)) = crate::contained_argv::contained_runner_invocation(argv) else {
         return false;
     };
     // The sink takes one runtime option, the heap bound.
@@ -213,20 +285,12 @@ fn staged_runner(
                 !size.is_empty() && size.len() <= 6 && size.bytes().all(|b| b.is_ascii_digit())
             })
     };
-    match crate::contained_argv::node_runtime_args(&argv) {
+    match crate::contained_argv::node_runtime_args(argv) {
         Ok(runtime) if runtime.len() <= 1 && runtime.iter().all(heap) => {}
         _ => return false,
     }
-    let (Some(session), Some(directory)) = (
-        context
-            .cwd
-            .and_then(|path| std::fs::canonicalize(path).ok()),
-        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
-    ) else {
-        return false;
-    };
     let (_, entries) = crate::contained_argv::runner_package_entries(tool);
-    directory.starts_with(&session) && staged_install(&directory, &session, entries)
+    directory.starts_with(session) && staged_install(directory, session, entries)
 }
 
 /// The entrypoints a read-only tool run stages, for the invocation forms the
@@ -484,7 +548,6 @@ fn test_script(manager: &str, scripts: &Map<String, Value>, arguments: &[String]
     crate::contained_package_test::script_tokens(manager, arguments, Some(scripts)).is_ok()
 }
 
-#[cfg(unix)]
 /// `prepare_restricted_node_tool` for a script: local ESLint, no-emit
 /// TypeScript or `vite build`, with no fix, output or shell tokens, run from
 /// the tool's own entrypoint below the nearest `node_modules`.
@@ -517,7 +580,19 @@ fn tool_script(
     if crate::contained_node_tool::writes_or_chains(arguments) {
         return None;
     }
-    tool_entry_installed(entries, directory, workspace).then_some(reason)
+    entries_installed(entries, directory, workspace).then_some(reason)
+}
+
+/// Whether the tool's entrypoint is installed where the sink stages it from.
+#[cfg(unix)]
+fn entries_installed(entries: &[&str], directory: &Path, workspace: &Path) -> bool {
+    tool_entry_installed(entries, directory, workspace)
+}
+
+/// Windows stages a flat npm or Yarn classic install only.
+#[cfg(not(unix))]
+fn entries_installed(entries: &[&str], directory: &Path, workspace: &Path) -> bool {
+    staged_install(directory, workspace, entries)
 }
 
 #[cfg(unix)]

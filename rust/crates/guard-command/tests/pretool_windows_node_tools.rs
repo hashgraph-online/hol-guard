@@ -9,7 +9,7 @@
 //! The route is only as good as the install behind it. A staged run copies a
 //! flat npm or Yarn classic `node_modules`, so a pnpm store, a Plug'n'Play
 //! install or a missing entrypoint keeps the review prompt, as does a package
-//! script, which the Windows sink does not run yet.
+//! script that names a tool the sink does not stage.
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 const NODE_TOOL: &str = "native_node_tool_readonly_containment_required";
 const REVIEW: &str = "native_command_review_required";
 const PACKAGE_REVIEW: &str = "native_package_review";
+const PACKAGE_TEST: &str = "native_package_test_readonly_containment_required";
 /// The read-only tool runs the direct sink stages, in every spelling the
 /// classifier admits.
 const REPORTING: [&str; 11] = [
@@ -131,15 +132,105 @@ fn a_run_that_rewrites_its_input_keeps_the_review_prompt() {
 }
 
 #[test]
-fn a_package_script_keeps_the_review_prompt_the_windows_sink_still_needs() {
-    // The Windows sink refuses package scripts, so routing one there would
-    // trade a review prompt for a failed run.
+fn a_package_script_that_names_a_reporting_tool_is_contained() {
+    // The Windows sink reads the script from the nearest manifest and stages
+    // the tool it names, so each spelling of the script run takes the same
+    // route the direct tool call takes.
     let (project, home) = project(None);
-    for command in ["npm run lint", "npm.exe run lint", "pnpm run lint"] {
+    for command in [
+        "npm run lint",
+        "npm run-script lint",
+        "npm run lint -- --max-warnings=0",
+        "npm.exe run lint",
+        "pnpm run lint",
+    ] {
+        for harness in ["omp", "claude-code", "codex"] {
+            assert_eq!(
+                weighed(&project, &home, harness, command),
+                ("sandbox-required".to_string(), NODE_TOOL.to_string()),
+                "{harness}: {command}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn a_package_script_that_rewrites_its_input_keeps_the_review_prompt() {
+    let (project, home) = project(None);
+    std::fs::write(
+        project.join("package.json"),
+        json!({"name": "app", "scripts": {
+            "lint": "eslint --fix src",
+            "chained": "eslint src && rm -rf dist",
+            "other": "node build.js",
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    for command in ["npm run lint", "npm run chained", "npm run other", "npm run missing"] {
         let (action, reason) = weighed(&project, &home, "claude-code", command);
         assert_ne!(reason, NODE_TOOL, "{command}");
         assert_ne!(action, "allow", "{command}");
     }
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn a_package_script_on_an_install_the_runner_cannot_stage_keeps_the_review_prompt() {
+    for marker in [".pnpm/lock.yaml", ".modules.yaml"] {
+        let (project, home) = project(Some(marker));
+        for command in ["npm run lint", "npm run-script lint"] {
+            let (action, reason) = weighed(&project, &home, "claude-code", command);
+            assert_ne!(reason, NODE_TOOL, "{marker}: {command}");
+            assert_ne!(action, "allow", "{marker}: {command}");
+        }
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
+    }
+}
+
+#[test]
+fn a_quiet_package_test_is_contained_when_the_script_names_a_staged_runner() {
+    let (project, home) = project(None);
+    for (script, entry) in [
+        ("jest --ci", Some("jest/bin/jest.js")),
+        ("node --test", None),
+    ] {
+        if let Some(entry) = entry {
+            let path = project.join("node_modules").join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        std::fs::write(
+            project.join("package.json"),
+            json!({"name": "app", "scripts": {"test": script}}).to_string(),
+        )
+        .unwrap();
+        for command in ["npm test --silent", "npm test", "npm run test"] {
+            assert_eq!(
+                weighed(&project, &home, "omp", command),
+                (
+                    "sandbox-required".to_string(),
+                    PACKAGE_TEST.to_string()
+                ),
+                "{script}: {command}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
+fn a_package_test_that_names_a_runner_the_install_lacks_keeps_the_review_prompt() {
+    let (project, home) = project(None);
+    std::fs::write(
+        project.join("package.json"),
+        json!({"name": "app", "scripts": {"test": "jest --ci"}}).to_string(),
+    )
+    .unwrap();
+    let (action, reason) = weighed(&project, &home, "omp", "npm test --silent");
+    assert_ne!(reason, PACKAGE_TEST);
+    assert_ne!(action, "allow");
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 

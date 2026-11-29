@@ -1,6 +1,5 @@
 """Local tool scripts do not turn into arbitrary package execution consent."""
 
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +34,7 @@ def _routes(monkeypatch, answer, *, build_output=None):
         if operation == "node_build_output_root":
             assert build_output is not None
             return str(build_output)
-        assert operation == "node_tool_route"
+        assert operation == "node_tool_route_resolved"
         value = answer(fields) if callable(answer) else answer
         if isinstance(value, RestrictedPytestError):
             raise value
@@ -71,24 +70,21 @@ def test_a_reply_that_is_not_a_route_stops_the_run(monkeypatch, tmp_path, reply)
 
 
 @pytest.mark.parametrize("command", [["bun", "run", "lint"], ["npm", "run", "lint"]])
-def test_a_package_script_is_not_a_contained_tool_run(monkeypatch, tmp_path, command):
-    """Windows admission keeps a package script on the review prompt.
-
-    The sink never reads the manifest for it: a script route is refused as a
-    run this platform does not contain, whatever the script says.
-    """
-    (tmp_path / "package.json").write_text(json.dumps({"scripts": {"lint": "eslint src"}}))
+def test_a_package_script_is_read_by_native_authority_not_by_the_sink(monkeypatch, tmp_path, command):
+    """The sink never opens the manifest: the one native answer for the route
+    reads the script and returns the tool it runs, with the run's workspace and
+    directory so the manifest it reads is the project the run stands in."""
     asked = []
 
     def answer(fields):
         asked.append(fields)
-        return {"kind": "script", "task": "lint"}
+        return _TSC
 
     _routes(monkeypatch, answer)
-    with pytest.raises(RestrictedPytestError, match="package script") as refused:
-        tool._prepare_windows_route(command, workspace=tmp_path, cwd=tmp_path)
-    assert refused.value.reason_code == "node_tool_invalid_command"
-    assert [fields["script_body"] for fields in asked] == [None]
+    route = tool._native_route(command, workspace=tmp_path, cwd=tmp_path)
+    assert route.name == "tsc"
+    assert [(fields["workspace"], fields["cwd"]) for fields in asked] == [(str(tmp_path), str(tmp_path))]
+    assert all("script_body" not in fields for fields in asked)
 
 
 @pytest.mark.parametrize("denied", [False, True])

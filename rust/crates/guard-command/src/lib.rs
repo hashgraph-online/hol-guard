@@ -711,3 +711,4 @@ mod verified_read_plan_tests;
 pub mod vite_output;
 #[cfg(test)]
 mod vite_output_tests;
+pub mod windows_script_ops;

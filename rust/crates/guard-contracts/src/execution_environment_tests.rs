@@ -216,3 +216,29 @@ fn the_git_config_flag_is_omitted_when_false() {
     let read: GuardExecutionEnvironmentV1 = serde_json::from_str(&text).unwrap();
     assert!(read.git_config_environment_inert, "{text}");
 }
+
+#[cfg(windows)]
+#[test]
+fn the_default_cargo_home_is_the_same_directory_in_every_windows_spelling() {
+    for (home, cargo_home) in [
+        (r"C:\Users\dev", r"C:\Users\dev\.cargo"),
+        (r"C:\Users\dev", r"c:\users\dev\.cargo\"),
+        (r"C:\Users\dev", "C:/Users/dev/.cargo"),
+        ("C:/Users/dev", r"C:\Users\dev\.cargo"),
+    ] {
+        assert!(
+            cargo_home_default(Some(home), Some(cargo_home)),
+            "{home} {cargo_home}"
+        );
+    }
+    for (home, cargo_home) in [
+        (r"C:\Users\dev", r"D:\Users\dev\.cargo"),
+        (r"C:\Users\dev", r"C:\Users\dev\.cargo\vendor"),
+        (r"C:\Users\dev", r"C:\cargo"),
+    ] {
+        assert!(
+            !cargo_home_default(Some(home), Some(cargo_home)),
+            "{home} {cargo_home}"
+        );
+    }
+}
