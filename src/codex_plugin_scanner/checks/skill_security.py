@@ -324,6 +324,15 @@ def resolve_skill_security_context(plugin_dir: Path, options: ScanOptions | None
     scan_options = options or ScanOptions()
     manifest = load_manifest(plugin_dir)
     if manifest is None:
+        if (plugin_dir / "SKILL.md").is_file():
+            return SkillSecurityContext(
+                skills_dir=plugin_dir,
+                summary=run_cisco_skill_scan(
+                    skills_dir=plugin_dir,
+                    mode=scan_options.cisco_skill_scan,
+                    policy_name=scan_options.cisco_policy,
+                ),
+            )
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,

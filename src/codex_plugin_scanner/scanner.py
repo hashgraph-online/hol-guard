@@ -519,9 +519,17 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
 
         if package.ecosystem in {Ecosystem.MCP, Ecosystem.SKILL}:
             skill_context = resolve_skill_security_context(package_root, options)
-            mcp_context = resolve_mcp_security_context(package_root, options)
+            mcp_context = resolve_mcp_security_context(
+                package_root,
+                options,
+                config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+            )
             security_checks = _maybe_rebase_checks(
-                run_security_checks(package_root, instruction_files=_declared_instruction_files(package_root, package))
+                run_security_checks(
+                    package_root,
+                    instruction_files=_declared_instruction_files(package_root, package),
+                    mcp_config_path=package.manifest_path if package.ecosystem is Ecosystem.MCP else None,
+                )
                 + run_mcp_security_checks(package_root, options, mcp_context),
                 package_root,
                 scan_root_resolved,
@@ -550,6 +558,13 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
             )
             processed_packages.append(package)
+            integrations.extend(
+                _build_integration_results(
+                    skill_context,
+                    mcp_context,
+                    package_label=f"{package.ecosystem.value}:{package_root.name}",
+                )
+            )
 
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = _score_categories(tuple(categories))

@@ -180,15 +180,20 @@ def _analyzability_check(summary: CiscoMcpScanSummary) -> CheckResult:
     )
 
 
-def resolve_mcp_security_context(plugin_dir: Path, options: ScanOptions | None = None) -> McpSecurityContext:
+def resolve_mcp_security_context(
+    plugin_dir: Path,
+    options: ScanOptions | None = None,
+    config_path: Path | None = None,
+) -> McpSecurityContext:
     """Resolve Cisco MCP security scan context for a plugin directory."""
 
-    if not (plugin_dir / ".mcp.json").is_file():
+    selected_config = config_path or plugin_dir / ".mcp.json"
+    if not selected_config.is_file():
         return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
 
     scan_options = options or ScanOptions()
     return McpSecurityContext(
-        summary=run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan),
+        summary=run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan, config_path=selected_config),
         target_present=True,
     )
 

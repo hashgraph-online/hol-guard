@@ -79,7 +79,7 @@ def build_json_payload(
     *,
     profile: str = "default",
     policy_pass: bool = True,
-    verify_pass: bool = True,
+    verify_pass: bool | None = None,
     raw_score: int | None = None,
     effective_score: int | None = None,
     security_result: ScanResult | None = None,
@@ -90,13 +90,16 @@ def build_json_payload(
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
+    resolved_verify_pass = (
+        verification.verify_pass if verification is not None and verify_pass is None else verify_pass is not False
+    )
     payload: dict[str, object] = {
         "schema_version": "scan-result.v1",
         "contributorReview": build_contributor_review(result),
         "tool_version": __version__,
         "profile": profile,
         "policy_pass": policy_pass,
-        "verify_pass": verify_pass,
+        "verify_pass": resolved_verify_pass,
         "scope": result.scope,
         "score": result.score,
         "raw_score": result.score if raw_score is None else raw_score,
@@ -180,7 +183,7 @@ def build_json_payload(
             result,
             profile=profile,
             policy_pass=policy_pass,
-            verify_pass=verify_pass,
+            verify_pass=resolved_verify_pass,
             raw_score=result.score if raw_score is None else raw_score,
             effective_score=result.score if effective_score is None else effective_score,
             security_result=security_result,
