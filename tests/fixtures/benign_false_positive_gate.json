@@ -11758,7 +11758,8 @@
         "command": "grep -rn \"drainQueue\" handlers; sed -n \"1w ${HOME}/.zshrc\" src/one.ts"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-absent-root-sweep-beside-a-find-fprint-into-git-hooks",
