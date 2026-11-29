@@ -3,7 +3,8 @@
 The Python control plane uses this bridge only to obtain facts the Rust
 resident already normalizes. It does not classify or reinterpret the reply.
 Compatibility-only harness metadata stays nested in the payload projection so
-older residents can ignore it without rejecting the request envelope.
+older residents can ignore it without rejecting the request envelope. Legacy fact
+objects without an artifact identity remain valid at the approval boundary.
 """
 
 from __future__ import annotations
