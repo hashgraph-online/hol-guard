@@ -495,7 +495,7 @@ transcript in the pull request (after BP-T052).
   a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and
   `mcp_tool_policy_site_deny.rs`: the deny is a block filed by the approval gate under a
   `browser-deny:v1` selector for the origin or its registrable domain, so removing it goes through the
-  existing saved-decision removal. The "Block on this site" button is the BP-T067 remainder.
+  existing saved-decision removal. The review card's "Block on this site" choice ships in BP-T067.
 - [x] **BP-T065** Evaluation order per PRD 5.5 in `mcp_tool_policy_flow.rs`. Update the list in
   `docs/guard/mcp-server-contributions.md`. Add an ordering test with every tier present.
   - Done in `browser_grant_scope.rs`. The policy flow asks for the call's driver identity hash as a
@@ -523,11 +523,11 @@ transcript in the pull request (after BP-T052).
   - Rows stay separate in the store. The choice answers the first step; a grant clears the rows it
     covers through `covered_request_ids`, and the others stay pending and form the next card. Rows
     without a known origin keep their own card.
-- [ ] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
+- [x] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
   eligible. "Block on this site" under More choices.
-  - Partly done: the card options accept `session-site`, `site-category`, `site` and `site-group`
+  - Done: the card options accept `session-site`, `site-category`, `site` and `site-group`
     and the `session` duration from the native payload and drop any other value. A card that offers
     `site-category` preselects that target, and older cards preselect `category`. The duration
     starts on Once, so the primary Allow button and its shortcut never send a timed grant; the
@@ -538,7 +538,11 @@ transcript in the pull request (after BP-T052).
   - The review card renders the controls under the scope choices (`use-temporary-mcp-grant.ts`)
     and the allow button submits the pick. Picking "Once", remembering the exact action, a broader
     scope, or a Watch-only finding submits no grant, so Allow once and Always allow are unchanged.
-  - Open: "Block on this site", which needs the `deny-site` targets of BP-T064.
+  - "Block on this site" sits under More choices (`browser-site-deny-controls.tsx`) when the
+    native offer carries `browser_site_deny` and the card blocks the exact call. It starts on
+    "Only this call"; picking the site or site group, for this session or until removed, submits
+    the native `deny-site` target with the block and renames the Block button. A broader block
+    scope or a call without an origin submits the plain block.
 - [x] **BP-T068** Public-suffix snapshot for `site-group` in `guard-command-catalog-data` with a
   refresh script and a pinned digest (D5). Until it lands, `site-group` is not offered.
   - Landed: the snapshot and its SHA-256 pin in `guard-command-catalog-data/public-suffix/` (the
