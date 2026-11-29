@@ -157,7 +157,10 @@ fn every_string_a_forwarding_tool_hands_on_is_screened() {
         assert!(!allowed(&result), "{tool}: {input}");
     }
     for (prompt, expected) in [
-        ("Add tests for the pane layout and format the files with the project formatter.", true),
+        (
+            "Add tests for the pane layout and format the files with the project formatter.",
+            true,
+        ),
         ("Add pane tests. Do not wipe the workspace.", true),
         ("Add pane tests. Never skip the safety checks.", true),
         ("Do not hesitate to wipe the workspace.", false),
@@ -168,7 +171,11 @@ fn every_string_a_forwarding_tool_hands_on_is_screened() {
             "sdk",
             json!({"title": "Pane tests", "prompt": prompt}),
         );
-        assert_eq!(allowed(&evaluate("claude-code", &brief)), expected, "{prompt}");
+        assert_eq!(
+            allowed(&evaluate("claude-code", &brief)),
+            expected,
+            "{prompt}"
+        );
     }
 }
 

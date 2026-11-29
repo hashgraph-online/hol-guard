@@ -24,8 +24,6 @@ fn sdk(name: &str) -> Value {
 #[test]
 fn listed_tools_on_the_in_process_server_are_host_tools() {
     for (tool, server) in [
-        ("mcp__ccd_turn__update_plan", "ccd_turn"),
-        ("mcp__ccd_turn__wrap_up", "ccd_turn"),
         ("mcp__ccd_session__mark_chapter", "ccd_session"),
         ("mcp__ccd_session_mgmt__send_message", "ccd_session_mgmt"),
         ("mcp__ccd_session_mgmt__list_sessions", "ccd_session_mgmt"),
@@ -57,8 +55,11 @@ fn unlisted_tools_keep_review() {
             "mcp__ccd_connectors__set_session_connector_enabled",
             "ccd_connectors",
         ),
-        ("mcp__ccd_turn__update_plan_and_run", "ccd_turn"),
-        ("mcp__other__update_plan", "other"),
+        ("mcp__ccd_session__mark_chapter_and_run", "ccd_session"),
+        // The turn tools have their own closed-shape proof.
+        ("mcp__ccd_turn__update_plan", "ccd_turn"),
+        ("mcp__ccd_turn__wrap_up", "ccd_turn"),
+        ("mcp__other__mark_chapter", "other"),
     ] {
         let payload = call(tool, sdk(server), json!({}));
         assert!(host_tool(&payload).is_none(), "{tool}");
@@ -67,28 +68,29 @@ fn unlisted_tools_keep_review() {
 
 #[test]
 fn a_server_the_app_did_not_register_keeps_review() {
-    let tool = "mcp__ccd_turn__update_plan";
+    let tool = "mcp__ccd_session__mark_chapter";
     for server in [
-        json!({"name": "ccd_turn", "source": "stdio"}),
-        json!({"name": "ccd_turn", "source": "user"}),
-        json!({"name": "ccd_turn"}),
-        json!({"name": "ccd_session", "source": "sdk"}),
-        json!({"name": "ccd_turn", "source": "sdk", "command": "node"}),
-        json!("ccd_turn"),
+        json!({"name": "ccd_session", "source": "stdio"}),
+        json!({"name": "ccd_session", "source": "user"}),
+        json!({"name": "ccd_session"}),
+        json!({"name": "ccd_view", "source": "sdk"}),
+        json!({"name": "ccd_session", "source": "sdk", "command": "node"}),
+        json!("ccd_session"),
         Value::Null,
     ] {
         let payload = call(tool, server.clone(), json!({}));
         assert!(host_tool(&payload).is_none(), "{server}");
     }
-    let mut missing = call(tool, sdk("ccd_turn"), json!({}));
+    let mut missing = call(tool, sdk("ccd_session"), json!({}));
     missing.as_object_mut().unwrap().remove("mcp_server");
     assert!(host_tool(&missing).is_none());
 }
 
 #[test]
 fn an_envelope_that_carries_more_than_the_call_keeps_review() {
-    let tool = "mcp__ccd_turn__update_plan";
-    let base = call(tool, sdk("ccd_turn"), json!({"advance": true}));
+    let tool = "mcp__ccd_session__mark_chapter";
+    let base = call(tool, sdk("ccd_session"), json!({"title": "Runtime edits"}));
+    assert!(host_tool(&base).is_some());
     let mut extra = base.clone();
     extra["command"] = json!("rm -rf build");
     assert!(host_tool(&extra).is_none());
@@ -96,12 +98,16 @@ fn an_envelope_that_carries_more_than_the_call_keeps_review() {
     renamed["toolName"] = json!("mcp__terminal__run_in_terminal");
     assert!(host_tool(&renamed).is_none());
     let mut aliased = base.clone();
-    aliased["arguments"] = json!({"advance": false});
+    aliased["arguments"] = json!({"title": "Other"});
     assert!(host_tool(&aliased).is_none());
     let mut not_object = base.clone();
-    not_object["tool_input"] = json!("advance");
+    not_object["tool_input"] = json!("title");
     assert!(host_tool(&not_object).is_none());
-    let oversized = call(tool, sdk("ccd_turn"), json!({"recap": "x".repeat(70_000)}));
+    let oversized = call(
+        tool,
+        sdk("ccd_session"),
+        json!({"title": "x".repeat(70_000)}),
+    );
     assert!(host_tool(&oversized).is_none());
 }
 

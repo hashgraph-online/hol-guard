@@ -278,7 +278,11 @@ fn claude_host_output(output: (&str, serde_json::Value)) -> String {
 #[test]
 fn an_empty_claude_host_tool_result_is_released() {
     for empty in [json!(""), json!([]), json!({})] {
-        assert_eq!(claude_host_output(("tool_response", empty.clone())), "allow", "{empty}");
+        assert_eq!(
+            claude_host_output(("tool_response", empty.clone())),
+            "allow",
+            "{empty}"
+        );
     }
 }
 
