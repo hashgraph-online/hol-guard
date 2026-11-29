@@ -1,4 +1,4 @@
-import { r as reactExports, cK as fetchExtensionCatalog, cL as ExtensionControlApiError, cM as normalizeExtensionCatalogSummary, cN as normalizeExtensionPermission, cO as ExtensionControlProtocolError, cP as normalizeExtensionCatalogItem, cQ as guardApiCacheScope, cR as fetchExtensionCatalogV2Api, cS as localPermissionDraftState, cT as setLocalPermissionDraftState, cU as extensionPolicyAuthorityUnchanged, cV as newExtensionPolicyDraftIdentity, cW as extensionPolicyDraftIsDirty, cX as setLocalPermissionDraftStates, cY as buildExtensionPolicyDraftMutation, cZ as fetchEffectiveExtensionControls, c_ as previewExtensionMutation, c$ as isCurrentExtensionPolicyDraft, d0 as applyExtensionMutation, d1 as fetchExtensionControlHistory, j as jsxRuntimeExports, d2 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d3 as controlProvenance, d4 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d5 as useResolvedApprovalGate, d6 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, d7 as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d8 as LocalCliApiError, d9 as hasSuggestedRules, da as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, db as StyledSelect, dc as bulkCommandState, q as HiMiniChevronRight, dd as fetchLocalCliApi, de as ExtensionBrandMark, x as HiMiniChevronDown, df as fetchMcpProviderActions, dg as connectorSetupReady, dh as shortIdentity, di as customExtensionDisplayName, dj as previewLocalCliMutation, dk as applyLocalCliMutation, dl as LOCAL_CLI_CAPABILITIES, dm as loadLocalCliCommands, dn as DiscoveryFailure, dp as readJson, dq as enrollablePackageScriptCommands, dr as seenSuggestionMeta, H as HiMiniPlus, ds as looksLikeProjectRelocatePaste, dt as packageScriptFilterNeedle, y as HiMiniCheck, du as initialAddCommand, dv as suggestedPackageScriptExtensions, dw as filterExtensionSuggestions, dx as suggestedHarnessExtensions, dy as suggestedSeenExtensions, dz as keepsPackageScriptCatalog, dA as prefillSuggestedStates, dB as recognizeLocalCli, dC as preferredPackageScriptExtension, dD as looksLikePackageScriptPaste, dE as enrollmentCommandStates, dF as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dG as fetchLocalCliList, dH as normalizeLocalCliList, dI as unreviewedToolChangeCount, dJ as connectorSetupMatch, dK as refreshMcpInventory, dL as connectorGroupOutcome, dM as allowedEarlierVersion, dN as startGuardCloudConnect, dO as extensionEffectiveState, dP as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dQ as fetchExtensionControlApi, dR as permissionForRule, dS as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dT as fetchExtensionDiscoveryApi, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dU as startCancelableDiscoveryJob, dV as waitForMcpDiscoveryJob, dW as isLocalCliId, cc as guardAwareHref, dX as localCliHref, bI as isGuardDemoMode, dY as fetchPluginUpdatesApi, dZ as filterCodexHostApps, d_ as connectorWorkspaceItems, d$ as customExtensionNeedsReview, e0 as profileSetupCommand, e1 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e2 as extensionDisplayName, e3 as catalogRowSecondLine, e4 as extensionStateLabel, e5 as HiMiniGlobeAlt, e6 as HiMiniFunnel, e7 as loadCurrentDashboardBuild, e8 as isProviderId, e9 as discoveryFailureMessage, cC as WorkspacePageHeader, ea as refreshCodexHostInventory, eb as CODEX_HOST_FALLBACK, ec as CONFIGURED_CONNECTIONS_FALLBACK, ed as readExtensionDetailUrlState, ee as parseProtectionRoute, ef as canonicalExtensionId, eg as extensionDetailHref, eh as DEFAULT_EXTENSION_DETAIL_URL_STATE, ei as addCustomExtensionPrefillHref, ej as acknowledgeDegradedExtensionControlAuthority, ek as recoverExtensionControlAuthority, el as connectorSetupLinkFromSearch, em as addCustomExtensionHref, en as ProviderIntegrationApiError, eo as safeHttpsUrl, ep as previewProviderConnect, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, eq as connectProvider, er as undoProviderQuiet, es as fetchProviderDetail, et as fetchProviderList, eu as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { r as reactExports, cK as fetchExtensionCatalog, cL as ExtensionControlApiError, cM as normalizeExtensionCatalogSummary, cN as normalizeExtensionPermission, cO as ExtensionControlProtocolError, cP as normalizeExtensionCatalogItem, cQ as guardApiCacheScope, cR as fetchExtensionCatalogV2Api, cS as localPermissionDraftState, cT as setLocalPermissionDraftState, cU as extensionPolicyAuthorityUnchanged, cV as newExtensionPolicyDraftIdentity, cW as extensionPolicyDraftIsDirty, cX as setLocalPermissionDraftStates, cY as buildExtensionPolicyDraftMutation, cZ as fetchEffectiveExtensionControls, c_ as previewExtensionMutation, c$ as isCurrentExtensionPolicyDraft, d0 as applyExtensionMutation, d1 as fetchExtensionControlHistory, j as jsxRuntimeExports, d2 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d3 as controlProvenance, d4 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d5 as useResolvedApprovalGate, d6 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, d7 as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d8 as LocalCliApiError, d9 as hasSuggestedRules, da as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, db as StyledSelect, dc as bulkCommandState, q as HiMiniChevronRight, dd as fetchLocalCliApi, de as ExtensionBrandMark, x as HiMiniChevronDown, df as fetchMcpProviderActions, dg as connectorSetupReady, dh as shortIdentity, di as customExtensionDisplayName, dj as previewLocalCliMutation, dk as applyLocalCliMutation, dl as LOCAL_CLI_CAPABILITIES, dm as loadLocalCliCommands, dn as DiscoveryFailure, dp as readJson$1, dq as enrollablePackageScriptCommands, dr as seenSuggestionMeta, H as HiMiniPlus, ds as looksLikeProjectRelocatePaste, dt as packageScriptFilterNeedle, y as HiMiniCheck, du as initialAddCommand, dv as suggestedPackageScriptExtensions, dw as filterExtensionSuggestions, dx as suggestedHarnessExtensions, dy as suggestedSeenExtensions, dz as keepsPackageScriptCatalog, dA as prefillSuggestedStates, dB as recognizeLocalCli, dC as preferredPackageScriptExtension, dD as looksLikePackageScriptPaste, dE as enrollmentCommandStates, dF as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dG as fetchLocalCliList, dH as normalizeLocalCliList, dI as unreviewedToolChangeCount, dJ as connectorSetupMatch, dK as refreshMcpInventory, dL as connectorGroupOutcome, dM as allowedEarlierVersion, dN as startGuardCloudConnect, dO as extensionEffectiveState, dP as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dQ as fetchExtensionControlApi, dR as permissionForRule, dS as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dT as fetchExtensionDiscoveryApi, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dU as startCancelableDiscoveryJob, dV as waitForMcpDiscoveryJob, dW as isLocalCliId, cc as guardAwareHref, dX as localCliHref, bI as isGuardDemoMode, dY as fetchPluginUpdatesApi, dZ as filterCodexHostApps, d_ as connectorWorkspaceItems, d$ as customExtensionNeedsReview, e0 as profileSetupCommand, e1 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e2 as extensionDisplayName, e3 as catalogRowSecondLine, e4 as extensionStateLabel, e5 as HiMiniGlobeAlt, e6 as HiMiniFunnel, e7 as loadCurrentDashboardBuild, e8 as isProviderId, e9 as discoveryFailureMessage, cC as WorkspacePageHeader, ea as refreshCodexHostInventory, eb as CODEX_HOST_FALLBACK, ec as CONFIGURED_CONNECTIONS_FALLBACK, ed as readExtensionDetailUrlState, ee as parseProtectionRoute, ef as canonicalExtensionId, eg as extensionDetailHref, eh as DEFAULT_EXTENSION_DETAIL_URL_STATE, ei as addCustomExtensionPrefillHref, ej as acknowledgeDegradedExtensionControlAuthority, ek as recoverExtensionControlAuthority, el as connectorSetupLinkFromSearch, em as addCustomExtensionHref, en as fetchBrowserProtectionApi, eo as fetchProviderList, ep as ProviderIntegrationApiError, eq as safeHttpsUrl, er as previewProviderConnect, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, es as connectProvider, et as undoProviderQuiet, eu as fetchProviderDetail, ev as HiMiniCheckBadge } from "../guard-dashboard.js";
 import { u as useConfirmDialog, E as ErrorNote, b as PULSE_LABEL_CLASS, F as Field, P as PULSE_INPUT_CLASS } from "./pulse-setup-parts-DumagxlL.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -69,7 +69,7 @@ const CATALOG_PREPARATION_FAILED = "catalog_read_preparation_failed";
 class CatalogV2UnsupportedError extends ExtensionControlApiError {
 }
 const readCache = /* @__PURE__ */ new Map();
-function isRecord$1(value) {
+function isRecord$2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function protocolError(message, code) {
@@ -92,13 +92,13 @@ async function readOnce(path, ifNoneMatch, signal) {
     payload = void 0;
   }
   if (!response.ok) {
-    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : void 0;
+    const code = isRecord$2(payload) && typeof payload.error === "string" ? payload.error : void 0;
     if (UNSUPPORTED.has(`${response.status}:${code ?? ""}`)) {
       throw new CatalogV2UnsupportedError("Guard does not serve the v2 catalog", response.status, code);
     }
     throw new ExtensionControlApiError(code ?? `Request failed (${response.status})`, response.status, code);
   }
-  if (!isRecord$1(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
+  if (!isRecord$2(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
   return { status: 200, etag, payload, size };
 }
 function waitBeforeRetry(delayMs, signal) {
@@ -154,7 +154,7 @@ async function readSized(route, query, signal) {
 }
 function pageFields(page) {
   const { snapshot_id, native_catalog_digest, total_count, items, next_cursor } = page;
-  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$1) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
+  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$2) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
     throw protocolError("Guard returned an invalid catalog page");
   }
   return { snapshot_id, digest: native_catalog_digest, total: total_count, items, next: next_cursor ?? null };
@@ -216,7 +216,7 @@ function requireSnapshot(observed, expected) {
 async function v2Detail(extensionId, snapshotId) {
   const detail = (await readSized(extensionRoute(extensionId), "")).payload;
   const { extension, collections } = detail;
-  if (typeof detail.snapshot_id !== "string" || !isRecord$1(extension) || !isRecord$1(collections) || !isRecord$1(extension.catalog_defaults)) {
+  if (typeof detail.snapshot_id !== "string" || !isRecord$2(extension) || !isRecord$2(collections) || !isRecord$2(extension.catalog_defaults)) {
     throw protocolError("Guard returned an invalid catalog detail");
   }
   requireSnapshot(detail.snapshot_id, snapshotId);
@@ -3589,7 +3589,7 @@ function LocalCliLoadCommands(props) {
   ] });
 }
 async function forgetLocalCli(item) {
-  await readJson(await fetchLocalCliApi("/v1/local-clis/forget", {
+  await readJson$1(await fetchLocalCliApi("/v1/local-clis/forget", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ cli_id: item.cli_id, identity_hash: item.identity_hash })
@@ -8012,14 +8012,14 @@ function SkillPreflightPreview({ plan }) {
 }
 const FALLBACK_FAILURE = "Guard could not check for plugin updates. Try again in a minute.";
 const MAX_UPDATES = 200;
-function isRecord(value) {
+function isRecord$1(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text(value) {
+function text$1(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
 }
 function safeReleasesUrl(value) {
-  const raw = text(value);
+  const raw = text$1(value);
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -8029,11 +8029,11 @@ function safeReleasesUrl(value) {
   }
 }
 function parsePluginUpdate(value) {
-  if (!isRecord(value)) return null;
-  const slug = text(value.slug);
-  const runtime = text(value.runtime);
-  const installedVersion = text(value.installedVersion);
-  const latestVersion = text(value.latestVersion);
+  if (!isRecord$1(value)) return null;
+  const slug = text$1(value.slug);
+  const runtime = text$1(value.runtime);
+  const installedVersion = text$1(value.installedVersion);
+  const latestVersion = text$1(value.latestVersion);
   if (!slug || !runtime || !installedVersion || !latestVersion) return null;
   const reason = value.reason === "security_fix" || value.reason === "installed_high_severity" ? value.reason : null;
   return {
@@ -8049,7 +8049,7 @@ function parsePluginUpdate(value) {
 async function failureMessage(response) {
   try {
     const payload = await response.json();
-    if (isRecord(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
+    if (isRecord$1(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
       return payload.message;
     }
   } catch {
@@ -8067,7 +8067,7 @@ async function checkPluginUpdates(signal) {
   }
   if (!response.ok) return { status: "failed", message: await failureMessage(response) };
   const payload = await response.json().catch(() => null);
-  if (!isRecord(payload) || !Array.isArray(payload.updates)) {
+  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) {
     return { status: "failed", message: FALLBACK_FAILURE };
   }
   const updates = payload.updates.slice(0, MAX_UPDATES).map(parsePluginUpdate).filter((update) => update !== null).sort((left, right) => Number(right.urgent) - Number(left.urgent) || left.slug.localeCompare(right.slug));
@@ -8394,7 +8394,7 @@ function CustomExtensionsSection(props) {
   const filteredOut = props.filteredOut === true && search === "";
   const needsReview = added.filter(customExtensionNeedsReview);
   const reviewed = added.filter((item) => !customExtensionNeedsReview(item));
-  const grouped = needsReview.length > 0 && reviewed.length > 0;
+  const grouped2 = needsReview.length > 0 && reviewed.length > 0;
   const pageCount = Math.max(1, Math.ceil(added.length / CUSTOM_EXTENSION_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const handleSearchChange = reactExports.useCallback((event) => {
@@ -8422,8 +8422,8 @@ function CustomExtensionsSection(props) {
   }, [currentPage, pageCount]);
   const start = showAll ? currentPage * CUSTOM_EXTENSION_PAGE_SIZE : 0;
   const visible = added.slice(start, start + (showAll ? CUSTOM_EXTENSION_PAGE_SIZE : CUSTOM_EXTENSION_PREVIEW_COUNT));
-  const visibleNeedsReview = grouped ? visible.filter(customExtensionNeedsReview) : visible;
-  const visibleReviewed = grouped ? visible.filter((item) => !customExtensionNeedsReview(item)) : [];
+  const visibleNeedsReview = grouped2 ? visible.filter(customExtensionNeedsReview) : visible;
+  const visibleReviewed = grouped2 ? visible.filter((item) => !customExtensionNeedsReview(item)) : [];
   const unit = added.length === 1 ? "extension" : "extensions";
   const firstRun = all.length === 0 && search === "" && !filteredOut;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: props.embedded ? "mt-4" : "mt-10", "aria-labelledby": "custom-extensions-heading", "data-testid": "custom-extensions-section", children: [
@@ -8471,12 +8471,12 @@ function CustomExtensionsSection(props) {
         addWithSearch: props.embedded === true && props.addInEmptyState === true
       }
     ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", id: rowsId, children: [
-      grouped && visibleNeedsReview.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-semibold text-brand-dark/55", children: [
+      grouped2 && visibleNeedsReview.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-semibold text-brand-dark/55", children: [
         "Needs review · ",
         needsReview.length
       ] }) : null,
       visibleNeedsReview.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(CustomExtensionRow, { item, onOpen: props.onOpen, onSetUp: props.onSetUp }, item.cli_id)),
-      grouped && visibleReviewed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 text-xs font-semibold text-brand-dark/55", children: [
+      grouped2 && visibleReviewed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 text-xs font-semibold text-brand-dark/55", children: [
         "Reviewed · ",
         reviewed.length
       ] }) : null,
@@ -9205,7 +9205,7 @@ function PatternSearchConsole(props) {
       return terms.every((term) => wordMatch(text2, term) !== null);
     });
   }, [props.catalog, query]);
-  const grouped = reactExports.useMemo(() => {
+  const grouped2 = reactExports.useMemo(() => {
     const groups = /* @__PURE__ */ new Map();
     for (const match of matches) {
       const group = groups.get(match.extension.extension_id) ?? { extension: match.extension, permissions: [] };
@@ -9216,9 +9216,9 @@ function PatternSearchConsole(props) {
   }, [matches]);
   const involvedPermissions = reactExports.useMemo(() => allMatches.map((match) => match.permission), [allMatches]);
   const handleRebase = reactExports.useCallback(async () => {
-    const extensionIds = touchedExtensionIds.current.size ? [...touchedExtensionIds.current] : grouped.map((group) => group.extension.extension_id);
+    const extensionIds = touchedExtensionIds.current.size ? [...touchedExtensionIds.current] : grouped2.map((group) => group.extension.extension_id);
     await rebaseDraft(() => Promise.all(extensionIds.map((extensionId) => props.readModel.detail(extensionId))));
-  }, [grouped, props.readModel, rebaseDraft]);
+  }, [grouped2, props.readModel, rebaseDraft]);
   const changeCount = changedPermissionCount;
   const showResults = query.trim().length > 0;
   reactExports.useEffect(() => {
@@ -9305,7 +9305,7 @@ function PatternSearchConsole(props) {
           "."
         ] }) : null
       ] }) : null,
-      grouped.map((group) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": `${group.extension.name} patterns`, className: "guard-pattern-family", children: [
+      grouped2.map((group) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": `${group.extension.name} patterns`, className: "guard-pattern-family", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { className: "guard-pattern-family-heading", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ExtensionBrandMark,
@@ -9570,6 +9570,147 @@ function ConnectorDiscoveryNotice(props) {
     )
   ] }) : null });
 }
+const BROWSER_AREA_HREF = "/extensions/browser";
+const BROWSER_AREA_DENSITIES = ["simple", "advanced", "developer"];
+function densityLabel(density) {
+  return { simple: "Simple", advanced: "Advanced", developer: "Developer" }[density];
+}
+function isBrowserAreaPath(pathname) {
+  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return path === BROWSER_AREA_HREF;
+}
+function profileModeLabel(mode) {
+  switch (mode) {
+    case "isolated":
+      return "Isolated profile";
+    case "dedicated":
+      return "Dedicated profile";
+    case "shared":
+      return "Your everyday profile";
+    case "remote-debugging":
+      return "Remote debugging";
+    default:
+      return "Profile not known";
+  }
+}
+function profileModeDetail(mode) {
+  switch (mode) {
+    case "isolated":
+      return "A throwaway profile. Your signed-in sites and saved data are out of reach.";
+    case "dedicated":
+      return "A separate profile kept for the agent. Your everyday sign-ins are out of reach.";
+    case "shared":
+      return "Your signed-in sites and saved data are reachable, so Guard asks more often.";
+    case "remote-debugging":
+      return "The agent drives an open browser through its debugging port, with that browser's sign-ins.";
+    default:
+      return "Guard could not tell which profile the browser uses, so it treats it as your everyday one.";
+  }
+}
+const TARGET_LABELS = {
+  exact: "This exact call",
+  category: "One kind of call from one server",
+  server: "Routine calls from one server",
+  site: "Routine actions on one site",
+  "site-group": "Routine actions on a site and its related sites",
+  "site-category": "One kind of action on one site",
+  "session-site": "One site, this browser session only",
+  "site-verb": "One action on one site",
+  "deny-site": "Blocked on one site",
+  "deny-site-group": "Blocked on a site and its related sites"
+};
+function targetLabel(target) {
+  return TARGET_LABELS[target] ?? target;
+}
+function remainingLabel(seconds) {
+  if (seconds === null) return "Until you remove it";
+  if (seconds < 60) return "Less than a minute left";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h left` : `${hours} h ${rest} min left`;
+}
+function siteKey(row) {
+  return row.site ?? row.siteGroup;
+}
+function grouped(rows2) {
+  const bySite = /* @__PURE__ */ new Map();
+  for (const row of rows2) {
+    const key = siteKey(row);
+    if (key === null) continue;
+    bySite.set(key, [...bySite.get(key) ?? [], row]);
+  }
+  return [...bySite.entries()].map(([site, entries]) => ({ site, rows: entries })).sort((left, right) => left.site.localeCompare(right.site));
+}
+function originHost(origin) {
+  try {
+    return new URL(origin).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+function underGroup(origin, groups) {
+  const host = originHost(origin);
+  if (host === null) return false;
+  return groups.some((group) => {
+    const name = group.toLowerCase();
+    return host === name || host.endsWith(`.${name}`);
+  });
+}
+function siteSections(data) {
+  const blockRows = data.sites.filter((row) => row.decision === "block");
+  const blocked = grouped(blockRows);
+  const blockedSites = new Set(blocked.map((entry) => entry.site));
+  const blockedGroups = blockRows.flatMap((row) => row.site === null && row.siteGroup !== null ? [row.siteGroup] : []);
+  const allowed = grouped(data.sites.filter((row) => row.decision === "allow")).filter((entry) => !blockedSites.has(entry.site));
+  const granted = data.grants.flatMap((grant) => grant.site === null ? [] : [grant.site]);
+  const settled = /* @__PURE__ */ new Set([...blockedSites, ...allowed.map((entry) => entry.site), ...granted]);
+  const ask = [...new Set(data.sessions.flatMap((session) => session.currentOrigin === null ? [] : [session.currentOrigin]))].filter((origin) => !settled.has(origin) && !underGroup(origin, blockedGroups)).sort();
+  const hidden = (decision) => data.sites.filter((row) => row.decision === decision && siteKey(row) === null).length;
+  return { allowed, ask, blocked, hiddenAllowed: hidden("allow"), hiddenBlocked: hidden("block") };
+}
+function hiddenSitesNote(count, decision) {
+  if (count === 0) return null;
+  const noun = decision === "allow" ? "allow" : "block";
+  const choices = count === 1 ? `1 remembered ${noun} is` : `${count} remembered ${noun}s are`;
+  return `${choices} for a site no session has open, so Guard cannot name it here. Guard still applies ${count === 1 ? "it" : "them"}.`;
+}
+function siteRowLabel(row) {
+  const what = row.verb ?? row.category;
+  const base = targetLabel(row.target);
+  return what === null ? base : `${base}: ${what}`;
+}
+function sessionHeadline(session) {
+  return session.currentOrigin === null ? `${session.harness}, no page open yet` : `${session.harness} on ${session.currentOrigin}`;
+}
+function shortHash(value) {
+  if (value === null || value === "") return "none";
+  return value.length > 16 ? `${value.slice(0, 16)}…` : value;
+}
+function previewQuestion(preview) {
+  switch (preview.kind) {
+    case "revoke":
+      return `Revoke the grant for ${preview.subject}? Guard asks again the next time.`;
+    case "forget":
+      return `Forget ${preview.subject}? This removes ${preview.rowCount} remembered ${preview.rowCount === 1 ? "choice" : "choices"} and any grant there.`;
+    case "block":
+      return `Block ${preview.subject} for every agent and driver until you forget it?`;
+  }
+}
+function settledMessage(preview) {
+  return preview.kind === "block" ? `${preview.subject} is already blocked.` : `Guard remembers nothing for ${preview.subject}.`;
+}
+const ERROR_COPY = {
+  browser_proof_invalid: "That confirmation expired or was already used. Try again.",
+  browser_grant_not_found: "That grant has already ended.",
+  browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
+  browser_site_group_not_registrable: "Name the site group by its registrable domain, for example example.test.",
+  invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test."
+};
+function browserErrorMessage(code) {
+  return ERROR_COPY[code] ?? "Guard could not finish that. Try again.";
+}
 function pushExtensionHistory(href) {
   const target = guardAwareHref(href);
   if (loadCurrentDashboardBuild(target)) return;
@@ -9612,6 +9753,18 @@ function IntegrationsHeaderLink() {
       href: INTEGRATIONS_HREF,
       onClick: (event) => followExtensionsLink(event, INTEGRATIONS_HREF),
       children: "Integrations"
+    }
+  );
+}
+function BrowserAreaHeaderLink() {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "a",
+    {
+      className: "guard-extensions-chip",
+      "data-testid": "browser-area-action",
+      href: BROWSER_AREA_HREF,
+      onClick: (event) => followExtensionsLink(event, BROWSER_AREA_HREF),
+      children: "Browser"
     }
   );
 }
@@ -9801,6 +9954,7 @@ function ExtensionsOverview(props) {
         description: "Choose an Extension to review its permissions and effective protection.",
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsHeaderLink, {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserAreaHeaderLink, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "a",
             {
@@ -10542,6 +10696,514 @@ function ProtectionCenterWorkspace(props) {
     ) : null
   ] });
 }
+class BrowserProtectionApiError extends Error {
+  code;
+  status;
+  constructor(code, status) {
+    super(code);
+    this.name = "BrowserProtectionApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+const PROFILE_MODES = ["isolated", "dedicated", "remote-debugging", "shared", "unknown"];
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function text(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+function whole(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+function rows(payload, key, read) {
+  if (!isRecord(payload) || !Array.isArray(payload[key])) {
+    throw new BrowserProtectionApiError("browser_answer_invalid", 200);
+  }
+  return payload[key].flatMap((row) => {
+    const parsed = isRecord(row) ? read(row) : null;
+    return parsed === null ? [] : [parsed];
+  });
+}
+function normalizeSessions(payload) {
+  return rows(payload, "sessions", (row) => {
+    const sessionDigest = text(row.session_digest);
+    const harness = text(row.harness);
+    const firstSeenUnix = whole(row.first_seen_unix);
+    const lastSeenUnix = whole(row.last_seen_unix);
+    if (sessionDigest === null || harness === null || firstSeenUnix === null || lastSeenUnix === null) return null;
+    const mode = PROFILE_MODES.find((candidate) => candidate === row.profile_mode) ?? "unknown";
+    const ports = Array.isArray(row.debugging_ports) ? row.debugging_ports.flatMap((port) => whole(port) === null ? [] : [port]) : [];
+    return {
+      sessionDigest,
+      harness,
+      driverIdentityHash: text(row.driver_identity_hash) ?? "",
+      profileMode: mode,
+      sharedProfile: row.shared_profile === true || mode === "shared" || mode === "remote-debugging",
+      currentOrigin: text(row.current_origin),
+      debuggingPorts: ports,
+      firstSeenUnix,
+      lastSeenUnix
+    };
+  });
+}
+function normalizeGrants(payload) {
+  return rows(payload, "grants", (row) => {
+    const decisionId = whole(row.decision_id);
+    const harness = text(row.harness);
+    const target = text(row.target);
+    if (decisionId === null || harness === null || target === null) return null;
+    const remaining = whole(row.remaining_seconds);
+    return {
+      decisionId,
+      harness,
+      target,
+      site: text(row.site),
+      category: text(row.category),
+      driverIdentityHash: text(row.driver_identity_hash),
+      serverIdentityHash: text(row.server_identity_hash),
+      expiresAt: text(row.expires_at),
+      remainingSeconds: remaining === null ? null : Math.max(0, remaining)
+    };
+  });
+}
+function normalizeSites(payload) {
+  return rows(payload, "sites", (row) => {
+    const decisionId = whole(row.decision_id);
+    const harness = text(row.harness);
+    const target = text(row.target);
+    const decision = row.decision === "allow" || row.decision === "block" ? row.decision : null;
+    if (decisionId === null || harness === null || target === null || decision === null) return null;
+    return {
+      decisionId,
+      harness,
+      target,
+      decision,
+      site: text(row.site),
+      siteGroup: text(row.site_group),
+      category: text(row.category),
+      verb: text(row.verb),
+      profileMode: text(row.profile_mode),
+      driverIdentityHash: text(row.driver_identity_hash),
+      expiresAt: text(row.expires_at)
+    };
+  });
+}
+function normalizeDrivers(payload) {
+  return rows(payload, "drivers", (row) => {
+    const id = text(row.id);
+    const name = text(row.name);
+    if (id === null || name === null) return null;
+    return {
+      id,
+      name,
+      publisherName: text(row.publisher_name) ?? "",
+      publisherVerified: row.publisher_verified === true,
+      trustClass: text(row.trust_class) ?? "unprofiled",
+      profileModeDefault: text(row.profile_mode_default) ?? "unknown",
+      toolCount: Math.max(0, whole(row.tool_count) ?? 0),
+      profileDigest: text(row.profile_digest)
+    };
+  });
+}
+async function readJson(response) {
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
+    throw new BrowserProtectionApiError(code, response.status);
+  }
+  return payload;
+}
+async function get(path) {
+  return readJson(await fetchBrowserProtectionApi(path));
+}
+async function post(path, body) {
+  const response = await fetchBrowserProtectionApi(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const payload = await readJson(response);
+  if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
+  return payload;
+}
+async function fetchBrowserArea() {
+  const [sessions, grants, sites, drivers] = await Promise.all([
+    get("/v1/browser/sessions"),
+    get("/v1/browser/grants"),
+    get("/v1/browser/sites"),
+    get("/v1/browser/drivers")
+  ]);
+  return {
+    sessions: normalizeSessions(sessions),
+    grants: normalizeGrants(grants),
+    sites: normalizeSites(sites),
+    drivers: normalizeDrivers(drivers)
+  };
+}
+function challengeOf(payload) {
+  return text(payload.challenge);
+}
+async function previewRevoke(decisionId) {
+  const payload = await post("/v1/browser/grants/revoke/preview", { decision_id: decisionId });
+  const grant = isRecord(payload.grant) ? payload.grant : {};
+  return {
+    kind: "revoke",
+    subject: text(grant.site) ?? text(grant.target) ?? `grant ${decisionId}`,
+    settled: false,
+    rowCount: 1,
+    challenge: challengeOf(payload),
+    body: { decision_id: decisionId }
+  };
+}
+async function previewForget(site) {
+  const payload = await post("/v1/browser/sites/forget/preview", { site });
+  return {
+    kind: "forget",
+    subject: text(payload.site) ?? site,
+    settled: payload.nothing_remembered === true,
+    rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
+    challenge: challengeOf(payload),
+    body: { site }
+  };
+}
+async function previewBlock(site) {
+  const payload = await post("/v1/browser/sites/block/preview", { site });
+  return {
+    kind: "block",
+    subject: text(payload.site) ?? site,
+    settled: payload.already_blocked === true,
+    rowCount: 1,
+    challenge: challengeOf(payload),
+    body: { site }
+  };
+}
+const APPLY_PATHS = {
+  revoke: "/v1/browser/grants/revoke",
+  forget: "/v1/browser/sites/forget",
+  block: "/v1/browser/sites/block"
+};
+async function applyBrowserChange(preview) {
+  if (preview.settled || preview.challenge === null) {
+    throw new BrowserProtectionApiError("browser_nothing_to_change", 400);
+  }
+  return post(APPLY_PATHS[preview.kind], { ...preview.body, proof: preview.challenge });
+}
+function codeOf(error) {
+  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
+}
+function previewFor(request2) {
+  if (request2.kind === "revoke") return previewRevoke(request2.decisionId);
+  return request2.kind === "forget" ? previewForget(request2.site) : previewBlock(request2.site);
+}
+const DONE_COPY = {
+  revoke: (subject) => `Revoked the grant for ${subject}.`,
+  forget: (subject) => `Guard forgot ${subject}.`,
+  block: (subject) => `${subject} is blocked for every agent.`
+};
+function useBrowserChange(onChanged) {
+  const [state, setState] = reactExports.useState({ kind: "idle" });
+  const start = reactExports.useCallback(async (request2) => {
+    setState({ kind: "working" });
+    try {
+      const preview = await previewFor(request2);
+      setState(preview.settled ? { kind: "message", text: settledMessage(preview), tone: "done" } : { kind: "confirm", preview });
+    } catch (error) {
+      setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
+    }
+  }, []);
+  const confirm = reactExports.useCallback(
+    async (preview) => {
+      setState({ kind: "working" });
+      try {
+        await applyBrowserChange(preview);
+        setState({ kind: "message", text: DONE_COPY[preview.kind](preview.subject), tone: "done" });
+        onChanged();
+      } catch (error) {
+        setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
+      }
+    },
+    [onChanged]
+  );
+  const cancel = reactExports.useCallback(() => setState({ kind: "idle" }), []);
+  return { state, start, confirm, cancel, busy: state.kind === "working" };
+}
+const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40";
+function BrowserChangePanel(props) {
+  const { state, confirm, cancel } = props.change;
+  if (state.kind === "idle") return null;
+  if (state.kind === "working") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark/70", children: "Asking Guard…" });
+  }
+  if (state.kind === "message") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: state.tone === "error" ? "alert" : "status", className: "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-white px-4 py-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: `text-sm ${state.tone === "error" ? "text-red-700" : "text-brand-dark"}`, children: state.text }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `${BUTTON} border border-slate-200/70 text-brand-dark`, onClick: cancel, children: "Dismiss" })
+    ] });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alertdialog", "aria-labelledby": "browser-change-question", className: "rounded-lg border border-brand-blue/40 bg-brand-blue/[0.04] px-4 py-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-change-question", className: "text-sm font-medium text-brand-dark", children: previewQuestion(state.preview) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `${BUTTON} bg-brand-blue text-white`, onClick: () => void confirm(state.preview), children: "Confirm" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: `${BUTTON} border border-slate-200/70 text-brand-dark`, onClick: cancel, children: "Cancel" })
+    ] })
+  ] });
+}
+const ACTION = "inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200/70 bg-white px-4 text-sm font-semibold text-brand-dark hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-60";
+function Section(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": props.id, className: EXTENSION_PANEL_CLASS, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: props.id, className: "text-base font-semibold text-brand-dark", children: props.title }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: props.summary }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: props.children })
+  ] });
+}
+function Empty(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/70", children: props.children });
+}
+function Details(props) {
+  const lines = props.density === "simple" ? [] : [...props.advanced, ...props.density === "developer" ? props.developer : []];
+  if (lines.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs text-brand-dark/70 sm:grid-cols-[max-content_1fr]", children: lines.map(([term, value]) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "contents", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "font-medium", children: term }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "break-all font-mono", children: value })
+  ] }, term)) });
+}
+function Row(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: `${EXTENSION_ROW_CLASS} flex flex-wrap items-start justify-between gap-3`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "min-w-0 flex-1", children: props.children }),
+    props.action
+  ] });
+}
+function SessionsSection(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { id: "browser-sessions", title: "Browser sessions", summary: "Agents driving a browser right now, and which profile they reach.", children: props.sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No agent is driving a browser right now." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: props.sessions.map((session) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-words font-medium text-brand-dark", children: sessionHeadline(session) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 flex flex-wrap items-center gap-2 text-sm text-brand-dark/80", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `${EXTENSION_CHIP_CLASS} ${session.sharedProfile ? "guard-extensions-tone-attention" : "guard-extensions-tone-safe"}`, children: profileModeLabel(session.profileMode) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: profileModeDetail(session.profileMode) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      Details,
+      {
+        density: props.density,
+        advanced: [
+          ["First seen", new Date(session.firstSeenUnix * 1e3).toLocaleString()],
+          ["Last seen", new Date(session.lastSeenUnix * 1e3).toLocaleString()],
+          ["Debugging ports", session.debuggingPorts.length === 0 ? "none" : session.debuggingPorts.join(", ")]
+        ],
+        developer: [
+          ["Session", session.sessionDigest],
+          ["Driver identity", session.driverIdentityHash || "none"]
+        ]
+      }
+    )
+  ] }, session.sessionDigest)) }) });
+}
+function SiteList(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: props.entries.map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    Row,
+    {
+      action: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: props.kind, site: entry.site }), "aria-label": `${props.actionLabel} ${entry.site}`, children: props.actionLabel }),
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: entry.site }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 space-y-0.5 text-sm text-brand-dark/80", children: entry.rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+          siteRowLabel(row),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            Details,
+            {
+              density: props.density,
+              advanced: [
+                ["Agent", row.harness],
+                ["Profile", row.profileMode ?? "any"],
+                ["Expires", row.expiresAt ?? "when you remove it"]
+              ],
+              developer: [
+                ["Decision", String(row.decisionId)],
+                ["Target", row.target],
+                ["Driver identity", shortHash(row.driverIdentityHash)]
+              ]
+            }
+          )
+        ] }, row.decisionId)) })
+      ]
+    },
+    entry.site
+  )) });
+}
+function SitesSection(props) {
+  const { allowed, ask, blocked, hiddenAllowed, hiddenBlocked } = props.sections;
+  const allowNote = hiddenSitesNote(hiddenAllowed, "allow");
+  const blockNote = hiddenSitesNote(hiddenBlocked, "block");
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Section, { id: "browser-sites", title: "Sites", summary: "What Guard remembers per site. A block wins over every grant and saved allow.", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: "Allowed" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2", children: [
+      allowed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: allowed, actionLabel: "Forget", kind: "forget" }) : allowNote === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site has a remembered allow." }) : null,
+      allowNote === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/70", children: allowNote })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Asks" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: ask.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "Every other site asks before a sensitive action." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ask.map((site) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      Row,
+      {
+        action: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "block", site }), "aria-label": `Block ${site}`, children: "Block" }),
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: site }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "Open in a session now. Guard asks before sensitive actions here." })
+        ]
+      },
+      site
+    )) }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Blocked" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2", children: [
+      blocked.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: blocked, actionLabel: "Forget", kind: "forget" }) : blockNote === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site is blocked." }) : null,
+      blockNote === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/70", children: blockNote })
+    ] })
+  ] });
+}
+function GrantsSection(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { id: "browser-grants", title: "Live grants", summary: "Browser actions you allowed for a while. Each ends on its own; revoke one to end it now.", children: props.grants.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No browser grant is live." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: props.grants.map((grant) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    Row,
+    {
+      action: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "revoke", decisionId: grant.decisionId }), "aria-label": `Revoke grant on ${grant.site ?? targetLabel(grant.target)}`, children: "Revoke" }),
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: grant.site ?? "Site not open in a session" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/80", children: [
+          targetLabel(grant.target),
+          " · ",
+          remainingLabel(grant.remainingSeconds)
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Details,
+          {
+            density: props.density,
+            advanced: [
+              ["Agent", grant.harness],
+              ["Kind of action", grant.category ?? "any routine action"],
+              ["Expires", grant.expiresAt ?? "when you remove it"]
+            ],
+            developer: [
+              ["Decision", String(grant.decisionId)],
+              ["Driver identity", shortHash(grant.driverIdentityHash)],
+              ["Server identity", shortHash(grant.serverIdentityHash)]
+            ]
+          }
+        )
+      ]
+    },
+    grant.decisionId
+  )) }) });
+}
+function DriversSection(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { id: "browser-drivers", title: "Installed driver profiles", summary: "The browser tools Guard knows how to read. A tool without a profile is reviewed more carefully.", children: props.drivers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No driver profile is installed." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: props.drivers.map((driver) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: driver.name }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/80", children: [
+      driver.publisherVerified ? `Verified publisher: ${driver.publisherName}` : `Published by ${driver.publisherName || "an unknown publisher"}`,
+      " · ",
+      driver.toolCount,
+      " ",
+      driver.toolCount === 1 ? "tool" : "tools"
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      Details,
+      {
+        density: props.density,
+        advanced: [
+          ["Trust", driver.trustClass],
+          ["Assumed profile", driver.profileModeDefault]
+        ],
+        developer: [
+          ["Profile id", driver.id],
+          ["Profile digest", driver.profileDigest ?? "none"]
+        ]
+      }
+    )
+  ] }, driver.id)) }) });
+}
+function ProvidersSection(props) {
+  const connected = (props.providers ?? []).filter((provider) => provider.state === "connected");
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { id: "browser-providers", title: "Connected providers", summary: "Security providers that add their checks to browser actions.", children: props.providers === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "Guard could not list providers right now." }) : connected.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/70", children: [
+    "No provider is connected.",
+    " ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: INTEGRATIONS_HREF, onClick: (event) => followExtensionsLink(event, INTEGRATIONS_HREF), className: "inline-flex min-h-11 items-center font-medium text-brand-blue", children: "Open Integrations" })
+  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: connected.map((provider) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "a",
+    {
+      href: providerHref(provider.id),
+      onClick: (event) => followExtensionsLink(event, providerHref(provider.id)),
+      className: `${EXTENSION_ROW_CLASS} flex min-h-11 flex-wrap items-center justify-between gap-3`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-brand-dark", children: provider.name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `${EXTENSION_CHIP_CLASS} guard-extensions-tone-safe`, children: "Connected" })
+      ]
+    }
+  ) }, provider.id)) }) });
+}
+async function readArea() {
+  const [data, providers] = await Promise.all([fetchBrowserArea(), fetchProviderList().catch(() => null)]);
+  return { data, providers };
+}
+function DensityPicker(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "flex flex-wrap items-center gap-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: "How much detail to show" }),
+    BROWSER_AREA_DENSITIES.map((density) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "label",
+      {
+        className: `inline-flex min-h-11 cursor-pointer items-center rounded-lg border px-4 text-sm font-medium ${props.density === density ? "border-brand-blue bg-brand-blue/[0.06] text-brand-blue" : "border-slate-200/70 bg-white text-brand-dark"} focus-within:ring-2 focus-within:ring-brand-blue/40`,
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "radio", name: "browser-density", value: density, checked: props.density === density, onChange: () => props.onSelect(density), className: "sr-only" }),
+          densityLabel(density)
+        ]
+      },
+      density
+    ))
+  ] });
+}
+function BrowserAreaWorkspace() {
+  const [load, setLoad] = reactExports.useState({ kind: "loading" });
+  const [attempt, setAttempt] = reactExports.useState(0);
+  const [density, setDensity] = reactExports.useState("simple");
+  const reload = reactExports.useCallback(() => setAttempt((value) => value + 1), []);
+  const change = useBrowserChange(reload);
+  reactExports.useEffect(() => {
+    let live = true;
+    readArea().then(
+      (value) => live && setLoad({ kind: "ready", ...value }),
+      (error) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  const { start } = change;
+  const onChange = reactExports.useCallback((request2) => void start(request2), [start]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-auto max-w-4xl space-y-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "a",
+      {
+        href: "/extensions",
+        onClick: (event) => followExtensionsLink(event, "/extensions"),
+        className: "inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-blue",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowLeft, { className: "size-4", "aria-hidden": "true" }),
+          "Extensions"
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "flex flex-wrap items-start justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold text-brand-dark", children: "Browser" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "What agents do in a browser, and what Guard remembers for each site." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DensityPicker, { density, onSelect: setDensity })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
+    load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SitesSection, { sections: siteSections(load.data), density, busy: change.busy, onChange }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(GrantsSection, { grants: load.data.grants, density, busy: change.busy, onChange }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DriversSection, { drivers: load.data.drivers, density }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ProvidersSection, { providers: load.providers })
+    ] })
+  ] });
+}
 const CAPABILITIES = {
   "browser.origin-reputation": {
     label: "Site reputation",
@@ -10853,7 +11515,7 @@ function plural(count, one, many) {
 }
 function ProviderNoiseSection(props) {
   const { noise } = props;
-  const rows = [
+  const rows2 = [
     { label: "Reviews it caused", value: noise.reviews },
     { label: "Of those, you allowed", value: noise.allowedThrough },
     { label: "Blocks", value: noise.blocks },
@@ -10866,7 +11528,7 @@ function ProviderNoiseSection(props) {
       plural(noise.windowDays, "day", "days")
     ] }),
     quiet ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "This provider has not changed any decision." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4", children: rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4", children: rows2.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "text-xs text-brand-dark/60", children: row.label }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "text-lg font-semibold tabular-nums text-brand-dark", children: row.value })
       ] }, row.label)) }),
@@ -11140,12 +11802,14 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsListPage, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 function ExtensionsRouteSwitch(props) {
-  const [route, setRoute] = reactExports.useState(() => parseIntegrationsRoute(window.location.pathname));
+  const [path, setPath] = reactExports.useState(() => window.location.pathname);
   reactExports.useEffect(() => {
-    const onPopState = () => setRoute(parseIntegrationsRoute(window.location.pathname));
+    const onPopState = () => setPath(window.location.pathname);
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+  if (isBrowserAreaPath(path)) return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserAreaWorkspace, {});
+  const route = parseIntegrationsRoute(path);
   return route ? /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsWorkspace, { route }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionCenterWorkspace, { ...props });
 }
 export {

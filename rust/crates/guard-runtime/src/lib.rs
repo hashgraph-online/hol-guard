@@ -107,6 +107,7 @@ mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
+mod browser_drivers_route;
 mod browser_explain_command;
 mod browser_grant_eligibility;
 mod browser_grant_scope;
