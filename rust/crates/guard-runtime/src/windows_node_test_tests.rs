@@ -153,17 +153,111 @@ fn a_pnpm_store_keeps_its_review() {
 }
 
 #[test]
-fn tsx_and_bun_runs_have_no_windows_plan() {
-    let (directory, workspace, app) = project(&["vitest/vitest.mjs", "tsx/dist/loader.mjs"]);
+fn bun_runs_have_no_windows_plan() {
+    let (directory, workspace, app) = project(&["vitest/vitest.mjs"]);
     fake_node(directory.path());
-    for call in [
-        &["bunx", "vitest", "run"][..],
-        &["bun", "test"][..],
-        &["npx", "tsx", "--test", "a.test.ts"][..],
-    ] {
+    for call in [&["bunx", "vitest", "run"][..], &["bun", "test"][..]] {
         let response = plan_for(&workspace, &app, directory.path(), call);
         assert!(response.get("value").is_none(), "{call:?}: {response}");
     }
+}
+
+#[test]
+fn bun_on_an_installed_runner_entry_plans_node_on_that_entry() {
+    let (directory, workspace, app) = project(&["vitest/vitest.mjs"]);
+    let node = fake_node(directory.path());
+    let response = plan_for(
+        &workspace,
+        &app,
+        directory.path(),
+        &["bun", "node_modules/vitest/vitest.mjs", "run"],
+    );
+    assert_eq!(response["value"]["profile_version"], PROFILE, "{response}");
+    let command: Vec<String> =
+        serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+    assert_eq!(command[0], canonical(&node).unwrap().to_string_lossy());
+    assert!(
+        command[1].ends_with("node_modules/vitest/vitest.mjs"),
+        "{command:?}"
+    );
+    // A file that only looks like the runner from its path is not it.
+    let other = app.join("vendor/node_modules/vitest/vitest.mjs");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, "// other").unwrap();
+    let mismatched = plan_for(
+        &workspace,
+        &app,
+        directory.path(),
+        &["bun", "vendor/node_modules/vitest/vitest.mjs", "run"],
+    );
+    assert!(mismatched.get("value").is_none(), "{mismatched}");
+}
+
+#[test]
+fn tsx_test_runs_start_the_installed_tsx_launcher() {
+    let (directory, workspace, app) = project(&["tsx/package.json", "tsx/dist/cli.mjs"]);
+    fake_node(directory.path());
+    fs::write(app.join("a.test.ts"), "// fixture").unwrap();
+    for call in [
+        &["npx", "tsx", "--test", "a.test.ts"][..],
+        &["tsx", "--test", "a.test.ts"][..],
+    ] {
+        let response = plan_for(&workspace, &app, directory.path(), call);
+        assert_eq!(
+            response["value"]["profile_version"], PROFILE,
+            "{call:?}: {response}"
+        );
+        let command: Vec<String> =
+            serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+        assert!(
+            command[1].ends_with("node_modules/tsx/dist/cli.mjs"),
+            "{command:?}"
+        );
+        assert_eq!(&command[2..], ["--test", "a.test.ts"], "{call:?}");
+    }
+}
+
+#[test]
+fn a_tsx_test_path_outside_the_workspace_has_no_plan() {
+    let (directory, workspace, app) = project(&["tsx/package.json", "tsx/dist/cli.mjs"]);
+    fake_node(directory.path());
+    fs::write(workspace.join("outside.test.ts"), "// fixture").unwrap();
+    let missing = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", "missing.test.ts"],
+    );
+    assert!(missing.get("value").is_none(), "{missing}");
+    // The workspace here is the app folder, so a file beside it is outside.
+    let escaping = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", "../outside.test.ts"],
+    );
+    assert!(escaping.get("value").is_none(), "{escaping}");
+    // A drive-qualified spelling of a file inside the workspace would name the
+    // live file rather than the staged copy, so it has no plan either.
+    fs::write(app.join("inside.test.ts"), "// fixture").unwrap();
+    let relative = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", "inside.test.ts"],
+    );
+    assert!(relative.get("value").is_some(), "{relative}");
+    let host_absolute = app
+        .join("inside.test.ts")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let absolute = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", host_absolute.as_str()],
+    );
+    assert!(absolute.get("value").is_none(), "{absolute}");
 }
 
 #[test]

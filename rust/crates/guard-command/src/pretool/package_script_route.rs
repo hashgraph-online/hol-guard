@@ -180,8 +180,9 @@ fn resolved(
 /// Whether a Node test runner call is one the Windows sink plans: the
 /// runner's own spelling, `npx`, a manager's `exec` spelling or Node started
 /// on the runner's entry, run inside the session from a flat install the
-/// snapshot can stage. A tsx loader run, a Bun run and a package script have
-/// no Windows plan, so they keep the review prompt.
+/// snapshot can stage. Bun is planned only when handed an installed runner
+/// entry; any other Bun run and a package script have no Windows plan, so they
+/// keep the review prompt.
 #[cfg(not(unix))]
 fn staged_runner(
     model: &CanonicalCommandV1,
@@ -194,17 +195,25 @@ fn staged_runner(
     let Some(executable) = segment.executable.as_deref() else {
         return false;
     };
-    if matches!(crate::program_basename(executable), "bun" | "bunx") {
-        return false;
-    }
     let argv: Vec<String> = std::iter::once(executable.to_owned())
         .chain(segment.arguments.iter().cloned())
         .collect();
-    if !matches!(crate::contained_argv::tsx_test_invocation(&argv), Ok(None)) {
+    // Bun handed an installed runner entry is planned as Node on that entry;
+    // any other Bun run has no plan.
+    if matches!(crate::program_basename(executable), "bun" | "bunx")
+        && !crate::contained_argv::bun_runs_runner_entry(&argv)
+    {
         return false;
     }
-    let Ok((tool, _)) = crate::contained_argv::contained_runner_invocation(&argv) else {
-        return false;
+    // A tsx test run starts tsx's own launcher; every other call names the
+    // runner's entry.
+    let tool = match crate::contained_argv::tsx_test_invocation(&argv) {
+        Ok(Some(_)) => "tsx",
+        Ok(None) => match crate::contained_argv::contained_runner_invocation(&argv) {
+            Ok((tool, _)) => tool,
+            Err(_) => return false,
+        },
+        Err(_) => return false,
     };
     // The sink takes one runtime option, the heap bound.
     let heap = |argument: &String| {
