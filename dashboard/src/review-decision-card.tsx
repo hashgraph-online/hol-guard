@@ -34,8 +34,8 @@ import { ApprovalExtensionCoverageCard } from "./approval-extension-coverage-car
 import { ApprovalExtensionRecommendationCard } from "./approval-extension-recommendation-card";
 import { RuntimeUpgradeCard } from "./runtime-upgrade-card";
 import { useReviewDecisionResolve } from "./use-review-decision-resolve";
-import { useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
-import { TemporaryMcpApprovalControls } from "./temporary-mcp-approval-controls";
+import { useBrowserSiteDeny, useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
+import { BrowserSiteDenyControls, TemporaryMcpApprovalControls } from "./temporary-mcp-approval-controls";
 import { ReviewDecisionSignIn } from "./review-decision-sign-in";
 import { ContextReviewPanel } from "./context-assistance/review-panel";
 import { ReviewLastTimeCard } from "./review-last-time-card";
@@ -77,10 +77,7 @@ export function ReviewDecisionCard(props: {
     () => (item ? advancedScopeChoicesForRequest(item, "allow") : []),
     [item]
   );
-  const blockScopeOptions = useMemo(
-    () => (item ? scopeChoicesForRequest(item, "block") : []),
-    [item],
-  );
+  const blockScopeOptions = useMemo(() => (item ? scopeChoicesForRequest(item, "block") : []), [item]);
   const taskCapabilityCopy = item ? taskCapabilityExplanation(item) : null;
   const watchOnlyObservation = item !== null && isWatchOnlyObservation(item);
   const hasAllowScope = availableScopeChoices.length + advancedScopeOptions.length > 0;
@@ -91,6 +88,7 @@ export function ReviewDecisionCard(props: {
   // A bounded grant rides on the exact-call allow only, never on a remembered or broader scope.
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
 
   useEffect(() => {
     if (item) {
@@ -150,7 +148,7 @@ export function ReviewDecisionCard(props: {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
-    allowGrantFields: grant.fields,
+    allowGrantFields: grant.fields, blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -217,9 +215,10 @@ export function ReviewDecisionCard(props: {
   const {
     persistExactAllow,
     allowLabel: scopeAllowButtonLabel,
-    blockLabel: resolvedBlockButtonLabel,
+    blockLabel: scopeBlockButtonLabel,
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
   const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
+  const resolvedBlockButtonLabel = siteDeny.blockLabel ?? scopeBlockButtonLabel;
   return (
     <div className="min-w-0 space-y-5">
       {resolved && (
@@ -378,6 +377,7 @@ export function ReviewDecisionCard(props: {
         {resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && (
           <TemporaryMcpApprovalControls options={grant.options} target={grant.target} duration={grant.duration} onTargetChange={grant.setTarget} onDurationChange={grant.setDuration} />
         )}
+        {resolutionBlockReason === null && resolved === null && siteDeny.options !== null && <BrowserSiteDenyControls options={siteDeny.options} target={siteDeny.target} duration={siteDeny.duration} onTargetChange={siteDeny.setTarget} onDurationChange={siteDeny.setDuration} />}
         {errorMessage && (
           <div className="guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4">
             <div className="flex items-start gap-3">

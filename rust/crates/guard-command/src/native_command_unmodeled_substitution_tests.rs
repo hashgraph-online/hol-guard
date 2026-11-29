@@ -700,11 +700,17 @@ fn a_walk_under_another_name_is_still_read_as_a_walk() {
 
 #[test]
 fn a_value_a_rebinding_construct_receives_is_not_read() {
-    // `for` and its kin hand the value to a name this reader does not follow,
-    // so the program that finally receives it is named in no statement that
-    // expands the tracked name and the owner check would never see it.
+    // `select`, `read`, `set` and their kin hand the value to a name this
+    // reader does not follow, so the program that finally receives it is
+    // named in no statement that expands the tracked name and the owner check
+    // would never see it. A `for` loop name is followed, but not into a body
+    // that builds its program from it or copies it on.
     for command in [
-        r#"TARGET=$(cat id); for t in $TARGET; do gh pr view $t; done"#,
+        r#"TARGET=$(cat id); select t in $TARGET; do gh pr view $t; done"#,
+        r#"TARGET=$(cat id); for t in $TARGET; do $t; done"#,
+        r#"TARGET=$(cat id); for t in $TARGET; do "$t" --version; done"#,
+        r#"TARGET=$(cat id); for t in $TARGET; do export U=$t; gh pr view $U; done"#,
+        r#"TARGET=$(cat id); for "t" in $TARGET; do gh pr view $t; done"#,
         r#"TARGET=$(cat id); read -r t <<< $TARGET"#,
         r#"TARGET=$(cat id); set -- $TARGET"#,
         r#"TARGET=$(cat id); eval $TARGET"#,
@@ -719,6 +725,32 @@ fn a_value_a_rebinding_construct_receives_is_not_read() {
         r#"T=$(cat id); typeset U=$T; gh pr view $U"#,
     ] {
         assert!(reviewable_substitutions(command).is_none(), "{command}");
+    }
+}
+
+/// A `for` loop over a kept value binds it to the loop's name, and every
+/// program in the body that expands that name receives the value, so the
+/// owner check reads them as it reads one that expands the kept name itself.
+#[test]
+fn a_value_a_for_loop_binds_reaches_the_programs_in_its_body() {
+    for (command, program) in [
+        (
+            r#"TARGET=$(cat id); for t in $TARGET; do gh pr view $t; done"#,
+            "gh",
+        ),
+        (r#"x=$(ls); for p in "$x"; do echo "$p"; done"#, "echo"),
+        (
+            r#"x=$(ls docs | tail -n1); for p in "docs/$x"/*; do cat "$p"; done"#,
+            "cat",
+        ),
+        ("x=$(ls)\nfor p in $x\ndo\n  wc -l \"$p\"\ndone", "wc"),
+    ] {
+        let read = reviewable_substitutions(command).unwrap_or_else(|| panic!("{command}"));
+        assert!(
+            read.receivers.contains(program),
+            "{command}: {:?}",
+            read.receivers
+        );
     }
 }
 

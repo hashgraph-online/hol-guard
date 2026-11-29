@@ -100,5 +100,29 @@ const card = parseBrowserCard({
 if (card === null) throw new Error("card parses");
 assert.deepEqual(card.risk_chips, ["cookies"]);
 assert.equal(card.provider_findings.length, 1);
+assert.equal(card.more_provider_findings, 0, "no count when Core folded nothing");
+
+// Core shows three rows and counts the rest (BP-T178); a malformed count is no count.
+const folded = (more: unknown) =>
+  parseBrowserCard({
+    headline: "Example Agent wants to open shop.example.test",
+    verb: "navigate",
+    site: {},
+    profile_line: "shared",
+    detail: {},
+    risk_chips: [],
+    provider_findings: [row],
+    more_provider_findings: more,
+    choices: [],
+  })?.more_provider_findings;
+assert.equal(folded(1), 1);
+assert.equal(folded(-2), 0);
+assert.equal(folded("3"), 0);
+assert.equal(folded(1.5), 0);
+const oneMore = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, more: 1, nowMs: 41_000 }));
+assert.match(oneMore, /data-provider-more="1"[^>]*>1 more provider</);
+const twoMore = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, more: 2, nowMs: 41_000 }));
+assert.match(twoMore, />2 more providers</);
+assert.doesNotMatch(html, /more provider/);
 
 console.log("browser provider findings tests passed");

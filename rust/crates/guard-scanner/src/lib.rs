@@ -6,12 +6,14 @@ pub mod repository_scanner;
 pub mod secret_detection;
 pub mod staged_scanner;
 
+mod case_label;
 mod code_cursor;
 mod code_expression;
 mod code_shapes;
 mod code_value;
 mod command_value;
 mod continuation;
+mod escaped_line_break;
 mod field_copy;
 mod guard_link;
 mod masked_value;
@@ -19,6 +21,7 @@ mod match_spans;
 mod path_segment;
 mod payment_key;
 mod prose_answer_value;
+mod punctuation_value;
 mod reference_value;
 mod result_pass;
 mod self_named_value;
@@ -382,15 +385,21 @@ fn is_sample(
     }
     if classifier == "credential-assignment"
         && (field_copy::is_field_copy(matched, rest_of_line)
+            || escaped_line_break::is_settings_template(matched, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            })
             || guard_link::is_guard_link(matched, preceding)
             || code_value::is_block_header(matched, preceding)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
+            || case_label::is_case_outcome(matched, rest_of_line)
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
             || assignment_value(matched).is_some_and(|value| {
-                inert_code_expression_regex().is_match(value) || masked_value::is_masked(value)
+                inert_code_expression_regex().is_match(value)
+                    || masked_value::is_masked(value)
+                    || punctuation_value::is_bare_marks(value, preceding, rest_of_line)
             })
             || reference_value::is_reference(matched, preceding, rest_of_line)
             || command_value::is_command_substitution(matched, rest_of_line)

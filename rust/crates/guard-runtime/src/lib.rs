@@ -123,6 +123,7 @@ mod browser_site_block_routes;
 mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
+mod browser_state_cli;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -1382,6 +1383,8 @@ mod verified_read_execute_op;
 mod verified_read_lines;
 #[cfg(windows)]
 mod windows_node_build;
+#[cfg(windows)]
+mod windows_node_test;
 mod windows_private_state;
 mod windows_process_command_lines;
 mod windows_process_lifecycle;

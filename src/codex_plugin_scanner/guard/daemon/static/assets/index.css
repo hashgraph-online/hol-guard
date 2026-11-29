@@ -2919,7 +2919,7 @@
     }
   }
 
-  .border-brand-purple\/10 {
+  .border-brand-purple, .border-brand-purple\/10 {
     border-color: var(--brand-purple);
   }
 
@@ -6044,6 +6044,10 @@
     accent-color: var(--brand-blue);
   }
 
+  .accent-brand-purple {
+    accent-color: var(--brand-purple);
+  }
+
   .opacity-0 {
     opacity: 0;
   }
@@ -6727,6 +6731,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .focus-within\:ring-brand-blue\/40:focus-within {
       --tw-ring-color: color-mix(in oklab, var(--brand-blue) 40%, transparent);
+    }
+  }
+
+  .focus-within\:ring-brand-purple\/30:focus-within {
+    --tw-ring-color: var(--brand-purple);
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .focus-within\:ring-brand-purple\/30:focus-within {
+      --tw-ring-color: color-mix(in oklab, var(--brand-purple) 30%, transparent);
     }
   }
 
