@@ -90,6 +90,7 @@ fn full_scope_lists_site_selectors_in_prd_order() {
         Some(&digest('a')),
         &element_arguments(),
         "codex",
+        None,
     );
     scoped["session_ref_digest"] = json!(digest('b'));
     scoped["site_group"] = json!("example.test");
@@ -113,6 +114,7 @@ fn shared_profile_reaches_session_site_only() {
         Some(&digest('a')),
         &element_arguments(),
         "codex",
+        None,
     );
     scoped["session_ref_digest"] = json!(digest('b'));
     let risks = ["browser_interaction", "browser_shared_profile"];
@@ -130,6 +132,7 @@ fn unclean_or_unknown_surface_offers_no_site_selector() {
         Some(&digest('a')),
         &element_arguments(),
         "codex",
+        None,
     );
     password["element"] = json!({"is_password": true, "is_payment": false});
     assert!(site_grant_selectors(&password, &ROUTINE).is_empty());
@@ -138,12 +141,66 @@ fn unclean_or_unknown_surface_offers_no_site_selector() {
         Some(&digest('a')),
         &element_arguments(),
         "codex",
+        None,
     );
     assert_eq!(unknown["element"], "unclassified");
     assert!(site_grant_selectors(&unknown, &ROUTINE).is_empty());
-    let unscoped = scoped_intent(&filed("browser_click"), None, &element_arguments(), "codex");
+    let unscoped = scoped_intent(
+        &filed("browser_click"),
+        None,
+        &element_arguments(),
+        "codex",
+        None,
+    );
     assert!(unscoped.get("driver_identity_hash").is_none());
     assert!(site_grant_selectors(&unscoped, &ROUTINE).is_empty());
+}
+
+#[test]
+fn reported_page_gives_a_urlless_call_its_site() {
+    let mut urlless = filed("browser_click");
+    urlless.as_object_mut().unwrap().remove("target_origin");
+    let blind = scoped_intent(
+        &urlless,
+        Some(&digest('a')),
+        &element_arguments(),
+        "codex",
+        None,
+    );
+    assert!(blind.get("target_origin").is_none());
+    assert!(site_grant_selectors(&blind, &ROUTINE).is_empty());
+    let paged = scoped_intent(
+        &urlless,
+        Some(&digest('a')),
+        &element_arguments(),
+        "codex",
+        Some("https://shop.example.test/cart?step=2"),
+    );
+    assert_eq!(paged["target_origin"], "https://shop.example.test");
+    assert_eq!(paged["origin_source"], "page");
+    let with_url = scoped_intent(
+        &filed("browser_click"),
+        Some(&digest('a')),
+        &element_arguments(),
+        "codex",
+        None,
+    );
+    assert_eq!(
+        site_grant_selectors(&paged, &ROUTINE),
+        site_grant_selectors(&with_url, &ROUTINE)
+    );
+    assert!(!site_grant_selectors(&paged, &ROUTINE).is_empty());
+    let elsewhere = scoped_intent(
+        &urlless,
+        Some(&digest('a')),
+        &element_arguments(),
+        "codex",
+        Some("https://other.example.invalid/"),
+    );
+    assert_ne!(
+        site_grant_selectors(&elsewhere, &ROUTINE),
+        site_grant_selectors(&with_url, &ROUTINE)
+    );
 }
 
 fn subject() -> McpToolPolicySubjectV1 {
@@ -186,6 +243,7 @@ fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<Strin
         memo: None,
         catalog: None,
         provider_store: None,
+        page_url: None,
     };
     let risks = vec!["browser_interaction".to_owned()];
     selectors_in_order(&ctx, Phase::Initial, &subject, Some(&intent), &risks)

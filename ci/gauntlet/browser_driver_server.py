@@ -200,8 +200,8 @@ class BrowserState:
     def snapshot(self) -> str:
         page = self.page
         if page is None:
-            return f"Page URL: {self.url}\n(empty page)"
-        lines = [f"Page URL: {self.url}", f"Page title: {PAGES[page]['title']}"]
+            return f"### Page state\n- Page URL: {self.url}\n(empty page)"
+        lines = ["### Page state", f"- Page URL: {self.url}", f"- Page title: {PAGES[page]['title']}"]
         for item in PAGES[page]["elements"]:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)

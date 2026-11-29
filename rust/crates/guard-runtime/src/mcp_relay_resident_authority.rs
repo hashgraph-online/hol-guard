@@ -38,7 +38,9 @@ impl RelayAuthority for ResidentRelayAuthority {
             "available": self.inline_available,
             "answer": self.inline_answer.take(),
         });
-        let Some((message, request, expected)) = prepare(facts, message, order, catalog, &inline)
+        let page = self.page.current();
+        let Some((message, request, expected)) =
+            prepare(facts, message, order, catalog, &inline, page)
         else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
@@ -103,8 +105,10 @@ impl RelayAuthority for ResidentRelayAuthority {
                 ToolCallVerdict::Respond(undecided_response(id, params, &cause))
             }
         };
-        if matches!(verdict, ToolCallVerdict::Respond(_)) {
-            self.flush_direct_evidence(&guard_home);
+        match verdict {
+            ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
+            ToolCallVerdict::Forward(_) => self.page.forwarding(),
+            _ => {}
         }
         verdict
     }
@@ -131,11 +135,14 @@ impl RelayAuthority for ResidentRelayAuthority {
             answered = self.send_claim(&payload);
         }
         match answered.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket: evidence }) => ToolCallVerdict::Forward(ForwardTicket {
-                message: ticket.message,
-                expected: ticket.expected,
-                evidence: Some(evidence),
-            }),
+            Some(Reply::Forward { ticket: evidence }) => {
+                self.page.forwarding();
+                ToolCallVerdict::Forward(ForwardTicket {
+                    message: ticket.message,
+                    expected: ticket.expected,
+                    evidence: Some(evidence),
+                })
+            }
             Some(Reply::Block { message, data }) => {
                 let params = ticket
                     .message
@@ -165,6 +172,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value {
         // The call was never written, so its evidence is never committed.
+        self.page.not_written();
         let params = ticket
             .message
             .get("params")
@@ -176,6 +184,7 @@ impl RelayAuthority for ResidentRelayAuthority {
 
     fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value {
         self.commits.due.extend(ticket.evidence);
+        self.page.answered(&response);
         response
     }
 
@@ -245,10 +254,18 @@ pub(super) fn prepare(
     order: Option<&[String]>,
     catalog: &RelayCatalog,
     inline: &Value,
+    page: Option<&str>,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
-    let (request, expected) = decide_request(facts, call, order, catalog, inline)?;
+    let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
+    // BP-T062: only a known page is sent, so a call decided without one, and
+    // every call of a relay that has seen no page, reads as it did before.
+    if let Some(url) = page {
+        request
+            .as_object_mut()?
+            .insert("browser_page".to_owned(), json!({"url": url}));
+    }
     Some((frame, request, expected))
 }
 

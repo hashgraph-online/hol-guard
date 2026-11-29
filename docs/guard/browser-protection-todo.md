@@ -447,6 +447,15 @@ transcript in the pull request (after BP-T052).
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
   tabs, cross-origin frames, and a command sent during a pending navigation.
+  - Partly done. The relay keeps the page the driver last reported
+    (`mcp_relay_browser_page.rs`) and sends it with the decide request as `browser_page`.
+    - A call with no URL of its own is scoped to that page's origin (`browser_page_scope.rs`), so
+      only a site grant for that origin covers it. The filed intent records it with
+      `origin_source: "page"`. The exact Always allow binding does not change.
+    - No page origin is used, so the call is reviewed, while a forwarded call has no answer yet,
+      when the driver reported no page or two different pages, for a navigation without a URL,
+      and for a call aimed at a frame.
+    - Still open: the "left the granted site" marker on the card.
 - [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -468,7 +477,6 @@ transcript in the pull request (after BP-T052).
     resolves nothing for a grant filed under a retired driver identity.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
-    - The page origin of calls without a URL is not tracked yet (BP-T062).
     - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -483,7 +491,7 @@ transcript in the pull request (after BP-T052).
     grouping lives beside the browser card because `queue-state.ts` is past the size limit.
   - Rows stay separate in the store. The choice answers the first step; a grant clears the rows it
     covers through `covered_request_ids`, and the others stay pending and form the next card. Rows
-    without a page origin (click and type before BP-T062) do not coalesce yet.
+    without a known origin keep their own card.
 - [ ] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
