@@ -11761,7 +11761,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-absent-root-sweep-beside-a-find-fprint",
+      "id": "neg-absent-root-sweep-beside-a-find-fprint-into-git-hooks",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -11770,7 +11770,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rn \"drainQueue\" handlers; find src -fprint handlers"
+        "command": "grep -rn \"drainQueue\" handlers; find src -name '*.ts' -fprint .git/hooks/pre-commit"
       },
       "cwd": "worktree",
       "expect": "not_allow"
