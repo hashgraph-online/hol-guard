@@ -213,3 +213,33 @@ fn an_earlier_step_that_could_place_the_file_keeps_the_failure() {
         context
     ));
 }
+
+#[test]
+fn a_prepared_step_or_launch_that_hides_another_file_keeps_the_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    for text in [
+        // A substitution inside `mkdir` can place the file the write fails over.
+        "mkdir \"$(cp old.py g.py; chmod 444 g.py)\"\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        "mkdir $(install -m 444 old.py g.py)\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        "mkdir -p out > g.py\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        // `bash g.sh` reads a `g.sh` on `$PATH` when the directory has none.
+        "cat > g.sh <<'SH'\necho ok\nSH\nbash g.sh",
+        "cat > g.sh <<'SH'; sh g.sh\necho ok\nSH",
+        // A separator inside a comment starts no command.
+        "true # ; cat > g.py <<'PY' && python3 g.py\npython3 old.py\nPY",
+        "cat > g.py <<'PY' # note\nprint(1)\nPY\npython3 g.py",
+    ] {
+        assert!(!runs_only_scripts_it_wrote(text, context), "{text:?}");
+    }
+    for text in [
+        "mkdir -p out/sub\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py",
+        // A slash keeps `bash` off `$PATH`, and `&&` proves the write ran.
+        "cat > ./g.sh <<'SH'\necho ok\nSH\nbash ./g.sh",
+        "cat > g.sh <<'SH' && bash g.sh\necho ok\nSH",
+        // A `#` inside a word is not a comment.
+        "echo a#b && cat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+    ] {
+        assert!(runs_only_scripts_it_wrote(text, context), "{text:?}");
+    }
+}

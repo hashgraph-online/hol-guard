@@ -64,8 +64,13 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
             return false;
         };
-        let unchanged_since_read =
-            steps[..write].iter().all(prepares_nothing) && absent(path, moves, context);
+        // `bash g.sh` and `sh g.sh` look a slash-free operand up on `$PATH`
+        // when the working directory has none, so an absent file there is
+        // no proof of which script runs if the write fails.
+        let searches_path = matches!(step.words[0].as_str(), "bash" | "sh") && !path.contains('/');
+        let unchanged_since_read = !searches_path
+            && steps[..write].iter().all(prepares_nothing)
+            && absent(path, moves, context);
         if !(only_on_success || unchanged_since_read) {
             return false;
         }
@@ -118,8 +123,20 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
 /// directories. The absent-file proof is read before anything runs, so any
 /// other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
 /// the write then fails over, and the launch would run that file instead.
+///
+/// A `mkdir` counts only with plain operands: a quote, an expansion or a
+/// redirect could run something else, such as `mkdir "$(cp old.py g.py)"`.
 fn prepares_nothing(step: &Step) -> bool {
-    step.writes.is_some() || step.words.first().is_some_and(|word| word == "mkdir")
+    if step.writes.is_some() {
+        return true;
+    }
+    let Some((program, rest)) = step.words.split_first() else {
+        return false;
+    };
+    program == "mkdir"
+        && rest
+            .iter()
+            .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word))
 }
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
@@ -276,7 +293,8 @@ fn past_reserved_words(piece: &str) -> (Vec<String>, bool) {
 
 /// The pieces of one line, each with the separator that follows it. A quote
 /// left open is `None`. A redirect such as `2>&1` or `&>log` is not a
-/// separator.
+/// separator. So is a line with a comment: a separator after `#` starts no
+/// command, and this reader does not skip comments.
 fn pieces(line: &str) -> Option<Vec<(String, String)>> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = Vec::new();
@@ -297,6 +315,13 @@ fn pieces(line: &str) -> Option<Vec<(String, String)>> {
         let redirect =
             character == '&' && (matches!(previous, Some('>' | '<')) || next == Some('>'));
         let expansion = matches!(character, '{' | '(') && previous == Some('$');
+        if character == '#'
+            && previous.is_none_or(|before| {
+                before.is_whitespace() || matches!(before, ';' | '&' | '|' | '(' | ')' | '{' | '}')
+            })
+        {
+            return None;
+        }
         if matches!(character, '\'' | '"') {
             quote = Some(character);
         } else if character == '\\' {
