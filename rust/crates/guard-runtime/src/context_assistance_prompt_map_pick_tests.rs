@@ -249,7 +249,11 @@ fn a_rust_module_named_by_the_prompt_maps_its_own_file() {
     let moved = LIB_RS.replace("mod error;", "#[path = \"errors/all.rs\"]\nmod error;");
     let (home, _project, root) = project(
         ON,
-        &[cargo, ("src/lib.rs", moved.as_str()), ("src/error.rs", ERROR_RS)],
+        &[
+            cargo,
+            ("src/lib.rs", moved.as_str()),
+            ("src/error.rs", ERROR_RS),
+        ],
     );
     let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
     assert!(!text.contains("src/error.rs:7-10"), "{text}");

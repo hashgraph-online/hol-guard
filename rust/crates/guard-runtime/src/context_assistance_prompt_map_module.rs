@@ -45,7 +45,9 @@ pub(super) fn module_outline(files: &[File], file: usize, at: usize) -> Option<V
 /// Whether a `#[path = ...]` attribute above the declaration names its file.
 fn moved(file: &File, at: usize) -> bool {
     let section = &file.sections[at];
-    (file.lines.get(section.start - 1..section.end.min(file.lines.len())))
+    let end = section.end.min(file.lines.len());
+    file.lines
+        .get(section.start - 1..end)
         .unwrap_or_default()
         .iter()
         .any(|line| line.trim_start().starts_with("#[path"))
@@ -80,11 +82,17 @@ mod tests {
         );
         assert_eq!(
             candidates("src/map/mod.rs", "core"),
-            ["src/map/core.rs".to_owned(), "src/map/core/mod.rs".to_owned()]
+            [
+                "src/map/core.rs".to_owned(),
+                "src/map/core/mod.rs".to_owned()
+            ]
         );
         assert_eq!(
             candidates("src/map.rs", "core"),
-            ["src/map/core.rs".to_owned(), "src/map/core/mod.rs".to_owned()]
+            [
+                "src/map/core.rs".to_owned(),
+                "src/map/core/mod.rs".to_owned()
+            ]
         );
         assert_eq!(
             candidates("main.rs", "cli"),
