@@ -1,6 +1,8 @@
 //! `stat` and `file` of a program a tool installed below the home directory.
-//! `readlink` and `realpath` take the same screen: they print the path a
-//! launcher resolves to and none of its bytes.
+//! `readlink` and `realpath` take the same screen: they print a path and none
+//! of the launcher's bytes. `realpath` and `readlink -f` print the final path
+//! the launcher resolves to; plain `readlink` prints a link's immediate target
+//! and nothing for a regular file.
 //!
 //! The content screen keeps `~/.cargo/bin/cargo` and
 //! `~/.nvm/versions/node/v24.0.0/bin/node` in review: their bytes are a
