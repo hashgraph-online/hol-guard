@@ -35,12 +35,45 @@ fn only_a_known_page_travels_with_the_decide_request() {
         "params": {"name": "browser_click", "arguments": {"ref": "e3"}}});
     let (_, unknown, _) = prepare(&facts, &message, None, &catalog, &no_prompt(), None).unwrap();
     assert!(unknown.get("browser_page").is_none());
-    let page = Some("https://shop.example.test/cart");
+    let page = Some(("https://shop.example.test/cart", false));
     let (_, known, _) = prepare(&facts, &message, None, &catalog, &no_prompt(), page).unwrap();
     assert_eq!(
         known["browser_page"],
         json!({"url": "https://shop.example.test/cart"})
     );
+    let probed = Some(("https://shop.example.test/cart", true));
+    let (_, confirmed, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), probed).unwrap();
+    assert_eq!(
+        confirmed["browser_page"],
+        json!({"url": "https://shop.example.test/cart", "confirmed": true})
+    );
+}
+
+#[test]
+fn a_confirm_page_reply_names_a_tool_and_its_arguments() {
+    let wire = |params: Value| {
+        serde_json::to_vec(&json!({
+            "schema": RESULT_SCHEMA,
+            "outcome": "confirm_page",
+            "params": params,
+        }))
+        .unwrap()
+    };
+    let params = json!({"name": "list_pages", "arguments": {}});
+    assert_eq!(
+        reply(&wire(params.clone())),
+        Some(Reply::ConfirmPage { params })
+    );
+    for malformed in [
+        json!({"name": "list_pages"}),
+        json!({"arguments": {}}),
+        json!({"name": 3, "arguments": {}}),
+        json!({"name": "list_pages", "arguments": []}),
+        Value::Null,
+    ] {
+        assert_eq!(reply(&wire(malformed.clone())), None, "{malformed}");
+    }
 }
 
 #[test]

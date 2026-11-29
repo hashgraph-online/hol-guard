@@ -40,6 +40,9 @@ pub(crate) struct BrowserPage {
     url: Option<String>,
     /// Calls written to the child and not answered yet.
     in_flight: usize,
+    /// The URL came from the page probe the relay just sent, for the decide
+    /// that asked for it (`mcp_relay_core_probe.rs`). Spent by that decide.
+    confirmed: bool,
 }
 
 impl BrowserPage {
@@ -64,6 +67,21 @@ impl BrowserPage {
     pub(crate) fn answered(&mut self, response: &Value) {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
+        self.confirmed = false;
+    }
+
+    /// The page probe answered, or was not answered (`None`). The page is the
+    /// one it reports, confirmed for the next decide; a probe that reports no
+    /// single page leaves the page unknown.
+    pub(crate) fn probed(&mut self, response: Option<&Value>) {
+        self.url = response.and_then(reported_page_url);
+        self.confirmed = self.url.is_some();
+    }
+
+    /// Whether the page the next decide carries was just confirmed. Asking
+    /// spends it, so only the decide that asked for the probe carries it.
+    pub(crate) fn take_confirmed(&mut self) -> bool {
+        std::mem::take(&mut self.confirmed)
     }
 }
 

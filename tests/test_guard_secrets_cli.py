@@ -1,68 +1,70 @@
-"""Focused tests for the guarded secret CLI glue."""
+"""`hol-guard secrets` hands every argument to the native runtime's `secrets` command."""
 
 from __future__ import annotations
 
-import argparse
 import io
+import json
+from types import SimpleNamespace
 
+import pytest
+
+from codex_plugin_scanner import cli
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.cli import secrets_command
 
-REFERENCE = "guard-secret://native/example-scope/api-token"
-VALUE = "fixture-value-7"
+RUNTIME = "/synthetic/hol-guard-runtime"
+REFERENCE = "guard-secret://native/example-scope/example-name"
 
 
-def _args(command: str, *, value_stdin: bool = False, as_json: bool = True) -> argparse.Namespace:
-    return argparse.Namespace(
-        secrets_command=command,
-        reference=REFERENCE,
-        value_stdin=value_stdin,
-        json=as_json,
+def _forward(monkeypatch: pytest.MonkeyPatch, *, available: bool = True) -> list[list[str]]:
+    calls: list[list[str]] = []
+    status = SimpleNamespace(
+        available=available,
+        compatible=available,
+        identity=SimpleNamespace(path=RUNTIME) if available else None,
     )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
+
+    def run(argv: list[str], *, check: bool) -> SimpleNamespace:
+        assert check is False
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=3)
+
+    monkeypatch.setattr(secrets_command.subprocess, "run", run)
+    return calls
 
 
-def test_metadata_cli_returns_native_metadata_without_a_value(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_request(request: dict[str, object]) -> dict[str, object]:
-        captured.update(request)
-        return {
-            "ok": True,
-            "reference": REFERENCE,
-            "reference_digest": "digest",
-            "provider": "native",
-            "scope": "example-scope",
-            "name": "api-token",
-            "state": "missing",
-            "delivery": ["environment", "stdin", "file_descriptor"],
-        }
-
-    monkeypatch.setattr(secrets_command, "_native_request", fake_request)
-    output = io.StringIO()
-    assert secrets_command.run_secrets_command(_args("metadata"), output_stream=output) == 0
-    assert captured == {"command": "metadata", "reference": REFERENCE}
-    assert VALUE not in output.getvalue()
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["metadata", REFERENCE, "--json"],
+        ["set", REFERENCE, "--value-stdin"],
+        ["delete", "--json", REFERENCE],
+        ["exec", "--sink", "stdin", REFERENCE, "tool", "--json", "-x"],
+        ["set", "--help"],
+        ["--help"],
+    ],
+)
+def test_every_word_goes_to_the_runtime_unchanged(monkeypatch: pytest.MonkeyPatch, words: list[str]) -> None:
+    calls = _forward(monkeypatch)
+    assert cli.main(["guard", "secrets", *words]) == 3
+    assert calls == [[RUNTIME, "secrets", *words]]
 
 
-def test_set_cli_keeps_value_out_of_rendered_output(monkeypatch, capsys) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_set(reference: str, *, from_stdin: bool) -> dict[str, object]:
-        captured.update({"reference": reference, "from_stdin": from_stdin})
-        return {"ok": True, "reference": REFERENCE, "state": "available"}
-
-    monkeypatch.setattr(secrets_command, "_native_set_interactive", fake_set)
-    assert secrets_command.run_secrets_command(_args("set", value_stdin=True), output_stream=io.StringIO()) == 0
-    assert captured == {"reference": REFERENCE, "from_stdin": True}
-    assert VALUE not in capsys.readouterr().out
+def test_no_runtime_is_a_json_refusal_not_a_python_fallback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _forward(monkeypatch, available=False)
+    assert cli.main(["guard", "secrets", "metadata", REFERENCE, "--json"]) == 2
+    assert calls == []
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["error"]["code"] == "native_runtime_unavailable"
 
 
-def test_set_cli_does_not_accept_a_value_argument(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-
-    def fake_set(reference: str, *, from_stdin: bool) -> dict[str, object]:
-        captured.update({"reference": reference, "from_stdin": from_stdin})
-        return {"ok": True, "reference": REFERENCE, "state": "available"}
-
-    monkeypatch.setattr(secrets_command, "_native_set_interactive", fake_set)
-    assert secrets_command.run_secrets_command(_args("set"), output_stream=io.StringIO()) == 0
-    assert captured == {"reference": REFERENCE, "from_stdin": False}
+def test_a_text_refusal_goes_to_the_supplied_error_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    _forward(monkeypatch, available=False)
+    output, errors = io.StringIO(), io.StringIO()
+    args = SimpleNamespace(secrets_args=["metadata", REFERENCE])
+    assert secrets_command.run_secrets_command(args, output_stream=output, error_stream=errors) == 2
+    assert output.getvalue() == ""
+    assert errors.getvalue().startswith("native_runtime_unavailable: ")
