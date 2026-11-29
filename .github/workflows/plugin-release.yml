@@ -50,6 +50,9 @@ on:
       score:
         description: Scanner score
         value: ${{ jobs.release.outputs.score }}
+      weighted_score:
+        description: Weighted scanner score when universal scan evidence is available
+        value: ${{ jobs.release.outputs.weighted_score }}
       check_passed:
         description: Whether the Plugin Kit check passed
         value: ${{ jobs.release.outputs.check_passed }}
@@ -84,6 +87,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       score: ${{ steps.release.outputs.score }}
+      weighted_score: ${{ steps.release.outputs.weighted_score }}
       check_passed: ${{ steps.release.outputs.check_passed }}
       supported_runtimes: ${{ steps.release.outputs.supported_runtimes }}
       sbom_components: ${{ steps.release.outputs.sbom_components }}

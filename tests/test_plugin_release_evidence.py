@@ -206,6 +206,7 @@ def test_runner_carries_weighted_score_dimensions_from_scanner_json(
     assert evidence["weighted_score"] == 87
     assert evidence["score_dimensions"]["securityBehavior"]["score"] == 91
     assert set(evidence["score_dimensions"]) == {"securityBehavior", "packageProtocolConformance"}
+    assert "weighted_score=87" in output.read_text(encoding="utf-8").splitlines()
     assert "scanner.json" not in (tmp_path / "evidence.json").read_text(encoding="utf-8")
 
 
@@ -374,6 +375,7 @@ def test_composite_action_attests_before_gating_and_tolerates_check_errors() -> 
     assert 'FAIL_ON: "none"' in scan
     assert "UNIVERSAL_OUTPUT:" in scan
     assert "SCANNER_JSON_PATH: ${{ steps.scan.outputs.universal_path }}" in text
+    assert "weighted_score:" in text.split("outputs:", 1)[1]
     assert check.index("set +e") < check.index("hol-guard plugin check")
     assert "FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}" in text.split("- name: Summarize", 1)[1]
 

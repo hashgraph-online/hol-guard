@@ -50,6 +50,9 @@ outputs:
   check_passed:
     description: "Whether the Plugin Kit check passed"
     value: ${{ steps.evidence.outputs.check_passed }}
+  weighted_score:
+    description: "Weighted scanner score when universal scan evidence is available"
+    value: ${{ steps.evidence.outputs.weighted_score }}
   supported_runtimes:
     description: "Number of agent runtimes the Plugin Kit can package this plugin for"
     value: ${{ steps.evidence.outputs.supported_runtimes }}

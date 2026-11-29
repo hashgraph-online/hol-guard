@@ -132,6 +132,7 @@ def evidence_step() -> int:
             "sbom_components": str(evidence.sbom.components) if evidence.sbom else "0",
             "evidence_sha256": plugin_release_evidence_sha256(evidence),
             "check_passed": "true" if evidence.check_passed else "false",
+            "weighted_score": str(evidence.weighted_score) if evidence.weighted_score is not None else "",
             "supported_runtimes": str(sum(1 for runtime in evidence.runtimes if runtime.supported)),
         }
     )
