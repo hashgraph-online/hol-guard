@@ -221,7 +221,7 @@ def _dispatch_guard_command(
 
         return run_extension_builder_command(args, output_stream=output_stream)
     if args.guard_command == "browser":
-        # Side-effect free: the native runtime explains one call against the shipped profiles.
+        # explain and report-prompt run the native runtime; status, sites and grants call the daemon.
         from .browser_explain_command import run_browser_command
 
         return run_browser_command(args, output_stream=output_stream, error_stream=error_stream)

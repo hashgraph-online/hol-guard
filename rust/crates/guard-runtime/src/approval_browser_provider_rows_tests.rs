@@ -6,7 +6,11 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::approval_browser_card::approval_browser_card;
+use crate::provider_integration_noise::{
+    mark_allowed_through, record_provider_effect, EffectRecord, RecordedEffect,
+};
 use crate::provider_integration_queue::{request_lookup, take_lookups, QUEUED_LOOKUP_TTL_MS};
+use crate::provider_integration_quiet::accept_quiet;
 use crate::provider_integration_routes::tests::{provider, SHIELD};
 use crate::provider_integration_store::{
     ensure_provider_integration_schema, put_connection, put_signal, ProviderConnection,
@@ -165,6 +169,79 @@ fn a_store_without_provider_tables_or_a_private_origin_lists_nothing() {
         OBSERVED + 1
     )
     .is_empty());
+}
+
+/// The fixture provider with a manifest label for its phishing reason.
+fn labelled() -> CompiledProviderIntegrationV1 {
+    let mut shield = provider();
+    for declared in &mut shield.capabilities {
+        if let Some(codes) = declared.reason_codes.as_mut() {
+            let label = "Reported for phishing".to_owned();
+            codes.labels.insert("phishing".to_owned(), label);
+        }
+    }
+    shield
+}
+
+/// The person allowed `count` provider-caused phishing reviews of other sites through.
+fn allow_through(connection: &Connection, first: u64, count: u64) {
+    for n in first..first + count {
+        let record = EffectRecord {
+            provider_id: SHIELD.to_owned(),
+            capability: Cap::OriginReputation,
+            subject_digest: format!("{:064x}", 100 + n),
+            revision: 1,
+            effect: RecordedEffect::Review,
+            reason_codes: vec!["phishing".to_owned()],
+        };
+        let at = OBSERVED - 1_000 + n;
+        assert!(record_provider_effect(connection, &record, at).unwrap());
+        let digest = &record.subject_digest;
+        let marked = mark_allowed_through(connection, SHIELD, Cap::OriginReputation, digest, at);
+        assert!(marked.unwrap());
+    }
+}
+
+#[test]
+fn the_third_allow_through_of_a_reason_offers_to_stop_asking_on_its_row() {
+    let store = connected();
+    let now = OBSERVED + 1;
+    allow_through(&store, 0, 2);
+    let rows = provider_rows(&store, &[labelled()], SITE, now);
+    assert!(
+        rows[0].quiet_offers.is_empty(),
+        "two allow-throughs offer nothing"
+    );
+
+    allow_through(&store, 2, 1);
+    let rows = provider_rows(&store, &[labelled()], SITE, now);
+    let offer = BrowserCardQuietOfferV1 {
+        reason_code: "phishing".to_owned(),
+        reason_label: "Reported for phishing".to_owned(),
+    };
+    assert_eq!(rows[0].quiet_offers, vec![offer]);
+
+    let unlabelled = provider_rows(&store, &[provider()], SITE, now);
+    assert!(
+        unlabelled[0].quiet_offers.is_empty(),
+        "a reason without a manifest label is never offered"
+    );
+    let stale = provider_rows(&store, &[labelled()], SITE, EXPIRES);
+    assert!(
+        stale[0].quiet_offers.is_empty(),
+        "a stale row offers nothing"
+    );
+    let other = "https://other.example.org";
+    let unanswered = provider_rows(&store, &[labelled()], other, now);
+    assert!(unanswered[0].quiet_offers.is_empty());
+
+    let accepted = accept_quiet(&store, SHIELD, "phishing", now).unwrap();
+    assert!(accepted.is_ok());
+    let rows = provider_rows(&store, &[labelled()], SITE, now);
+    assert!(
+        rows[0].quiet_offers.is_empty(),
+        "a quieted reason is not offered again"
+    );
 }
 
 fn navigation(url: &str) -> Value {

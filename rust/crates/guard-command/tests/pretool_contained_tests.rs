@@ -333,7 +333,8 @@ fn direct_node_tests_require_containment_without_weakening_other_execution() {
     ] {
         let result = classify("omp", command);
         assert_eq!(result.decision, "deny", "{command}");
-        let expected = if contained_host() {
+        // Windows runs a direct Node test in its staged read-only sink.
+        let expected = if contained_host() || cfg!(windows) {
             "native_node_test_readonly_containment_required"
         } else {
             "native_command_review_required"

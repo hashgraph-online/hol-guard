@@ -176,6 +176,52 @@ test("Always allow on a browser step saves the exact call under the scope contra
   });
 });
 
+const providerRow = (provider_id: string, provider_name: string, verdict: "danger" | "caution" | "ok") => ({
+  provider_id,
+  provider_name,
+  capability: "browser.origin-reputation",
+  verdict,
+  state: "fresh" as const,
+  reason_labels: [],
+  observed_at_ms: Date.parse("2026-11-26T12:00:00Z"),
+  sponsored: false,
+  quiet_offers: [],
+});
+
+// Four providers answered; Core composed the card (BP-T178): three rows, strongest first, and "1 more".
+for (const width of [320, 1024]) {
+  test(`four providers show three rows and one more at width ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    const composed: GuardApprovalRequest = {
+      ...browserType,
+      request_id: "browser-card-providers",
+      browser_card: {
+        ...typeCard,
+        provider_findings: [
+          providerRow("provider.charlie", "Charlie Shield", "danger"),
+          providerRow("provider.bravo", "Bravo Shield", "caution"),
+          providerRow("provider.delta", "Delta Shield", "caution"),
+        ],
+        more_provider_findings: 1,
+      },
+    };
+    await mount(page, [], composed);
+    await page.goto(`/requests/${composed.request_id}?${DAEMON}`);
+
+    const card = page.locator('[data-browser-card="type"]');
+    const rows = card.locator("[data-provider-finding]");
+    await expect(rows).toHaveCount(3);
+    expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("data-provider-finding")))).toEqual([
+      "provider.charlie",
+      "provider.bravo",
+      "provider.delta",
+    ]);
+    await expect(card.getByText("1 more provider", { exact: true })).toBeVisible();
+    await expect(card.getByText("Alpha Shield")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
 test("a browser call without Core's card keeps the ordinary MCP card", async ({ page }) => {
   const plain: GuardApprovalRequest = { ...browserType, request_id: "browser-card-plain", browser_card: null };
   await mount(page, [], plain);

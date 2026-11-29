@@ -55,12 +55,15 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-environment-dump",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-quoted-backtick-in-substitution",
+        "approved-retry-quoted-separator-explain",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -128,6 +131,16 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
     )
+    # A value kept from a substitution and walked by a `for` loop, and a
+    # `case` with more than one arm inside a loop over a substitution, were
+    # refused outright as evaluation failures. The rows they now queue are
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-substitution-value-for-loop-read"].commands == (
+        'x=$(ls src | head -n1); for p in "src/$x"; do cat "$p"; done',
+    )
+    assert by_id["approved-retry-case-arms-in-substitution-loop"].commands == (
+        'for f in $(ls src); do case "$f" in *.ts) wc -l "src/$f" ;; *) echo skip ;; esac; done',
+    )
     # A Python program fed from a quoted heredoc after a directory change was
     # refused outright as soon as it imported a module, while the same program
     # passed with `-c` was reviewed. The row it now queues is what the lane
@@ -156,6 +169,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # a command and blocked with no row to approve.
     assert by_id["approved-retry-quoted-backtick-in-substitution"].commands == (
         "test \"$(grep -c '^| `w' README.md)\" -eq 3",
+    )
+    # A `|` inside a double-quoted argument is a character of that word, but
+    # the unmodeled screen read it as a pipe, took the credential-named word
+    # after it for an assignment, and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-separator-explain"].commands == (
+        "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
     )
 
 

@@ -380,6 +380,23 @@ pub struct BrowserCardProviderFindingV1 {
     /// The discovery feed marks the listing as paid. Shown as "Sponsor" beside the name.
     #[serde(default)]
     pub sponsored: bool,
+    /// The maintainer-set `publisher.verified` of the provider's compiled manifest. Among rows with
+    /// the same verdict a verified publisher is listed first (PRD 6.12).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publisher_verified: bool,
+    /// Reasons on this row the person may stop being asked about (BP-T177): the person allowed
+    /// three reviews for the same provider and reason in seven days. Empty on every other row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quiet_offers: Vec<BrowserCardQuietOfferV1>,
+}
+
+/// One "Stop asking for this reason" offer on a provider row. The label comes from the compiled
+/// manifest, like the row's reason labels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardQuietOfferV1 {
+    pub reason_code: String,
+    pub reason_label: String,
 }
 
 /// Native card projection every approval surface renders.
@@ -394,8 +411,12 @@ pub struct BrowserCardV1 {
     pub profile_line: BrowserCardProfileLineV1,
     pub detail: BrowserCardDetailV1,
     pub risk_chips: Vec<BrowserSensitiveSurfaceV1>,
-    /// Provider finding rows, after Guard's own facts. They never reorder or restyle those.
+    /// Provider finding rows, after Guard's own facts. They never reorder or restyle those. At most
+    /// [`PROVIDER_CARD_MAX_ROWS`](crate::PROVIDER_CARD_MAX_ROWS), strongest verdict first.
     pub provider_findings: Vec<BrowserCardProviderFindingV1>,
+    /// Provider rows left off the card, shown as "N more" (BP-T178).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_provider_findings: usize,
     pub choices: Vec<BrowserCardChoiceV1>,
     /// Coalesced steps when the card covers a burst. Empty for a single action.
     pub steps: Vec<String>,
@@ -412,4 +433,8 @@ impl BrowserCardV1 {
         .iter()
         .all(|required| self.choices.contains(required))
     }
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }

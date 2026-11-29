@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DpTtZDf_.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-B20RtTw5.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-ufcvnSV6.js","assets/chunks/harness-version-label-BZzL6N7v.js","assets/chunks/connect-guard-cloud-button-BQdiKzoF.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DWexRuxx.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-D_URwWDb.js","assets/chunks/app-detail-workspace-DbE8QCXd.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-hub-workspace-B6kUtbCC.js","assets/chunks/policy-workspace-page-BzB6sFbJ.js","assets/chunks/about-workspace-B5Egd2Ab.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CPCNDhjl.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-yqqYPoU1.js","assets/chunks/home-protection-module-DoUZ2yYW.js","assets/chunks/supply-chain-protection-stats-BWHly45u.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-zfJNmxQF.js","assets/chunks/harness-version-label-BsXfSZ5S.js","assets/chunks/connect-guard-cloud-button-f3j9Kz95.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-TzZ9FFoz.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-BviNDRF9.js","assets/chunks/app-detail-workspace-DEK0yxH7.js","assets/chunks/harness-action-errors-DmiyYm1s.js","assets/chunks/supply-chain-hub-workspace-CO6RFPmO.js","assets/chunks/policy-workspace-page-CJWHceU1.js","assets/chunks/about-workspace-DBEUkx7h.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -13503,6 +13503,199 @@ function buildDecisionPayload(input) {
 function willPersistExactAction(item, action, scope, requested) {
   return requested && normalizeDecisionScope(item, action, scope) === "artifact" && item.exact_action_persistence_eligible === true;
 }
+class ProviderIntegrationApiError extends Error {
+  code;
+  status;
+  constructor(code, status) {
+    super(code);
+    this.name = "ProviderIntegrationApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
+const EFFECTS = ["observe", "tighten", "enforce"];
+const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+function isRecord$f(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function strings(value) {
+  if (!Array.isArray(value)) throw new Error("Invalid provider list field");
+  return value.map((item) => {
+    if (typeof item !== "string") throw new Error("Invalid provider list item");
+    return item;
+  });
+}
+function text$5(value) {
+  if (typeof value !== "string") throw new Error("Invalid provider text field");
+  return value;
+}
+function optionalText$1(value) {
+  return value === null || value === void 0 ? null : text$5(value);
+}
+function safeHttpsUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+function isProviderId(value) {
+  return PROVIDER_ID$1.test(value);
+}
+function isReasonCode(value) {
+  return REASON_CODE.test(value);
+}
+function normalizeProviderSummary(value) {
+  if (!isRecord$f(value)) throw new Error("Invalid provider summary");
+  const id2 = text$5(value.id);
+  if (!isProviderId(id2)) throw new Error("Invalid provider id");
+  const state = text$5(value.state);
+  if (!STATES.includes(state)) throw new Error("Invalid provider state");
+  if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
+  if (value.fixture !== void 0 && typeof value.fixture !== "boolean") {
+    throw new Error("Invalid provider fixture mark");
+  }
+  return {
+    id: id2,
+    name: text$5(value.name),
+    summary: text$5(value.summary),
+    verified: value.verified,
+    fixture: value.fixture === true,
+    state,
+    capabilities: strings(value.capabilities)
+  };
+}
+function normalizeProviderList(value) {
+  if (!isRecord$f(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  return value.providers.map(normalizeProviderSummary);
+}
+function normalizeSetting(value) {
+  if (!isRecord$f(value)) throw new Error("Invalid provider setting");
+  const effect = text$5(value.effect);
+  if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
+  if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
+  return { capability: text$5(value.capability), effect, requireFreshCheck: value.require_fresh_check };
+}
+function count$3(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+function normalizeProviderNoise(value) {
+  const noise = isRecord$f(value) ? value : {};
+  const codes = isRecord$f(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  return {
+    windowDays: count$3(noise.window_days) || 7,
+    reviews: count$3(noise.reviews),
+    allowedThrough: count$3(noise.allowed_through),
+    blocks: count$3(noise.blocks),
+    wouldHaveReviewed: count$3(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$3(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+  };
+}
+function normalizeProviderDetail(value) {
+  if (!isRecord$f(value)) throw new Error("Invalid provider detail");
+  if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
+  const verifiedAt = value.last_verified_at_ms;
+  return {
+    summary: normalizeProviderSummary(value.summary),
+    publisherName: text$5(value.publisher_name),
+    publisherUrl: safeHttpsUrl(optionalText$1(value.publisher_url)),
+    surfaces: strings(value.surfaces),
+    hosts: strings(value.hosts),
+    privacyUrl: text$5(value.privacy_url),
+    termsUrl: text$5(value.terms_url),
+    obtainUrl: safeHttpsUrl(optionalText$1(value.obtain_url)),
+    shares: strings(value.shares),
+    enabledOptInFacts: strings(value.enabled_opt_in_facts),
+    settings: value.settings.map(normalizeSetting),
+    lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
+    noise: normalizeProviderNoise(value.noise),
+    quietedReasons: quietedReasons(value.settings)
+  };
+}
+function quietedReasons(settings) {
+  const codes = /* @__PURE__ */ new Set();
+  for (const setting of settings) {
+    const listed = isRecord$f(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    for (const code of listed) {
+      if (typeof code === "string" && isReasonCode(code)) codes.add(code);
+    }
+  }
+  return [...codes].sort();
+}
+async function readProviderJson(response) {
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = isRecord$f(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    throw new ProviderIntegrationApiError(code, response.status);
+  }
+  return payload;
+}
+async function fetchProviderList() {
+  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers")));
+}
+async function fetchProviderDetail(providerId) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`);
+  return normalizeProviderDetail(await readProviderJson(response));
+}
+function normalizeConnectPreview(value) {
+  if (!isRecord$f(value)) throw new Error("Invalid connect preview");
+  const challenge = text$5(value.challenge);
+  const expiresAtMs = value.expires_at_ms;
+  if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
+    throw new Error("Invalid connect preview proof");
+  }
+  return {
+    providerId: text$5(value.provider_id),
+    shares: strings(value.shares),
+    optInFacts: strings(value.opt_in_facts),
+    hosts: strings(value.hosts),
+    challenge,
+    expiresAtMs
+  };
+}
+function postJson(path, body) {
+  return fetchProviderIntegrationApi(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+async function previewProviderConnect(providerId) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/connect/preview`, {});
+  return normalizeConnectPreview(await readProviderJson(response));
+}
+async function connectProvider(providerId, request2) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/connect`, {
+    key: request2.key,
+    proof: request2.proof,
+    enabled_opt_in_facts: request2.enabledOptInFacts
+  });
+  return normalizeProviderDetail(await readProviderJson(response));
+}
+async function quietProviderReason(providerId, reasonCode) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const base = `/v1/integrations/providers/${providerId}/quiet`;
+  const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
+  const challenge = isRecord$f(preview) ? text$5(preview.challenge) : "";
+  if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
+  const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
+  return isRecord$f(payload) && payload.quieted === true;
+}
+async function undoProviderQuiet(providerId, reasonCode) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const payload = await readProviderJson(response);
+  return isRecord$f(payload) && payload.undone === true;
+}
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
 const MAX_TEXT$1 = 80;
@@ -13549,6 +13742,7 @@ function parseRow(value) {
   if (typeof state !== "string" || state !== "fresh" && !Object.hasOwn(STATE_TEXT, state)) return null;
   if (typeof observed !== "number" || !Number.isSafeInteger(observed) || observed < 0) return null;
   const labels = Array.isArray(value.reason_labels) ? value.reason_labels.map(plainText) : [];
+  const offers = state === "fresh" ? parseQuietOffers(value.quiet_offers) : [];
   return {
     provider_id: id2,
     provider_name: name,
@@ -13557,8 +13751,22 @@ function parseRow(value) {
     state,
     reason_labels: [...new Set(labels.filter((label) => label !== null))].slice(0, MAX_REASON_LABELS),
     observed_at_ms: observed,
-    sponsored: value.sponsored === true
+    sponsored: value.sponsored === true,
+    quiet_offers: offers
   };
+}
+function parseQuietOffers(value) {
+  if (!Array.isArray(value)) return [];
+  const offers = [];
+  for (const item of value) {
+    if (!isRecord$e(item)) continue;
+    const code = item.reason_code;
+    const label = plainText(item.reason_label);
+    if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
+    if (offers.some((offer) => offer.reason_code === code)) continue;
+    offers.push({ reason_code: code, reason_label: label });
+  }
+  return offers;
 }
 function parseProviderFindings(value) {
   if (!Array.isArray(value)) return [];
@@ -14002,8 +14210,8 @@ const SERVICE_NAMES = /* @__PURE__ */ new Map([
   ["tavily", "Tavily"]
 ]);
 function serviceDisplayName(key) {
-  const known = SERVICE_NAMES.get(key.trim().toLowerCase().replace(/[\s_-]+/g, ""));
-  if (known !== void 0) return known;
+  const known2 = SERVICE_NAMES.get(key.trim().toLowerCase().replace(/[\s_-]+/g, ""));
+  if (known2 !== void 0) return known2;
   const words = nameWords(key);
   if (words.length === 0) return key.trim();
   return words.map(capitalize).join(" ");
@@ -14729,6 +14937,7 @@ function parseBrowserCard(value) {
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
+    more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: []
   };
@@ -15474,8 +15683,8 @@ function mcpBrandFor(name) {
   const words = wordsOf(name);
   const key = words.join("");
   if (key.length === 0) return null;
-  const known = BRANDS[ALIASES[key] ?? key];
-  if (known !== void 0) return known;
+  const known2 = BRANDS[ALIASES[key] ?? key];
+  if (known2 !== void 0) return known2;
   for (const [slug, entry] of Object.entries(BRANDS)) {
     if (slug.length >= 4 && !MAKER_SLUGS.has(slug) && key.startsWith(slug)) return entry;
   }
@@ -18478,7 +18687,7 @@ const RECOMMENDATION_SCHEMA = "guard.approval-extension-recommendation.v1";
 const MAX_PERMISSIONS$1 = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$3 = /^[0-9a-f]{64}$/;
-const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "destructive", "sensitive"]);
+const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "remote_execution", "destructive", "sensitive"]);
 function isRecord$7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -18550,12 +18759,14 @@ function extensionNames(recommendation) {
 }
 const CAUTION_REASON_COPY = {
   critical: "is a critical-risk command",
+  remote_execution: "runs commands on another machine, where Guard cannot check what they do",
   destructive: "can destroy work or history",
   sensitive: "touches sensitive data or access"
 };
 function cautionLine(permission2) {
   const reason = CAUTION_REASON_COPY[permission2.caution_reason ?? "sensitive"];
-  if (permission2.caution_detail) return `${permission2.label} ${reason}. ${permission2.caution_detail}`;
+  const detail = permission2.caution_reason === "remote_execution" ? null : permission2.caution_detail;
+  if (detail) return `${permission2.label} ${reason}. ${detail}`;
   const example = permission2.example_command;
   return example ? `${permission2.label} ${reason}, such as ${example}.` : `${permission2.label} ${reason}.`;
 }
@@ -18571,9 +18782,8 @@ function approvalExtensionRecommendationCopy(recommendation) {
     commands,
     commandText,
     oneTap,
-    eyebrow: oneTap ? "Recommended setting" : "Extension rule",
-    title: `${owner} asks before ${commandText}`,
-    body: oneTap ? `Allow ${commandText} in ${owner} and agents run matching commands without asking. Other protections still apply.` : `Allowing ${commandText} would let agents run every matching command without asking, not only this one. Decide on this request below, or review the rule in ${owner}.`,
+    title: oneTap ? `${owner} asks before every ${commandText}` : `Guard keeps asking before ${commandText}`,
+    body: oneTap ? `If ${commandText} is routine in your work, you can allow it in ${owner} so agents stop asking. That covers every matching command, not only this one. Other protections still apply.` : `Guard does not suggest always allowing ${commandText}. Agents could then run every matching command without asking, not only this one. Decide on this request below, or review the rule in ${owner}.`,
     primaryLabel: `Approve & always allow ${commandText}`,
     configureVerb,
     configureLabel: `${configureVerb} in ${firstExtension}`,
@@ -20410,7 +20620,7 @@ async function fetchExtensionControlApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchProviderIntegrationApi(input, init) {
-  const approvedPath = /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/quiet\/undo|\/test)?)?$/.test(
+  const approvedPath = /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/quiet(?:\/preview|\/undo)?|\/test)?)?$/.test(
     input
   );
   if (!approvedPath) {
@@ -35996,6 +36206,40 @@ function BrowserProfileLine({ profile }) {
     reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) })
   ] });
 }
+const OFFER_BUTTON = "rounded-md text-xs font-medium text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-60";
+function ProviderQuietOffer(props) {
+  const [state, setState] = reactExports.useState("idle");
+  const quiet = props.quiet ?? quietProviderReason;
+  async function choose() {
+    setState("busy");
+    try {
+      setState(await quiet(props.providerId, props.offer.reason_code) ? "done" : "failed");
+    } catch (error) {
+      setState(error instanceof ProviderIntegrationApiError && error.status === 409 ? "gone" : "failed");
+    }
+  }
+  if (state === "done") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "mt-1 text-xs text-brand-dark/70", children: [
+      "Guard will stop asking for “",
+      props.offer.reason_label,
+      "” from ",
+      props.providerName,
+      ". Undo it on the Integrations page."
+    ] });
+  }
+  if (state === "gone") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-1 text-xs text-brand-dark/60", children: "This offer is no longer available." });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 flex flex-wrap items-center gap-x-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: OFFER_BUTTON, disabled: state === "busy", onClick: () => void choose(), children: [
+      "Stop asking for “",
+      props.offer.reason_label,
+      "” from ",
+      props.providerName
+    ] }),
+    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-brand-danger", children: "Could not change this. Try again." })
+  ] });
+}
 const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
 const VERDICT_TONE = {
   danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
@@ -36009,7 +36253,7 @@ function VerdictChip({ row }) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-provider-verdict": row.verdict, className: `${CHIP} ${VERDICT_TONE[row.verdict]}`, children: VERDICT_TEXT[row.verdict] });
 }
-function ProviderFindingRow({ row, nowMs }) {
+function ProviderFindingRow({ row, nowMs, quiet }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-provider-finding": row.provider_id, className: "py-2 first:pt-0 last:pb-0", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-x-2 gap-y-1", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-semibold text-brand-dark", children: row.provider_name }),
@@ -36018,7 +36262,17 @@ function ProviderFindingRow({ row, nowMs }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(VerdictChip, { row })
     ] }),
     row.state === "fresh" && row.reason_labels.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 flex flex-wrap gap-1.5", "aria-label": "Reasons", children: row.reason_labels.map((label) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-xs text-brand-dark/80", children: label }, label)) }),
-    row.observed_at_ms > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-brand-dark/50", children: checkedAgo(row.observed_at_ms, nowMs) })
+    row.observed_at_ms > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-brand-dark/50", children: checkedAgo(row.observed_at_ms, nowMs) }),
+    row.state === "fresh" && row.quiet_offers.map((offer) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ProviderQuietOffer,
+      {
+        providerId: row.provider_id,
+        providerName: row.provider_name,
+        offer,
+        quiet
+      },
+      offer.reason_code
+    ))
   ] });
 }
 function useNow(intervalMs, enabled) {
@@ -36035,9 +36289,11 @@ function BrowserProviderFindings(props) {
   const ticking = useNow(1e4, props.nowMs === void 0 && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
+  const more = props.more ?? 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: labelId, className: "text-xs font-medium text-brand-dark/60", children: "Provider findings" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs }, `${row.provider_id}:${row.capability}`)) })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) }),
+    more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-provider-more": more, className: "mt-1.5 text-xs text-brand-dark/60", children: more === 1 ? "1 more provider" : `${more} more providers` })
   ] });
 }
 function BrowserRiskChips({ chips }) {
@@ -36095,7 +36351,7 @@ function BrowserCallCard(props) {
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
         explanation.code !== null && explanation.code.collapsed !== true && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-4 mb-4 sm:mx-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodePanel, { requestId: item.request_id, code: explanation.code }) }),
         explanation.code !== null && explanation.code.collapsed === true && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "border-t border-slate-100 px-4 py-3 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none text-sm font-medium text-brand-dark/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30", children: "See the code it runs" }),
@@ -36736,8 +36992,8 @@ function mcpTool(value, label) {
 const CATALOG_SURFACES = ["terminal", "mcp", "browser", "package", "cloud"];
 function catalogSurfaces(value, label) {
   if (value === void 0) return {};
-  const known = array(value, label, CATALOG_SURFACES.length * 2).map((entry, index) => string$1(entry, `${label}[${index}]`)).filter((entry) => CATALOG_SURFACES.includes(entry));
-  const surfaces = CATALOG_SURFACES.filter((surface) => known.includes(surface));
+  const known2 = array(value, label, CATALOG_SURFACES.length * 2).map((entry, index) => string$1(entry, `${label}[${index}]`)).filter((entry) => CATALOG_SURFACES.includes(entry));
+  const surfaces = CATALOG_SURFACES.filter((surface) => known2.includes(surface));
   return surfaces.length > 0 ? { surfaces } : {};
 }
 function mcpCatalogFields(item, label) {
@@ -37862,10 +38118,9 @@ function ApprovalExtensionRecommendationCard(props) {
         children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniInformationCircle, { className: "mt-0.5 h-5 w-5 shrink-0 text-slate-500", "aria-hidden": "true" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-semibold uppercase tracking-wide text-slate-500", children: copy.eyebrow }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "mt-1 text-sm font-semibold text-brand-dark", children: copy.title }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2 space-y-1", "aria-label": "Why this is not offered as a one-tap setting", children: copy.cautionLines.map((line) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-sm font-medium text-brand-attention", children: line }, line)) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "text-sm font-semibold text-brand-dark", children: copy.title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 space-y-1", "aria-label": "Why Guard keeps asking", children: copy.cautionLines.map((line) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-sm font-medium leading-relaxed text-brand-dark", children: line }, line)) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 flex flex-wrap items-center gap-2", children: reviewLinks })
           ] })
         ] })
@@ -37882,10 +38137,9 @@ function ApprovalExtensionRecommendationCard(props) {
       "data-testid": "approval-extension-recommendation",
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniSparkles, { className: "mt-0.5 h-5 w-5 shrink-0 text-brand-blue", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniAdjustmentsHorizontal, { className: "mt-0.5 h-5 w-5 shrink-0 text-brand-blue", "aria-hidden": "true" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-semibold uppercase tracking-wide text-slate-500", children: copy.eyebrow }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "mt-1 text-sm font-semibold text-brand-dark", children: copy.title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "text-sm font-semibold text-brand-dark", children: copy.title }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
             authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionAuthoritySetup, { watch, commandText: copy.commandText }),
             justEnrolled && savedMessage === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
@@ -38158,6 +38412,7 @@ function useReviewDecisionResolve(params) {
     watchOnlyObservation,
     rememberExactAction,
     allowGrantFields,
+    blockGrantFields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -38266,7 +38521,7 @@ function useReviewDecisionResolve(params) {
             reason: action === "allow" ? "approved in review" : "blocked in review",
             persistExactAction
           }),
-          ...action === "allow" ? allowGrantFields : {},
+          ...action === "allow" ? allowGrantFields : blockGrantFields,
           ...proof,
           ...includeGateFields ? {
             approval_gate_use_cooldown: defaultUseApprovalCooldown(gate) && !cooldownOptOut
@@ -38319,6 +38574,7 @@ function useReviewDecisionResolve(params) {
       watchOnlyObservation,
       rememberExactAction,
       allowGrantFields,
+      blockGrantFields,
       onResolve,
       approvalGate,
       approvalPassword,
@@ -38521,6 +38777,54 @@ function useReviewDecisionResolve(params) {
     useCooldown
   };
 }
+const TARGETS$1 = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
+const DURATIONS$1 = /* @__PURE__ */ new Set(["session", "always"]);
+function nonEmpty$1(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function known(value, allowed) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => allowed.has(item)))];
+}
+function parseBrowserSiteDeny(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value;
+  if (!nonEmpty$1(raw.site) || !nonEmpty$1(raw.site_group)) return null;
+  const targets = known(raw.allowed_targets, TARGETS$1);
+  const durations = known(raw.allowed_durations, DURATIONS$1);
+  if (targets.length === 0 || durations.length === 0) return null;
+  return {
+    site: raw.site.trim(),
+    site_group: raw.site_group.trim(),
+    allowed_targets: targets,
+    allowed_durations: durations
+  };
+}
+function browserSiteDenyOptions(item) {
+  return item ? parseBrowserSiteDeny(item.browser_site_deny) : null;
+}
+function defaultBrowserSiteDenyDuration(options) {
+  return options.allowed_durations.includes("always") ? "always" : options.allowed_durations[0];
+}
+function browserSiteDenyTargetLabel(target2, options) {
+  if (target2 === "deny-site") return `Every browser action on ${options.site}`;
+  if (target2 === "deny-site-group") return `Every browser action on ${options.site_group} and its related sites`;
+  return "Only this call";
+}
+function browserSiteDenyDurationLabel(duration) {
+  return duration === "session" ? "This session" : "Until I remove it";
+}
+function browserSiteDenyBlockLabel(target2) {
+  if (target2 === "deny-site") return "Block on this site";
+  if (target2 === "deny-site-group") return "Block on related sites";
+  return null;
+}
+function buildBrowserSiteDenyFields(options, target2, duration, exactCallBlock) {
+  if (!exactCallBlock || options === null || target2 === "none" || !options.allowed_targets.includes(target2) || !options.allowed_durations.includes(duration)) {
+    return {};
+  }
+  return { mcp_grant_target: target2, mcp_grant_duration: duration };
+}
 const SITE_TARGETS = /* @__PURE__ */ new Set([
   "session-site",
   "site-verb",
@@ -38694,6 +38998,75 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     fields: fields2,
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null
   };
+}
+function useBrowserSiteDeny(item, subjectKey, exactCallBlock) {
+  const options = reactExports.useMemo(() => browserSiteDenyOptions(item), [item]);
+  const [target2, setTarget] = reactExports.useState("none");
+  const [duration, setDuration] = reactExports.useState(
+    () => options ? defaultBrowserSiteDenyDuration(options) : "always"
+  );
+  reactExports.useEffect(() => {
+    setTarget("none");
+    setDuration(options ? defaultBrowserSiteDenyDuration(options) : "always");
+  }, [subjectKey]);
+  const offered = options !== null && exactCallBlock;
+  const picked = offered && target2 !== "none" && options.allowed_targets.includes(target2) ? target2 : "none";
+  const lasting = options === null || options.allowed_durations.includes(duration) ? duration : defaultBrowserSiteDenyDuration(options);
+  const fields2 = buildBrowserSiteDenyFields(options, picked, lasting, exactCallBlock);
+  return {
+    options: offered ? options : null,
+    target: picked,
+    duration: lasting,
+    setTarget,
+    setDuration,
+    fields: fields2,
+    blockLabel: Object.keys(fields2).length > 0 ? browserSiteDenyBlockLabel(picked) : null
+  };
+}
+const NOTE = "A site block stops every browser action there, from any driver, before any grant or saved allow. Remove it with hol-guard browser sites forget.";
+function choiceClass(selected) {
+  return `flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-brand-purple/30 ${selected ? "border-brand-purple bg-brand-purple/[0.05]" : "border-slate-200/70 bg-white hover:bg-slate-50"}`;
+}
+function BrowserSiteDenyControls(props) {
+  const targets = ["none", ...props.options.allowed_targets];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 rounded-xl border border-slate-100 px-4 py-3", open: props.target !== "none", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none text-sm font-medium text-brand-dark/80", children: "More choices: block on this site" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "mt-3", "aria-describedby": "browser-site-deny-note", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-purple", children: "What should Block stop?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 grid grid-cols-1 gap-2", children: targets.map((target2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: choiceClass(props.target === target2), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            className: "mt-0.5 h-4 w-4 shrink-0 accent-brand-purple",
+            type: "radio",
+            name: "browser-site-deny-target",
+            value: target2,
+            checked: props.target === target2,
+            onChange: () => props.onTargetChange(target2)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-medium text-brand-dark", children: browserSiteDenyTargetLabel(target2, props.options) })
+      ] }, target2)) })
+    ] }),
+    props.target !== "none" && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "mt-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-purple", children: "How long?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 grid grid-cols-2 gap-2", children: props.options.allowed_durations.map((duration) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: choiceClass(props.duration === duration), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            className: "mt-0.5 h-4 w-4 shrink-0 accent-brand-purple",
+            type: "radio",
+            name: "browser-site-deny-duration",
+            value: duration,
+            checked: props.duration === duration,
+            onChange: () => props.onDurationChange(duration)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-medium text-brand-dark", children: browserSiteDenyDurationLabel(duration) })
+      ] }, duration)) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-site-deny-note", className: "mt-3 text-xs leading-5 text-brand-dark/70", children: NOTE })
+  ] });
 }
 const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
 function targetDescription(target2, category) {
@@ -39089,10 +39462,7 @@ function ReviewDecisionCard(props) {
     () => item ? advancedScopeChoicesForRequest(item, "allow") : [],
     [item]
   );
-  const blockScopeOptions = reactExports.useMemo(
-    () => item ? scopeChoicesForRequest(item, "block") : [],
-    [item]
-  );
+  const blockScopeOptions = reactExports.useMemo(() => item ? scopeChoicesForRequest(item, "block") : [], [item]);
   const taskCapabilityCopy = item ? taskCapabilityExplanation(item) : null;
   const watchOnlyObservation = item !== null && isWatchOnlyObservation(item);
   const hasAllowScope = availableScopeChoices.length + advancedScopeOptions.length > 0;
@@ -39101,6 +39471,7 @@ function ReviewDecisionCard(props) {
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
   reactExports.useEffect(() => {
     if (item) {
       setAllowScope(simpleMcpChoiceApplies(item) ? "artifact" : recommendedScopeForAction(item, "allow") ?? "artifact");
@@ -39156,6 +39527,7 @@ function ReviewDecisionCard(props) {
     watchOnlyObservation,
     rememberExactAction,
     allowGrantFields: grant.fields,
+    blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -39216,9 +39588,10 @@ function ReviewDecisionCard(props) {
   const {
     persistExactAllow,
     allowLabel: scopeAllowButtonLabel,
-    blockLabel: resolvedBlockButtonLabel
+    blockLabel: scopeBlockButtonLabel
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
   const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
+  const resolvedBlockButtonLabel = siteDeny.blockLabel ?? scopeBlockButtonLabel;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-5", children: [
     resolved && /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -39341,6 +39714,7 @@ function ReviewDecisionCard(props) {
         }
       ),
       resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && /* @__PURE__ */ jsxRuntimeExports.jsx(TemporaryMcpApprovalControls, { options: grant.options, target: grant.target, duration: grant.duration, onTargetChange: grant.setTarget, onDurationChange: grant.setDuration }),
+      resolutionBlockReason === null && resolved === null && siteDeny.options !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteDenyControls, { options: siteDeny.options, target: siteDeny.target, duration: siteDeny.duration, onTargetChange: siteDeny.setTarget, onDurationChange: siteDeny.setDuration }),
       errorMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniExclamationTriangle, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-purple", "aria-hidden": "true" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1", children: [
@@ -40695,8 +41069,8 @@ function customExtensionNeedsReview(item) {
 }
 function connectorWorkspaceItems(items, query = "", seeded = []) {
   const needle = query.trim().toLowerCase();
-  const known = new Set(items.map((item) => item.cli_id));
-  const seededRows = seeded.filter((item) => item.seeded === true && !known.has(item.cli_id));
+  const known2 = new Set(items.map((item) => item.cli_id));
+  const seededRows = seeded.filter((item) => item.seeded === true && !known2.has(item.cli_id));
   return [...items, ...seededRows].filter((item) => item.state !== "unset" || item.suggestable && (item.surface === "mcp" || item.surface === "cli") || item.seeded === true).filter((item) => !needle || [
     item.name,
     item.display_name,
@@ -41265,7 +41639,7 @@ function packageScriptName(command) {
 function triedCatalogCommands(items, cli) {
   if (cli === null) return [];
   const packageScripts = cli.surface === "package-scripts";
-  const known = new Set(
+  const known2 = new Set(
     packageScripts ? enrollablePackageScriptCommands(cli.commands).map((command) => command.name) : cli.commands.filter((command) => command.parent_id === null).map((command) => command.name)
   );
   const tried = /* @__PURE__ */ new Set();
@@ -41273,7 +41647,7 @@ function triedCatalogCommands(items, cli) {
     const command = itemCommand(item);
     if (command === null) continue;
     const name = packageScripts ? packageScriptName(command) : leadingOperands(command, 1, /* @__PURE__ */ new Set())[0] ?? null;
-    if (name !== null && known.has(name)) tried.add(name);
+    if (name !== null && known2.has(name)) tried.add(name);
   }
   return [...tried].sort();
 }
@@ -42671,8 +43045,8 @@ function fleetMachinePostureLabel(settings) {
 function fleetManagedCapabilities(capabilities, apps) {
   const managed = new Set(apps.filter((app) => app.active).map((app) => app.harness));
   const kept = capabilities.filter((capability) => managed.has(capability.harness));
-  const known = new Set(kept.map((capability) => capability.harness));
-  const synthesized = [...managed].filter((harness) => !known.has(harness)).map((harness) => ({
+  const known2 = new Set(kept.map((capability) => capability.harness));
+  const synthesized = [...managed].filter((harness) => !known2.has(harness)).map((harness) => ({
     harness,
     display_name: harnessDisplayName(harness),
     can_pre_block: false,
@@ -43125,7 +43499,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-jb1FPMPK.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-9YjTD88y.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -43868,32 +44242,32 @@ function PulseApprovalOverlay() {
   )) });
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-DpTtZDf_.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-B20RtTw5.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-ufcvnSV6.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DWexRuxx.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-CPCNDhjl.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-yqqYPoU1.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-zfJNmxQF.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-TzZ9FFoz.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-BpikXLR9.js"), true ? [] : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-D_URwWDb.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BviNDRF9.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DbE8QCXd.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DEK0yxH7.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-B6kUtbCC.js").then((n) => n.d), true ? __vite__mapDeps([19,18]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-CO6RFPmO.js").then((n) => n.d), true ? __vite__mapDeps([19,18]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-BzB6sFbJ.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-CJWHceU1.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-B5Egd2Ab.js"), true ? __vite__mapDeps([21,7,8,22]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-DBEUkx7h.js"), true ? __vite__mapDeps([21,7,8,22]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-BP-eJ2Ie.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-DlieucKg.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
@@ -45131,7 +45505,7 @@ export {
   suggestedSeenExtensions as dy,
   keepsPackageScriptCatalog as dz,
   HiMiniSquares2X2 as e,
-  resolveSupplyChainAuditFailure as e$,
+  closeOnEscape as e$,
   profileSetupCommand as e0,
   customExtensionBadge as e1,
   extensionDisplayName as e2,
@@ -45140,35 +45514,35 @@ export {
   HiMiniGlobeAlt as e5,
   HiMiniFunnel as e6,
   loadCurrentDashboardBuild as e7,
-  fetchProviderIntegrationApi as e8,
+  isProviderId as e8,
   discoveryFailureMessage as e9,
-  filterEvidence as eA,
-  sortEvidence as eB,
-  computeMetrics as eC,
-  CommandActivityWorkspace as eD,
-  EvidenceFilterBar as eE,
-  EvidenceInsightStrip as eF,
-  EvidenceActionList as eG,
-  EvidenceActionDetail as eH,
-  policyIdentityKey as eI,
-  clearLabelForScope as eJ,
-  HiMiniChartBar as eK,
-  isSupplyChainAuditIncomplete as eL,
-  isSupplyChainAuditEvidence as eM,
-  readString$1 as eN,
-  IconActionButton as eO,
-  HiMiniBeaker as eP,
-  HiMiniBugAnt as eQ,
-  ActivationSummary as eR,
-  ActionResultPanel as eS,
-  fetchSupplyChainBundle as eT,
-  closeOnEscape as eU,
-  ConnectFlowCard as eV,
-  ApprovalProofInline as eW,
-  HiMiniCloudArrowDown as eX,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as eY,
-  fetchPackageFirewallStatus as eZ,
-  runPackageAudit as e_,
+  formatHarnessCommand as eA,
+  appModes as eB,
+  fetchApprovalPage as eC,
+  fetchPolicy as eD,
+  appSetupTarget as eE,
+  guardActionPresentation as eF,
+  DEFAULT_FILTER_STATE as eG,
+  filterEvidence as eH,
+  sortEvidence as eI,
+  computeMetrics as eJ,
+  CommandActivityWorkspace as eK,
+  EvidenceFilterBar as eL,
+  EvidenceInsightStrip as eM,
+  EvidenceActionList as eN,
+  EvidenceActionDetail as eO,
+  policyIdentityKey as eP,
+  clearLabelForScope as eQ,
+  HiMiniChartBar as eR,
+  isSupplyChainAuditIncomplete as eS,
+  isSupplyChainAuditEvidence as eT,
+  readString$1 as eU,
+  IconActionButton as eV,
+  HiMiniBeaker as eW,
+  HiMiniBugAnt as eX,
+  ActivationSummary as eY,
+  ActionResultPanel as eZ,
+  fetchSupplyChainBundle as e_,
   refreshCodexHostInventory as ea,
   CODEX_HOST_FALLBACK as eb,
   CONFIGURED_CONNECTIONS_FALLBACK as ec,
@@ -45182,65 +45556,72 @@ export {
   recoverExtensionControlAuthority as ek,
   connectorSetupLinkFromSearch as el,
   addCustomExtensionHref as em,
-  HiMiniCheckBadge as en,
-  runHarnessAction as eo,
-  GuardHarnessActionError as ep,
-  HiMiniRocketLaunch as eq,
-  HiMiniTrash as er,
-  fetchGuardApi as es,
-  formatHarnessCommand as et,
-  appModes as eu,
-  fetchApprovalPage as ev,
-  fetchPolicy as ew,
-  appSetupTarget as ex,
-  guardActionPresentation as ey,
-  DEFAULT_FILTER_STATE as ez,
+  ProviderIntegrationApiError as en,
+  safeHttpsUrl as eo,
+  previewProviderConnect as ep,
+  connectProvider as eq,
+  undoProviderQuiet as er,
+  fetchProviderDetail as es,
+  fetchProviderList as et,
+  HiMiniCheckBadge as eu,
+  runHarnessAction as ev,
+  GuardHarnessActionError as ew,
+  HiMiniRocketLaunch as ex,
+  HiMiniTrash as ey,
+  fetchGuardApi as ez,
   fetchWithGuardAuth as f,
-  runPackageSync as f0,
-  GuardOperationTimeoutError as f1,
-  startPackageFirewallConnect as f2,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as f3,
-  repairSupplyChainProtection as f4,
-  runPackageFirewallAction as f5,
-  parseInterceptProofSnapshot as f6,
-  activatePackageFirewallRuntime as f7,
-  EntitlementNotice as f8,
-  chooseSupplyChainAuditFolder as f9,
-  HiMiniKey as fA,
-  HiMiniArrowUpRight as fB,
-  HiMiniArrowUp as fC,
-  HiMiniChevronLeft as fD,
-  HiMiniArrowDown as fE,
-  runAuditRemediation as fF,
-  isBlockedGuardAction as fG,
-  isSupplyChainScannerEvidence as fH,
-  HiMiniSignal as fI,
-  fetchReceipts as fa,
-  lazyWorkspace as fb,
-  scopeLabel as fc,
-  HiMiniCloudArrowUp as fd,
-  HiMiniCodeBracket as fe,
-  HiMiniUsers as ff,
-  HiMiniIdentification as fg,
-  policyActionLabel as fh,
-  createCloudExceptionRequest as fi,
-  HiMiniPuzzlePiece as fj,
-  fetchCloudExceptions as fk,
-  fetchCloudExceptionRequests as fl,
-  PaginationControls as fm,
-  PolicyStatField as fn,
-  HiMiniInbox as fo,
-  HiMiniQueueList as fp,
-  Surface as fq,
-  HiMiniEllipsisHorizontal as fr,
-  HiMiniMinus as fs,
-  HiMiniWrench as ft,
-  HiMiniArrowLongRight as fu,
-  HiMiniArrowUpCircle as fv,
-  fetchReleaseFeedApi as fw,
-  fetchMcpPolicyRequest as fx,
-  resolveMcpPolicyRequest as fy,
-  HiMiniDocumentPlus as fz,
+  ConnectFlowCard as f0,
+  ApprovalProofInline as f1,
+  HiMiniCloudArrowDown as f2,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as f3,
+  fetchPackageFirewallStatus as f4,
+  runPackageAudit as f5,
+  resolveSupplyChainAuditFailure as f6,
+  runPackageSync as f7,
+  GuardOperationTimeoutError as f8,
+  startPackageFirewallConnect as f9,
+  HiMiniWrench as fA,
+  HiMiniArrowLongRight as fB,
+  HiMiniArrowUpCircle as fC,
+  fetchReleaseFeedApi as fD,
+  fetchMcpPolicyRequest as fE,
+  resolveMcpPolicyRequest as fF,
+  HiMiniDocumentPlus as fG,
+  HiMiniKey as fH,
+  HiMiniArrowUpRight as fI,
+  HiMiniArrowUp as fJ,
+  HiMiniChevronLeft as fK,
+  HiMiniArrowDown as fL,
+  runAuditRemediation as fM,
+  isBlockedGuardAction as fN,
+  isSupplyChainScannerEvidence as fO,
+  HiMiniSignal as fP,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fa,
+  repairSupplyChainProtection as fb,
+  runPackageFirewallAction as fc,
+  parseInterceptProofSnapshot as fd,
+  activatePackageFirewallRuntime as fe,
+  EntitlementNotice as ff,
+  chooseSupplyChainAuditFolder as fg,
+  fetchReceipts as fh,
+  lazyWorkspace as fi,
+  scopeLabel as fj,
+  HiMiniCloudArrowUp as fk,
+  HiMiniCodeBracket as fl,
+  HiMiniUsers as fm,
+  HiMiniIdentification as fn,
+  policyActionLabel as fo,
+  createCloudExceptionRequest as fp,
+  HiMiniPuzzlePiece as fq,
+  fetchCloudExceptions as fr,
+  fetchCloudExceptionRequests as fs,
+  PaginationControls as ft,
+  PolicyStatField as fu,
+  HiMiniInbox as fv,
+  HiMiniQueueList as fw,
+  Surface as fx,
+  HiMiniEllipsisHorizontal as fy,
+  HiMiniMinus as fz,
   HiMiniComputerDesktop as g,
   HiMiniMagnifyingGlass as h,
   HiMiniListBullet as i,

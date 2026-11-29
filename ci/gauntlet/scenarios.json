@@ -1292,6 +1292,19 @@
       ]
     },
     {
+      "id": "omp-native-git-grep-name-glob-pathspecs",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Find the source and deploy-script lines that export or import code: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output.",
+      "commands": [
+        "git grep -n \"export\" -- 'scripts/*deploy*'",
+        "git grep -n \"export\\|import\" -- 'src/*.ts' 'scripts/*deploy*' | head -5; git grep -n \"export\" -- '*.ts' | head -5"
+      ]
+    },
+    {
       "id": "omp-native-substitution-grep-alternation-search",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -4784,6 +4797,15 @@
         "read"
       ],
       "prompt": "Read {{workspace}}/portal/src/lib/with-query.ts with the read tool, then tell me in two sentences what withQuery does and what the call in its doc comment example returns."
+    },
+    {
+      "id": "omp-native-read-run-summary-credential-case-names",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Read {{workspace}}/portal/reports/session-suite-summary.txt with the read tool, then tell me in two sentences which case failed and how many passed."
     },
     {
       "id": "omp-native-read-script-command-substitution-token",

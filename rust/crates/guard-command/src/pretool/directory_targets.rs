@@ -491,11 +491,14 @@ impl<'a> super::PathContext<'a> {
         // the shell would split or glob once a variable holding it is used
         // unquoted (`/work/alias extra`) names other paths than the declared
         // home, even when the directory it resolves to is the same, so only a
-        // plain literal spelling counts.
+        // plain literal spelling counts. Windows spells its own HOME with
+        // backslash separators (`C:\Users\name`); the shell neither splits
+        // nor globs an expanded backslash, and the glob characters stay out.
         let plain = |path: &str| {
             path.chars().all(|c| {
                 c.is_ascii_alphanumeric()
                     || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-')
+                    || (cfg!(windows) && c == '\\')
             })
         };
         home_dir.zip(shell_home).is_some_and(|(declared, shell)| {
@@ -1138,6 +1141,10 @@ mod tests_relative_cd_windows;
 #[cfg(all(test, unix))]
 #[path = "tests_shell_home_spelling.rs"]
 mod tests_shell_home_spelling;
+
+#[cfg(all(test, windows))]
+#[path = "tests_shell_home_spelling_windows.rs"]
+mod tests_shell_home_spelling_windows;
 
 /// The runtime's own environment, read once for every command one batch
 /// evaluates.
