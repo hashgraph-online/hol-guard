@@ -513,6 +513,9 @@ fn search_path_expansions_cannot_rebind_home_or_pwd() {
         "PWD=/tmp/fake PYTHONPATH=$PWD/src pytest -q",
         "env HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
     ] {
-        assert!(project_reviewed(command, Default::default()).is_none(), "{command}");
+        assert!(
+            project_reviewed(command, Default::default()).is_none(),
+            "{command}"
+        );
     }
 }
