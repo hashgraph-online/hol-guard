@@ -39365,7 +39365,8 @@
         "command": "for f in README.md CHANGELOG.md; do echo \"$f: $(rm $f)\"; done"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-loop-labels-a-key-read-of-each-name",

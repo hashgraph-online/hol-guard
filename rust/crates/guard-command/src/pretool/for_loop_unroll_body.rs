@@ -602,23 +602,44 @@ fn plain_substitution(
             _ => return None,
         }
     }
-    let first = inner.trim_start_matches(' ').chars().next()?;
-    if first == MARKER {
+    // The reference may be an argument but never any part of the command word.
+    let command = inner.split(' ').find(|word| !word.is_empty())?;
+    if command.contains(MARKER) {
         return None;
     }
     Some(format!("$({inner})"))
 }
 
 /// Whether a substitution in the item reads the loop variable, which only
-/// [`plain_substitution`] writes: a `$(` whose closing `)` comes after a
+/// [`plain_substitution`] writes: a `$(` the shell opens (not one inside
+/// single quotes or behind an escape) whose closing `)` comes after a
 /// placeholder.
 pub(crate) fn reads_the_variable_in_a_substitution(item: &str) -> bool {
-    item.match_indices("$(").any(|(at, _)| {
-        item[at + 2..]
-            .split(')')
-            .next()
-            .is_some_and(|inner| inner.contains(MARKER))
-    })
+    let mut single = false;
+    let mut double = false;
+    let mut escaped = false;
+    for (at, c) in item.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single
+                && item[at + 1..].starts_with('(')
+                && item[at + 2..]
+                    .split(')')
+                    .next()
+                    .is_some_and(|inner| inner.contains(MARKER)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Where the loop variable stood in the body, kept out of the shell's own

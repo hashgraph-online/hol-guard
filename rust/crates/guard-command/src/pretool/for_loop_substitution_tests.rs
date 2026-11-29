@@ -45,6 +45,9 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         // The word would name the command the substitution runs.
         "for f in a b; do echo \"x: $($f)\"; done",
         "for f in a b; do echo \"x: $( $f -1 y)\"; done",
+        "for f in a b; do echo \"x: $(ca$f)\"; done",
+        "for f in a b; do echo \"x: $(ca${f} y)\"; done",
+        "for f in a b; do echo \"x: $( /bin/$f y)\"; done",
         // A different name, nested expansion, arithmetic or quoting.
         "for f in a b; do echo \"x: $(cat $g)\"; done",
         "for f in a b; do echo \"x: $(cat $fx)\"; done",
@@ -72,6 +75,30 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in \"a b\" c; do echo \"$f: $(head -1 $f)\"; done",
     ] {
         assert_eq!(unroll(command), None, "{command}");
+    }
+}
+
+/// Only a `$(` the shell opens counts: one in single quotes or behind an
+/// escape is literal text, while one in double quotes still runs.
+#[test]
+fn a_quoted_dollar_paren_is_not_a_substitution_of_the_variable() {
+    use super::for_loop_unroll::body::reads_the_variable_in_a_substitution as reads;
+    for item in [
+        "echo '$(' \"\u{1}\"",
+        "echo '$( \u{1} )'",
+        "echo \\$( \u{1} )",
+        "echo \u{1}",
+        "echo \"it's\" \u{1}",
+    ] {
+        assert!(!reads(item), "{item:?}");
+    }
+    for item in [
+        "echo $(cat \u{1})",
+        "echo \"x: $(cat \u{1})\"",
+        "echo \"it's $(cat \u{1})\"",
+        "echo '' $(cat \u{1})",
+    ] {
+        assert!(reads(item), "{item:?}");
     }
 }
 
