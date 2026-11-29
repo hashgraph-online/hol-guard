@@ -14,22 +14,21 @@ struct Fixture {
     home: PathBuf,
     repository: PathBuf,
     root: PathBuf,
+    owned: bool,
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        if self.owned {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
     }
 }
 
-/// Git Bash mounts `/tmp` on this process's `TEMP`, so the fixture home's
-/// `AppData\Local\Temp` is a junction to that folder: the word reaches the
-/// profile mapping only when both name the same directory.
-fn fixture(label: &str) -> Fixture {
-    fixture_with_temp(label, true)
-}
+const ROOT_VARIABLE: &str = "GUARD_WINDOWS_GIT_TEMP_FIXTURE_ROOT";
 
-fn fixture_with_temp(label: &str, linked_temp: bool) -> Fixture {
+/// A home with a plain `AppData\Local\Temp` folder, as a Windows profile has.
+fn fixture(label: &str) -> Fixture {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "guard-windows-git-temp-home-{label}-{}",
         std::process::id()
@@ -38,22 +37,7 @@ fn fixture_with_temp(label: &str, linked_temp: bool) -> Fixture {
     let home = root.join("home");
     let repository = home.join("project");
     std::fs::create_dir_all(repository.join("src")).unwrap();
-    if linked_temp {
-        let local = home.join("AppData").join("Local");
-        std::fs::create_dir_all(&local).unwrap();
-        let status = std::process::Command::new("cmd")
-            .arg("/C")
-            .arg("mklink")
-            .arg("/J")
-            .arg(local.join("Temp"))
-            .arg(std::env::temp_dir())
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "junction to the process temporary folder");
-    } else {
-        std::fs::create_dir_all(home.join("AppData/Local/Temp")).unwrap();
-    }
+    std::fs::create_dir_all(home.join("AppData").join("Local").join("Temp")).unwrap();
     std::fs::write(home.join(".gitconfig"), "").unwrap();
     let home = canonical_spelling(&home);
     let repository = canonical_spelling(&repository);
@@ -71,7 +55,47 @@ fn fixture_with_temp(label: &str, linked_temp: bool) -> Fixture {
         home,
         repository,
         root,
+        owned: true,
     }
+}
+
+/// Runs `body` where Git Bash's `/tmp` is the fixture profile's temporary
+/// folder, as it is for a user whose `TEMP` is their profile's. `TEMP` and
+/// `TMP` are process-wide, so the test runs itself again in a child process
+/// with both set, rather than changing them under the other tests.
+fn with_profile_temp(label: &str, test: &str, body: fn(&Fixture)) {
+    if let Some(root) = std::env::var_os(ROOT_VARIABLE) {
+        let root = PathBuf::from(root);
+        let home = canonical_spelling(&root.join("home"));
+        let repository = home.join("project");
+        body(&Fixture {
+            home,
+            repository,
+            root,
+            owned: false,
+        });
+        return;
+    }
+    let fixture = fixture(label);
+    let temporary = fixture.home.join("AppData").join("Local").join("Temp");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            &format!("pretool_windows_git_temp_home::{test}"),
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(ROOT_VARIABLE, &fixture.root)
+        .env("TEMP", &temporary)
+        .env("TMP", &temporary)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 fn decide(fixture: &Fixture, command: &str) -> guard_contracts::PreToolResultV1 {
@@ -93,37 +117,50 @@ fn decide_in(fixture: &Fixture, cwd: &Path, command: &str) -> guard_contracts::P
 
 #[test]
 fn a_scratch_clean_up_before_a_git_read_keeps_its_proof() {
-    let fixture = fixture("rm");
-    for command in [
-        "rm -f /tmp/hg-gate-absent-scratch-output.log; git log --oneline -1",
-        "rm -f /tmp/hg-gate-absent-scratch-output.log 2>/dev/null && git status --short",
-    ] {
-        let result = decide(&fixture, command);
-        assert_eq!(
-            result.decision, "allow",
-            "{command}: {}",
-            result.reason_code
-        );
-    }
+    with_profile_temp(
+        "rm",
+        "a_scratch_clean_up_before_a_git_read_keeps_its_proof",
+        |fixture| {
+            for command in [
+                "rm -f /tmp/hg-gate-absent-scratch-output.log; git log --oneline -1",
+                "rm -f /tmp/hg-gate-absent-scratch-output.log 2>/dev/null && git status --short",
+            ] {
+                let result = decide(fixture, command);
+                assert_eq!(
+                    result.decision, "allow",
+                    "{command}: {}",
+                    result.reason_code
+                );
+            }
+        },
+    );
 }
 
 #[test]
 fn a_clean_up_of_a_file_holding_configuration_keeps_the_review() {
-    let fixture = fixture("rm-config");
-    let name = format!("guard-fixture-{}-extra.conf", std::process::id());
-    let written = std::env::temp_dir().join(&name);
-    std::fs::write(&written, "[pager]\n\tlog = false\n").unwrap();
-    let command = format!("rm -f /tmp/{name}; git log --oneline -1");
-    let result = decide(&fixture, &command);
-    let _ = std::fs::remove_file(&written);
-    assert_ne!(result.decision, "allow", "{}", result.reason_code);
+    with_profile_temp(
+        "rm-config",
+        "a_clean_up_of_a_file_holding_configuration_keeps_the_review",
+        |fixture| {
+            let name = "guard-fixture-extra.conf";
+            let written = fixture
+                .home
+                .join("AppData")
+                .join("Local")
+                .join("Temp")
+                .join(name);
+            std::fs::write(&written, "[pager]\n\tlog = false\n").unwrap();
+            let result = decide(fixture, &format!("rm -f /tmp/{name}; git log --oneline -1"));
+            assert_ne!(result.decision, "allow", "{}", result.reason_code);
+        },
+    );
 }
 
 #[test]
 fn a_temporary_folder_away_from_the_profile_keeps_the_review() {
-    // TEMP names a different folder from the profile's, so `/tmp` is not the
-    // folder the screens would check and the word keeps its review.
-    let fixture = fixture_with_temp("rm-elsewhere", false);
+    // This process's TEMP is not the fixture profile's folder, so `/tmp` is
+    // not the folder the screens would check and the word keeps its review.
+    let fixture = fixture("rm-elsewhere");
     let result = decide(
         &fixture,
         "rm -f /tmp/hg-gate-absent-scratch-output.log; git log --oneline -1",
@@ -133,10 +170,16 @@ fn a_temporary_folder_away_from_the_profile_keeps_the_review() {
 
 #[test]
 fn a_check_for_an_absent_scratch_file_before_a_hop_keeps_its_proof() {
-    let fixture = fixture("absent");
-    let command = "cat /tmp/hg-gate-absent-build-output.log 2>/dev/null; cd src && git diff --stat";
-    let result = decide(&fixture, command);
-    assert_eq!(result.decision, "allow", "{}", result.reason_code);
+    with_profile_temp(
+        "absent",
+        "a_check_for_an_absent_scratch_file_before_a_hop_keeps_its_proof",
+        |fixture| {
+            let command =
+                "cat /tmp/hg-gate-absent-build-output.log 2>/dev/null; cd src && git diff --stat";
+            let result = decide(fixture, command);
+            assert_eq!(result.decision, "allow", "{}", result.reason_code);
+        },
+    );
 }
 
 #[test]
