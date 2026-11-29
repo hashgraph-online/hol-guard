@@ -176,8 +176,14 @@ place to put its cases.
     the purge drop the rows, and the provider detail lists the quieted reasons.
   - Routes done: the detail lists `quiet_offers`. `quiet/preview` issues a one-use challenge only
     for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
-    restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
-    review-raising fixture preset), the card offer and the Integrations page list.
+    restores without a proof.
+  - Decision done: `decide` runs a signal whose every reason code is quieted at `observe` before
+    managed policy composes, so a managed floor still holds, one unquieted reason keeps the
+    configured level and a reason quieted for one provider still counts from another. Still open:
+    the card offer and the Gauntlet case, which can only reach a quieted reason through three real
+    allow-throughs and the card offer, so it lands with the card.
+  - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
+    `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
@@ -468,6 +474,7 @@ transcript in the pull request (after BP-T052).
     - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
       reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
       declare one.
+<<<<<<< HEAD
     - A site grant allows a call with no URL only on a confirmed page
       (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
       relay to send the driver's probe and decides again on the page it reports
@@ -477,12 +484,19 @@ transcript in the pull request (after BP-T052).
     - Still open: the "left the granted site" marker on the card, the receipt recording that the
       page came from Guard's probe, and marking the session when a covered call reports another
       origin.
-- [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
+- [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
   `mcp_tool_policy_grants.rs`, `approval_scope_contract.rs` and the saved-decision readers listed in
   the enforcement table of `docs/guard/approval-invariant.md`. The exact-action Always allow is
   unchanged. Update that document's "Scope choices" and regression-test list.
+  - Done as grant target `site-verb` with the single duration `always`, saved with no expiry under
+    `site:<origin>:category:<category>:verb:<verb>:profile:<profile_mode>` for the driver identity.
+    The verb is the projected browser action. It is offered for the routine verbs only (navigate,
+    read, click, type, key, select, scroll, screenshot, tab control), in an isolated or dedicated
+    profile, at the routine tier with a clean surface. It is tried through the same site-grant
+    lookup and store sweep as the other site targets, so the scope contract stays unchanged and the
+    grant rides beside the exact-action choices.
 - [x] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
   durations `session` and `always`. Checked after R-SELF and before any grant. Agent sees a block with
   a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and

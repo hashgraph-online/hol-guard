@@ -5,9 +5,18 @@ import type {
   GuardTemporaryMcpGrantTarget,
 } from "./guard-types";
 
-const SITE_TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["session-site", "site-category", "site", "site-group"]);
+const SITE_TARGETS = new Set<GuardTemporaryMcpGrantTarget>([
+  "session-site",
+  "site-verb",
+  "site-category",
+  "site",
+  "site-group",
+]);
 const TARGETS = new Set<GuardTemporaryMcpGrantTarget>(["exact", "category", "server", ...SITE_TARGETS]);
-const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h", "session"]);
+const DURATIONS = new Set<GuardTemporaryMcpGrantDuration>(["once", "15m", "1h", "5h", "session", "always"]);
+/** The durable "Always allow <verb> on <site>" target and the only duration it takes. */
+const DURABLE_TARGET: GuardTemporaryMcpGrantTarget = "site-verb";
+const DURABLE_DURATION: GuardTemporaryMcpGrantDuration = "always";
 /** The native bound on a `session` grant until session-end expiry lands. */
 const SESSION_BOUND_MS = 5 * 60 * 60_000;
 
@@ -51,6 +60,7 @@ export function parseTemporaryMcpApproval(value: unknown): GuardTemporaryMcpAppr
     server_identity_hash: raw.server_identity_hash,
     category: raw.category.trim(),
     target_label: nonEmpty(raw.target_label) ? raw.target_label.trim() : null,
+    verb: nonEmpty(raw.verb) ? raw.verb.trim() : null,
     allowed_targets: allowedTargets,
     allowed_durations: allowedDurations,
     hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions)
@@ -73,12 +83,20 @@ export function defaultTemporaryMcpTarget(options: TemporaryMcpApprovalOptions):
   return options.allowed_targets[0];
 }
 
-/** The durations the runtime accepts with `target`: `session` pairs only with `session-site`. */
+/**
+ * The durations the runtime accepts with `target`: `session` pairs only with `session-site`, and
+ * `always` pairs only with `site-verb`, which takes no other duration.
+ */
 export function temporaryMcpDurationsFor(
   options: TemporaryMcpApprovalOptions,
   target: GuardTemporaryMcpGrantTarget,
 ): GuardTemporaryMcpGrantDuration[] {
-  return options.allowed_durations.filter((duration) => duration !== "session" || target === "session-site");
+  return options.allowed_durations.filter((duration) => {
+    if (target === DURABLE_TARGET || duration === DURABLE_DURATION) {
+      return target === DURABLE_TARGET && duration === DURABLE_DURATION;
+    }
+    return duration !== "session" || target === "session-site";
+  });
 }
 
 function fallbackDuration(durations: GuardTemporaryMcpGrantDuration[]): GuardTemporaryMcpGrantDuration {
@@ -111,6 +129,7 @@ export function temporaryMcpTargetLabel(
   const site = options.target_label ?? "this site";
   if (target === "exact") return "This exact call";
   if (target === "category") return "This browser capability";
+  if (target === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
   if (target === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
   if (target === "site") return `Routine calls on ${site}`;
   if (target === "site-group") return `${site} and its related sites`;
@@ -127,13 +146,38 @@ export function browserCapabilityLabel(category: string): string {
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
 }
 
+/** A plain label for the browser verb a durable allow names. */
+export function browserVerbLabel(verb: string | null | undefined): string {
+  if (!nonEmpty(verb)) return "This action";
+  const labels: Record<string, string> = {
+    navigate: "Navigate",
+    read: "Read pages",
+    click: "Click",
+    type: "Type",
+    key: "Press keys",
+    select: "Select options",
+    scroll: "Scroll",
+    screenshot: "Take screenshots",
+    tab_control: "Manage tabs",
+  };
+  return labels[verb] ?? verb.replaceAll("_", " ");
+}
+
 export function temporaryMcpDurationLabel(duration: GuardTemporaryMcpGrantDuration): string {
-  return { once: "Once", "15m": "15 min", "1h": "1 hour", "5h": "5 hours", session: "This session" }[duration];
+  return {
+    once: "Once",
+    "15m": "15 min",
+    "1h": "1 hour",
+    "5h": "5 hours",
+    session: "This session",
+    always: "Always",
+  }[duration];
 }
 
 export function temporaryMcpAllowButtonLabel(duration: GuardTemporaryMcpGrantDuration): string {
   if (duration === "once") return "Approve once";
   if (duration === "session") return "Allow for this session";
+  if (duration === DURABLE_DURATION) return "Always allow";
   return `Allow for ${temporaryMcpDurationLabel(duration)}`;
 }
 
@@ -141,7 +185,8 @@ export function temporaryMcpExpiryLabel(
   duration: GuardTemporaryMcpGrantDuration,
   now: Date = new Date(),
 ): string | null {
-  if (duration === "once") return null;
+  // A durable allow has no expiry: it lasts until the user removes it.
+  if (duration === "once" || duration === DURABLE_DURATION) return null;
   const milliseconds = {
     "15m": 15 * 60_000,
     "1h": 60 * 60_000,
@@ -160,9 +205,11 @@ export function temporaryMcpSummary(
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
   const coverage =
-    target === "server" || target === "site" || target === "site-group" || target === "session-site"
-      ? "Routine tools"
-      : browserCapabilityLabel(options.category);
+    target === DURABLE_TARGET
+      ? browserVerbLabel(options.verb)
+      : target === "server" || target === "site" || target === "site-group" || target === "session-site"
+        ? "Routine tools"
+        : browserCapabilityLabel(options.category);
   return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)]
     .filter(nonEmpty)
     .join(" · ");

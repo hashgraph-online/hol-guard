@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DpTtZDf_.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-B20RtTw5.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-ufcvnSV6.js","assets/chunks/harness-version-label-BZzL6N7v.js","assets/chunks/connect-guard-cloud-button-BQdiKzoF.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DWexRuxx.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-9BZM7TPg.js","assets/chunks/app-detail-workspace-DbE8QCXd.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-hub-workspace-B6kUtbCC.js","assets/chunks/policy-workspace-page-BzB6sFbJ.js","assets/chunks/about-workspace-B5Egd2Ab.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DpTtZDf_.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-B20RtTw5.js","assets/chunks/home-protection-module-DOwQHQkj.js","assets/chunks/supply-chain-protection-stats-B87Hyags.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-ufcvnSV6.js","assets/chunks/harness-version-label-BZzL6N7v.js","assets/chunks/connect-guard-cloud-button-BQdiKzoF.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DWexRuxx.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-D_URwWDb.js","assets/chunks/app-detail-workspace-DbE8QCXd.js","assets/chunks/harness-action-errors-gSKzCk2t.js","assets/chunks/supply-chain-hub-workspace-B6kUtbCC.js","assets/chunks/policy-workspace-page-BzB6sFbJ.js","assets/chunks/about-workspace-B5Egd2Ab.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -20410,7 +20410,7 @@ async function fetchExtensionControlApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchProviderIntegrationApi(input, init) {
-  const approvedPath = /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/test)?)?$/.test(
+  const approvedPath = /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/quiet\/undo|\/test)?)?$/.test(
     input
   );
   if (!approvedPath) {
@@ -38521,9 +38521,17 @@ function useReviewDecisionResolve(params) {
     useCooldown
   };
 }
-const SITE_TARGETS = /* @__PURE__ */ new Set(["session-site", "site-category", "site", "site-group"]);
+const SITE_TARGETS = /* @__PURE__ */ new Set([
+  "session-site",
+  "site-verb",
+  "site-category",
+  "site",
+  "site-group"
+]);
 const TARGETS = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
-const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session"]);
+const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
+const DURABLE_TARGET = "site-verb";
+const DURABLE_DURATION = "always";
 const SESSION_BOUND_MS = 5 * 60 * 6e4;
 function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
@@ -38551,6 +38559,7 @@ function parseTemporaryMcpApproval(value) {
     server_identity_hash: raw.server_identity_hash,
     category: raw.category.trim(),
     target_label: nonEmpty(raw.target_label) ? raw.target_label.trim() : null,
+    verb: nonEmpty(raw.verb) ? raw.verb.trim() : null,
     allowed_targets: allowedTargets,
     allowed_durations: allowedDurations,
     hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty).map((entry) => entry.trim()) : []
@@ -38569,7 +38578,12 @@ function defaultTemporaryMcpTarget(options) {
   return options.allowed_targets[0];
 }
 function temporaryMcpDurationsFor(options, target2) {
-  return options.allowed_durations.filter((duration) => duration !== "session" || target2 === "session-site");
+  return options.allowed_durations.filter((duration) => {
+    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
+      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
+    }
+    return duration !== "session" || target2 === "session-site";
+  });
 }
 function fallbackDuration(durations) {
   return durations.includes("once") ? "once" : durations[0] ?? "once";
@@ -38587,6 +38601,7 @@ function temporaryMcpTargetLabel(target2, options) {
   const site = options.target_label ?? "this site";
   if (target2 === "exact") return "This exact call";
   if (target2 === "category") return "This browser capability";
+  if (target2 === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
   if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
   if (target2 === "site") return `Routine calls on ${site}`;
   if (target2 === "site-group") return `${site} and its related sites`;
@@ -38601,16 +38616,39 @@ function browserCapabilityLabel(category) {
   };
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
 }
+function browserVerbLabel(verb) {
+  if (!nonEmpty(verb)) return "This action";
+  const labels = {
+    navigate: "Navigate",
+    read: "Read pages",
+    click: "Click",
+    type: "Type",
+    key: "Press keys",
+    select: "Select options",
+    scroll: "Scroll",
+    screenshot: "Take screenshots",
+    tab_control: "Manage tabs"
+  };
+  return labels[verb] ?? verb.replaceAll("_", " ");
+}
 function temporaryMcpDurationLabel(duration) {
-  return { once: "Once", "15m": "15 min", "1h": "1 hour", "5h": "5 hours", session: "This session" }[duration];
+  return {
+    once: "Once",
+    "15m": "15 min",
+    "1h": "1 hour",
+    "5h": "5 hours",
+    session: "This session",
+    always: "Always"
+  }[duration];
 }
 function temporaryMcpAllowButtonLabel(duration) {
   if (duration === "once") return "Approve once";
   if (duration === "session") return "Allow for this session";
+  if (duration === DURABLE_DURATION) return "Always allow";
   return `Allow for ${temporaryMcpDurationLabel(duration)}`;
 }
 function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
-  if (duration === "once") return null;
+  if (duration === "once" || duration === DURABLE_DURATION) return null;
   const milliseconds = {
     "15m": 15 * 6e4,
     "1h": 60 * 6e4,
@@ -38623,7 +38661,7 @@ function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
   }).format(new Date(now2.getTime() + milliseconds));
 }
 function temporaryMcpSummary(options, target2, duration) {
-  const coverage = target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
+  const coverage = target2 === DURABLE_TARGET ? browserVerbLabel(options.verb) : target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
   return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty).join(" · ");
 }
 function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
@@ -38673,11 +38711,14 @@ function targetDescription(target2, category) {
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
     case "session-site":
       return "Routine calls on this site in the current browser session only.";
+    case "site-verb":
+      return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
     default:
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
 function expiryNote(duration, expiry) {
+  if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
@@ -43834,7 +43875,7 @@ const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreloa
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-BpikXLR9.js"), true ? [] : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-9BZM7TPg.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-D_URwWDb.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DbE8QCXd.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

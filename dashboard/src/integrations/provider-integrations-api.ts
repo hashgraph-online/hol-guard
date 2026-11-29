@@ -36,6 +36,8 @@ export type ProviderDetail = {
   settings: ProviderCapabilitySetting[];
   lastVerifiedAtMs: number | null;
   noise: ProviderNoise;
+  /** Reason codes the person stopped being asked about (BP-T177), sorted. Each can be undone. */
+  quietedReasons: string[];
 };
 
 /** Mirrors `ProviderNoiseV1`: what the provider did to decisions over the counted window. */
@@ -63,6 +65,8 @@ export class ProviderIntegrationApiError extends Error {
 const STATES: readonly ProviderState[] = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS: readonly ProviderEffect[] = ["observe", "tighten", "enforce"];
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+/** Mirrors `provider_reason_code_is_valid`. */
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -98,6 +102,10 @@ export function safeHttpsUrl(value: string | null): string | null {
 
 export function isProviderId(value: string): boolean {
   return PROVIDER_ID.test(value);
+}
+
+export function isReasonCode(value: string): boolean {
+  return REASON_CODE.test(value);
 }
 
 export function normalizeProviderSummary(value: unknown): ProviderSummary {
@@ -173,7 +181,20 @@ export function normalizeProviderDetail(value: unknown): ProviderDetail {
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
     noise: normalizeProviderNoise(value.noise),
+    quietedReasons: quietedReasons(value.settings),
   };
+}
+
+/** A quieted reason holds for the whole provider, so every setting lists it; a malformed code is dropped. */
+function quietedReasons(settings: unknown[]): string[] {
+  const codes = new Set<string>();
+  for (const setting of settings) {
+    const listed = isRecord(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    for (const code of listed) {
+      if (typeof code === "string" && isReasonCode(code)) codes.add(code);
+    }
+  }
+  return [...codes].sort();
 }
 
 async function readProviderJson(response: Response): Promise<unknown> {
@@ -248,4 +269,13 @@ export async function connectProvider(
     enabled_opt_in_facts: request.enabledOptInFacts,
   });
   return normalizeProviderDetail(await readProviderJson(response));
+}
+
+/** Asks again about a quieted reason. Needs no proof: undo only restores Guard's prompt. */
+export async function undoProviderQuiet(providerId: string, reasonCode: string): Promise<boolean> {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const payload = await readProviderJson(response);
+  return isRecord(payload) && payload.undone === true;
 }

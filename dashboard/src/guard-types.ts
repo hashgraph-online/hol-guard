@@ -314,10 +314,11 @@ export type GuardTemporaryMcpGrantTarget =
   | "category"
   | "server"
   | "session-site"
+  | "site-verb"
   | "site-category"
   | "site"
   | "site-group";
-export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h" | "session";
+export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h" | "session" | "always";
 
 export type GuardTemporaryMcpApproval = {
   eligible: boolean;
@@ -325,6 +326,8 @@ export type GuardTemporaryMcpApproval = {
   server_identity_hash: string;
   category: string;
   target_label: string | null;
+  /** The browser verb a durable `site-verb` allow is filed under, when one is offered. */
+  verb?: string | null;
   allowed_targets: GuardTemporaryMcpGrantTarget[];
   allowed_durations: GuardTemporaryMcpGrantDuration[];
   hard_risk_exclusions: string[];
