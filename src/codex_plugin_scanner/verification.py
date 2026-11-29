@@ -792,16 +792,22 @@ def _probe_mcp_stdio_server(
     init_result = initialize.get("result") if isinstance(initialize, dict) else None
     protocol_version = MCP_PROTOCOL_VERSIONS[0] if isinstance(init_result, dict) else None
     if not isinstance(init_result, dict):
-        # The modern-first probe runs inside a TemporaryDirectory context. Recreate
-        # its isolated home before the legacy retry so the server sees a usable path.
-        Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
-        try:
-            result = run_probe(MCP_PROTOCOL_VERSIONS[1])
-            messages = _parse_mcp_messages(result.stdout)
-        except (OSError, RuntimeError, ValueError) as exc:
-            return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
-        finally:
-            shutil.rmtree(env["HOME"], ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as fallback_home:
+            env.update(
+                {
+                    "HOME": fallback_home,
+                    "TMPDIR": fallback_home,
+                    "XDG_CONFIG_HOME": fallback_home,
+                    "XDG_CACHE_HOME": fallback_home,
+                    "XDG_DATA_HOME": fallback_home,
+                    "XDG_STATE_HOME": fallback_home,
+                }
+            )
+            try:
+                result = run_probe(MCP_PROTOCOL_VERSIONS[1])
+                messages = _parse_mcp_messages(result.stdout)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         initialize = next((message for message in messages if message.get("id") == 1), None)
         init_result = initialize.get("result") if isinstance(initialize, dict) else None
         protocol_version = init_result.get("protocolVersion") if isinstance(init_result, dict) else None
