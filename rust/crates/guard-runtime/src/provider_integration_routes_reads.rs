@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::settings::settings_baseline;
 use super::{error, fact_rank, ok, unavailable, RouteAnswer, RouteContext, NOT_FOUND};
 use crate::provider_integration_noise::{provider_noise_summary, NOISE_WINDOW_MS};
-use crate::provider_integration_quiet::quieted_reasons;
+use crate::provider_integration_quiet::{quiet_offers, quieted_reasons};
 use crate::provider_integration_store::{
     capability_settings, provider_connection, provider_connections, ProviderConnection,
 };
@@ -147,6 +147,7 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                 cache_counts,
                 settings_baseline: settings_baseline(context.connection, provider_id)?,
                 noise: noise(context, provider_id)?,
+                quiet_offers: quiet_offers(context.connection, provider_id, context.now_ms)?,
             })
         };
     match read() {

@@ -121,6 +121,10 @@ pub struct ProviderDetailV1 {
     /// What the provider did to decisions over the last seven days.
     #[serde(default)]
     pub noise: ProviderNoiseV1,
+    /// Reason codes the person allowed through three times in seven days and may stop being asked
+    /// about (BP-T177). Accepting one goes through `quiet/preview` and `quiet`.
+    #[serde(default)]
+    pub quiet_offers: Vec<String>,
 }
 
 /// The noise view of one provider (BP-T182): counts only, never a URL, path or page text.
