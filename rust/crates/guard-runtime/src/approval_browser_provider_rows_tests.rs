@@ -9,6 +9,7 @@ use crate::approval_browser_card::approval_browser_card;
 use crate::provider_integration_noise::{
     mark_allowed_through, record_provider_effect, EffectRecord, RecordedEffect,
 };
+use crate::provider_integration_queue::{request_lookup, take_lookups, QUEUED_LOOKUP_TTL_MS};
 use crate::provider_integration_quiet::accept_quiet;
 use crate::provider_integration_routes::tests::{provider, SHIELD};
 use crate::provider_integration_store::{
@@ -102,6 +103,34 @@ fn a_connected_provider_with_no_answer_for_the_site_is_listed_as_unavailable() {
     assert_eq!(rows[0].verdict, V::Unknown);
     assert!(rows[0].reason_labels.is_empty());
     assert_eq!(rows[0].observed_at_ms, 0, "no answer, so no answer time");
+}
+
+#[test]
+fn a_lookup_still_queued_for_the_site_is_not_an_outage() {
+    let store = connected();
+    let other = "https://other.example.org";
+    let queued = request_lookup(&store, SHIELD, Cap::OriginReputation, other, OBSERVED);
+    assert!(queued.unwrap());
+    let rows = |now: u64| provider_rows(&store, &[provider()], other, now);
+    assert!(
+        rows(OBSERVED + 1).is_empty(),
+        "the worker has not sent it yet"
+    );
+    let lapsed = rows(OBSERVED + QUEUED_LOOKUP_TTL_MS + 1);
+    assert_eq!(
+        lapsed.len(),
+        1,
+        "an expired request no longer hides the outage"
+    );
+    assert_eq!(lapsed[0].state, ProviderSignalStateV1::Unavailable);
+    take_lookups(&store, OBSERVED + 1, 8).unwrap();
+    let sent = rows(OBSERVED + 1);
+    assert_eq!(
+        sent.len(),
+        1,
+        "a sent lookup that cached nothing is the outage"
+    );
+    assert_eq!(sent[0].state, ProviderSignalStateV1::Unavailable);
 }
 
 #[test]

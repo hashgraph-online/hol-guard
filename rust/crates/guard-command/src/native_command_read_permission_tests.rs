@@ -255,6 +255,33 @@ fn docker_listings_and_loopback_port_probes_need_no_prompt() {
 }
 
 #[test]
+fn waiting_on_a_container_and_a_volume_mount_point_need_no_prompt() {
+    let defaults = controls_with(&[]);
+    for command in [
+        "docker wait web",
+        "docker wait web; docker logs --tail 50 web 2>&1 | grep -i error | head -20",
+        "docker volume inspect pgdata --format '{{.Mountpoint}}'",
+        "docker volume inspect pgdata --format \"{{.Name}} {{.Driver}}\"",
+    ] {
+        assert_eq!(action(&defaults, command), "allow", "{command}");
+    }
+    // Each section still has to pass on its own, and a volume record's
+    // creation options can hold a share's credentials.
+    for command in [
+        "docker volume inspect pgdata",
+        "docker volume inspect pgdata --format '{{json .}}'",
+        "docker volume inspect pgdata --format '{{.Options}}'",
+        "docker -H tcp://build.example.com:2376 wait web",
+        "DOCKER_HOST=tcp://build.example.com:2376 docker wait web",
+        "docker wait web; docker rm -f web",
+        "docker wait web; cat ~/.ssh/id_rsa",
+        "docker wait $(docker run -d alpine)",
+    ] {
+        assert_ne!(action(&defaults, command), "allow", "{command}");
+    }
+}
+
+#[test]
 fn a_header_option_on_head_or_tail_needs_no_prompt() {
     let controls = controls_with(&[]);
     // The private temp directory is a location the read proof treats on its

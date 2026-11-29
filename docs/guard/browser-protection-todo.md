@@ -481,12 +481,19 @@ transcript in the pull request (after BP-T052).
     - Still open: the relay sending that probe before a site grant covers a call with no URL, so a
       navigation that lands after the last report is seen, and the "left the granted site" marker
       on the card.
-- [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
+- [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
   `mcp_tool_policy_grants.rs`, `approval_scope_contract.rs` and the saved-decision readers listed in
   the enforcement table of `docs/guard/approval-invariant.md`. The exact-action Always allow is
   unchanged. Update that document's "Scope choices" and regression-test list.
+  - Done as grant target `site-verb` with the single duration `always`, saved with no expiry under
+    `site:<origin>:category:<category>:verb:<verb>:profile:<profile_mode>` for the driver identity.
+    The verb is the projected browser action. It is offered for the routine verbs only (navigate,
+    read, click, type, key, select, scroll, screenshot, tab control), in an isolated or dedicated
+    profile, at the routine tier with a clean surface. It is tried through the same site-grant
+    lookup and store sweep as the other site targets, so the scope contract stays unchanged and the
+    grant rides beside the exact-action choices.
 - [x] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
   durations `session` and `always`. Checked after R-SELF and before any grant. Agent sees a block with
   a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and
@@ -571,15 +578,24 @@ transcript in the pull request (after BP-T052).
   open: until it lands, a shared or remote-debugging session can still auto-open the approval page.
   - Done: `browser_hold_text.rs` adds the note to the stored row's hook reply, for paused reviews
     and silent blocks. A block no approval can release says not to wait.
-- [ ] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
+- [x] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
   `daemon_route_paths.rs` and `daemon_edge_route_calls.rs`, with preview plus one-use proof on every
   mutation.
   - Done: `browser_routes.rs` answers `GET /v1/browser/sessions`, `GET /v1/browser/grants` and the
     grant revoke (`/v1/browser/grants/revoke/preview` issues a one-use proof bound to the row; the
     revoke spends it and clears the row through the resident store). `daemon_edge_browser.rs` serves
     them on the edge with the header token or a local dashboard session.
-  - Open: `/v1/browser/sites` (list, block, forget), after the deny-site and durable site allow
-    items land.
+  - Done: `browser_sites_routes.rs` answers `GET /v1/browser/sites` (saved site blocks and durable
+    verb allows) and the site forget (`/v1/browser/sites/forget/preview` lists the rows and issues a
+    one-use proof bound to the site and that exact row set; the forget spends it and clears the
+    rows). An origin forgets its site block and every site grant on it; a bare site group forgets
+    its group block and group grants. With nothing remembered both answer `nothing_remembered`.
+  - Done: `browser_site_block_routes.rs` answers the site block (`/v1/browser/sites/block/preview`
+    issues a one-use proof bound to the site and its selector; the block spends it and the edge
+    files one `deny-site` or `deny-site-group` block for every harness through the resident store,
+    signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
+    site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
+    derives it, and a site already blocked answers `already_blocked`.
 - [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.

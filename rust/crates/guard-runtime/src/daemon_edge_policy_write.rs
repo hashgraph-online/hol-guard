@@ -73,17 +73,31 @@ pub(super) fn upsert(
     let Some(row) = decision_row(&fields) else {
         return Some((DROPPED, Value::Null));
     };
-    let saved = locked(config, || {
+    Some(match file_row(config, reads, row) {
+        Some(_) => (200, body),
+        None => (DROPPED, Value::Null),
+    })
+}
+
+/// Files one policy row under the generation lock and signs it with the
+/// rows already there. The store's answer, which names the row's
+/// `decision_id`, or `None` when a step failed. The caller has already
+/// decided the row may be filed.
+pub(in crate::daemon_edge) fn file_row(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    row: Map<String, Value>,
+) -> Option<Value> {
+    locked(config, || {
         let now = now_isoformat()?;
         let mut args = row;
         args.insert("now".to_owned(), Value::String(now.clone()));
         args.extend(integrity_begin(config, &now, true)?);
-        let written = reads.store_write(config, "upsert_policy", Value::Object(args));
-        integrity_finalize(config, written.ok()?.get("next_control_state"))
-    });
-    Some(match saved {
-        Some(()) => (200, body),
-        None => (DROPPED, Value::Null),
+        let written = reads
+            .store_write(config, "upsert_policy", Value::Object(args))
+            .ok()?;
+        integrity_finalize(config, written.get("next_control_state"))?;
+        Some(written)
     })
 }
 

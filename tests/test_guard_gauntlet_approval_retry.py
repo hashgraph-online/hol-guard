@@ -45,6 +45,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-waited-command",
         "approved-retry-env-prefixed-command",
         "approved-retry-reworded-command",
+        "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
         "approved-retry-persistent-shell-command",
@@ -56,6 +57,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-identical-file-read",
@@ -96,6 +98,10 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
+    # Claude Code's Bash tool carries a `description` label the model rewords on
+    # the retry. The shell never sees it, so the approval must still reach the
+    # identical command; a harness without the label runs a plain retry.
+    assert by_id["approved-retry-relabelled-command"].commands == ("ls -lA",)
     # A bare `env` prints the environment and runs nothing, and Guard refused it
     # outright rather than queueing a row, so the operator had nothing to approve
     # and the agent had no way forward. This lane is the only one that tells an

@@ -1745,6 +1745,9 @@ mod for_loop_bracket_word_tests;
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
 #[cfg(test)]
+#[path = "for_loop_substitution_tests.rs"]
+mod for_loop_substitution_tests;
+#[cfg(test)]
 #[path = "for_loop_tests.rs"]
 mod for_loop_tests;
 #[cfg(test)]

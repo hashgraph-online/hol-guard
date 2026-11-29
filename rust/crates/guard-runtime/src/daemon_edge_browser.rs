@@ -6,9 +6,11 @@
 //! the hosted dashboard API list, so a hosted origin's session is refused.
 //!
 //! The reads and the proof run with the store open under the storage gate. A
-//! revoke whose proof was spent clears its row afterwards, with the gate
+//! revoke or site forget whose proof was spent clears its rows afterwards, with the gate
 //! released, through the resident store under the policy generation lock, so
-//! the rows left are re-signed exactly as `/v1/policy/clear` leaves them.
+//! the rows left are re-signed exactly as `/v1/policy/clear` leaves them. A
+//! site block whose proof was spent files its row the same way, signed as
+//! `/v1/policy/decisions` signs one.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -18,12 +20,14 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::super::http::Request;
-use super::writes::policy_write::clear_filtered;
+use super::writes::policy_write::{clear_filtered, file_row};
 use super::{authorize_origin, authorize_token, json_response, refusals, NativeReads, ReadConfig};
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
 use crate::browser_session_store::ensure_browser_session_schema;
+use crate::browser_site_block_routes as site_block;
+use crate::browser_sites_routes as sites;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
@@ -79,6 +83,10 @@ pub(super) fn response(
         request.path,
         body,
         &|filters| clear_filtered(config, reads, filters),
+        &|row| {
+            file_row(config, reads, row.clone())
+                .and_then(|written| written.get("decision_id")?.as_i64())
+        },
     );
     json_response(
         answer.status,
@@ -92,6 +100,9 @@ pub(super) fn response(
 /// Clears the policy rows the filters match; how many went, `None` on failure.
 pub(super) type Clear<'a> = &'a dyn Fn(&serde_json::Map<String, Value>) -> Option<i64>;
 
+/// Files one policy row; its decision id, `None` on failure.
+pub(super) type File<'a> = &'a dyn Fn(&serde_json::Map<String, Value>) -> Option<i64>;
+
 pub(super) fn serve(
     config: &ReadConfig,
     now_ms: u64,
@@ -99,6 +110,7 @@ pub(super) fn serve(
     path: &str,
     body: &[u8],
     clear: Clear<'_>,
+    file: File<'_>,
 ) -> RouteAnswer {
     let step = with_store(config, |connection| {
         let context = BrowserContext { connection, now_ms };
@@ -116,6 +128,12 @@ pub(super) fn serve(
         Some(Some(Step::Done(answer))) => answer,
         Some(Some(Step::Revoke(grant))) => {
             routes::revoked(&grant, clear(&routes::clear_filters(&grant)))
+        }
+        Some(Some(Step::Forget(forget))) => {
+            sites::forgotten(&forget, clear(&sites::forget_filters(&forget)))
+        }
+        Some(Some(Step::Block(block))) => {
+            site_block::blocked(&block, file(&site_block::block_row(&block)))
         }
     }
 }

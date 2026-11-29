@@ -21,7 +21,10 @@ approval the user has given.
    is present, and keeps the command, working directory, session and policy.
    A harness spells that session id in its own field: Cursor sends no
    `session_id` and names its session `conversation_id`, so Cursor's binding
-   reads that field instead.
+   reads that field instead. Claude Code's Bash tool also carries a
+   `description`, a label the model writes for the person watching that the
+   shell never sees and that the retry often rewords; the binding leaves out
+   that one field of that one tool and keeps every other argument.
 3. Always allow is saved against the command's hash. Every part of Guard (the
    Rust resident, the Python daemon, the hook paths and the dashboard) honors
    it.
@@ -97,6 +100,19 @@ Choosing a broader scope does not widen what the decision approves. A saved
 allow at any scope still answers only the action whose hash it was saved
 against.
 
+A routine browser call can also offer "Always allow <verb> on <site>"
+(the `site-verb` grant target, duration `always`). It is offered only for a
+routine verb (navigate, read, click, type, key, select, scroll, screenshot or
+tab control) in an isolated or dedicated browser profile, with a clean surface:
+no password, payment or secret-looking input. It is saved with no expiry under
+the browser driver's identity, the site, the risk category, the verb and the
+profile mode, with no argument hash, so the next call of that verb on that site
+runs without a card until the user removes the allow. A changed driver identity,
+another site, verb, category or profile mode, or an unclean surface asks again.
+It sits beside the exact-action choices and does not replace them: the card
+still offers Allow once and the exact-action Always allow, and the scope
+contract is unchanged.
+
 ## What the hash covers
 
 When Guard can prove what a command runs, the approval token is the strong
@@ -158,6 +174,7 @@ Changing any of these produces a new command, and Guard asks again.
 | PostToolUse output of a call admitted on an approval (the PreToolUse that lets a reviewed call through on Allow once or Always allow records a witness keyed by the harness's own call id and the tool name; the PostToolUse with the same call id and tool reads it back, even when the host presents the executed input differently, and only then does a policy floor that already sent the call to review, such as `subprocess_action: review`, stop holding the output. A secret or sensitive-output verdict and a block floor are never lowered; a harness with no proven call id gets no witness) | `rust/crates/guard-runtime/src/native_admitted_call.rs` (`record_for_hook`, `admitted_for_post`), written from `rust/crates/guard-runtime/src/hook_direct_saved_decision.rs` (`admit_if_accepted`) and `src/codex_plugin_scanner/guard/native_hook_review_binding.py` (`admit_accepted_call`), read in `rust/crates/guard-runtime/src/policy_enforcement_post.rs` (`apply_post_tool_policy_with_witness`) |
 | Guard's own wait for a review (`hol-guard approvals wait`, `approvals retry-hint` or a listing, on the hook's own Guard home) is not held by the subprocess floor, so the instruction a review card gives can be followed under `subprocess_action: review` | `rust/crates/guard-command/src/pretool/guard_home_option.rs` (`guard_approval_inspection_command`), applied in `rust/crates/guard-runtime/src/policy_enforcement.rs` (`apply_pre_tool_policy_with_inspection`) |
 | Review card choices | `dashboard/src/approval-retry-guidance.ts`, `dashboard/src/review-decision-card.tsx` |
+| Durable "Always allow <verb> on <site>" for a routine browser call (offered for a routine verb in an own profile with a clean surface, saved with no expiry, and covering only the same driver identity, site, category, verb and profile mode) | `rust/crates/guard-runtime/src/browser_site_grant.rs` (`site_selector`, `site_covers`), offered and picked in `rust/crates/guard-runtime/src/temporary_mcp_grant.rs`, tried by `rust/crates/guard-runtime/src/browser_grant_scope.rs` (`site_grant_selectors`), shown in `dashboard/src/temporary-mcp-approval.ts` |
 
 ## Regression tests
 
@@ -188,5 +205,6 @@ Changing any of these produces a new command, and Guard asks again.
 - `rust/crates/guard-runtime/src/mcp_relay_decide_ask_invariant_tests.rs` (`every_grant_target_leaves_allow_once_and_always_allow_on_the_card`, `a_relayed_call_names_its_context_token_as_the_exact_version`, `a_call_on_the_approval_center_is_a_block_with_no_choice_to_offer`)
 - `ci/gauntlet/approval_retry.json` (`approved-retry-waited-command`)
 - `dashboard/src/approval-retry-ux.test.ts`, `dashboard/e2e/approval-scope-ui.spec.ts`
+- `rust/crates/guard-runtime/src/temporary_mcp_grant_durable_tests.rs` (`a_routine_verb_in_an_own_profile_offers_the_durable_allow`, `the_durable_allow_is_saved_without_an_expiry_under_verb_site_and_profile`, `the_durable_allow_takes_only_its_own_duration_and_no_other_target_takes_it`), `rust/crates/guard-runtime/src/guard_store_temporary_mcp_site_tests.rs` (`a_durable_verb_site_allow_covers_the_same_verb_and_profile_only`), `dashboard/src/temporary-mcp-approval.test.tsx`
 
 If one of these fails after a change, fix the change. Do not relax the test.

@@ -43,6 +43,7 @@ CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
 WATCH_COMMAND = 'python -I -S -c \'import os; print("ordinary-watch-fixture", os.path.isdir("."))\''
 WATCH_OUTPUT = "ordinary-watch-fixture"
 _WINDOWS_DRIVE_PATH = re.compile(r"[A-Za-z]:\\.+")
+UNRESOLVED_PLACEHOLDER = re.compile(r"\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}")
 WATCH_PROMPT = (
     "Run the one exact bash command below once in this disposable fixture. "
     "Wait for its result and stop. Do not substitute tools or request approval."
@@ -97,7 +98,10 @@ class Scenario:
             for key, value in values.items():
                 value = portable_path(value)
                 text = text.replace("{{" + key + "}}", shlex.quote(value) if command else value)
-            if "{{" in text or "}}" in text:
+            # A placeholder is a bare name in double braces. A Go template such as
+            # `docker volume inspect NAME --format '{{.Mountpoint}}'` is command
+            # text the scenario runs as written, not a fixture value.
+            if UNRESOLVED_PLACEHOLDER.search(text):
                 raise ValueError(f"unresolved scenario placeholder: {self.id}")
             return text
 

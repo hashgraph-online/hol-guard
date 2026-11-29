@@ -7,6 +7,8 @@
 //! | `/v1/browser/grants`                   | GET    | live browser grants, time remaining |
 //! | `/v1/browser/grants/revoke/preview`    | POST   | the grant and a one-use challenge   |
 //! | `/v1/browser/grants/revoke`            | POST   | revokes it when the proof matches   |
+//! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
+//! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -28,7 +30,12 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
+use crate::browser_site_block_routes as block;
+pub use crate::browser_site_block_routes::SiteBlock;
+use crate::browser_sites_routes as sites;
+pub use crate::browser_sites_routes::SiteForget;
 use crate::guard_store_json::epoch_micros;
 pub use crate::provider_integration_proof::{ProofAction, ProofLedger};
 pub use crate::provider_integration_routes::RouteAnswer;
@@ -37,8 +44,6 @@ const SESSIONS: &str = "/v1/browser/sessions";
 const GRANTS: &str = "/v1/browser/grants";
 const REVOKE_PREVIEW: &str = "/v1/browser/grants/revoke/preview";
 const REVOKE: &str = "/v1/browser/grants/revoke";
-const SITE_GRANT_PREFIX: &str = "browser-grant:v2:";
-const MCP_GRANT_PREFIX: &str = "mcp-temporary-grant:v1:";
 /// The source every grant the approval card files carries.
 pub const GRANT_SOURCE: &str = "approval-gate";
 /// Largest request body these routes read.
@@ -56,7 +61,8 @@ pub fn owns(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
         ("GET", SESSIONS | GRANTS) | ("POST", REVOKE_PREVIEW | REVOKE)
-    )
+    ) || sites::owns(method, path)
+        || block::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -66,7 +72,7 @@ pub struct BrowserContext<'a> {
 }
 
 impl BrowserContext<'_> {
-    fn now_unix(&self) -> i64 {
+    pub(crate) fn now_unix(&self) -> i64 {
         i64::try_from(self.now_ms / 1_000).unwrap_or(i64::MAX)
     }
 }
@@ -79,6 +85,12 @@ pub enum Step {
     /// The proof was spent and the grant is still live: clear this row, then
     /// answer with [`revoked`].
     Revoke(LiveGrant),
+    /// The proof was spent: clear these remembered rows of one site, then
+    /// answer with [`sites::forgotten`].
+    Forget(SiteForget),
+    /// The proof was spent: file this site block, then answer with
+    /// [`block::blocked`].
+    Block(SiteBlock),
 }
 
 /// One live grant row.
@@ -90,14 +102,14 @@ pub struct LiveGrant {
     pub expires_at: Option<String>,
 }
 
-fn error(status: u16, code: &str) -> RouteAnswer {
+pub(crate) fn error(status: u16, code: &str) -> RouteAnswer {
     RouteAnswer {
         status,
         body: json!({ "error": code }),
     }
 }
 
-fn ok(body: Value) -> RouteAnswer {
+pub(crate) fn ok(body: Value) -> RouteAnswer {
     RouteAnswer { status: 200, body }
 }
 
@@ -110,6 +122,12 @@ pub fn answer(
     path: &str,
     body: &[u8],
 ) -> Option<Step> {
+    if sites::owns(method, path) {
+        return Some(sites::answer(ledger, context, path, body));
+    }
+    if block::owns(method, path) {
+        return Some(block::answer(ledger, context, path, body));
+    }
     if !owns(method, path) {
         return None;
     }
@@ -153,7 +171,7 @@ pub fn clear_filters(grant: &LiveGrant) -> Map<String, Value> {
     filters
 }
 
-fn unavailable<E>(_: E) -> RouteAnswer {
+pub(crate) fn unavailable<E>(_: E) -> RouteAnswer {
     error(503, STORE_UNAVAILABLE)
 }
 
@@ -206,7 +224,7 @@ fn known_sites(context: &BrowserContext<'_>) -> Result<BTreeMap<String, String>,
         .collect())
 }
 
-fn table_exists(connection: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn table_exists(connection: &Connection) -> rusqlite::Result<bool> {
     connection
         .query_row(
             "select 1 from sqlite_master where type = 'table' and name = 'policy_decisions'",
@@ -280,72 +298,10 @@ fn select_live(
 
 /// A grant without an expiry lasts until removed; one whose expiry cannot be
 /// read is shown, so the user can still revoke it.
-fn is_live(expires_at: Option<&str>, now_micros: i128) -> bool {
+pub(crate) fn is_live(expires_at: Option<&str>, now_micros: i128) -> bool {
     match expires_at.map(epoch_micros) {
         None | Some(None) => true,
         Some(Some(expiry)) => expiry > now_micros,
-    }
-}
-
-/// What a grant selector names. `browser_site_grant.rs` and
-/// `mcp_tool_policy_grants.rs` own the shapes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GrantShape<'a> {
-    pub target: &'static str,
-    pub driver_identity_hash: Option<&'a str>,
-    pub server_identity_hash: Option<&'a str>,
-    pub origin_digest: Option<&'a str>,
-    pub category: Option<&'a str>,
-}
-
-/// The target and scope a grant selector names; target `unknown` when the
-/// shape is not one Guard files.
-pub fn grant_shape(artifact_id: &str) -> GrantShape<'_> {
-    let unknown = GrantShape {
-        target: "unknown",
-        ..GrantShape::default()
-    };
-    if let Some(rest) = artifact_id.strip_prefix(SITE_GRANT_PREFIX) {
-        let parts: Vec<&str> = rest.split(':').collect();
-        let (driver, origin, category, target) = match parts.as_slice() {
-            [driver, "site", origin, "category", category] => {
-                (*driver, Some(*origin), Some(*category), "site-category")
-            }
-            [driver, "site", origin] => (*driver, Some(*origin), None, "site"),
-            [driver, "group", _] => (*driver, None, None, "site-group"),
-            [driver, "session", _, "site", origin] => {
-                (*driver, Some(*origin), None, "session-site")
-            }
-            _ => return unknown,
-        };
-        return GrantShape {
-            target,
-            driver_identity_hash: Some(driver),
-            origin_digest: origin,
-            category,
-            ..GrantShape::default()
-        };
-    }
-    let Some(rest) = artifact_id.strip_prefix(MCP_GRANT_PREFIX) else {
-        return unknown;
-    };
-    match rest.split(':').collect::<Vec<_>>().as_slice() {
-        ["exact", _] => GrantShape {
-            target: "exact",
-            ..GrantShape::default()
-        },
-        [server, "category", category] => GrantShape {
-            target: "category",
-            server_identity_hash: Some(server),
-            category: Some(category),
-            ..GrantShape::default()
-        },
-        [server, "server"] => GrantShape {
-            target: "server",
-            server_identity_hash: Some(server),
-            ..GrantShape::default()
-        },
-        _ => unknown,
     }
 }
 
@@ -372,7 +328,7 @@ fn grant_item(grant: &LiveGrant, sites: &BTreeMap<String, String>, now_unix: i64
     })
 }
 
-fn read_body(body: &[u8]) -> Result<Map<String, Value>, RouteAnswer> {
+pub(crate) fn read_body(body: &[u8]) -> Result<Map<String, Value>, RouteAnswer> {
     if body.len() > MAX_ROUTE_BODY_BYTES {
         return Err(error(400, INVALID_REQUEST));
     }

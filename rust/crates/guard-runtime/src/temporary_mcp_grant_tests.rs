@@ -46,6 +46,7 @@ fn a_routine_intent_offers_the_bounded_card() {
             "server_identity_hash": IDENTITY,
             "category": "browser_interaction",
             "target_label": "example.test",
+            "verb": null,
             "allowed_targets": ["exact", "category", "server"],
             "allowed_durations": ["once", "15m", "1h", "5h"],
             "hard_risk_exclusions": HARD_RISK_EXCLUSIONS,
@@ -410,3 +411,6 @@ fn a_card_offering_session_site_does_not_call_the_risk_it_covers_uncoverable() {
         .contains(&json!("session-site")));
     assert_eq!(named(2), named(0));
 }
+
+#[path = "temporary_mcp_grant_durable_tests.rs"]
+mod durable;

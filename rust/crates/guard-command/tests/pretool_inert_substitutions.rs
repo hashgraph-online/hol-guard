@@ -155,6 +155,51 @@ fn a_github_read_filling_a_quoted_gh_api_endpoint_is_judged_as_the_read() {
 }
 
 #[test]
+fn a_listed_id_handed_to_a_gh_verb_is_judged_like_the_typed_id() {
+    let (root, _cleanup) = workspace("gh-id");
+    let controls = git_github_controls("default", "default");
+    // The lookup prints one run, pull request or issue id, so the command
+    // decides exactly as it does with an id typed out.
+    for (command, typed) in [
+        (
+            "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed",
+            "gh run view 987654321 --log-failed",
+        ),
+        (
+            "gh pr view \"$(gh pr list --author app/example-bot --json number --jq '.[0].number')\" --json state",
+            "gh pr view \"987654321\" --json state",
+        ),
+        (
+            "gh pr merge $(gh pr list --json number --jq '.[0].number') --squash",
+            "gh pr merge 987654321 --squash",
+        ),
+    ] {
+        let typed = evaluate(&root, &controls, typed);
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{command}");
+        assert_eq!(
+            result.minimum_action, typed.minimum_action,
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // An id in an option, a lookup whose output is not one id, and a value
+    // read from a file still leave arguments the owner of `gh` cannot read.
+    for command in [
+        "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        "gh pr view $(gh pr list --json title --jq '.[0].title')",
+        "gh pr merge $(cat pr-number.txt) --squash",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(
+            result.reason_code, EVALUATION_FAILED,
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
 fn lockdown_keeps_substitutions_closed() {
     let (root, _cleanup) = workspace("lockdown");
     let controls = lockdown_controls();
