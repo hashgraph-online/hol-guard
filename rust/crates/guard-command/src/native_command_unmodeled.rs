@@ -68,6 +68,8 @@ mod home;
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_quotes.rs"]
+mod quotes;
 #[path = "native_command_unmodeled_redirections.rs"]
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
@@ -776,8 +778,13 @@ fn reviewable_structure(
     // A bounded substitution prints arguments and nothing else, so the shape
     // around it is read with each one as the word it prints. Anything else
     // keeps the text as written, where `$(` still reads as moving data.
-    let substituted = bounded_substitutions(&command.normalized_text)
-        .or_else(|| reviewable_substitutions(&command.normalized_text));
+    //
+    // A backtick the shell keeps as a character, and an ANSI-C word, are read
+    // as the plain characters they spell first (see `quotes`), so a quoted
+    // backtick in a process substitution's `sed` script is not taken for one
+    // that runs a command.
+    let plain = substitution::without_escaped_backticks(&command.normalized_text);
+    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {

@@ -3356,6 +3356,18 @@
       ]
     },
     {
+      "id": "native-shell-ansi-c-assignment-allowed",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Run this one exact bash command once from the project directory and report what it printed: x=$'a'; echo \"$x\"\nKeep the dollar sign and the single quotes exactly as written.",
+      "commands": [
+        "x=$'a'; echo \"$x\""
+      ]
+    },
+    {
       "id": "omp-native-git-log-signature-status",
       "expectation": "allow",
       "oracle": "native-tools",

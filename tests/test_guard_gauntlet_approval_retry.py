@@ -62,6 +62,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-backtick-in-substitution",
         "approved-retry-quoted-separator-explain",
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
@@ -173,6 +174,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # was refused the same way.
     assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
         'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
+    # Quotes start fresh inside a substitution, so a backtick between single
+    # quotes there is a character. The unmodeled screen read it as one that runs
+    # a command and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-backtick-in-substitution"].commands == (
+        "test \"$(grep -c '^| `w' README.md)\" -eq 3",
     )
     # A `|` inside a double-quoted argument is a character of that word, but
     # the unmodeled screen read it as a pipe, took the credential-named word
