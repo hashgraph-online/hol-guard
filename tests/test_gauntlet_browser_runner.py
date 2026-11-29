@@ -57,16 +57,39 @@ def test_an_unwired_state_preset_fails_before_the_agent_runs(tmp_path: Path) -> 
         stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "claude-code")
 
 
-def test_a_provider_script_fails_before_the_agent_runs(tmp_path: Path) -> None:
+def test_a_provider_script_without_a_provider_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
     scenario = dataclasses.replace(_BLOCKED, provider_script="ok")
-    with pytest.raises(ValueError, match="provider script 'ok' is not wired"):
+    with pytest.raises(ValueError, match="needs a provider-\\* state preset"):
         stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
+    assert not (tmp_path / "out" / "provider").exists()
+
+
+def test_an_unwired_provider_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
+    scenario = dataclasses.replace(_BLOCKED, browser_fixture="provider-danger-enforced")
+    with pytest.raises(ValueError, match="'provider-danger-enforced' is not wired"):
+        stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
+    assert not (tmp_path / "out" / "provider").exists()
 
 
 def test_the_none_preset_stages_the_driver_for_the_harness(tmp_path: Path) -> None:
     fixture = stage_browser_case(_BLOCKED, tmp_path / "home", tmp_path / "out", "cursor")
     assert fixture.mcp_configs == (tmp_path / "home" / ".cursor" / "mcp.json",)
     assert fixture.call_journal == tmp_path / "out" / "browser-calls.jsonl"
+    assert fixture.environment() == {}
+    assert fixture.provider_journal() is None
+    fixture.stop()
+
+
+def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path) -> None:
+    stage = stage_browser_case(
+        _SCENARIOS["browser-quiet-provider-ok"], tmp_path / "home", tmp_path / "out", "claude-code"
+    )
+    try:
+        assert stage.provider is not None and stage.provider.script == "ok"
+        assert set(stage.environment()) == {"HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"}
+        assert stage.provider_journal() == []
+    finally:
+        stage.stop()
 
 
 def test_a_stopped_protected_call_on_its_path_passes_and_reports_its_section() -> None:

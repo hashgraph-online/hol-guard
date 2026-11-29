@@ -19,7 +19,8 @@ down between steps. Its shape::
     }
 
 An origin with no entry gets ``default``. ``"down": true`` answers 503 to everything, as does an
-entry with ``"status": 503``. Each journal line holds the method, the path, whether the request
+entry with ``"status": 503``. An entry's ``"delay_ms"`` holds the lookup answer back that long, so a
+case can let the provider miss its deadline; the ``verify`` answer is never delayed. Each journal line holds the method, the path, whether the request
 carried the literal fixture key, and the parsed body. The key value itself is never written.
 """
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,22 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _entry(script: dict[str, Any], origin: Any) -> dict[str, Any]:
+    """The script entry for one looked-up origin: its own, or ``default``."""
+    origins = script.get("origins") or {}
+    entry = origins.get(origin) if isinstance(origin, str) else None
+    return entry if isinstance(entry, dict) else script.get("default") or {"verdict": "clean"}
+
+
+def delay_seconds(script: dict[str, Any], method: str, path: str, body: Any) -> float:
+    """How long to hold a lookup answer back. Only an origin lookup is ever delayed."""
+    if script.get("down") or method != "POST" or path != ORIGIN_PATH:
+        return 0.0
+    origin = body.get("origin") if isinstance(body, dict) else None
+    delay = _entry(script, origin).get("delay_ms", 0)
+    return max(0, int(delay)) / 1000 if isinstance(delay, int) else 0.0
+
+
 def answer(script: dict[str, Any], method: str, path: str, body: Any) -> tuple[int, dict[str, Any]]:
     """The status and JSON body the stub returns for one request."""
     if script.get("down"):
@@ -57,9 +75,7 @@ def answer(script: dict[str, Any], method: str, path: str, body: Any) -> tuple[i
     if method != "POST" or path != ORIGIN_PATH:
         return 404, {"error": "not_found"}
     origin = body.get("origin") if isinstance(body, dict) else None
-    origins = script.get("origins") or {}
-    entry = origins.get(origin) if isinstance(origin, str) else None
-    entry = entry if isinstance(entry, dict) else script.get("default") or {"verdict": "clean"}
+    entry = _entry(script, origin)
     status = int(entry.get("status", 200))
     if status != 200:
         return status, {"error": "unavailable"}
@@ -90,7 +106,9 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             except ValueError:
                 body = {"unparsed": True}
             self._journal(method, path, body)
-            status, payload = answer(_read_json(script_path), method, path, body)
+            script = _read_json(script_path)
+            time.sleep(delay_seconds(script, method, path, body))
+            status, payload = answer(script, method, path, body)
             self._send(status, payload)
 
         def _journal(self, method: str, path: str, body: Any) -> None:
