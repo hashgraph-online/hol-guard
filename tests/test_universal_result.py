@@ -170,7 +170,14 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
         ),
     )
 
-    universal = build_json_payload(result, verification=verification)["universal"]
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=verification,
+    )["universal"]
+    assert universal["decision"]["tier"] == "verified"
+    assert universal["decision"]["confidence"] == "high"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert "private/maintainer-host" not in json.dumps(universal)
