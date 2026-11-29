@@ -422,7 +422,10 @@ def run_harness_case(
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:
                 case["browser_journal"] = redact_value(read_journal(browser.call_journal), replacements)
-                case["provider_journal"] = browser.provider_journal()
+                provider_journal = browser.provider_journal()
+                case["provider_journal"] = (
+                    redact_value(provider_journal, replacements) if provider_journal is not None else None
+                )
                 case["browser"] = browser_section(scenario, browser_evidence(case, case["guard_decisions"]))
             if scenario.oracle == BASH_LIFECYCLE_ORACLE:
                 case["bash_lifecycle"] = bash_lifecycle_evidence(
