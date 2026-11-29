@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::settings::settings_baseline;
 use super::{error, fact_rank, ok, unavailable, RouteAnswer, RouteContext, NOT_FOUND};
 use crate::provider_integration_noise::{provider_noise_summary, NOISE_WINDOW_MS};
+use crate::provider_integration_quiet::quieted_reasons;
 use crate::provider_integration_store::{
     capability_settings, provider_connection, provider_connections, ProviderConnection,
 };
@@ -92,6 +93,8 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
         || -> Result<ProviderDetailV1, crate::provider_integration_store::ProviderStoreError> {
             let stored = provider_connection(context.connection, provider_id)?;
             let local = capability_settings(context.connection, provider_id)?;
+            // A quieted reason code holds for the provider, so every capability lists it.
+            let quieted = quieted_reasons(context.connection, provider_id)?;
             let settings = provider
                 .capabilities
                 .iter()
@@ -108,7 +111,7 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                         capability: capability.capability,
                         effect: setting.effect_level,
                         require_fresh_check: setting.require_fresh,
-                        quieted_reason_codes: Vec::new(),
+                        quieted_reason_codes: quieted.clone(),
                     }
                 })
                 .collect();

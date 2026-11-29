@@ -1206,6 +1206,7 @@ pub mod provider_integration_noise;
 pub mod provider_integration_proof;
 pub mod provider_integration_purge;
 pub mod provider_integration_queue;
+pub mod provider_integration_quiet;
 pub mod provider_integration_routes;
 pub mod provider_integration_schedule;
 pub mod provider_integration_secret;
