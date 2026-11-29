@@ -186,3 +186,30 @@ fn a_directory_change_anywhere_in_a_step_keeps_the_failure() {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
     }
 }
+
+#[test]
+fn an_earlier_step_that_could_place_the_file_keeps_the_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    // Nothing stands at `g.py` when the command is read, but an earlier step
+    // could put a read-only file there; the write then fails and the launch
+    // after a newline runs that file.
+    for before in [
+        "cp other.py g.py && chmod 444 g.py",
+        "cp other.py g.py; chmod 444 g.py",
+        "python3 make.py",
+    ] {
+        let text = format!("{before}\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py");
+        assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    // A directory or another written script cannot be the old file.
+    for before in ["mkdir -p out", "cat > h.py <<'QY'\nprint(2)\nQY"] {
+        let text = format!("{before}\ncat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py");
+        assert!(runs_only_scripts_it_wrote(&text, context), "{text:?}");
+    }
+    // After `&&` the launch runs only once the write succeeded.
+    assert!(runs_only_scripts_it_wrote(
+        "cp other.py g.py && chmod 444 g.py\ncat > g.py <<'PY' && python3 g.py\nprint(1)\nPY",
+        context
+    ));
+}

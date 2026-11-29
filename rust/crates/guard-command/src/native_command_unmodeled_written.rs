@@ -61,10 +61,12 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         let Some(path) = launched_script(&step.words) else {
             return false;
         };
-        let Some(only_on_success) = written_just_before(&steps[..=index], path) else {
+        let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
             return false;
         };
-        if !only_on_success && !absent(path, moves, context) {
+        if !only_on_success
+            && !(steps[..write].iter().all(prepares_nothing) && absent(path, moves, context))
+        {
             return false;
         }
         launched = true;
@@ -88,11 +90,13 @@ fn launched_script(words: &[String]) -> Option<&str> {
 /// after `||`, a pipe or a background job it may be skipped, and under `!` the
 /// `&&` after it runs the launch only when the write failed. Either way the
 /// launch would run whatever the file already held, so neither counts.
-fn written_just_before(steps: &[Step], path: &str) -> Option<bool> {
+///
+/// The answer also holds the index of the write.
+fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
     let (launch, before) = steps.split_last()?;
     let mut joined_by = launch.joined_by.as_str();
     let mut only_on_success = true;
-    for step in before.iter().rev() {
+    for (index, step) in before.iter().enumerate().rev() {
         if !SEQUENTIAL.contains(&joined_by) {
             return None;
         }
@@ -100,13 +104,22 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<bool> {
         match step.writes.as_deref() {
             Some(written) if written == path => {
                 let runs = SEQUENTIAL.contains(&step.joined_by.as_str()) && !step.negated;
-                return runs.then_some(only_on_success);
+                return runs.then_some((only_on_success, index));
             }
             Some(_) => joined_by = step.joined_by.as_str(),
             None => return None,
         }
     }
     None
+}
+
+/// Whether a step before the write cannot leave a file at the script's path:
+/// another heredoc write the command spells, or `mkdir`, which makes only
+/// directories. The absent-file proof is read before anything runs, so any
+/// other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
+/// the write then fails over, and the launch would run that file instead.
+fn prepares_nothing(step: &Step) -> bool {
+    step.writes.is_some() || step.words.first().is_some_and(|word| word == "mkdir")
 }
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
