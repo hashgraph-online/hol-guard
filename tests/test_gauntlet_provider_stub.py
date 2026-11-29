@@ -24,8 +24,11 @@ from ci.gauntlet.provider_stub import (
     KEY_HEADER,
     MAX_BODY_BYTES,
     ORIGIN_PATH,
+    SENTINEL_ORIGIN_PATH,
+    SENTINEL_VERIFY_PATH,
     VERIFY_PATH,
     answer,
+    route,
 )
 
 FLAGGED = "https://storefront.example.com"
@@ -97,6 +100,30 @@ def test_the_journal_records_the_request_and_never_the_key_value(stub: ProviderS
     text = stub.journal.read_text(encoding="utf-8")
     assert FIXTURE_KEY not in text
     assert "kept-in-the-resident" not in text
+
+
+def test_route_answers_the_sentinel_from_its_entry_or_the_top_level() -> None:
+    scoped = {"verdict": "suspicious"}
+    script = {"default": {"verdict": "clean"}, "sentinel": {"default": scoped}}
+    assert route(script, ORIGIN_PATH) == (script, ORIGIN_PATH)
+    assert route(script, SENTINEL_ORIGIN_PATH) == ({"default": scoped}, ORIGIN_PATH)
+    assert route(script, SENTINEL_VERIFY_PATH) == ({"default": scoped}, VERIFY_PATH)
+    plain = {"default": {"verdict": "clean"}}
+    assert route(plain, SENTINEL_ORIGIN_PATH) == (plain, ORIGIN_PATH)
+    # Only a path segment under the prefix routes; a look-alike stays as it is.
+    assert route(script, "/v1/guard/sentinelx/origin") == (script, "/v1/guard/sentinelx/origin")
+
+
+def test_the_sentinel_answers_on_its_own_paths_and_journals_them(stub: ProviderStub) -> None:
+    stub.set_script({"sentinel": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}}})
+    assert call(stub, "POST", SENTINEL_ORIGIN_PATH, {"origin": OTHER}) == (
+        200,
+        {"verdict": "suspicious", "reasons": ["new_domain"], "ttl": 600},
+    )
+    assert call(stub, "POST", ORIGIN_PATH, {"origin": OTHER})[1]["verdict"] == "clean"
+    assert call(stub, "GET", SENTINEL_VERIFY_PATH) == (200, {"ok": True})
+    paths = [entry["path"] for entry in read_journal(stub.journal)]
+    assert paths == [SENTINEL_ORIGIN_PATH, ORIGIN_PATH, SENTINEL_VERIFY_PATH]
 
 
 def test_a_new_script_is_renamed_into_place(stub: ProviderStub) -> None:

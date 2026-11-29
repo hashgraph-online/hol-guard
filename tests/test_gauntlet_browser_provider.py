@@ -9,8 +9,10 @@ import pytest
 
 from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
+from ci.gauntlet.browser_fixtures import PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID
 from ci.gauntlet.browser_provider import (
     PRESET_SCRIPTS,
+    SCRIPT_PROVIDERS,
     SCRIPTS,
     TIMEOUT_DELAY_MS,
     is_provider_preset,
@@ -19,7 +21,14 @@ from ci.gauntlet.browser_provider import (
     share_set_findings,
 )
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.provider_stub import ORIGIN_PATH, VERIFY_PATH, answer, delay_seconds
+from ci.gauntlet.provider_stub import (
+    ORIGIN_PATH,
+    SENTINEL_ORIGIN_PATH,
+    SENTINEL_VERIFY_PATH,
+    VERIFY_PATH,
+    answer,
+    delay_seconds,
+)
 
 _SCENARIOS = {scenario.id: scenario for scenario in load_catalog(BROWSER_CATALOG)}
 _OK = _SCENARIOS["browser-quiet-provider-ok"]
@@ -63,10 +72,34 @@ def test_a_script_that_does_not_fit_its_preset_is_refused() -> None:
         provider_script(dataclasses.replace(_OK, provider_script="danger"))
 
 
-@pytest.mark.parametrize("preset", ["provider-caution-verified", "provider-danger", "two-providers"])
-def test_a_preset_one_unverified_provider_cannot_seed_is_refused(preset: str) -> None:
+@pytest.mark.parametrize("preset", ["provider-danger", "provider-danger-enforced", "two-providers"])
+def test_a_preset_the_lane_cannot_seed_yet_is_refused(preset: str) -> None:
     with pytest.raises(ValueError, match="not wired"):
         provider_script(dataclasses.replace(_OK, browser_fixture=preset))
+
+
+def test_every_script_connects_one_fixture_provider() -> None:
+    assert set(SCRIPT_PROVIDERS) == set(SCRIPTS)
+    assert set(SCRIPT_PROVIDERS.values()) == {PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID}
+
+
+def test_the_verified_caution_preset_connects_the_sentinel() -> None:
+    scenario = dataclasses.replace(_OK, browser_fixture="provider-caution-verified")
+    script = provider_script(scenario)
+    assert script == "caution"
+    assert SCRIPT_PROVIDERS[script] == VERIFIED_FIXTURE_ID
+    # The same answer the unverified case gets; only the publisher differs.
+    assert SCRIPTS["caution"] == SCRIPTS["unverified-caution"]
+    assert SCRIPT_PROVIDERS["unverified-caution"] == PROVIDER_FIXTURE_ID
+
+
+def test_sentinel_lookups_pass_the_share_set_check() -> None:
+    verify = {"method": "GET", "path": SENTINEL_VERIFY_PATH, "fixture_key": True, "body": None}
+    lookup = {**_lookup(), "path": SENTINEL_ORIGIN_PATH}
+    assert share_set_findings([verify, lookup]) == []
+    assert lookups([verify, lookup]) == [lookup]
+    extra = {**_lookup({"origin": "https://docs.example.com", "path": "/guide"}), "path": SENTINEL_ORIGIN_PATH}
+    assert share_set_findings([extra]) == ["a lookup shared path beyond the declared share set"]
 
 
 def test_the_timeout_script_outlasts_the_provider_deadline() -> None:
