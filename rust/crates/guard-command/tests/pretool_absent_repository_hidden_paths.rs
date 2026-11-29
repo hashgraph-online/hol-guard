@@ -94,10 +94,11 @@ fn a_missing_hidden_build_folder_named_by_its_full_path_is_allowed() {
 /// `ls -a ~/work/sib/.release-notes.txt 2>&1` does, often in a checkout beside
 /// the one they work in. A listing of that hidden file, had it been there,
 /// is allowed, so whether it is there was never held back: the missing name
-/// now gets the screens that listing gets. Login files, credential stores,
-/// environment files and tool directories keep their review, and so does a
-/// hidden name outside a repository or below a hidden directory that is not
-/// build output.
+/// now gets the screens that listing gets when it is a note or scratch
+/// document. A hidden name with no document extension, login files,
+/// credential stores, environment files and tool directories keep their
+/// review, and so does a hidden name outside a repository or below a hidden
+/// directory that is not build output.
 #[test]
 fn a_missing_hidden_file_in_a_repository_lists_like_a_present_one() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -128,7 +129,7 @@ fn a_missing_hidden_file_in_a_repository_lists_like_a_present_one() {
             (format!("ls -a {sib}/.release-notes.txt 2>&1"), true),
             (format!("ls -a {app}/.release-notes.txt 2>&1"), true),
             (format!("ls -a {sib}/src/.release-notes.txt"), true),
-            (format!("ls -a {app}/.aws-session"), true),
+            (format!("ls -a {sib}/.scratch.md 2>/dev/null"), true),
             (
                 format!("ls {sib} | head -3; ls -a {sib}/.release-notes.txt 2>&1"),
                 true,
@@ -137,6 +138,13 @@ fn a_missing_hidden_file_in_a_repository_lists_like_a_present_one() {
                 format!("test -f {sib}/.release-notes.txt && echo found"),
                 true,
             ),
+            // A hidden name with no document extension is where a tool keeps
+            // its own state or login.
+            (format!("ls -a {app}/.aws-session"), false),
+            (format!("ls {sib}/.pnpm"), false),
+            (format!("ls -a {sib}/.toolstate"), false),
+            (format!("ls -a {sib}/.api-token.txt"), false),
+            (format!("ls -a {sib}/.secret-notes.md"), false),
             (format!("ls -a {sib}/.netrc"), false),
             (format!("ls -a {sib}/.git-credentials"), false),
             (format!("ls -a {sib}/.pgpass"), false),
