@@ -170,7 +170,12 @@ fn the_approval_card_carries_the_rows_for_its_site() {
         &rows,
     )
     .expect("card");
-    assert_eq!(elsewhere["provider_findings"], json!([]));
+    let missing = elsewhere["provider_findings"]
+        .as_array()
+        .expect("provider rows");
+    assert_eq!(missing.len(), 1, "no answer for the site lists the outage");
+    assert_eq!(missing[0]["state"], "unavailable");
+    assert_eq!(missing[0]["verdict"], "unknown");
 }
 
 #[test]
