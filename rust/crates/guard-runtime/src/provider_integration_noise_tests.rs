@@ -121,7 +121,7 @@ fn rows_per_provider_are_capped() {
 }
 
 #[test]
-fn allowed_through_marks_the_latest_open_review_once() {
+fn allowed_through_marks_only_the_latest_review_once() {
     let connection = store();
     add(&connection, SHIELD, 1, Review);
     add_at(&connection, &effect(SHIELD, 1, 2, Review), NOW);
@@ -133,13 +133,13 @@ fn allowed_through_marks_the_latest_open_review_once() {
         marked.unwrap()
     };
     assert!(mark(1));
-    assert!(mark(1), "the earlier review is still open");
-    assert!(!mark(1), "every review is already allowed");
+    // A second allow of the same answer never falls back to the older review.
+    assert!(!mark(1), "the latest review is already allowed");
     assert!(!mark(2), "a block is never allowed through");
     assert!(!mark(3), "no review for the subject");
     let counted = summary(&connection, NOW);
     assert_eq!(counted.reviews, 2);
-    assert_eq!(counted.allowed_through, 2);
+    assert_eq!(counted.allowed_through, 1);
 }
 
 #[test]
