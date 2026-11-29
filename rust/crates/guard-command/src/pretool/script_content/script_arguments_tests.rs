@@ -28,6 +28,12 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "$1 --version\n",
         "if \"$1\"; then echo ok; fi\n",
         "x=1 \"$1\"\n",
+        // A descriptor close takes no target word.
+        "2>&- \"$1\"\n",
+        ">&- \"$1\"\n",
+        "<&- \"$1\"\n",
+        "2>&- \"$1\" --version\n",
+        "2>&1 \"$1\"\n",
         "command \"$1\" pr merge 42\n",
         "builtin \"$1\"\n",
         "env \"$1\"\n",

@@ -277,14 +277,21 @@ fn command_runs_unnamed_program(command: &str) -> bool {
 }
 
 /// Whether a word is a redirection, and whether it leaves its target to the
-/// next word: `>out` and `2>&1` hold theirs, `>` and `2>>` do not.
+/// next word: `>out` and `2>&1` hold theirs, `>` and `2>>` do not. A `-`
+/// belongs to the operator only in the `<<-` heredoc; in `2>&-` or `<&-` it
+/// closes the descriptor and takes no word after it.
 fn redirection(word: &str) -> Option<bool> {
     let operator = word.trim_start_matches(|character: char| character.is_ascii_digit());
     let operator = operator.strip_prefix('&').unwrap_or(operator);
     if !operator.starts_with(['<', '>']) {
         return None;
     }
-    let target = operator.trim_start_matches(['<', '>', '&', '|', '-']);
+    let target = operator.trim_start_matches(['<', '>', '&', '|']);
+    let target = if operator.starts_with("<<-") {
+        target.strip_prefix('-').unwrap_or(target)
+    } else {
+        target
+    };
     Some(target.is_empty())
 }
 

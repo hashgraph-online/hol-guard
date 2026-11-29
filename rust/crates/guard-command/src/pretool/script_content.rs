@@ -114,8 +114,10 @@ static NODE_RELATIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.{1,2}/[^"'\n]+)["']"#)
         .unwrap()
 });
+// An import starts a line or follows a `:` of an inline suite
+// (`if True: import helper`) or a `;` that ends a statement before it.
 static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([\w, \t()*]+)|import[ \t]+([\w., \t]+))")
+    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([\w, \t()*]+)|import[ \t]+([\w., \t]+))")
         .unwrap()
 });
 
@@ -1261,3 +1263,6 @@ fn extension(path: &Path) -> String {
 #[cfg(test)]
 #[path = "script_content/jobs_tests.rs"]
 mod jobs_tests;
+#[cfg(test)]
+#[path = "script_content/python_imports_tests.rs"]
+mod python_imports_tests;
