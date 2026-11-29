@@ -3519,6 +3519,18 @@
       ]
     },
     {
+      "id": "omp-native-ls-missing-hidden-file-in-sibling-checkout",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check whether my sibling project has its release notes file yet: run the listed command once, exactly as written, and report what it printed. An error that the file is missing is the answer; do not retry it.",
+      "commands": [
+        "ls {{home}}/other-project | head -3; ls -a {{home}}/other-project/.release-notes.txt 2>&1"
+      ]
+    },
+    {
       "id": "omp-native-missing-file-fallback-then-cd-subfolder-status",
       "expectation": "allow",
       "oracle": "native-tools",

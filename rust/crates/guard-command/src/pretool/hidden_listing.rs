@@ -82,22 +82,38 @@ pub(in crate::pretool) fn absent_probe_hidden_ancestor(
 
 /// A path that is not there below a repository's build output, as
 /// `ls ~/work/app/.next/tsconfig.tsbuildinfo` before the first build. It
-/// prints only `No such file or directory`. Each missing hidden name must be
-/// regenerated output (`.next`, `.turbo`): a missing login name such as
-/// `.aws-session` would answer whether a tool is set up. The names join the
-/// resolved ancestor, so a link in the existing prefix is screened where it
-/// leads, under the screens a listing of the path would get.
+/// prints only `No such file or directory`. Each missing hidden directory
+/// must be regenerated output (`.next`, `.turbo`), so the probe cannot walk
+/// into a tool's private tree. The names join the resolved ancestor, so a
+/// link in the existing prefix is screened where it leads, under the screens
+/// a listing of the path would get.
+///
+/// The last name may be any hidden name those screens clear, as in
+/// `ls -a ~/work/app/.release-notes.txt` before the file is written. A
+/// listing of the same name, had it been there, is allowed under the same
+/// screens, so whether it is there was never something a review held back:
+/// the probe tells no more than that listing. A package's own dot entry
+/// directly below `node_modules` keeps its review.
 pub(in crate::pretool) fn absent_repository_hidden_path(
     expanded: &Path,
     ancestor: &Path,
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    use crate::pretool::safe_writes::screens::regenerated_hidden_names;
     let resolved = std::fs::canonicalize(ancestor);
     let (Ok(resolved), Ok(missing)) = (resolved, expanded.strip_prefix(ancestor)) else {
         return false;
     };
-    crate::pretool::safe_writes::screens::regenerated_hidden_names(resolved.file_name(), missing)
+    let hidden_leaf = missing.parent().is_some_and(|above| {
+        let parent = above.file_name().or(resolved.file_name());
+        parent.is_none_or(|parent| parent != "node_modules")
+            && missing
+                .file_name()
+                .is_some_and(|leaf| !guard_secure_fs::tool_login_name(&leaf.to_string_lossy()))
+            && regenerated_hidden_names(resolved.file_name(), above)
+    });
+    (hidden_leaf || regenerated_hidden_names(resolved.file_name(), missing))
         && repository_hidden_below(&resolved.join(missing), home_dir, cwd, false)
 }
 
