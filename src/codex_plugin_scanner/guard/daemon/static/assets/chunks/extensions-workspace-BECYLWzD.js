@@ -9643,12 +9643,30 @@ function grouped(rows2) {
   }
   return [...bySite.entries()].map(([site, entries]) => ({ site, rows: entries })).sort((left, right) => left.site.localeCompare(right.site));
 }
+function originHost(origin) {
+  try {
+    return new URL(origin).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+function underGroup(origin, groups) {
+  const host = originHost(origin);
+  if (host === null) return false;
+  return groups.some((group) => {
+    const name = group.toLowerCase();
+    return host === name || host.endsWith(`.${name}`);
+  });
+}
 function siteSections(data) {
-  const blocked = grouped(data.sites.filter((row) => row.decision === "block"));
+  const blockRows = data.sites.filter((row) => row.decision === "block");
+  const blocked = grouped(blockRows);
   const blockedSites = new Set(blocked.map((entry) => entry.site));
+  const blockedGroups = blockRows.flatMap((row) => row.site === null && row.siteGroup !== null ? [row.siteGroup] : []);
   const allowed = grouped(data.sites.filter((row) => row.decision === "allow")).filter((entry) => !blockedSites.has(entry.site));
-  const remembered = /* @__PURE__ */ new Set([...blockedSites, ...allowed.map((entry) => entry.site)]);
-  const ask = [...new Set(data.sessions.flatMap((session) => session.currentOrigin === null ? [] : [session.currentOrigin]))].filter((origin) => !remembered.has(origin)).sort();
+  const granted = data.grants.flatMap((grant) => grant.site === null ? [] : [grant.site]);
+  const settled = /* @__PURE__ */ new Set([...blockedSites, ...allowed.map((entry) => entry.site), ...granted]);
+  const ask = [...new Set(data.sessions.flatMap((session) => session.currentOrigin === null ? [] : [session.currentOrigin]))].filter((origin) => !settled.has(origin) && !underGroup(origin, blockedGroups)).sort();
   return { allowed, ask, blocked };
 }
 function siteRowLabel(row) {

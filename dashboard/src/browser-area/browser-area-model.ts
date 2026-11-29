@@ -102,17 +102,41 @@ function grouped(rows: BrowserSiteRow[]): SiteEntry[] {
     .sort((left, right) => left.site.localeCompare(right.site));
 }
 
+/** The host of an origin, or null when it does not parse. */
+function originHost(origin: string): string | null {
+  try {
+    return new URL(origin).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a site group block covers an origin: its host is the group or a subdomain of it. */
+function underGroup(origin: string, groups: readonly string[]): boolean {
+  const host = originHost(origin);
+  if (host === null) return false;
+  return groups.some((group) => {
+    const name = group.toLowerCase();
+    return host === name || host.endsWith(`.${name}`);
+  });
+}
+
 /**
  * Remembered allows, remembered blocks, and the sites live sessions are on that Guard has no
  * choice for, which ask. A site with a block is listed only as blocked: a block wins over allows.
+ * A session origin under a live grant or a blocked site group does not ask, so it is not listed
+ * as one: the grant appears with the live grants, and the group with the blocks.
  */
-export function siteSections(data: Pick<BrowserAreaData, "sites" | "sessions">): SiteSections {
-  const blocked = grouped(data.sites.filter((row) => row.decision === "block"));
+export function siteSections(data: Pick<BrowserAreaData, "sites" | "sessions" | "grants">): SiteSections {
+  const blockRows = data.sites.filter((row) => row.decision === "block");
+  const blocked = grouped(blockRows);
   const blockedSites = new Set(blocked.map((entry) => entry.site));
+  const blockedGroups = blockRows.flatMap((row) => (row.site === null && row.siteGroup !== null ? [row.siteGroup] : []));
   const allowed = grouped(data.sites.filter((row) => row.decision === "allow")).filter((entry) => !blockedSites.has(entry.site));
-  const remembered = new Set([...blockedSites, ...allowed.map((entry) => entry.site)]);
+  const granted = data.grants.flatMap((grant) => (grant.site === null ? [] : [grant.site]));
+  const settled = new Set([...blockedSites, ...allowed.map((entry) => entry.site), ...granted]);
   const ask = [...new Set(data.sessions.flatMap((session) => (session.currentOrigin === null ? [] : [session.currentOrigin])))]
-    .filter((origin) => !remembered.has(origin))
+    .filter((origin) => !settled.has(origin) && !underGroup(origin, blockedGroups))
     .sort();
   return { allowed, ask, blocked };
 }

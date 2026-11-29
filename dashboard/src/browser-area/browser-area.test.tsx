@@ -70,10 +70,26 @@ assert.equal(drivers.length, 1);
 assert.throws(() => normalizeSessions({}), (error: unknown) => error instanceof BrowserProtectionApiError && error.code === "browser_answer_invalid");
 
 // A block wins: a blocked site never shows as allowed, and session origins with no choice ask.
-const sections = siteSections({ sites, sessions });
+const sections = siteSections({ sites, sessions, grants });
 assert.deepEqual(sections.blocked.map((entry) => entry.site), ["https://bank.example.test"]);
 assert.deepEqual(sections.allowed.map((entry) => entry.site), ["https://docs.example.test"]);
 assert.deepEqual(sections.ask, ["https://shop.example.test"]);
+
+// An origin under a live grant or a blocked site group does not ask.
+const shopGrant = normalizeGrants({
+  grants: [{ decision_id: 9, harness: "codex", target: "session-site", site: "https://shop.example.test", remaining_seconds: 600 }],
+});
+assert.deepEqual(siteSections({ sites, sessions, grants: shopGrant }).ask, []);
+const groupBlock = normalizeSites({
+  sites: [{ decision_id: 5, harness: "*", target: "deny-site-group", decision: "block", site_group: "example.test" }],
+});
+const grouped = siteSections({ sites: groupBlock, sessions, grants: [] });
+assert.deepEqual(grouped.ask, []);
+assert.deepEqual(grouped.blocked.map((entry) => entry.site), ["example.test"]);
+const otherGroup = normalizeSites({
+  sites: [{ decision_id: 6, harness: "*", target: "deny-site-group", decision: "block", site_group: "ample.test" }],
+});
+assert.deepEqual(siteSections({ sites: otherGroup, sessions, grants: [] }).ask, ["https://docs.example.test", "https://shop.example.test"]);
 
 // Plain labels.
 assert.equal(remainingLabel(null), "Until you remove it");
