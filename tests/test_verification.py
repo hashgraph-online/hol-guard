@@ -359,7 +359,7 @@ for line in sys.stdin:
     assert "fixture-secret" not in trace.stdout
     assert "fixture-secret" not in trace.stderr
     assert trace.stderr.startswith("[stderr redacted;")
-    assert "inline-code-redacted" not in " ".join(trace.command)
+    assert trace.command == ()
 
 
 def test_behavior_verification_rejects_configured_environment_variables(tmp_path: Path) -> None:

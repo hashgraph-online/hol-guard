@@ -137,7 +137,7 @@ def build_universal_result(
                 capabilities = trace.get("capabilities")
                 behavior_receipts.append(
                     {
-                        "name": trace.get("name"),
+                        "name": None,
                         "transport": trace.get("transport"),
                         "protocolVersion": trace.get("protocolVersion"),
                         "capabilities": capabilities if isinstance(capabilities, list) else [],
