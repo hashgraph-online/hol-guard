@@ -324,12 +324,26 @@ def test_refresh_refuses_to_pin_a_removed_method(tmp_path):
 def test_scheduled_workflow_only_reads():
     workflow = yaml.safe_load((ROOT / ".github/workflows/upstream-drift.yml").read_text())
     assert workflow["permissions"] == {}
-    [job] = workflow["jobs"].values()
-    assert job["permissions"] == {"contents": "read"}
-    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"]["persist-credentials"] is False
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"report", "browser-tools", "browser-tools-issue"}
+    for name in ("report", "browser-tools"):
+        job = jobs[name]
+        assert job["permissions"] == {"contents": "read"}
+        checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+        assert checkout["with"]["persist-credentials"] is False
     # Run as a module: as a script, scripts/ci would shadow the top-level ci package.
-    assert any(step.get("run", "").startswith("python -m scripts.upstream_drift ") for step in job["steps"])
+    assert any(step.get("run", "").startswith("python -m scripts.upstream_drift ") for step in jobs["report"]["steps"])
+    assert any(
+        step.get("run", "").startswith("python -m scripts.browser_tool_drift ")
+        for step in jobs["browser-tools"]["steps"]
+    )
+    # Upstream packages run only in the read-only job; the job that may write issues checks out
+    # nothing and runs no upstream code.
+    issue = jobs["browser-tools-issue"]
+    assert issue["permissions"] == {"issues": "write"}
+    assert issue["needs"] == "browser-tools"
+    assert not any(step.get("uses", "").startswith("actions/checkout@") for step in issue["steps"])
+    assert not any("npx" in step.get("run", "") or "python" in step.get("run", "") for step in issue["steps"])
 
 
 def _profile(root: Path, name: str, *, bundled: bool = True, **fields: object) -> None:
