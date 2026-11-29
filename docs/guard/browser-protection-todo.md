@@ -596,7 +596,8 @@ transcript in the pull request (after BP-T052).
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
-  `grants list|revoke`.
+  `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship in
+  `browser_state_command.py` over the BP-T073 routes; `sites allow` waits on its daemon route.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.

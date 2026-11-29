@@ -8,6 +8,8 @@ grant or setting is read.
 skeleton for a public issue. Every argument value is a placeholder and every site is synthetic.
 Nothing is written or sent.
 
+``status``, ``sites`` and ``grants`` call the daemon's browser routes; see ``browser_state_command``.
+
 This module only parses the arguments, sends one request and prints the answer.
 """
 
@@ -33,7 +35,9 @@ class BrowserExplainError(Exception):
 def configure_guard_browser_parser(
     guard_subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
-    parser = guard_subparsers.add_parser("browser", help="Inspect how Guard classifies browser tool calls")
+    parser = guard_subparsers.add_parser(
+        "browser", help="Inspect browser tool calls, sessions, remembered sites and grants"
+    )
     commands = parser.add_subparsers(dest="browser_command", required=True, parser_class=FriendlyArgumentParser)
     explain = commands.add_parser(
         "explain",
@@ -51,6 +55,9 @@ def configure_guard_browser_parser(
     report.add_argument("--json", action="store_true", help="Print the native answer as JSON")
     report.add_argument("--home", help=argparse.SUPPRESS)
     report.add_argument("--guard-home", help=argparse.SUPPRESS)
+    from .browser_state_command import configure_browser_state_subcommands
+
+    configure_browser_state_subcommands(commands)
 
 
 def run_browser_command(
@@ -61,6 +68,11 @@ def run_browser_command(
 ) -> int:
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
+    from .browser_state_command import STATE_COMMANDS, run_browser_state_command
+
+    if getattr(args, "browser_command", None) in STATE_COMMANDS:
+        # These call the daemon's browser routes; explain and report-prompt stay native and offline.
+        return run_browser_state_command(args, output_stream=stream, error_stream=errors)
     as_json = bool(getattr(args, "json", False))
     report = getattr(args, "browser_command", None) == "report-prompt"
     try:
