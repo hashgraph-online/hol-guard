@@ -735,10 +735,7 @@ pub(super) fn convert(
 fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
-        && matches!(
-            harness,
-            "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi"
-        )
+        && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
 }
 

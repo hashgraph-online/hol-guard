@@ -91,8 +91,17 @@ fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
         assert!(contained(&verdict), "{harness}: {verdict:?}");
     }
     // A Git step Guard does not allow on its own keeps the whole list in review.
-    for step in ["git push", "git push origin main", "git -c core.pager=x log"] {
-        let verdict = weighed(&home, &work, "omp", &format!("cd {other} && {step} && {run}"));
+    for step in [
+        "git push",
+        "git push origin main",
+        "git -c core.pager=x log",
+    ] {
+        let verdict = weighed(
+            &home,
+            &work,
+            "omp",
+            &format!("cd {other} && {step} && {run}"),
+        );
         assert!(!contained(&verdict), "{step}: {verdict:?}");
     }
 }

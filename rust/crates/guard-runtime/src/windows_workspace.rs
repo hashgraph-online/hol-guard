@@ -12,7 +12,9 @@ use crate::windows_node_build::{
     dependencies, node_executable, runtime_option, staged_entry, tool_entry,
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
-use guard_command::pretool::windows_workspace::{split_with_hosts, Action, Link, Program, Run, Stderr};
+use guard_command::pretool::windows_workspace::{
+    split_with_hosts, Action, Link, Program, Run, Stderr,
+};
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -57,7 +59,10 @@ fn run_plan(
                     .iter()
                     .all(|argument| runtime_option(argument))
             {
-                return Err(error(INVALID, "Protected runs require direct local-tool argv."));
+                return Err(error(
+                    INVALID,
+                    "Protected runs require direct local-tool argv.",
+                ));
             }
             (
                 runtime_arguments.clone(),
@@ -114,7 +119,8 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let invalid = || error(INVALID, "Protected runs require a local command list.");
     let command = text(input, "text").ok_or_else(invalid)?;
     let workspace = text(input, "workspace").ok_or_else(invalid)?;
-    let chain = split_with_hosts(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
+    let chain =
+        split_with_hosts(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
     let search_path = text(input, "search_path").unwrap_or_default();
     let node = first_on_path(&["node.exe".to_owned()], search_path)
         .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;

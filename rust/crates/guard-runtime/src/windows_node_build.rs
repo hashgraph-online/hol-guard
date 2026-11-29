@@ -94,7 +94,11 @@ fn rewrites_input(arguments: &[String]) -> bool {
 /// for from `cwd` up to the workspace root and the nearest install wins: a
 /// package that pins its own major is what the command would run, not a copy
 /// hoisted further up a monorepo.
-pub(crate) fn tool_entry(tool: &str, workspace: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
+pub(crate) fn tool_entry(
+    tool: &str,
+    workspace: &Path,
+    cwd: &Path,
+) -> Result<PathBuf, RestrictedPytestError> {
     let entries = TOOL_ENTRIES
         .iter()
         .find(|(name, _)| *name == tool)

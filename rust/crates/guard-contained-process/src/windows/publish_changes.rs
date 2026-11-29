@@ -89,7 +89,10 @@ fn linked(metadata: &std::fs::Metadata) -> bool {
 }
 
 fn exceeded() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "workspace write budget exceeded")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "workspace write budget exceeded",
+    )
 }
 
 /// A name Windows resolves to another file than the one it spells: an
