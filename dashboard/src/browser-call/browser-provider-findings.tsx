@@ -71,12 +71,19 @@ function useNow(intervalMs: number, enabled: boolean): number {
 /**
  * Provider findings, after Guard's own facts. The rows come with each queue refresh, so an answer
  * that arrives while the card is open appears on the next poll without changing Guard's findings.
+ * Core sends at most three rows, strongest verdict first, and counts the rest in `more`.
  */
-export function BrowserProviderFindings(props: { findings: GuardBrowserProviderFindingV1[]; nowMs?: number; quiet?: QuietReason }) {
+export function BrowserProviderFindings(props: {
+  findings: GuardBrowserProviderFindingV1[];
+  more?: number;
+  nowMs?: number;
+  quiet?: QuietReason;
+}) {
   const labelId = useId();
   const ticking = useNow(10_000, props.nowMs === undefined && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
+  const more = props.more ?? 0;
   return (
     <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
       <p id={labelId} className="text-xs font-medium text-brand-dark/60">
@@ -87,6 +94,11 @@ export function BrowserProviderFindings(props: { findings: GuardBrowserProviderF
           <ProviderFindingRow key={`${row.provider_id}:${row.capability}`} row={row} nowMs={nowMs} quiet={props.quiet} />
         ))}
       </ul>
+      {more > 0 && (
+        <p data-provider-more={more} className="mt-1.5 text-xs text-brand-dark/60">
+          {more === 1 ? "1 more provider" : `${more} more providers`}
+        </p>
+      )}
     </div>
   );
 }

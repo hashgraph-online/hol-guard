@@ -1,0 +1,97 @@
+//! BP-T062: confirm the page before a site grant covers a call that names no
+//! URL.
+//!
+//! The relay learns the page from the driver's answers, so the page it sends
+//! is the one the last answered call reported. A page can move on its own
+//! after that answer (a delayed redirect, a script navigation), and a call
+//! with no URL of its own acts on wherever the page is now. So when a site
+//! grant would allow such a call only because of the page the relay sent, the
+//! resident does not allow it on that report:
+//!
+//! - when the call is allowed without the page as well, the page did not
+//!   decide it and the answer stands;
+//! - when the matched first-party profile declares a page probe, the resident
+//!   asks the relay to send it and decide the call again with the page it
+//!   reports, marked confirmed;
+//! - otherwise the call is decided as if no page were known, which leaves it
+//!   to review.
+//!
+//! A confirmed page is decided as sent. A probe that fails or reports no page
+//! sends no page at all, so the call is reviewed.
+
+use super::{Answer, McpRelayDecideRequestV1, Resolved};
+use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
+use guard_command::browser_first_party_drivers::first_party_browser_drivers;
+use guard_command::effect_decision::GuardAction;
+use serde_json::{Map, Value};
+
+/// The decision source of an allow a temporary grant gave.
+const GRANT_SOURCE: &str = "temporary-mcp-grant";
+
+/// What the unconfirmed page check leaves of a decision.
+pub(super) enum Checked {
+    /// The page did not decide the call.
+    Keep,
+    /// Send the driver's page probe and decide again.
+    Probe(Answer),
+    /// Decide the call as if no page were known.
+    Unpaged(Box<Resolved>),
+}
+
+/// Whether `decision` is a grant allow on a page the relay has not confirmed.
+pub(super) fn needs_confirming(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> bool {
+    request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| !page.confirmed)
+        && decision.action == GuardAction::Allow
+        && decision.source == GRANT_SOURCE
+}
+
+/// `request` without its page, decided again to see whether the page mattered.
+pub(super) fn unpaged(request: &McpRelayDecideRequestV1) -> McpRelayDecideRequestV1 {
+    let mut unpaged = request.clone();
+    unpaged.browser_page = None;
+    unpaged
+}
+
+/// What to do with a grant allow on an unconfirmed page, given the same call
+/// decided without the page.
+pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Checked {
+    if unpaged.decision.action == GuardAction::Allow {
+        return Checked::Keep;
+    }
+    match probe(request) {
+        Some(answer) => Checked::Probe(answer),
+        None => Checked::Unpaged(Box::new(unpaged)),
+    }
+}
+
+/// The page probe the first-party profile that claims this call declares.
+fn probe(request: &McpRelayDecideRequestV1) -> Option<Answer> {
+    let tool = request.build.tool_name.as_str();
+    let call = BrowserToolCallIdentity {
+        harness_tool_name: tool,
+        mcp_server_name: Some(request.build.server_name.as_str()),
+        mcp_tool_name: Some(tool),
+        package: None,
+    };
+    let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
+    let probe = matched.driver.page_probe.as_ref()?;
+    let arguments: Map<String, Value> = probe
+        .arguments
+        .iter()
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    Some(Answer::ConfirmPage {
+        tool: probe.tool.clone(),
+        arguments,
+    })
+}
+
+#[cfg(test)]
+#[path = "mcp_relay_decide_page_tests.rs"]
+mod tests;

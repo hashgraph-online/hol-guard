@@ -390,3 +390,34 @@ fn a_runner_directory_ahead_of_the_tool_keeps_the_tool_kind() {
     let kind = evaluate("contained_kind", &json!({ "command": command })).unwrap();
     assert_eq!(kind["value"]["node_tool"], false, "{kind}");
 }
+
+#[test]
+fn only_vitest_and_tsx_runs_ask_for_the_transform_image() {
+    let required = |command: Value| {
+        evaluate("transform_image_required", &json!({ "command": command })).unwrap()["value"]
+            .clone()
+    };
+    for command in [
+        json!(["node", "node_modules/vitest/vitest.mjs", "run"]),
+        json!([
+            "node",
+            "--import",
+            "file:///w/node_modules/tsx/dist/loader.mjs",
+            "a.test.ts"
+        ]),
+    ] {
+        assert_eq!(required(command.clone()), json!(true), "{command}");
+    }
+    for command in [
+        json!([
+            "node",
+            "node_modules/jest/bin/jest.js",
+            "--ci",
+            "--runInBand"
+        ]),
+        json!(["node", "node_modules/mocha/bin/mocha.js"]),
+        json!(["node", "node_modules/jest/bin/jest.js", "vitest.mjs"]),
+    ] {
+        assert_eq!(required(command.clone()), json!(false), "{command}");
+    }
+}

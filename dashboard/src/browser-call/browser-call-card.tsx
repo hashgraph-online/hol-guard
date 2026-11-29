@@ -63,7 +63,7 @@ export function BrowserCallCard(props: {
       </div>
       {browserGateNeedsSetup(card.profile_line, props.approvalGate) && <BrowserGatePrompt />}
       <BrowserBurstSteps requestId={item.request_id} />
-      <BrowserProviderFindings findings={card.provider_findings} />
+      <BrowserProviderFindings findings={card.provider_findings} more={card.more_provider_findings} />
 
       {explanation.code !== null && explanation.code.collapsed !== true && (
         <div className="mx-4 mb-4 sm:mx-5">

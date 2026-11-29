@@ -184,3 +184,38 @@ fn structured_content_reports_the_page_too() {
         Some("https://shop.example.test/cart")
     );
 }
+
+#[test]
+fn a_probe_report_is_confirmed_for_one_decide_only() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.take_confirmed());
+    // The page moved on its own; the probe reports where it is now.
+    page.probed(Some(&text_response(
+        "## Pages\n0: https://other.example.test/ [selected]",
+    )));
+    assert_eq!(page.current(), Some("https://other.example.test/"));
+    assert!(page.take_confirmed());
+    assert!(!page.take_confirmed());
+}
+
+#[test]
+fn a_probe_that_reports_no_page_leaves_the_page_unknown() {
+    for response in [None, Some(text_response("no pages open"))] {
+        let mut page = BrowserPage::default();
+        answered(&mut page, &state("https://shop.example.test/cart"));
+        page.probed(response.as_ref());
+        assert_eq!(page.current(), None);
+        assert!(!page.take_confirmed());
+    }
+}
+
+#[test]
+fn the_next_answered_call_spends_an_unasked_confirmation() {
+    let mut page = BrowserPage::default();
+    page.probed(Some(&text_response(&state(
+        "https://shop.example.test/cart",
+    ))));
+    answered(&mut page, &state("https://shop.example.test/cart"));
+    assert!(!page.take_confirmed());
+}

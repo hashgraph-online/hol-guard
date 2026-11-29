@@ -108,6 +108,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
+    more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice): choice is string => typeof choice === "string") : [],
     steps: [],
   };

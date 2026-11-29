@@ -129,6 +129,8 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
     }
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.mcp_server is not None:
+        payload["mcp_server"] = case.mcp_server
     if case.source_ref:
         spelled = str(resolved.get("path") or resolved["file_path"])
         payload["guard_source_ref"] = source_ref_payload(spelled, fixture.cwd(case.cwd))

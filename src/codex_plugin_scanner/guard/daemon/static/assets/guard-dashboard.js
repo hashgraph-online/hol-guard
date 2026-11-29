@@ -14210,8 +14210,8 @@ const SERVICE_NAMES = /* @__PURE__ */ new Map([
   ["tavily", "Tavily"]
 ]);
 function serviceDisplayName(key) {
-  const known = SERVICE_NAMES.get(key.trim().toLowerCase().replace(/[\s_-]+/g, ""));
-  if (known !== void 0) return known;
+  const known2 = SERVICE_NAMES.get(key.trim().toLowerCase().replace(/[\s_-]+/g, ""));
+  if (known2 !== void 0) return known2;
   const words = nameWords(key);
   if (words.length === 0) return key.trim();
   return words.map(capitalize).join(" ");
@@ -14937,6 +14937,7 @@ function parseBrowserCard(value) {
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
+    more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: []
   };
@@ -15682,8 +15683,8 @@ function mcpBrandFor(name) {
   const words = wordsOf(name);
   const key = words.join("");
   if (key.length === 0) return null;
-  const known = BRANDS[ALIASES[key] ?? key];
-  if (known !== void 0) return known;
+  const known2 = BRANDS[ALIASES[key] ?? key];
+  if (known2 !== void 0) return known2;
   for (const [slug, entry] of Object.entries(BRANDS)) {
     if (slug.length >= 4 && !MAKER_SLUGS.has(slug) && key.startsWith(slug)) return entry;
   }
@@ -36288,9 +36289,11 @@ function BrowserProviderFindings(props) {
   const ticking = useNow(1e4, props.nowMs === void 0 && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
+  const more = props.more ?? 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: labelId, className: "text-xs font-medium text-brand-dark/60", children: "Provider findings" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) }),
+    more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-provider-more": more, className: "mt-1.5 text-xs text-brand-dark/60", children: more === 1 ? "1 more provider" : `${more} more providers` })
   ] });
 }
 function BrowserRiskChips({ chips }) {
@@ -36348,7 +36351,7 @@ function BrowserCallCard(props) {
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
         explanation.code !== null && explanation.code.collapsed !== true && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-4 mb-4 sm:mx-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodePanel, { requestId: item.request_id, code: explanation.code }) }),
         explanation.code !== null && explanation.code.collapsed === true && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "border-t border-slate-100 px-4 py-3 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none text-sm font-medium text-brand-dark/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30", children: "See the code it runs" }),
@@ -36989,8 +36992,8 @@ function mcpTool(value, label) {
 const CATALOG_SURFACES = ["terminal", "mcp", "browser", "package", "cloud"];
 function catalogSurfaces(value, label) {
   if (value === void 0) return {};
-  const known = array(value, label, CATALOG_SURFACES.length * 2).map((entry, index) => string$1(entry, `${label}[${index}]`)).filter((entry) => CATALOG_SURFACES.includes(entry));
-  const surfaces = CATALOG_SURFACES.filter((surface) => known.includes(surface));
+  const known2 = array(value, label, CATALOG_SURFACES.length * 2).map((entry, index) => string$1(entry, `${label}[${index}]`)).filter((entry) => CATALOG_SURFACES.includes(entry));
+  const surfaces = CATALOG_SURFACES.filter((surface) => known2.includes(surface));
   return surfaces.length > 0 ? { surfaces } : {};
 }
 function mcpCatalogFields(item, label) {
@@ -38409,6 +38412,7 @@ function useReviewDecisionResolve(params) {
     watchOnlyObservation,
     rememberExactAction,
     allowGrantFields,
+    blockGrantFields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -38517,7 +38521,7 @@ function useReviewDecisionResolve(params) {
             reason: action === "allow" ? "approved in review" : "blocked in review",
             persistExactAction
           }),
-          ...action === "allow" ? allowGrantFields : {},
+          ...action === "allow" ? allowGrantFields : blockGrantFields,
           ...proof,
           ...includeGateFields ? {
             approval_gate_use_cooldown: defaultUseApprovalCooldown(gate) && !cooldownOptOut
@@ -38570,6 +38574,7 @@ function useReviewDecisionResolve(params) {
       watchOnlyObservation,
       rememberExactAction,
       allowGrantFields,
+      blockGrantFields,
       onResolve,
       approvalGate,
       approvalPassword,
@@ -38772,6 +38777,54 @@ function useReviewDecisionResolve(params) {
     useCooldown
   };
 }
+const TARGETS$1 = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
+const DURATIONS$1 = /* @__PURE__ */ new Set(["session", "always"]);
+function nonEmpty$1(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function known(value, allowed) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => allowed.has(item)))];
+}
+function parseBrowserSiteDeny(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value;
+  if (!nonEmpty$1(raw.site) || !nonEmpty$1(raw.site_group)) return null;
+  const targets = known(raw.allowed_targets, TARGETS$1);
+  const durations = known(raw.allowed_durations, DURATIONS$1);
+  if (targets.length === 0 || durations.length === 0) return null;
+  return {
+    site: raw.site.trim(),
+    site_group: raw.site_group.trim(),
+    allowed_targets: targets,
+    allowed_durations: durations
+  };
+}
+function browserSiteDenyOptions(item) {
+  return item ? parseBrowserSiteDeny(item.browser_site_deny) : null;
+}
+function defaultBrowserSiteDenyDuration(options) {
+  return options.allowed_durations.includes("always") ? "always" : options.allowed_durations[0];
+}
+function browserSiteDenyTargetLabel(target2, options) {
+  if (target2 === "deny-site") return `Every browser action on ${options.site}`;
+  if (target2 === "deny-site-group") return `Every browser action on ${options.site_group} and its related sites`;
+  return "Only this call";
+}
+function browserSiteDenyDurationLabel(duration) {
+  return duration === "session" ? "This session" : "Until I remove it";
+}
+function browserSiteDenyBlockLabel(target2) {
+  if (target2 === "deny-site") return "Block on this site";
+  if (target2 === "deny-site-group") return "Block on related sites";
+  return null;
+}
+function buildBrowserSiteDenyFields(options, target2, duration, exactCallBlock) {
+  if (!exactCallBlock || options === null || target2 === "none" || !options.allowed_targets.includes(target2) || !options.allowed_durations.includes(duration)) {
+    return {};
+  }
+  return { mcp_grant_target: target2, mcp_grant_duration: duration };
+}
 const SITE_TARGETS = /* @__PURE__ */ new Set([
   "session-site",
   "site-verb",
@@ -38945,6 +38998,75 @@ function useTemporaryMcpGrant(item, subjectKey, suppressed) {
     fields: fields2,
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null
   };
+}
+function useBrowserSiteDeny(item, subjectKey, exactCallBlock) {
+  const options = reactExports.useMemo(() => browserSiteDenyOptions(item), [item]);
+  const [target2, setTarget] = reactExports.useState("none");
+  const [duration, setDuration] = reactExports.useState(
+    () => options ? defaultBrowserSiteDenyDuration(options) : "always"
+  );
+  reactExports.useEffect(() => {
+    setTarget("none");
+    setDuration(options ? defaultBrowserSiteDenyDuration(options) : "always");
+  }, [subjectKey]);
+  const offered = options !== null && exactCallBlock;
+  const picked = offered && target2 !== "none" && options.allowed_targets.includes(target2) ? target2 : "none";
+  const lasting = options === null || options.allowed_durations.includes(duration) ? duration : defaultBrowserSiteDenyDuration(options);
+  const fields2 = buildBrowserSiteDenyFields(options, picked, lasting, exactCallBlock);
+  return {
+    options: offered ? options : null,
+    target: picked,
+    duration: lasting,
+    setTarget,
+    setDuration,
+    fields: fields2,
+    blockLabel: Object.keys(fields2).length > 0 ? browserSiteDenyBlockLabel(picked) : null
+  };
+}
+const NOTE = "A site block stops every browser action there, from any driver, before any grant or saved allow. Remove it with hol-guard browser sites forget.";
+function choiceClass(selected) {
+  return `flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-brand-purple/30 ${selected ? "border-brand-purple bg-brand-purple/[0.05]" : "border-slate-200/70 bg-white hover:bg-slate-50"}`;
+}
+function BrowserSiteDenyControls(props) {
+  const targets = ["none", ...props.options.allowed_targets];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 rounded-xl border border-slate-100 px-4 py-3", open: props.target !== "none", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none text-sm font-medium text-brand-dark/80", children: "More choices: block on this site" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "mt-3", "aria-describedby": "browser-site-deny-note", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-purple", children: "What should Block stop?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 grid grid-cols-1 gap-2", children: targets.map((target2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: choiceClass(props.target === target2), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            className: "mt-0.5 h-4 w-4 shrink-0 accent-brand-purple",
+            type: "radio",
+            name: "browser-site-deny-target",
+            value: target2,
+            checked: props.target === target2,
+            onChange: () => props.onTargetChange(target2)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-medium text-brand-dark", children: browserSiteDenyTargetLabel(target2, props.options) })
+      ] }, target2)) })
+    ] }),
+    props.target !== "none" && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "mt-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-xs font-semibold uppercase tracking-[0.16em] text-brand-purple", children: "How long?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 grid grid-cols-2 gap-2", children: props.options.allowed_durations.map((duration) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: choiceClass(props.duration === duration), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            className: "mt-0.5 h-4 w-4 shrink-0 accent-brand-purple",
+            type: "radio",
+            name: "browser-site-deny-duration",
+            value: duration,
+            checked: props.duration === duration,
+            onChange: () => props.onDurationChange(duration)
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-medium text-brand-dark", children: browserSiteDenyDurationLabel(duration) })
+      ] }, duration)) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-site-deny-note", className: "mt-3 text-xs leading-5 text-brand-dark/70", children: NOTE })
+  ] });
 }
 const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
 function targetDescription(target2, category) {
@@ -39340,10 +39462,7 @@ function ReviewDecisionCard(props) {
     () => item ? advancedScopeChoicesForRequest(item, "allow") : [],
     [item]
   );
-  const blockScopeOptions = reactExports.useMemo(
-    () => item ? scopeChoicesForRequest(item, "block") : [],
-    [item]
-  );
+  const blockScopeOptions = reactExports.useMemo(() => item ? scopeChoicesForRequest(item, "block") : [], [item]);
   const taskCapabilityCopy = item ? taskCapabilityExplanation(item) : null;
   const watchOnlyObservation = item !== null && isWatchOnlyObservation(item);
   const hasAllowScope = availableScopeChoices.length + advancedScopeOptions.length > 0;
@@ -39352,6 +39471,7 @@ function ReviewDecisionCard(props) {
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
   reactExports.useEffect(() => {
     if (item) {
       setAllowScope(simpleMcpChoiceApplies(item) ? "artifact" : recommendedScopeForAction(item, "allow") ?? "artifact");
@@ -39407,6 +39527,7 @@ function ReviewDecisionCard(props) {
     watchOnlyObservation,
     rememberExactAction,
     allowGrantFields: grant.fields,
+    blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey
@@ -39467,9 +39588,10 @@ function ReviewDecisionCard(props) {
   const {
     persistExactAllow,
     allowLabel: scopeAllowButtonLabel,
-    blockLabel: resolvedBlockButtonLabel
+    blockLabel: scopeBlockButtonLabel
   } = decisionButtonLabels({ item, allowScope, blockScope, rememberExactAction, watchOnlyObservation, simpleMcp });
   const resolvedAllowButtonLabel = grant.allowLabel ?? scopeAllowButtonLabel;
+  const resolvedBlockButtonLabel = siteDeny.blockLabel ?? scopeBlockButtonLabel;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-5", children: [
     resolved && /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -39592,6 +39714,7 @@ function ReviewDecisionCard(props) {
         }
       ),
       resolutionBlockReason === null && resolved === null && grant.options !== null && !grantSuppressed && /* @__PURE__ */ jsxRuntimeExports.jsx(TemporaryMcpApprovalControls, { options: grant.options, target: grant.target, duration: grant.duration, onTargetChange: grant.setTarget, onDurationChange: grant.setDuration }),
+      resolutionBlockReason === null && resolved === null && siteDeny.options !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteDenyControls, { options: siteDeny.options, target: siteDeny.target, duration: siteDeny.duration, onTargetChange: siteDeny.setTarget, onDurationChange: siteDeny.setDuration }),
       errorMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-fade-in mt-4 rounded-xl border border-brand-purple/25 bg-brand-purple/[0.05] p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniExclamationTriangle, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-purple", "aria-hidden": "true" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex-1", children: [
@@ -40946,8 +41069,8 @@ function customExtensionNeedsReview(item) {
 }
 function connectorWorkspaceItems(items, query = "", seeded = []) {
   const needle = query.trim().toLowerCase();
-  const known = new Set(items.map((item) => item.cli_id));
-  const seededRows = seeded.filter((item) => item.seeded === true && !known.has(item.cli_id));
+  const known2 = new Set(items.map((item) => item.cli_id));
+  const seededRows = seeded.filter((item) => item.seeded === true && !known2.has(item.cli_id));
   return [...items, ...seededRows].filter((item) => item.state !== "unset" || item.suggestable && (item.surface === "mcp" || item.surface === "cli") || item.seeded === true).filter((item) => !needle || [
     item.name,
     item.display_name,
@@ -41516,7 +41639,7 @@ function packageScriptName(command) {
 function triedCatalogCommands(items, cli) {
   if (cli === null) return [];
   const packageScripts = cli.surface === "package-scripts";
-  const known = new Set(
+  const known2 = new Set(
     packageScripts ? enrollablePackageScriptCommands(cli.commands).map((command) => command.name) : cli.commands.filter((command) => command.parent_id === null).map((command) => command.name)
   );
   const tried = /* @__PURE__ */ new Set();
@@ -41524,7 +41647,7 @@ function triedCatalogCommands(items, cli) {
     const command = itemCommand(item);
     if (command === null) continue;
     const name = packageScripts ? packageScriptName(command) : leadingOperands(command, 1, /* @__PURE__ */ new Set())[0] ?? null;
-    if (name !== null && known.has(name)) tried.add(name);
+    if (name !== null && known2.has(name)) tried.add(name);
   }
   return [...tried].sort();
 }
@@ -42922,8 +43045,8 @@ function fleetMachinePostureLabel(settings) {
 function fleetManagedCapabilities(capabilities, apps) {
   const managed = new Set(apps.filter((app) => app.active).map((app) => app.harness));
   const kept = capabilities.filter((capability) => managed.has(capability.harness));
-  const known = new Set(kept.map((capability) => capability.harness));
-  const synthesized = [...managed].filter((harness) => !known.has(harness)).map((harness) => ({
+  const known2 = new Set(kept.map((capability) => capability.harness));
+  const synthesized = [...managed].filter((harness) => !known2.has(harness)).map((harness) => ({
     harness,
     display_name: harnessDisplayName(harness),
     can_pre_block: false,

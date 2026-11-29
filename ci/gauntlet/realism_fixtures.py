@@ -41,7 +41,14 @@ from .feature_directory_fixtures import SOURCES as FEATURE_SOURCES
 from .fixture_token_fixtures import SOURCES as FIXTURE_TOKEN_SOURCES
 from .publish_workflow_fixtures import SOURCES as PUBLISH_SOURCES
 from .run_log_fixtures import SOURCES as RUN_LOG_SOURCES
-from .source_output_fixtures import EXAMPLE_SOURCES, FALLBACK_SOURCES, PORTAL, SCRIPT_SOURCES, SOURCES
+from .source_output_fixtures import (
+    EXAMPLE_SOURCES,
+    FALLBACK_SOURCES,
+    PORTAL,
+    SCRIPT_SOURCES,
+    SETUP_SOURCES,
+    SOURCES,
+)
 
 DASHBOARD = "dashboard"
 VITE_VERSION = "5.4.0"
@@ -388,6 +395,7 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         **FALLBACK_SOURCES,
         **EXAMPLE_SOURCES,
         **SCRIPT_SOURCES,
+        **SETUP_SOURCES,
     }.items():
         _write(main / relative, text)
     for relative, text in PUBLISH_SOURCES.items():
@@ -398,6 +406,12 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         _write(main / relative, text)
     _write(main / "scripts/check.sh", CHECK_SCRIPT, 0o755)
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``string_template_fixtures``.
+    from .string_template_fixtures import SOURCES as STRING_TEMPLATE_SOURCES
+
+    for relative, text in STRING_TEMPLATE_SOURCES.items():
+        _write(main / relative, text)
     modules = main / DASHBOARD / "node_modules"
     package = {"name": "vite", "version": VITE_VERSION, "bin": {"vite": "bin/vite"}}
     _write(modules / "vite/package.json", json.dumps(package) + "\n")
@@ -406,7 +420,16 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
-    return (".gitignore", CONSOLE, CONTRIBUTIONS, DASHBOARD, PORTAL, "docs/review-notes.md", "scripts")
+    return (
+        ".gitignore",
+        CONSOLE,
+        CONTRIBUTIONS,
+        DASHBOARD,
+        PORTAL,
+        "docs/review-notes.md",
+        "scripts",
+        *STRING_TEMPLATE_SOURCES,
+    )
 
 
 # A checkout that keeps its environment files out of Git and commits the
