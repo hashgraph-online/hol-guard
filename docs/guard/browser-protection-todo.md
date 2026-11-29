@@ -474,7 +474,6 @@ transcript in the pull request (after BP-T052).
     - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
       reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
       declare one.
-<<<<<<< HEAD
     - A site grant allows a call with no URL only on a confirmed page
       (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
       relay to send the driver's probe and decides again on the page it reports
