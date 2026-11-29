@@ -43894,6 +43894,69 @@
       "expect": "not_allow"
     },
     {
+      "id": "post-tool-source-read-format-string-credential-placeholder",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,30p src/login_report.rs"
+      },
+      "tool_response": {
+        "stdout": "pub fn login_report(account: &str, mask: &str) -> String {\n    format!(\"Logged in as {account}\\n  - Token: gho_{}\\n  - Scopes: repo\\n\", mask)\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-format-placeholder-joined-literal",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,30p src/login_report.rs"
+      },
+      "tool_response": {
+        "stdout": "pub fn login_report(mask: &str) -> String {\n    format!(\"  - Token: gho_{}-Kq7vR2xT9mKq7vR2xT9m\\n\", mask)\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-format-placeholder-long-prefix",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,30p src/login_report.rs"
+      },
+      "tool_response": {
+        "stdout": "pub fn login_report(mask: &str) -> String {\n    format!(\"  - Token: Kq7vR2xT9mKq7vR2xT9m{}\\n\", mask)\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-curl-query-ordinary-words",
       "fix_area": "network",
       "harnesses": [
