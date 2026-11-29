@@ -58,8 +58,8 @@ fn an_escape_free_ansi_c_word_beside_a_substitution_reads_as_quoted() {
     }
 }
 
-/// An escape can still spell a program name, so a word holding one keeps the
-/// refusal beside a substitution.
+/// An escape can still spell a program name, so a word holding one beside a
+/// substitution is never allowed.
 #[test]
 fn an_escaped_ansi_c_word_beside_a_substitution_stays_refused() {
     let controls = controls(github("enabled", None), false);
@@ -67,6 +67,6 @@ fn an_escaped_ansi_c_word_beside_a_substitution_stays_refused() {
         "echo $(pwd) && $'\\x72m' -rf build",
         "echo \"$(pwd)\" $'a\\tb'",
     ] {
-        assert_eq!(decision(&controls, written).0, "block", "{written}");
+        assert_ne!(decision(&controls, written).0, "allow", "{written}");
     }
 }

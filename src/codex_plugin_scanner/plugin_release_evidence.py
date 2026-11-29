@@ -26,6 +26,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from .plugin_release_sbom import SbomSummary
+from .universal_result import SCORE_DIMENSION_WEIGHTS
 
 SCHEMA_VERSION = "plugin-release/v1"
 CLAIM = (
@@ -91,6 +92,8 @@ class PluginReleaseEvidence:
     claim: str
     sensitive_content_included: Literal[False]
     sbom: SbomSummary | None = None
+    weighted_score: int | None = None
+    score_dimensions: dict[str, dict[str, int | str]] | None = None
 
 
 def _text(value: object, *, limit: int = _MAX_TEXT) -> str | None:
@@ -104,6 +107,33 @@ def _count(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return value
+
+
+def _validated_score_dimensions(
+    score_dimensions: Mapping[str, Mapping[str, object]] | None,
+) -> dict[str, dict[str, int | str]] | None:
+    validated: dict[str, dict[str, int | str]] = {}
+    for key, value in (score_dimensions or {}).items():
+        if key not in SCORE_DIMENSION_WEIGHTS or not isinstance(value, Mapping):
+            continue
+        dimension_score = value.get("score")
+        dimension_weight = value.get("weight")
+        dimension_evidence = _text(value.get("evidence"), limit=64)
+        if (
+            isinstance(dimension_score, int)
+            and not isinstance(dimension_score, bool)
+            and 0 <= dimension_score <= 100
+            and isinstance(dimension_weight, int)
+            and not isinstance(dimension_weight, bool)
+            and 0 <= dimension_weight <= 100
+            and dimension_evidence is not None
+        ):
+            validated[key] = {
+                "score": dimension_score,
+                "weight": dimension_weight,
+                "evidence": dimension_evidence,
+            }
+    return validated or None
 
 
 def _command_name(command: str) -> str:
@@ -193,6 +223,8 @@ def build_plugin_release_evidence(
     check_report: Mapping[str, object],
     visibility: Visibility,
     generated_at: datetime | None = None,
+    weighted_score: int | None = None,
+    score_dimensions: Mapping[str, Mapping[str, object]] | None = None,
 ) -> PluginReleaseEvidence:
     """Builds evidence from the scanner outputs and ``hol-guard plugin check --json``."""
 
@@ -210,6 +242,10 @@ def build_plugin_release_evidence(
         raise ValueError("scan_profile is invalid")
     if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 100:
         raise ValueError("score must be an integer from 0 to 100")
+    if weighted_score is not None and (
+        isinstance(weighted_score, bool) or not isinstance(weighted_score, int) or not 0 <= weighted_score <= 100
+    ):
+        raise ValueError("weighted_score must be an integer from 0 to 100")
     if not grade or len(grade) > 8:
         raise ValueError("grade is invalid")
     if max_severity not in _SEVERITIES:
@@ -286,6 +322,8 @@ def build_plugin_release_evidence(
         visibility=visibility,
         claim=CLAIM,
         sensitive_content_included=False,
+        weighted_score=weighted_score,
+        score_dimensions=_validated_score_dimensions(score_dimensions),
     )
 
 
@@ -294,6 +332,10 @@ def plugin_release_evidence_dict(evidence: PluginReleaseEvidence) -> dict[str, o
     if document["sbom"] is None:
         # Evidence without an SBOM keeps the exact bytes, and digest, it had before the field existed.
         del document["sbom"]
+    if document["weighted_score"] is None:
+        del document["weighted_score"]
+    if document["score_dimensions"] is None:
+        del document["score_dimensions"]
     return document
 
 
