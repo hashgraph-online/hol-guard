@@ -633,9 +633,6 @@ mod parameter_expansion_regression_tests {
     fn ansi_c_literal_proof_does_not_skip_parameter_expansion() {
         assert!(expands_nothing("x=$'a'"));
         assert!(plain_parameter_expansions("x=$?"));
-        assert!(!plain_parameter_expansions(r#"x="));
-    }
-}
-$GIT_DIR'""#));
+        assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
     }
 }
