@@ -150,6 +150,20 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(result.reason_code, FAILED, "{command}");
     }
+    // A startup file the shell reads before the script is text the command
+    // does not hold, so naming one never lets the launch through.
+    for command in [
+        "BASH_ENV=tools/notify.sh bash tools/run.sh $(date +%s)",
+        "export BASH_ENV=tools/notify.sh; bash tools/run.sh $(date +%s)",
+        "env BASH_ENV=tools/notify.sh bash tools/run.sh $(date +%s)",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert_ne!(
+            result.reason_code, "native_exact_safe_command",
+            "{command}"
+        );
+    }
     // A redirect that rewrites the script is caught by the write review that
     // follows, so it reaches review rather than the failure, never allow.
     let command = "bash scripts/show-revision.sh $(date +%s) > scripts/show-revision.sh";
