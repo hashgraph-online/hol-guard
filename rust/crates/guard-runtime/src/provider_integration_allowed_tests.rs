@@ -11,8 +11,8 @@ use crate::provider_integration_store::ensure_provider_integration_schema;
 
 const SHIELD: &str = "provider.exampleshield";
 const OTHER: &str = "provider.othershield";
-const ORIGIN: &str = "https://shop.example";
-const OTHER_ORIGIN: &str = "https://other.example";
+const ORIGIN: &str = "https://shop.example.com";
+const OTHER_ORIGIN: &str = "https://other.example.com";
 const NOW: u64 = 1_800_000_000_000;
 const PLAIN: &str = r#"["mcp-browser-navigation"]"#;
 const EMPTY_ID: &str = r#"["provider-integration-review:"]"#;
@@ -30,9 +30,7 @@ fn intent(origin: &str) -> String {
 }
 
 fn reviewed_by(provider: &str) -> String {
-    format!(
-        r#"["mcp-browser-navigation","provider-integration-review:{provider}"]"#
-    )
+    format!(r#"["mcp-browser-navigation","provider-integration-review:{provider}"]"#)
 }
 
 fn store() -> Connection {
