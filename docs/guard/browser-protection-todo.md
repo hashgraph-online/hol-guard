@@ -214,7 +214,7 @@ place to put its cases.
     gate rows: the benign browser corpus is shared and needs no per-provider rows.
 - [x] **BP-T181** Calibration for `verified` (D12): document the report format, the public list named
   by digest and the starting thresholds in the provider contributing guide. No list is checked in.
-- [ ] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
+- [x] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
   reviews caused in seven days, allowed through, quieted reason codes, effect level per capability.
   - Landed: the native store keeps a seven-day record of what each provider answer did
     (`provider_integration_noise`), the MCP provider floor writes it, and
@@ -223,7 +223,11 @@ place to put its cases.
     `hol-guard integrations status <id>` prints the week's reviews, allowed-through count, blocks,
     reviews held back by `observe` and the quieted reason codes. The effect level per capability
     was already on that page.
-  - Open: mark a review allowed through when the user approves it, and the provider page view.
+  - Landed: the dashboard provider page shows the same counts for a connected provider, with the
+    quieted reason codes listed as "Shown only as findings".
+  - Landed: allowing an approval request whose review a provider raised marks that provider's
+    review of the origin allowed through (`provider_integration_allowed`), in the resolution's own
+    write transaction. The mark never changes the resolution.
 
 ### Live cases beyond the browser catalog
 
