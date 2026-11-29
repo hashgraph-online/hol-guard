@@ -331,6 +331,53 @@ fn git_grep_searches_proceed() {
 }
 
 #[test]
+fn git_grep_glob_pathspecs_proceed() {
+    // A glob pathspec after `--` only narrows the files the search reads, so
+    // one that might match a credential name, such as `*x*`, no longer asks.
+    let home = home();
+    let project = home.join("project");
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(project.join("scripts/run-x.sh"), "echo one\n").unwrap();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "--quiet", "-m", "Synthetic script"]);
+    for harness in HARNESSES {
+        for command in [
+            "git grep -n one -- 'scripts/*x*'",
+            "git grep -n \"export\" -- 'scripts/*deploy*'",
+            "git grep -n \"one\\|two\" -- 'src/*.ts' 'scripts/*x*' | head -5; git grep -n one -- '*.ts' | head -5",
+            "git grep -l one HEAD -- 'src/**/*.ts' 'scripts/*x*'",
+        ] {
+            let result = classify(&home, harness, command);
+            assert_eq!(result.decision, "allow", "{harness}: {command}");
+        }
+    }
+}
+
+#[test]
+fn git_grep_credential_and_unseparated_globs_still_ask() {
+    let home = home();
+    for harness in ["omp", "codex", "claude-code"] {
+        for command in [
+            "git grep -n one -- '.env*'",
+            "git grep -n one -- 'keys/*.pem'",
+            "git grep -n one -- 'config/*.key'",
+            "git grep -n one -- 'config/*.*'",
+            "git grep -n one -- 'certs/server.p*'",
+            "git grep -n one -- 'scripts/[a-z]*x*'",
+            "git grep -n one -- '*secret*'",
+            "git grep -n one 'scripts/*x*'",
+            "git grep -n one -- ':(glob)scripts/*x*'",
+            "git grep -n one -- '../*x*'",
+            "git grep -n one -- '/tmp/*x*'",
+            "git grep -n one -- 'src/*.ts' '.env*'; echo hi",
+        ] {
+            let result = classify(&home, harness, command);
+            assert_ne!(result.decision, "allow", "{harness}: {command}");
+        }
+    }
+}
+
+#[test]
 fn git_grep_helpers_and_other_searches_still_ask() {
     let home = home();
     for harness in ["omp", "codex"] {
