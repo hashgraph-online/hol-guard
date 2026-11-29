@@ -206,17 +206,19 @@ def test_v3_icon_is_projected_into_both_directory_versions(tmp_path: Path) -> No
 
     root = copy_sources(tmp_path)
     listing_path = root / "contributions/extension-listings/command.blitcp.json"
-    listing = json.loads(listing_path.read_text())
-    listing.update(
-        {
-            "schemaVersion": "guard.extension-listing.v3",
-            "icon": {"url": "https://example.com/blitcp-icon.svg", "alt": "Blitcp icon"},
-            "summary": "Reviews destructive file-transfer operations through a bounded native command contract.",
-            "contributors": [],
-            "originalContributions": [],
-            "upstream": None,
-        }
-    )
+    listing = {
+        "schemaVersion": "guard.extension-listing.v3",
+        "extensionId": "command.blitcp",
+        "tagline": "Reviewed file-transfer operation coverage for blitcp.",
+        "summary": "Reviews destructive file-transfer operations through a bounded native command contract.",
+        "category": "delivery-remote",
+        "limitations": ["Coverage is limited to reviewed operations and the surrounding Guard policy."],
+        "icon": {"url": "https://example.com/blitcp-icon.svg", "alt": "Blitcp icon"},
+        "contributors": [],
+        "originalContributions": [],
+        "upstream": None,
+    }
+    listing_path.parent.mkdir(parents=True, exist_ok=True)
     listing_path.write_text(json.dumps(listing))
     v1 = exporter.export_directory(root)
     v2 = exporter.export_directory_v2(root)
