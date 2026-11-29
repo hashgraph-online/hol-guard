@@ -18,8 +18,9 @@
 //!   belongs to is empty;
 //! - a quoted value must hold at least two settings.
 //!
-//! A bare word between breaks, an unclosed string, or any setting in the
-//! template that holds a credential keeps the match.
+//! A bare word between breaks, an unclosed string, any setting in the
+//! template that holds a credential, or a token-shaped value under any name
+//! keeps the match.
 
 use regex::Regex;
 use std::sync::LazyLock;
@@ -29,6 +30,9 @@ const ESCAPED_BREAKS: [&str; 3] = ["\\r\\n", "\\n", "\\r"];
 
 /// The most text after the match read as part of the same string.
 const MAX_STRING_BYTES: usize = 4096;
+
+/// The shortest run of letters and digits read as a token in a setting.
+const MIN_TOKEN_RUN: usize = 16;
 
 /// The fewest settings a quoted value needs to read as a template.
 const MIN_QUOTED_SETTINGS: usize = 2;
@@ -51,7 +55,7 @@ pub(crate) fn is_settings_template(
     };
     let value = matched[index + 1..].trim_start_matches([' ', '\t']);
     if let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
-        let joined = format!("{}{rest_of_line}", &value[1..]);
+        let joined = format!("{}{}", &value[1..], bounded(rest_of_line));
         let Some(end) = closing_quote(&joined, quote) else {
             return false;
         };
@@ -87,20 +91,47 @@ fn settings(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether every line is a setting that is not a credential and holds no
+/// token-shaped value under some other name, such as `pass=` or `key=`.
 fn all_clean(lines: &[String], flagged: &impl Fn(&str) -> bool) -> bool {
-    lines
-        .iter()
-        .all(|line| SETTING.is_match(line) && !flagged(line))
+    lines.iter().all(|line| {
+        SETTING
+            .find(line)
+            .is_some_and(|name| !flagged(line) && !holds_token(&line[name.end()..]))
+    })
 }
 
-/// Where an unquoted value's string ends: the first quote or blank, within
-/// the bound.
+/// Whether `value` holds a run of letters and digits long enough to be a
+/// token: sixteen or more, unless it is one word in a single letter case.
+fn holds_token(value: &str) -> bool {
+    value
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|run| {
+            run.len() >= MIN_TOKEN_RUN
+                && !run.bytes().all(|byte| byte.is_ascii_lowercase())
+                && !run.bytes().all(|byte| byte.is_ascii_uppercase())
+        })
+}
+
+/// The first part of `rest` that can still close the string.
+fn bounded(rest: &str) -> &str {
+    let mut end = rest.len().min(MAX_STRING_BYTES + 1);
+    while !rest.is_char_boundary(end) {
+        end -= 1;
+    }
+    &rest[..end]
+}
+
+/// Where an unquoted value's string ends: the first quote, within the bound.
+/// A blank or the end of the line first leaves the string unclosed.
 fn string_end(rest: &str) -> Option<usize> {
+    let rest = bounded(rest);
     match rest
         .find(|character: char| character.is_whitespace() || matches!(character, '"' | '\'' | '`'))
     {
-        Some(at) if at <= MAX_STRING_BYTES => Some(at),
-        None if rest.len() <= MAX_STRING_BYTES => Some(rest.len()),
+        Some(at) if at <= MAX_STRING_BYTES && !rest[at..].starts_with(char::is_whitespace) => {
+            Some(at)
+        }
         _ => None,
     }
 }

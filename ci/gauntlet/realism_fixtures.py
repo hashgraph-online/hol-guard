@@ -406,7 +406,16 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
-    return (".gitignore", CONSOLE, CONTRIBUTIONS, DASHBOARD, PORTAL, "docs/review-notes.md", "scripts")
+    return (
+        ".gitignore",
+        CONSOLE,
+        CONTRIBUTIONS,
+        DASHBOARD,
+        PORTAL,
+        "docs/review-notes.md",
+        "scripts",
+        *STRING_TEMPLATE_SOURCES,
+    )
 
 
 # A checkout that keeps its environment files out of Git and commits the

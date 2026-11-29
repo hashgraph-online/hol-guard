@@ -40,6 +40,9 @@ fn escaped_breaks_before_a_credential_or_a_bare_word_stay_found() {
         format!("EMPTY_CREDENTIALS = \"API_TOKEN=\\n{value}\\n\"\n"),
         format!("API_SECRET = \"{value}\\n\"\n"),
         format!("API_SECRET = \"NAME={value}\"\n"),
+        format!("MAIL_CREDENTIALS = \"user=mailer\\npass={value}\\n\"\n"),
+        format!("TEMPLATE = \"API_TOKEN=\\nNODE_ENV=dev\\nclient_key={value}\\n\"\n"),
+        "let template = \"API_TOKEN=\\nNODE_ENV=dev\n".to_string(),
     ] {
         assert!(flagged(&text), "{text:?}");
     }
@@ -79,6 +82,21 @@ fn only_an_escaped_break_empties_the_value() {
     assert!(!is_settings_template(
         "API_TOKEN=\\n",
         "secretword\" more",
+        never
+    ));
+    assert!(!is_settings_template(
+        "API_TOKEN=\\nNODE_ENV=dev",
+        "",
+        never
+    ));
+    assert!(!is_settings_template(
+        "API_TOKEN=\\n",
+        "NODE_ENV=dev more",
+        never
+    ));
+    assert!(!is_settings_template(
+        "API_TOKEN=\\n",
+        &format!("pass={}\"", value()),
         never
     ));
 }
