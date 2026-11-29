@@ -73,7 +73,7 @@ def pause_native_pre_tool_for_approval(
         return _policy_binding_failed(harness, native_result, guard_home)
     launch_target = facts.launch_target
     tool_name = facts.tool_name
-    artifact_id = facts.artifact_id or _legacy_native_review_artifact_id(harness, tool_name)
+    artifact_id = getattr(facts, "artifact_id", None) or _legacy_native_review_artifact_id(harness, tool_name)
     # A custom block denies whatever the policy binding holds, so it settles
     # before the binding is checked. The edge answered the receipt's policy
     # binding, the retry binding and the exact-action token in the same round
