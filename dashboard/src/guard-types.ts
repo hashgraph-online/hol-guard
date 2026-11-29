@@ -299,6 +299,8 @@ export type GuardApprovalRequest = {
   watch_only_observation?: boolean;
   scanner_evidence?: GuardScannerEvidence[];
   temporary_mcp_approval?: GuardTemporaryMcpApproval | null;
+  /** The native "Block on this site" choices, when the browser call names a web origin. */
+  browser_site_deny?: GuardBrowserSiteDeny | null;
   /** Core's native browser approval card. Present only when a browser driver profile classified the call. */
   browser_card?: GuardBrowserCardV1 | null;
   local_tool_approval?: GuardLocalToolApproval | null;
@@ -333,7 +335,19 @@ export type GuardTemporaryMcpApproval = {
   hard_risk_exclusions: string[];
 };
 
-export type GuardLocalToolGrantTarget = "capability" | "version";
+export type GuardBrowserSiteDenyTarget = "deny-site" | "deny-site-group";
+export type GuardBrowserSiteDenyDuration = "session" | "always";
+
+export type GuardBrowserSiteDeny = {
+  /** The canonical origin a `deny-site` block names. */
+  site: string;
+  /** The registrable site group a `deny-site-group` block names. */
+  site_group: string;
+  allowed_targets: GuardBrowserSiteDenyTarget[];
+  allowed_durations: GuardBrowserSiteDenyDuration[];
+};
+
+export type GuardLocalToolGrantTarget ="capability" | "version";
 export type GuardLocalToolGrantDuration = "once" | "15m" | "1h" | "5h" | "version" | "always";
 
 export type GuardLocalToolApproval = {
@@ -361,7 +375,8 @@ export type GuardApprovalResolutionInput = {
   scope_contract_version?: string;
   scope_contract_digest?: string;
   persist_policy?: boolean;
-  mcp_grant_target?: GuardTemporaryMcpGrantTarget;
+  /** A bounded grant on an allow, or a "Block on this site" target on a block. */
+  mcp_grant_target?: GuardTemporaryMcpGrantTarget | GuardBrowserSiteDenyTarget;
   mcp_grant_duration?: GuardTemporaryMcpGrantDuration;
   local_tool_grant_target?: GuardLocalToolGrantTarget;
   local_tool_grant_duration?: Exclude<GuardLocalToolGrantDuration, "once">;
