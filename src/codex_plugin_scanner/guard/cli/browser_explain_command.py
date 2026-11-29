@@ -142,15 +142,19 @@ def _run_state_command(args: argparse.Namespace) -> int:
     """Hand ``status``, ``sites`` or ``grants`` to the runtime with the terminal attached, so it can ask."""
     from ..config import resolve_guard_home
     from ..native_runtime import native_runtime_status
+    from .runtime_forward import _guard_home_argument, _MissingHomeError
 
     status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
         raise BrowserExplainError("native_runtime_unavailable", "The HOL Guard native runtime is required.")
+    try:
+        words, raw_home = _guard_home_argument(list(args.state_args), args.guard_home or args.home)
+    except _MissingHomeError as exc:
+        raise BrowserExplainError("invalid_request", "--guard-home needs a folder.") from exc
     flags = {"--json": args.json, "--yes": args.yes, "--help": args.state_help}
-    argv = [args.browser_command, *args.state_args, *(flag for flag, given in flags.items() if given)]
+    argv = [args.browser_command, *words, *(flag for flag, given in flags.items() if given)]
     if not args.state_help:
-        guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
-        argv[:0] = ["--guard-home", str(guard_home)]
+        argv[:0] = ["--guard-home", str(resolve_guard_home(raw_home))]
     completed = subprocess.run([str(status.identity.path), "browser-state", *argv], check=False)
     return completed.returncode
 

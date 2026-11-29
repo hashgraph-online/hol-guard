@@ -108,7 +108,6 @@ mod browser_driver_builder_command;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_explain_command;
-mod browser_state_cli;
 mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_grant_shape;
@@ -123,6 +122,7 @@ mod browser_site_block_routes;
 mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
+mod browser_state_cli;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
