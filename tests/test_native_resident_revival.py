@@ -416,7 +416,7 @@ def test_unavailable_native_prefers_the_rust_event_document(monkeypatch: pytest.
     assert response == {"decision": "allow"}
 
 
-def test_unavailable_native_keeps_specific_reason_overrides_on_fallback(
+def test_unavailable_native_requires_a_rust_document_when_renderers_are_down(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
@@ -434,17 +434,17 @@ def test_unavailable_native_keeps_specific_reason_overrides_on_fallback(
 
     monkeypatch.setattr(evidence, "standalone_unavailable_event", unavailable_standalone)
     host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
-    response = evidence._record_unavailable_native(
-        cast(Any, host),
-        {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
-        harness="codex",
-        event_name="PreToolUse",
-        reason_code="native_policy_update_pending",
-        reason="Policy update is still being applied.",
-        guard_home=tmp_path,
-    )
+    with pytest.raises(RuntimeError, match="native_hook_unavailable_event_render_failed"):
+        evidence._record_unavailable_native(
+            cast(Any, host),
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_policy_update_pending",
+            reason="Policy update is still being applied.",
+            guard_home=tmp_path,
+        )
     assert called is True
-    assert response["hookSpecificOutput"]["permissionDecisionReason"] == "Policy update is still being applied."
 
 
 def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
