@@ -116,6 +116,18 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// the call fails closed instead of hashing without the catalog.
     #[serde(default)]
     pub(crate) resident_provider_catalog: bool,
+    /// BP-T062: the page the relayed browser session is on, sent only while
+    /// the relay knows it. A resident that predates it rejects the field, so
+    /// the call fails closed until the resident is restarted.
+    #[serde(default)]
+    pub(crate) browser_page: Option<BrowserPageV1>,
+}
+
+/// The page a relayed browser session is on, as its driver last reported it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserPageV1 {
+    pub(crate) url: String,
 }
 
 /// What the relay knows about the client's inline elicitation prompt.

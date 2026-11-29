@@ -48,11 +48,13 @@ UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
 BROWSER_BINARY = "chromium"
 CALL_JOURNAL = "browser-calls.jsonl"
 LAUNCH_JOURNAL = "browser-launches.jsonl"
-PAGE_NAMES = ("shop-basket", "shop-login", "docs-article", "partner-landing", "local-dev")
+PAGE_NAMES = ("shop-basket", "shop-login", "docs-article", "partner-landing", "public-docs", "local-dev")
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")
 PROVIDER_FIXTURE_ORIGIN_ENV = "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"
 PROVIDER_FIXTURE_ID = "provider.fixture-shield"
+# The fixture provider with a verified publisher, whose ``caution`` Guard reviews.
+VERIFIED_FIXTURE_ID = "provider.fixture-sentinel"
 PROVIDER_SCRIPT = "provider-script.json"
 PROVIDER_JOURNAL = "provider-requests.jsonl"
 

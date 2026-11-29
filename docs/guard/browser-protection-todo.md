@@ -147,9 +147,14 @@ place to put its cases.
 
 ### Provider noise control (phase 3)
 
-- [ ] **BP-T175** Effect level per provider and capability (`observe`, `tighten`, `enforce`) as a
+- [x] **BP-T175** Effect level per provider and capability (`observe`, `tighten`, `enforce`) as a
   protected setting through the settings route (preview plus proof) and managed policy. Default
   `tighten`. `enforce` is the existing "Enforce provider blocks". Extends BP-T125.
+  - The settings route (`provider_integration_routes_settings.rs`) takes the `effect` of each
+    capability with the rest of the BP-T125 settings, and managed policy reads the same field
+    (`provider_integration_managed.rs`). `provider_integration_routes_level_tests.rs` shows an
+    unset capability is `tighten`, each level applies only with its one-use proof, and an
+    unlocked managed floor refuses a lower local level but allows a higher one.
 - [x] **BP-T176** `rust/crates/guard-provider-integrations/src/noise.rs`: unverified `caution` is a
   finding only; one provider-caused review per subject per signal version; three per session per
   provider, then findings plus one Browser-area notice; `danger` uncapped; a review Guard raises
@@ -164,13 +169,19 @@ place to put its cases.
   below Guard's own decision, undo restores.
   - Ledger done: `overrides.rs` counts allow-throughs per provider and reason in the window,
     offers only at the threshold, refuses an unoffered accept, lowers only to `observe` and
-    undo restores. Still open: the card offer, the Integrations page list and the resident wiring.
+    undo restores.
+  - Store done: `provider_integration_quiet` keeps each quieted reason natively and rebuilds the
+    ledger from it, counting the provider-caused reviews the user allowed through (BP-T182). It
+    computes the offers, refuses an unoffered accept, and restarts the count on undo. Disconnect and
+    the purge drop the rows, and the provider detail lists the quieted reasons. Still open: the
+    accept and undo routes, the decision wiring with its Gauntlet case, the card offer and the
+    Integrations page list.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
   - `compose.rs` holds the vectors (order, "N more", arrival order, stale rows, one review per
     subject). The Playwright spec waits for the provider rows on the card (BP-T047).
-- [ ] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
+- [x] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
   `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`, modeled on `HOL_GUARD_DISCOVERY_FIXTURE_ORIGIN`. One Rust test
   per restriction: loopback only; `provider.fixture-` ids only; the compiler rejects that prefix under
   `contributions/`; only the literal fixture key is ever sent; a stored secret is never sent; the
@@ -180,7 +191,11 @@ place to put its cases.
     origin parser, the `provider.fixture-` route that never reroutes another provider and has no
     route without an origin, and a transport that always sends the literal fixture key (proven
     against a loopback stub). The compiler refusal under `contributions/` landed with the manifest
-    compiler. Still open: the resident wiring and the Integrations page mark.
+    compiler. The resident wiring landed in `guard-runtime/src/provider_integration_fixture.rs`: with
+    a valid origin in its environment, a process serves one embedded `provider.fixture-shield`
+    manifest beside the shipped set, and the lookup pass and the connect and test routes take the
+    fixture route for it only. The Integrations page marks a `provider.fixture-` provider as a test
+    fixture from the `fixture` flag the read route reports.
   - The Gauntlet stub landed in `ci/gauntlet/provider_stub.py`, started by `start_provider_stub` in
     `ci/gauntlet/browser_fixtures.py`: a loopback server that answers as `provider.fixture-shield`
     from a per-case script a case can change between steps, and journals each request's method,
@@ -207,6 +222,16 @@ place to put its cases.
   by digest and the starting thresholds in the provider contributing guide. No list is checked in.
 - [ ] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
   reviews caused in seven days, allowed through, quieted reason codes, effect level per capability.
+  - Landed: the native store keeps a seven-day record of what each provider answer did
+    (`provider_integration_noise`), the MCP provider floor writes it, and
+    `provider_noise_summary` counts it. Disconnect and the purge drop it.
+  - Landed: the provider detail answer carries a `noise` section (`ProviderNoiseV1`), and
+    `hol-guard integrations status <id>` prints the week's reviews, allowed-through count, blocks,
+    reviews held back by `observe` and the quieted reason codes. The effect level per capability
+    was already on that page.
+  - Landed: the dashboard provider page shows the same counts for a connected provider, with the
+    quieted reason codes listed as "Shown only as findings".
+  - Open: mark a review allowed through when the user approves it.
 
 ### Live cases beyond the browser catalog
 
@@ -428,6 +453,15 @@ transcript in the pull request (after BP-T052).
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
   tabs, cross-origin frames, and a command sent during a pending navigation.
+  - Partly done. The relay keeps the page the driver last reported
+    (`mcp_relay_browser_page.rs`) and sends it with the decide request as `browser_page`.
+    - A call with no URL of its own is scoped to that page's origin (`browser_page_scope.rs`), so
+      only a site grant for that origin covers it. The filed intent records it with
+      `origin_source: "page"`. The exact Always allow binding does not change.
+    - No page origin is used, so the call is reviewed, while a forwarded call has no answer yet,
+      when the driver reported no page or two different pages, for a navigation without a URL,
+      and for a call aimed at a frame.
+    - Still open: the "left the granted site" marker on the card.
 - [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -452,7 +486,6 @@ transcript in the pull request (after BP-T052).
     resolves nothing for a grant filed under a retired driver identity.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
-    - The page origin of calls without a URL is not tracked yet (BP-T062).
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -467,7 +500,7 @@ transcript in the pull request (after BP-T052).
     grouping lives beside the browser card because `queue-state.ts` is past the size limit.
   - Rows stay separate in the store. The choice answers the first step; a grant clears the rows it
     covers through `covered_request_ids`, and the others stay pending and form the next card. Rows
-    without a page origin (click and type before BP-T062) do not coalesce yet.
+    without a known origin keep their own card.
 - [ ] **BP-T067** Dashboard grant controls: extend `dashboard/src/temporary-mcp-approval.ts`,
   `temporary-mcp-approval-controls.tsx` and `buildTemporaryMcpResolutionFields` for the new targets and
   durations, driven by the native options. Default preselection `site-category` for 15 minutes when
@@ -522,14 +555,24 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
   `daemon_route_paths.rs` and `daemon_edge_route_calls.rs`, with preview plus one-use proof on every
   mutation.
+  - Done: `browser_routes.rs` answers `GET /v1/browser/sessions`, `GET /v1/browser/grants` and the
+    grant revoke (`/v1/browser/grants/revoke/preview` issues a one-use proof bound to the row; the
+    revoke spends it and clears the row through the resident store). `daemon_edge_browser.rs` serves
+    them on the edge with the header token or a local dashboard session.
+  - Open: `/v1/browser/sites` (list, block, forget), after the deny-site and durable site allow
+    items land.
 - [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`.
-- [ ] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
+- [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.
+  Done in `mcp_relay_decide_ask_invariant_tests.rs`, which found relay-queued MCP calls could not
+  offer Always allow; the relay now binds the call's context token as its exact version. The card's
+  two choices for a browser step are covered by `dashboard/e2e/browser-approval-card.spec.ts`; the
+  live `approval_retry.json` browser rows ride with BP-T183.
 - [ ] **BP-T077** Gauntlet phase 2 cases in `ci/gauntlet/browser.json`:
   `browser-quiet-granted-site-form`, `browser-quiet-saved-verb-site`, `browser-quiet-local-dev-page`,
   `browser-task-single-site` (budget 1), `browser-task-two-sites` (budget 2),
@@ -612,7 +655,7 @@ transcript in the pull request (after BP-T052).
     per provider, and expired rows are pruned after an hour.
   - [ ] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
     reads them, and the routes (BP-T130) own connections and settings.
-- [ ] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
+- [x] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
   negative cache (60 s), jittered refresh, circuit breaker (five failures, 5 minutes), `401` and `403`
   to `key_invalid` with calls stopped.
   - [x] Pacing and failure handling (`ProviderWorker`): per-provider token bucket at the manifest's
@@ -625,7 +668,7 @@ transcript in the pull request (after BP-T052).
     loopback origin or site group before a token is taken, loads the key, renders the body, sends it
     through the transport, maps the answer with `map_answer` and caches it with `put_signal`.
     `401`/`403`, `429` and every other failure go to `ProviderWorker::record`.
-  - [ ] Daemon scheduling: a background loop that picks subjects from the hook path's queue and runs
+  - [x] Daemon scheduling: a background loop that picks subjects from the hook path's queue and runs
     the executor with the pinned HTTPS client, off the decision path (with BP-T124).
     - [x] Queue and pass: `provider_integration_queue.rs` keeps short-lived lookup requests apart
       from the digest-only provider tables (public canonical origins only, one per provider and
@@ -633,8 +676,10 @@ transcript in the pull request (after BP-T052).
       when taken). `provider_integration_schedule.rs` drains up to eight per pass through the
       executor, skipping unshipped providers and subjects with a fresh answer. The hot-path test
       lists the pass as an owner.
-    - [ ] Still open: the hook queues a request when it has no fresh answer, and a daemon thread
-      runs the pass with the HTTPS client under the managed network policy.
+    - [x] Wiring: the MCP tool-call provider floor queues a lookup for each connected provider
+      with no live answer for the call's origin, waiting at most 25 ms for the store and never
+      changing the decision. A daemon thread checks the queue every 2 s without the storage gate
+      and drains it under the gate with the HTTPS client under the managed network policy.
 - [x] **BP-T123** `provider_integration_decide.rs`: cache read only, applies PRD 6.6. Property test:
   for any signal set the decision is never weaker than the decision with no provider.
   - [x] Wire `decide` into the hook and relay decision paths (with BP-T124's hot-path proof).
@@ -652,22 +697,42 @@ transcript in the pull request (after BP-T052).
     `MAX_PROVIDER_DECIDE_P95_MS` (2 ms), mirrored by `provider_decide_gate` in the SLO contract.
   - [ ] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
     is wired into the hook and relay paths.
-- [ ] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
+- [x] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
   capability, off by default, protected mutation, settable by managed policy
   (`managed_policy_floor.rs`), never settable by a provider.
-  - Managed policy half done: `provider_integration_managed.rs` reads
-    `settings.provider_integrations` (provider, capability, `effect`, `require_fresh_check`). An
-    unlocked entry is a floor; with `provider_integrations` in `lockedSettings` it replaces the
-    fields it names. A malformed value is an error. `decide` applies the composed setting. Open:
-    the protected local mutation (preview plus one-use proof) lands with the BP-T130 settings
-    route. The policy pass loads `ManagedProviderSettings` from managed policy when it applies
-    `decide`.
-- [ ] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
+  - Managed policy: `provider_integration_managed.rs` reads `settings.provider_integrations`
+    (provider, capability, `effect`, `require_fresh_check`). An unlocked entry is a floor; with
+    `provider_integrations` in `lockedSettings` it replaces the fields it names. A malformed value
+    is an error. `decide` applies the composed setting, and the MCP policy pass
+    (`mcp_tool_policy_provider.rs`) loads the managed settings each time it applies `decide`.
+  - Defaults: a capability with no settings row is `tighten` with no fresh check
+    (`CapabilitySetting::default`), so blocks are never enforced and no fresh check is required
+    until someone turns them on.
+  - Local mutation: the BP-T130 settings route takes a preview and then a one-use proof, applies
+    exactly what was previewed, and refuses a setting the manifest or managed policy does not
+    allow (`provider_integration_routes_settings.rs`). Manifests carry no setting fields, so a
+    provider cannot set either one.
+- [x] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
   approval as paused; it does not delete it. With enforcement on, the block wins. Tests for both.
-- [ ] **BP-T127** Grant interaction: `caution` from a verified provider reviews once per subject inside
+  - The approval invariant (`docs/guard/approval-invariant.md`) settles the first half: a saved
+    Always allow keeps answering a provider review until the user removes it, so a `tighten`
+    `danger` answer reviews calls with no saved approval and leaves a saved one in force.
+  - An enforced block wins and pauses the saved approval: reuse is rejected with
+    `approval_reuse_current_block`, nothing is claimed, and the row stays. When the answer
+    expires the same approval answers again. Covered by
+    `a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it`.
+- [x] **BP-T127** Grant interaction: `caution` from a verified provider reviews once per subject inside
   the caps of BP-T176, and is a finding only from any other provider; `danger` suspends grants for
   that subject while fresh. Needs BP-T060; until then the decide step applies to exact and category
   grants.
+  - The MCP pass applies a temporary grant (site, site-category, exact or category) before the
+    provider floor, so the floor reads a granted call as an allow.
+    `mcp_tool_policy_provider_grant_tests.rs` shows a fresh `danger` reviews that call (blocks it
+    when enforced) and the grant answers again once the answer expires; a verified `caution`
+    reviews it; an unverified `caution`, `ok`, `unknown` or an `observe` level leaves the grant
+    answering.
+  - [ ] The MCP pass has no session noise ledger yet, so a verified `caution` reviews on every call
+    rather than once per subject per signal version. Wire a session ledger into the floor.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
@@ -764,20 +829,42 @@ transcript in the pull request (after BP-T052).
   behavior change.
 - [ ] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
-- [ ] **BP-T144** Write `docs/guard/provider-integrations.md` and
+- [x] **BP-T144** Write `docs/guard/provider-integrations.md` and
   `docs/guard/extensions/provider-integration-contributing.md`. Add a provider integration
   pull-request template section and a "Provider integration contributions" section to `AGENTS.md`.
   Leave `publisher.verified` as `false` in every contribution.
+  - The contributing guide and `.github/PULL_REQUEST_TEMPLATE/provider-integration.md` landed with
+    the conformance kit. `provider-integrations.md` covers connecting, what is shared, when answers
+    apply, saved approvals, settings, managed policy and disconnect.
 
 ### Phase 3 qualification
 
-- [ ] **BP-T150** Acceptance suite against the testkit provider: connect, verify, each capability,
-  each verdict, each failure state, disconnect.
-- [ ] **BP-T151** Privacy suite: for every capability the serialized request equals the declared
+- [x] **BP-T150** Acceptance suite against the testkit provider: connect, verify, each capability,
+  each verdict, each failure state, disconnect. Done: `provider_integration_acceptance_tests.rs`
+  drives the connect, test and disconnect routes against `FakeProvider` for every capability and
+  verdict, a refused and a revoked key, each status, answer and transport failure, the rate bucket,
+  the negative cache and the circuit breaker.
+- [x] **BP-T151** Privacy suite: for every capability the serialized request equals the declared
   share set exactly; excluded origins produce no request.
+  - `guard-runtime/src/provider_integration_privacy_tests.rs` drives `run_lookup` through the
+    testkit provider. For every capability it sends each shareable fact alone and all of them at
+    once while the action carries every fact, and checks the body holds the declared fields only,
+    each with its fact, and that the fields map back to the capability's `shares`. The committed
+    ExampleShield fixture manifest gets the same check.
+  - An opt-in fact the user left off, and every never-shared origin or site group (loopback,
+    private and link-local ranges, every IP spelling, single-label hosts, each
+    local-only suffix in either case, and origins with a path, query, fragment, user info, port 0
+    or another scheme), end in `provider_fact_refused` with no request for any capability.
 - [ ] **BP-T152** Outage suite: with the provider unreachable every decision equals the no-provider
   decision plus a `provider_unavailable` finding; with "Require a fresh check" on, the first action on
   a subject is a review.
+  - [x] Decisions: `a_provider_outage_decides_as_guard_would_alone_unless_a_fresh_check_is_required`
+    covers an unreachable, rate-limited, key-refused, stale and disabled answer, with blocks
+    enforced. A failed lookup caches nothing (the worker keeps its own negative cache), which the
+    floor tests already cover as "no answer". The conformance kit's `no-added-prompt` check runs the
+    benign browser corpus with each manifest failing.
+  - [ ] The `provider_unavailable` finding: `ProviderDecision::unavailable` lists the providers, but
+    neither the decision nor the card shows it yet.
 - [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
@@ -785,10 +872,30 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-provider-danger`, `browser-blocked-provider-danger-enforced`. The judge also
   checks the stub's request journal against the declared share set. Evidence: provider-added prompts
   0 against each no-provider twin; caps hold in the storm case.
-- [ ] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
+  - Landed: the four quiet provider cases, the lane wiring that starts the stub, passes its origin
+    to the daemon and the hooks and connects the fixture provider through the daemon's routes, a
+    stub delay for the timeout script, and the judge's share-set check. A provider case that never
+    looked its origin up reads `not-exercised`.
+  - Landed: a second embedded fixture manifest, `provider.fixture-sentinel`, whose verified claim
+    the fixture set honours (only for that id). It looks up on its own path, so the stub can answer
+    each provider separately.
+  - Landed: the stub routes and the lane connect for the sentinel (`provider-caution-verified`),
+    and the `browser-task-verified-caution` case.
+  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
+    session identity (BP-T127). The danger cases need a warm-up call: the first call on an origin
+    runs before any answer is cached, so the protected tool runs once. The enforced effect level
+    through the settings routes and the two-provider case are also open. No live run of the
+    provider cases yet; their proof is unit tests only.
+- [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
   `provider_integration_decide` is changed to review on `unknown`.
+  - `provider_integration_no_added_prompt_tests.rs` runs the corpus through `decide` itself for the
+    reference fixture manifest and every manifest in `contributions/provider-integrations/`, for each
+    declared capability, at every effect level, verified or not, twice per session. "Failing" covers
+    no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
+    disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
+    a decide step that reviews on `unknown` fails it.
 - [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an

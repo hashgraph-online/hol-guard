@@ -176,6 +176,7 @@ fn not_sent_status(reason: NotSent) -> u16 {
         | NotSent::SubjectNotCarried
         | NotSent::FactRefused(_)
         | NotSent::BodyInvalid => 400,
+        NotSent::KeyUnavailable => 503,
         NotSent::Held(Admission::RateLimited) => 429,
         NotSent::Held(_) => 503,
     }

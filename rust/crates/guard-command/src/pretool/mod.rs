@@ -1732,6 +1732,9 @@ mod for_loop_sequence_tests;
 #[path = "for_loop_tests.rs"]
 mod for_loop_tests;
 #[cfg(test)]
+#[path = "for_loop_wait_tests.rs"]
+mod for_loop_wait_tests;
+#[cfg(test)]
 #[path = "guard_named_repository_tests.rs"]
 mod guard_named_repository_tests;
 #[cfg(test)]

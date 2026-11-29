@@ -368,3 +368,75 @@ fn only_a_successful_disconnect_names_a_provider_to_forget() {
     let detail = json!({"provider_id": SHIELD});
     assert_eq!(disconnected_provider(&(200, detail)), None);
 }
+
+fn connect_shield(edge: &Edge) -> guard_provider_integrations::testkit::FakeProvider {
+    let credential = "p".repeat(32);
+    let provider = &edge.providers[0];
+    let mut secrets = EncryptedFileSecretStore::new(edge.home.path());
+    crate::provider_integration_secret::store_provider_key(
+        &mut secrets,
+        SHIELD,
+        &crate::provider_integration_secret::ProviderKey::new(zeroize::Zeroizing::new(
+            credential.clone(),
+        )),
+        &provider.auth,
+    )
+    .unwrap();
+    let store = edge.store();
+    ensure_provider_integration_schema(&store).unwrap();
+    put_connection(
+        &store,
+        &ProviderConnection {
+            provider_id: SHIELD.to_owned(),
+            manifest_digest: provider.manifest_digest.clone(),
+            state: State::Connected,
+            opt_in_facts: Vec::new(),
+            connected_at_ms: 1_000,
+            updated_at_ms: 1_000,
+            last_verified_at_ms: Some(1_000),
+        },
+    )
+    .unwrap();
+    guard_provider_integrations::testkit::FakeProvider::new(
+        &["api.exampleshield.example"],
+        &credential,
+    )
+}
+
+#[test]
+fn the_lookup_pass_drains_what_the_hook_queued_and_nothing_else() {
+    let edge = Edge::new();
+    let fake = connect_shield(&edge);
+    fake.script_json("/v1/guard/origin", 200, r#"{"verdict":"clean","ttl":120}"#);
+    let transport_for = |_: &CompiledProviderIntegrationV1,
+                         send: &mut dyn FnMut(
+        &dyn ProviderTransport,
+    ) -> ProviderStoreResult<LookupReport>| Some(send(&fake));
+    let clock = || NOW;
+    let later = || NOW + 1;
+    let last = || NOW + 2;
+    assert!(
+        lookup_pass(&edge.config, true, &edge.providers, &transport_for, &clock).is_empty(),
+        "an empty queue sends nothing"
+    );
+    crate::provider_integration_queue::request_lookup(
+        &edge.store(),
+        SHIELD,
+        guard_contracts::ProviderCapabilityV1::OriginReputation,
+        "https://storefront.example-org.com",
+        NOW,
+    )
+    .unwrap();
+    assert!(
+        lookup_pass(&edge.config, false, &edge.providers, &transport_for, &clock).is_empty(),
+        "the pass is off while provider integrations are off"
+    );
+    let entries = lookup_pass(&edge.config, true, &edge.providers, &transport_for, &later);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].outcome, "provider_answered");
+    assert_eq!(fake.requests().len(), 1);
+    assert!(
+        lookup_pass(&edge.config, true, &edge.providers, &transport_for, &last).is_empty(),
+        "the request was taken"
+    );
+}

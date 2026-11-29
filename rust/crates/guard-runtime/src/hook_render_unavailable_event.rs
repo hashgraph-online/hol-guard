@@ -55,9 +55,28 @@ pub(super) fn render(
     let event = availability["event_name"].as_str().ok_or(INVALID)?;
     let permission = availability["permission_request"] == Value::Bool(true);
     let response = response(harness, event, permission, params)?;
-    let activity_recorded = params.get("record_post_tool_activity") == Some(&Value::Bool(true))
+    let activity_recorded = if params.get("record_pre_tool_activity") == Some(&Value::Bool(true))
+        && event == "PreToolUse"
+    {
+        store
+            .and_then(|store| {
+                let home =
+                    crate::resident_state::private_root_for_state_base(store.state_base()).ok()?;
+                let record = json!({
+                    "event": event,
+                    "harness": harness,
+                    "payload": payload,
+                    "harness_response": response.clone(),
+                });
+                crate::hook_evidence_writer_op::record_direct(&home, |writer| {
+                    crate::edge_receipt::submit_activity(writer, &record)
+                })
+            })
+            .unwrap_or(false)
+    } else if params.get("record_post_tool_activity") == Some(&Value::Bool(true))
         && matches!(event, "PostToolUse" | "PostToolUseFailure")
-        && store
+    {
+        store
             .and_then(|store| {
                 let home =
                     crate::resident_state::private_root_for_state_base(store.state_base()).ok()?;
@@ -65,7 +84,10 @@ pub(super) fn render(
                     crate::edge_receipt::queue_post_tool_activity(writer, harness, event, payload)
                 })
             })
-            .unwrap_or(false);
+            .unwrap_or(false)
+    } else {
+        false
+    };
     Ok(Map::from_iter([
         ("event_name".to_owned(), Value::String(event.to_owned())),
         ("response".to_owned(), response),

@@ -40,6 +40,34 @@ def test_hermes_blocks_and_other_harnesses_use_the_hook_envelope() -> None:
     }
 
 
+def test_bound_fail_closed_pre_tool_prefers_the_native_renderer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, object] = {}
+
+    def render(harness: str, event_name: str, **kwargs: object) -> dict[str, object]:
+        seen.update(harness=harness, event_name=event_name, **kwargs)
+        return {"decision": "deny", "from": "rust"}
+
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_response", render)
+    response = fail_closed_pre_tool(
+        "pi",
+        reason="Unavailable.",
+        reason_code="native_hook_worker_unavailable",
+        guard_home=tmp_path,
+        deadline=12.0,
+    )
+    assert response == {"decision": "deny", "from": "rust"}
+    assert seen == {
+        "harness": "pi",
+        "event_name": "PreToolUse",
+        "reason": "Unavailable.",
+        "reason_code": "native_hook_worker_unavailable",
+        "guard_home": tmp_path,
+        "deadline": 12.0,
+    }
+
+
 def test_recording_only_render_forwards_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 

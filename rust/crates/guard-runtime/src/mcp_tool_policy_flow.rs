@@ -71,6 +71,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) memo: Option<&'a PassMemo<'a>>,
     pub(crate) catalog: Option<&'a crate::contributed_mcp_decision_op::Catalog<'a>>,
     pub(crate) provider_store: Option<&'a rusqlite::Connection>,
+    /// BP-T062: the page a relayed browser session is on, when known.
+    pub(crate) page_url: Option<&'a str>,
 }
 
 impl Ctx<'_> {
