@@ -417,7 +417,7 @@ fn lookup_primary_is_safe(
     // Docker environment prefixes can retarget the daemon or credentials.
     // Keep those forms under review; only the plain local read shapes below
     // qualify for automatic relaxation.
-    if command_name == "docker" && !prefix.is_empty() {
+    if matches!(command_name.as_str(), "docker" | "lsof") && !prefix.is_empty() {
         return false;
     }
     if command_name == "rg"
