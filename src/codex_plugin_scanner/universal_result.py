@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from .models import ScanResult, Severity
@@ -56,6 +57,7 @@ def build_universal_result(
     source_revision: str | None = None,
     release_version: str | None = None,
     package_digest: str | None = None,
+    verification: Mapping[str, object] | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
@@ -124,11 +126,48 @@ def build_universal_result(
         }
     )
     evidence = {**evidence_core, "evidenceHash": evidence_hash}
+    evidence_entries: list[dict[str, Any]] = [evidence]
+    if isinstance(verification, Mapping):
+        traces = verification.get("traces")
+        behavior_receipts: list[dict[str, object]] = []
+        if isinstance(traces, list):
+            for trace in traces:
+                if not isinstance(trace, Mapping):
+                    continue
+                capabilities = trace.get("capabilities")
+                behavior_receipts.append(
+                    {
+                        "name": trace.get("name"),
+                        "transport": trace.get("transport"),
+                        "protocolVersion": trace.get("protocolVersion"),
+                        "capabilities": capabilities if isinstance(capabilities, list) else [],
+                        "evidenceHash": trace.get("evidenceHash"),
+                        "redacted": trace.get("redacted") is True,
+                        "timedOut": trace.get("timed_out") is True,
+                    }
+                )
+        if behavior_receipts:
+            behavior_core = {
+                "type": "behavior",
+                "producer": "plugin-scanner",
+                "scannerVersion": __version__,
+                "rulesetVersion": SECURITY_SCORE_VERSION,
+                "sourceRevision": source_revision,
+                "packageDigest": package_digest,
+                "collectedAt": result.timestamp,
+                "expiresAt": None,
+                "redactionState": "redacted",
+                "coverage": coverage,
+                "verificationPass": verification.get("verify_pass") is True,
+                "receipts": behavior_receipts,
+            }
+            behavior_hash = _json_hash(behavior_core)
+            evidence_entries.append({**behavior_core, "evidenceHash": behavior_hash})
 
     payload: dict[str, Any] = {
         "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,
         "artifact": identity,
-        "evidence": [evidence],
+        "evidence": evidence_entries,
         "decision": {
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
             "safetyGate": safety_gate,

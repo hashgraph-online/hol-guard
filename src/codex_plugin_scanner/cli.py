@@ -166,6 +166,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--source-revision", help="Immutable source revision for the evidence record")
     scan_parser.add_argument("--release-version", help="Release version for the evidence record")
     scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
+    scan_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Include bounded MCP stdio discovery probes in the JSON evidence and gate.",
+    )
     _add_common_policy_args(scan_parser)
     scan_parser.add_argument("--min-score", type=int, default=0)
     scan_parser.add_argument(
@@ -204,6 +209,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     verify_parser = subparsers.add_parser("verify", help="Run runtime verification checks")
     verify_parser.add_argument("plugin_dir", nargs="?", default=".")
     verify_parser.add_argument("--online", action="store_true")
+    verify_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
@@ -213,6 +223,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     submit_parser.add_argument("--baseline")
     submit_parser.add_argument("--attest", required=True)
     submit_parser.add_argument("--online", action="store_true")
+    submit_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Include bounded MCP stdio discovery probes in the release verification evidence.",
+    )
     submit_parser.add_argument(
         "--min-score",
         type=int,
