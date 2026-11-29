@@ -28,7 +28,16 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
     let Some(root) = payload.as_object() else {
         return false;
     };
-    if !host_envelope_only(root) {
+    // The app names the server that runs its turn tools in `mcp_server`, as
+    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
+    // server someone configured, so the call keeps its review.
+    let mut envelope = root.clone();
+    if let Some(server) = envelope.remove("mcp_server") {
+        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
+            return false;
+        }
+    }
+    if !host_envelope_only(&envelope) {
         return false;
     }
     let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
