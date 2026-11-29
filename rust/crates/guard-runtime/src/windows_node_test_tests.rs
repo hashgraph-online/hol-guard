@@ -237,6 +237,27 @@ fn a_tsx_test_path_outside_the_workspace_has_no_plan() {
         &["npx", "tsx", "--test", "../outside.test.ts"],
     );
     assert!(escaping.get("value").is_none(), "{escaping}");
+    // A drive-qualified spelling of a file inside the workspace would name the
+    // live file rather than the staged copy, so it has no plan either.
+    fs::write(app.join("inside.test.ts"), "// fixture").unwrap();
+    let relative = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", "inside.test.ts"],
+    );
+    assert!(relative.get("value").is_some(), "{relative}");
+    let host_absolute = app
+        .join("inside.test.ts")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let absolute = plan_for(
+        &app,
+        &app,
+        directory.path(),
+        &["npx", "tsx", "--test", host_absolute.as_str()],
+    );
+    assert!(absolute.get("value").is_none(), "{absolute}");
 }
 
 #[test]

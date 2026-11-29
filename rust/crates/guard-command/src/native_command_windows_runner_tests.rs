@@ -85,8 +85,10 @@ fn evidence(result: &guard_contracts::PreToolResultV1) -> String {
     )
 }
 
-fn project() -> (std::path::PathBuf, String) {
-    let root = std::env::temp_dir().join(format!("hg-runner-win-{}", std::process::id()));
+/// Each test names its own folder, so tests running at the same time in this
+/// process never share or delete one another's fixtures.
+fn project(test: &str) -> (std::path::PathBuf, String) {
+    let root = std::env::temp_dir().join(format!("hg-runner-win-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let canonical = std::fs::canonicalize(&root).unwrap();
@@ -99,7 +101,7 @@ fn project() -> (std::path::PathBuf, String) {
 
 #[test]
 fn a_tsx_test_run_takes_the_read_only_route_like_the_other_runners() {
-    let (root, cwd) = project();
+    let (root, cwd) = project("read-only-route");
     let mut missed = Vec::new();
     for command in [
         "npx jest --ci",
@@ -117,7 +119,7 @@ fn a_tsx_test_run_takes_the_read_only_route_like_the_other_runners() {
 
 #[test]
 fn a_setting_the_sink_forwards_or_a_credential_route_keeps_its_review() {
-    let (root, cwd) = project();
+    let (root, cwd) = project("kept-review");
     for command in [
         "NODE_PATH=/tmp/x npx jest --ci",
         "NPM_CONFIG_REGISTRY=https://example.test npx jest --ci",

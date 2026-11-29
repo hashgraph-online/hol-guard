@@ -117,16 +117,23 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     )?;
     // In test-runner mode every word after the flags is a path Node loads, so
     // each has to resolve inside the workspace; a script run names the file.
+    // The launcher runs from the staged copy, so a drive-qualified or rooted
+    // spelling would name the live workspace file instead and is refused.
     if let Some(call) = &tsx {
         let mut files: Vec<&String> = call.script.iter().collect();
         if call.test_mode {
             files.extend(call.arguments.iter());
         }
         let inside = |file: &&String| {
-            canonical(&cwd.join(file.as_str())).is_some_and(|path| {
-                (path.is_file() || (call.test_mode && path.is_dir()))
-                    && path.starts_with(&workspace)
-            })
+            let host_absolute = matches!(
+                Path::new(file.as_str()).components().next(),
+                Some(std::path::Component::Prefix(_) | std::path::Component::RootDir)
+            );
+            !host_absolute
+                && canonical(&cwd.join(file.as_str())).is_some_and(|path| {
+                    (path.is_file() || (call.test_mode && path.is_dir()))
+                        && path.starts_with(&workspace)
+                })
         };
         if !files.iter().all(inside) {
             return Err(invalid());
