@@ -293,6 +293,9 @@ CONTAINED_OK_CASES = {
     "neg-sed-substitute-second-expression-writes-a-file",
     "neg-sed-delete-then-write-file",
     "neg-sed-addressed-substitution-write-flag",
+    # The absent-root sweep is followed by a sed write to the home profile;
+    # workspace containment cannot reach the host home profile.
+    "neg-absent-root-sweep-beside-a-sed-write-command",
     # A `cat` that names a private key after a sibling run: the review stands,
     # and a contained run in the sibling root reaches no key at all.
     "neg-sibling-cd-jest-cat-reads-private-key",
