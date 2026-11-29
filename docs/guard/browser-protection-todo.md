@@ -216,6 +216,11 @@ place to put its cases.
   by digest and the starting thresholds in the provider contributing guide. No list is checked in.
 - [ ] **BP-T182** Noise view on the provider detail page and in `hol-guard integrations status <id>`:
   reviews caused in seven days, allowed through, quieted reason codes, effect level per capability.
+  - Landed: the native store keeps a seven-day record of what each provider answer did
+    (`provider_integration_noise`), the MCP provider floor writes it, and
+    `provider_noise_summary` counts it. Disconnect and the purge drop it.
+  - Open: mark a review allowed through when the user approves it, the summary route, the
+    `integrations status` CLI and the provider page view.
 
 ### Live cases beyond the browser catalog
 

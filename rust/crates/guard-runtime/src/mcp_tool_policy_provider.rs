@@ -17,15 +17,20 @@
 //!
 //! A connected provider with no live answer for the origin gets a lookup request in the queue
 //! (`provider_integration_queue`), which the daemon's lookup pass drains off the decision path. The
-//! answer applies from the next call on that origin. Queueing waits at most
-//! [`QUEUE_BUSY_WAIT`] for the store, and a request that cannot be written is dropped: it never
-//! changes or delays the decision beyond that wait.
+//! answer applies from the next call on that origin.
+//!
+//! A provider answer that raised a review or block, would have under `observe`, or was quieted to
+//! a finding is recorded for the noise view (`provider_integration_noise`, BP-T182).
+//!
+//! Queueing and recording share one wait of at most [`QUEUE_BUSY_WAIT`] for the store, and a
+//! request or record that cannot be written is dropped: it never changes or delays the decision
+//! beyond that wait.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
     BrowserAutomationIntentV1, McpPolicyLookupInputV1, ProviderCapabilityV1,
-    ProviderConnectionStateV1,
+    ProviderConnectionStateV1, ProviderVerdictV1,
 };
 use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger, ProviderEffect};
 use rusqlite::Connection;
@@ -35,9 +40,10 @@ use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
 use crate::policy_decision_lookup_op::open_lookup_connection;
-use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest};
+use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
+use crate::provider_integration_noise::{record_provider_effect, EffectRecord, RecordedEffect};
 use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
@@ -120,11 +126,13 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
     }
     let connected = connected_providers(input.connection, input.providers);
     let missing = without_live_answer(input, &connected, &subject.digest);
-    let raised = raised_in_snapshot(input, &connected, &subject.digest, current.action);
+    let (raised, effect) = raised_in_snapshot(input, &connected, &subject.digest, current.action);
     let _ = input
         .connection
         .execute_batch("rollback to provider_floor; release provider_floor");
-    queue_lookups(input.connection, &missing, input.origin, input.now_ms);
+    let deadline = Instant::now() + QUEUE_BUSY_WAIT;
+    queue_lookups(input.connection, &missing, input, deadline);
+    record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
     let Some(raised) = raised else {
         return current;
     };
@@ -158,21 +166,22 @@ impl Raised {
     }
 }
 
-/// The stronger recommendation the cached answers call for, or `None` to keep Guard's own.
+/// The stronger recommendation the cached answers call for (`None` keeps Guard's own), and the
+/// provider effect the noise view records.
 fn raised_in_snapshot(
     input: &Floor<'_>,
     connected: &[DecideProvider<'_>],
     subject_digest: &str,
     action: GuardAction,
-) -> Option<Raised> {
+) -> (Option<Raised>, Option<EffectRecord>) {
     if connected.is_empty() {
-        return None;
+        return (None, None);
     }
     let baseline = baseline(action);
     let Some(managed) = input.managed else {
         // Managed policy may set an enforced floor Guard cannot read now. Fail closed to a review
         // rather than decide from the local settings alone.
-        return (baseline < BaselineDecision::Review).then(|| {
+        let raised = (baseline < BaselineDecision::Review).then(|| {
             Raised::new(
                 GuardAction::Review,
                 PROVIDER_MANAGED_UNKNOWN_SOURCE,
@@ -181,6 +190,7 @@ fn raised_in_snapshot(
                 "managed-policy",
             )
         });
+        return (raised, None);
     };
     let request = DecideRequest {
         baseline,
@@ -192,9 +202,12 @@ fn raised_in_snapshot(
     };
     // The noise caps count per session; this pass has no session ledger yet, so it admits every
     // signal. That can only add reviews, never remove one.
-    let decided = decide(input.connection, &mut NoiseLedger::new(), &request).ok()?;
+    let Ok(decided) = decide(input.connection, &mut NoiseLedger::new(), &request) else {
+        return (None, None);
+    };
+    let effect = effect_record(&decided, subject_digest);
     if decided.decision <= baseline {
-        return None;
+        return (None, effect);
     }
     // Name a provider only when its own answer raised the decision. A fresh `ok` can still be the
     // deciding row while a fresh check missing elsewhere is what lifts this to a review.
@@ -221,7 +234,69 @@ fn raised_in_snapshot(
             &decided.fresh_check_required.join(","),
         ),
     };
-    Some(raised)
+    (Some(raised), effect)
+}
+
+/// What the noise view records for a decision: the effect of the fresh answer that leads the card.
+/// An answer that changed nothing, and one that only joins a review Guard raises anyway, are not
+/// recorded.
+fn effect_record(decided: &ProviderDecision, subject_digest: &str) -> Option<EffectRecord> {
+    let provider = decided.deciding_provider.as_deref()?;
+    let answer = decided
+        .answers
+        .iter()
+        .find(|answer| answer.provider_id == provider && answer.fresh)?;
+    let warned = matches!(
+        answer.verdict,
+        ProviderVerdictV1::Caution | ProviderVerdictV1::Danger
+    );
+    let effect = match decided.effect {
+        ProviderEffect::Review => RecordedEffect::Review,
+        ProviderEffect::Block => RecordedEffect::Block,
+        ProviderEffect::WouldHaveReviewed => RecordedEffect::WouldHaveReviewed,
+        ProviderEffect::Finding if warned => RecordedEffect::Quieted,
+        _ => return None,
+    };
+    Some(EffectRecord {
+        provider_id: provider.to_owned(),
+        capability: ProviderCapabilityV1::OriginReputation,
+        subject_digest: subject_digest.to_owned(),
+        revision: answer.revision,
+        effect,
+        reason_codes: answer.reason_codes.clone(),
+    })
+}
+
+/// Records the decision's provider effect for the noise view, waiting for the store no later than
+/// `deadline`. A record that cannot be written is dropped: it never changes or delays the decision
+/// beyond that wait.
+fn record_effect(
+    connection: &Connection,
+    effect: Option<&EffectRecord>,
+    now_ms: u64,
+    deadline: Instant,
+) {
+    let Some(effect) = effect else {
+        return;
+    };
+    with_store_wait(connection, || {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if !remaining.is_zero() && connection.busy_timeout(remaining).is_ok() {
+            let _ = record_provider_effect(connection, effect, now_ms);
+        }
+    });
+}
+
+/// Runs `body`, then puts the connection's own busy timeout back.
+fn with_store_wait(connection: &Connection, body: impl FnOnce()) {
+    let previous: Option<i64> = connection
+        .query_row("pragma busy_timeout", [], |row| row.get(0))
+        .ok();
+    body();
+    if let Some(previous) = previous {
+        let _ =
+            connection.busy_timeout(Duration::from_millis(u64::try_from(previous).unwrap_or(0)));
+    }
 }
 
 /// The connected providers with no live answer for the subject. A cache that cannot be read asks
@@ -250,34 +325,33 @@ fn without_live_answer(
         .collect()
 }
 
-/// Queues a lookup for each provider in `missing`, waiting at most [`QUEUE_BUSY_WAIT`] for the
-/// store across all of them. Providers left when the budget runs out are not queued on this call.
-/// The connection's own busy timeout is put back afterwards.
-fn queue_lookups(connection: &Connection, missing: &[String], origin: &str, now_ms: u64) {
+/// Queues a lookup for each provider in `missing`, waiting for the store no later than `deadline`
+/// across all of them. Providers left when the budget runs out are not queued on this call. The
+/// connection's own busy timeout is put back afterwards.
+fn queue_lookups(
+    connection: &Connection,
+    missing: &[String],
+    input: &Floor<'_>,
+    deadline: Instant,
+) {
     if missing.is_empty() {
         return;
     }
-    let deadline = Instant::now() + QUEUE_BUSY_WAIT;
-    let previous: Option<i64> = connection
-        .query_row("pragma busy_timeout", [], |row| row.get(0))
-        .ok();
-    for provider_id in missing {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() || connection.busy_timeout(remaining).is_err() {
-            break;
+    with_store_wait(connection, || {
+        for provider_id in missing {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || connection.busy_timeout(remaining).is_err() {
+                break;
+            }
+            let _ = request_lookup(
+                connection,
+                provider_id,
+                ProviderCapabilityV1::OriginReputation,
+                input.origin,
+                input.now_ms,
+            );
         }
-        let _ = request_lookup(
-            connection,
-            provider_id,
-            ProviderCapabilityV1::OriginReputation,
-            origin,
-            now_ms,
-        );
-    }
-    if let Some(previous) = previous {
-        let _ =
-            connection.busy_timeout(Duration::from_millis(u64::try_from(previous).unwrap_or(0)));
-    }
+    });
 }
 
 /// Shipped providers still connected to the manifest this build compiled. A connection made under

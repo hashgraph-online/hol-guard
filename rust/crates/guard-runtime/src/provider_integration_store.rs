@@ -200,6 +200,9 @@ pub fn ensure_provider_integration_schema(connection: &Connection) -> ProviderSt
             .and_then(|()| {
                 crate::provider_integration_queue::ensure_lookup_queue_schema(connection)
             })
+            .and_then(|()| {
+                crate::provider_integration_noise::ensure_provider_noise_schema(connection)
+            })
     })
 }
 
@@ -656,12 +659,13 @@ pub fn prune_expired_signals(connection: &Connection, now_ms: u64) -> ProviderSt
     )?)
 }
 
-/// Disconnect (PRD 6.7): drops the connection row, its settings, every cached signal and every queued
-/// lookup of the provider in one savepoint. The secret is deleted by the secret store (BP-T120). Returns whether
-/// the provider was connected.
+/// Disconnect (PRD 6.7): drops the connection row, its settings, every cached signal, every queued
+/// lookup and the noise record of the provider in one savepoint. The secret is deleted by the secret
+/// store (BP-T120). Returns whether the provider was connected.
 pub fn forget_provider(connection: &Connection, provider_id: &str) -> ProviderStoreResult<bool> {
     in_savepoint(connection, WRITE_SAVEPOINT, || {
         crate::provider_integration_queue::forget_queued_lookups(connection, Some(provider_id))?;
+        crate::provider_integration_noise::forget_provider_effects(connection, Some(provider_id))?;
         connection.execute(
             "delete from provider_signals where provider_id = ?1",
             [provider_id],

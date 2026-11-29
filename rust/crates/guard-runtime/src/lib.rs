@@ -1202,6 +1202,7 @@ pub mod provider_integration_fixture;
 mod provider_integration_hot_path_tests;
 pub mod provider_integration_lookup;
 pub mod provider_integration_managed;
+pub mod provider_integration_noise;
 pub mod provider_integration_proof;
 pub mod provider_integration_purge;
 pub mod provider_integration_queue;

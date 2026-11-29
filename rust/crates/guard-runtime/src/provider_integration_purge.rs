@@ -49,6 +49,7 @@ pub fn forget_all_providers(connection: &Connection) -> ProviderStoreResult<usiz
     }
     in_write_savepoint(connection, || {
         crate::provider_integration_queue::forget_queued_lookups(connection, None)?;
+        crate::provider_integration_noise::forget_provider_effects(connection, None)?;
         let mut forgotten = 0;
         for table in PURGED_TABLES {
             let removed = connection.execute(&format!("delete from {table}"), [])?;
