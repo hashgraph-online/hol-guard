@@ -34,6 +34,11 @@ fn a_logged_launch_a_rooted_find_and_a_looped_inline_program_reach_review() {
         "for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'const p = require(process.argv[1]); console.log(p.name || \"\", p.version || \"\")' \"$f\"; done",
+        // An uppercase scratch directory set before the loop that reads it.
+        "D=/tmp/x; for t in a b; do cat \"$D/$t.output\"; done",
+        "D=src; for f in settings; do cat \"$D/$f.ts\"; done",
+        "OUT=\"/tmp/run\" && for f in a b; do echo \"$OUT/$f\"; done",
+        "D=/tmp/x; for t in a b; do node -e 'console.log(1)' \"$D/$t\"; done",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert!(
@@ -88,6 +93,17 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         "printf x > lib/index.js && node lib/ > /tmp/x.log 2>&1 &",
         "find \"$HOME/x\" -type f -exec env FOO=bar gh {} \\;",
         "x=$SECRET; for f in a; do node -e 'console.log(1)' \"$x\"; done",
+        // An uppercase name keeps the failure when its value expands a
+        // parameter or it is one a shell or a program reads.
+        "ROOT=\"$HOME/x\"; for f in a; do node -e 'console.log(1)' \"$ROOT/$f\"; done",
+        "ROOT=$SECRET; for f in a; do node -e 'console.log(1)' \"$ROOT\"; done",
+        "TMPDIR=/tmp/x; for f in a; do node -e 'console.log(1)' \"$f\"; done",
+        "NODE_PATH=/tmp/x; for f in a; do node -e 'console.log(1)' \"$f\"; done",
+        // A command word built from the variable still names no program.
+        "P=/bin/rm; for f in a; do $P \"$f\"; done",
+        // As a prefix the name enters the environment of the program it
+        // precedes, which may read it.
+        "for f in a; do D=/tmp/x node -e 'console.log(1)' \"$f\"; done",
         // A redirect on the compound command rides along in the closer's own
         // word, so the loop is still a loop: `done>/dev/null` kept none of
         // the keywords the plain-sequence reading looks for.
