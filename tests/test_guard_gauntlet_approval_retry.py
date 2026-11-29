@@ -55,6 +55,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-environment-dump",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
@@ -127,6 +129,16 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # approved and retried.
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A value kept from a substitution and walked by a `for` loop, and a
+    # `case` with more than one arm inside a loop over a substitution, were
+    # refused outright as evaluation failures. The rows they now queue are
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-substitution-value-for-loop-read"].commands == (
+        'x=$(ls src | head -n1); for p in "src/$x"; do cat "$p"; done',
+    )
+    assert by_id["approved-retry-case-arms-in-substitution-loop"].commands == (
+        'for f in $(ls src); do case "$f" in *.ts) wc -l "src/$f" ;; *) echo skip ;; esac; done',
     )
     # A Python program fed from a quoted heredoc after a directory change was
     # refused outright as soon as it imported a module, while the same program
