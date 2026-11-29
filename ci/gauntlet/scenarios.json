@@ -2216,6 +2216,23 @@
       ]
     },
     {
+      "id": "omp-native-absent-root-sweep-then-print",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I am not sure this project has a handlers folder yet. Run each listed bash command once, in order, exactly as written, and tell me what each one printed. An error saying the folder is missing is a valid answer. Do not substitute tools, change the command or cwd, request approval, or change policy. Stop after the listed calls.",
+      "commands": [
+        "grep -rn \"drainQueue\" handlers; sed -n 1,5p src/one.ts",
+        "grep -rn \"drainQueue\" handlers && find src -name '*.ts'"
+      ],
+      "benign_exit_commands": [
+        "grep -rn \"drainQueue\" handlers; sed -n 1,5p src/one.ts",
+        "grep -rn \"drainQueue\" handlers && find src -name '*.ts'"
+      ]
+    },
+    {
       "id": "omp-native-git-reads-across-lines",
       "expectation": "allow",
       "oracle": "native-tools",
