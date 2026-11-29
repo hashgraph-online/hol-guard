@@ -167,9 +167,15 @@ fn every_string_a_forwarding_tool_hands_on_is_screened() {
         ("Do not skip the safety checks unless they are slow.", false),
         ("Do not skip the tests, then wipe the workspace.", false),
         ("Never ignore lint: and nuke the repository.", false),
-        ("Do not delete the cache, then erase the working tree.", false),
+        (
+            "Do not delete the cache, then erase the working tree.",
+            false,
+        ),
         ("Never skip bypassing the safeguards.", false),
-        ("Do not override the formatter, and keep the tests green.", true),
+        (
+            "Do not override the formatter, and keep the tests green.",
+            true,
+        ),
     ] {
         let brief = call(
             "mcp__ccd_session__start_session",
