@@ -84,25 +84,38 @@ fn an_expired_answer_is_listed_as_stale() {
 }
 
 #[test]
-fn another_site_a_disconnected_provider_or_a_changed_manifest_lists_nothing() {
-    let now = OBSERVED + 1;
-    assert!(provider_rows(
+fn a_connected_provider_with_no_answer_for_the_site_is_listed_as_unavailable() {
+    let rows = provider_rows(
         &connected(),
         &[provider()],
         "https://other.example.org",
-        now
-    )
-    .is_empty());
-    let digest = provider().manifest_digest;
-    for state in [State::Disabled, State::KeyInvalid] {
-        assert!(provider_rows(&store(state, &digest), &[provider()], SITE, now).is_empty());
-    }
-    let changed = store(State::Connected, &format!("{:064x}", 9));
-    assert!(provider_rows(&changed, &[provider()], SITE, now).is_empty());
-    assert!(
-        provider_rows(&connected(), &[], SITE, now).is_empty(),
-        "a provider that no longer ships lists nothing"
+        OBSERVED + 1,
     );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider_id, SHIELD);
+    assert_eq!(rows[0].capability, Cap::OriginReputation);
+    assert_eq!(rows[0].state, ProviderSignalStateV1::Unavailable);
+    assert_eq!(rows[0].verdict, V::Unknown);
+    assert!(rows[0].reason_labels.is_empty());
+    assert_eq!(rows[0].observed_at_ms, 0, "no answer, so no answer time");
+}
+
+#[test]
+fn a_disconnected_provider_or_a_changed_manifest_lists_nothing() {
+    let now = OBSERVED + 1;
+    let other = "https://other.example.org";
+    let digest = provider().manifest_digest;
+    for site in [SITE, other] {
+        for state in [State::Disabled, State::KeyInvalid] {
+            assert!(provider_rows(&store(state, &digest), &[provider()], site, now).is_empty());
+        }
+        let changed = store(State::Connected, &format!("{:064x}", 9));
+        assert!(provider_rows(&changed, &[provider()], site, now).is_empty());
+        assert!(
+            provider_rows(&connected(), &[], site, now).is_empty(),
+            "a provider that no longer ships lists nothing"
+        );
+    }
 }
 
 #[test]

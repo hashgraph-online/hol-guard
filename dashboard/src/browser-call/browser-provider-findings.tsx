@@ -41,7 +41,8 @@ export function ProviderFindingRow({ row, nowMs }: { row: GuardBrowserProviderFi
           ))}
         </ul>
       )}
-      <p className="mt-0.5 text-xs text-brand-dark/50">{checkedAgo(row.observed_at_ms, nowMs)}</p>
+      {/* Core sends 0 for a provider that never answered for this site: there is no age to show. */}
+      {row.observed_at_ms > 0 && <p className="mt-0.5 text-xs text-brand-dark/50">{checkedAgo(row.observed_at_ms, nowMs)}</p>}
     </li>
   );
 }
