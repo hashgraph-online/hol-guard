@@ -14937,6 +14937,7 @@ function parseBrowserCard(value) {
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
+    more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: []
   };
@@ -36287,9 +36288,11 @@ function BrowserProviderFindings(props) {
   const ticking = useNow(1e4, props.nowMs === void 0 && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
+  const more = props.more ?? 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: labelId, className: "text-xs font-medium text-brand-dark/60", children: "Provider findings" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) }),
+    more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-provider-more": more, className: "mt-1.5 text-xs text-brand-dark/60", children: more === 1 ? "1 more provider" : `${more} more providers` })
   ] });
 }
 function BrowserRiskChips({ chips }) {
@@ -36347,7 +36350,7 @@ function BrowserCallCard(props) {
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
         explanation.code !== null && explanation.code.collapsed !== true && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-4 mb-4 sm:mx-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodePanel, { requestId: item.request_id, code: explanation.code }) }),
         explanation.code !== null && explanation.code.collapsed === true && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "border-t border-slate-100 px-4 py-3 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none text-sm font-medium text-brand-dark/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30", children: "See the code it runs" }),

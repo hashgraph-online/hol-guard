@@ -250,6 +250,7 @@ fn finding(
         reason_labels: vec!["One".into(), "Two".into(), "Three".into(), "Four".into()],
         observed_at_ms: 1_000,
         sponsored: false,
+        publisher_verified: false,
         quiet_offers: Vec::new(),
     }
 }
@@ -299,4 +300,45 @@ fn the_card_orders_provider_rows_after_its_own_facts() {
     assert_eq!(card.headline, own.headline);
     assert_eq!(card.choices, own.choices);
     assert!(card.keeps_approval_invariant());
+    assert_eq!(card.more_provider_findings, 0);
+}
+
+#[test]
+fn four_providers_show_three_rows_and_one_more_whatever_the_placement() {
+    let fresh = ProviderSignalStateV1::Fresh;
+    let mut rows = vec![
+        finding(ProviderVerdictV1::Caution, fresh, "provider.delta"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.alpha"),
+        finding(ProviderVerdictV1::Danger, fresh, "provider.charlie"),
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+    ];
+    // A paid listing never moves a row; a verified publisher leads among equal verdicts.
+    rows[1].sponsored = true;
+    rows[0].publisher_verified = true;
+    let mut request = first_valid_request();
+    for rotation in 0..rows.len() {
+        let mut placed = rows.clone();
+        placed.rotate_left(rotation);
+        request.provider_findings = placed;
+        let card = browser_card(&request).expect("card");
+        let order: Vec<&str> = card
+            .provider_findings
+            .iter()
+            .map(|row| row.provider_id.as_str())
+            .collect();
+        assert_eq!(
+            order,
+            ["provider.charlie", "provider.delta", "provider.bravo"],
+            "rotation {rotation}"
+        );
+        assert_eq!(card.more_provider_findings, 1);
+        let json = serde_json::to_value(&card).unwrap();
+        assert_eq!(json["more_provider_findings"], 1);
+    }
+    let own = browser_card(&first_valid_request()).expect("card");
+    let json = serde_json::to_value(&own).unwrap();
+    assert!(
+        json.get("more_provider_findings").is_none(),
+        "a card with nothing folded carries no count"
+    );
 }

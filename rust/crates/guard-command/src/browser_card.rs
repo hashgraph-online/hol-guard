@@ -13,7 +13,8 @@
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardV1,
-    BrowserInputPreviewClassV1, BrowserVerbV1, BROWSER_CARD_MAX_REASON_LABELS,
+    BrowserInputPreviewClassV1, BrowserVerbV1, ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS,
+    PROVIDER_CARD_MAX_ROWS,
 };
 
 const AGENT_MAX_CHARS: usize = 48;
@@ -147,11 +148,25 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
     }
 }
 
-/// Provider rows, strongest fresh verdict first. A stale or missing answer follows every fresh one.
-/// A row with a malformed provider id is dropped and extra reason labels are cut.
-fn ordered_findings(
+/// The strength a row sorts by: a stale or missing answer counts as `unknown`.
+fn row_strength(row: &BrowserCardProviderFindingV1) -> u8 {
+    if row.state.is_fresh() {
+        row.verdict.strength()
+    } else {
+        ProviderVerdictV1::Unknown.strength()
+    }
+}
+
+/// The card's provider rows and how many are folded into "N more" (PRD 6.12, BP-T178).
+///
+/// Rows sort by verdict, strongest first, then verified publishers, then provider id, the order
+/// `guard_provider_integrations::compose` defines. A stale or missing answer counts as `unknown`.
+/// Placement never orders: neither a paid listing nor the order answers arrived in moves a row.
+/// The first [`PROVIDER_CARD_MAX_ROWS`] are shown. A row with a malformed provider id is dropped
+/// and extra reason labels are cut.
+pub fn ordered_findings(
     findings: &[BrowserCardProviderFindingV1],
-) -> Vec<BrowserCardProviderFindingV1> {
+) -> (Vec<BrowserCardProviderFindingV1>, usize) {
     let mut rows: Vec<BrowserCardProviderFindingV1> = findings
         .iter()
         .filter(|row| provider_id_is_valid(&row.provider_id))
@@ -161,13 +176,17 @@ fn ordered_findings(
             row
         })
         .collect();
-    rows.sort_by_key(|row| {
-        (
-            std::cmp::Reverse(row.state.is_fresh()),
-            std::cmp::Reverse(row.verdict.strength()),
-        )
+    rows.sort_by(|left, right| {
+        row_strength(right)
+            .cmp(&row_strength(left))
+            .then_with(|| right.publisher_verified.cmp(&left.publisher_verified))
+            .then_with(|| left.provider_id.cmp(&right.provider_id))
+            .then_with(|| right.state.is_fresh().cmp(&left.state.is_fresh()))
+            .then_with(|| right.verdict.strength().cmp(&left.verdict.strength()))
     });
-    rows
+    let more = rows.len().saturating_sub(PROVIDER_CARD_MAX_ROWS);
+    rows.truncate(PROVIDER_CARD_MAX_ROWS);
+    (rows, more)
 }
 
 /// Builds the approval card for one projected action.
@@ -183,6 +202,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             risk_chips.push(*flag);
         }
     }
+    let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
     let card = BrowserCardV1 {
         headline: headline(&agent, action.verb, site.as_deref()),
         verb: action.verb,
@@ -194,7 +214,8 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),
         risk_chips,
-        provider_findings: ordered_findings(&request.provider_findings),
+        provider_findings,
+        more_provider_findings,
         choices: vec![
             BrowserCardChoiceV1::AllowOnce,
             BrowserCardChoiceV1::AlwaysAllow,
