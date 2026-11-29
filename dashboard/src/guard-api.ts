@@ -1293,6 +1293,14 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
   return fetchWithGuardAuth(input, init);
 }
 
+/** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
+export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|(?:grants\/revoke|sites\/(?:forget|block))(?:\/preview)?)$/.test(input)) {
+    throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchPluginUpdatesApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   if (input !== "/v1/plugins/updates" && input !== "/v1/plugins/updates/dismiss") {
     throw new Error("Invalid plugin updates API path");

@@ -592,9 +592,11 @@ transcript in the pull request (after BP-T052).
     signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
     site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
     derives it, and a site already blocked answers `already_blocked`.
-- [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
+- [x] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
+  Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
+  forgotten from the page; a new site allow is made from the approval card or the CLI.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
