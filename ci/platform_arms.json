@@ -227,12 +227,12 @@
    "body": "faaa2d18c7ac"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "A caller setting counts as forwarded only when it is one of the names the Windows read-only sink keeps (presentation and locale names; the sink drops every other name), so the screen no longer treats every setting as forwarded there. Any name the sink keeps still stays reviewed.",
    "file": "rust/crates/guard-command/src/pretool/env_prefix_reviewed.rs",
-   "item": "fn forwarded(_name: &str) -> bool",
-   "verdict": "windows-unsupported",
-   "note": "Without the restricted launchers every setting counts as forwarded, so an environment-prefixed command is never admitted as plain data and stays reviewed. Fails closed, as the comment on the arm says.",
+   "item": "fn forwarded(name: &str) -> bool",
    "cfg": "not(unix)",
-   "body": "9f1d3ea48453"
+   "body": "2eb4ec89fe0e"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/generic_cursor_compaction_writes.rs",
@@ -420,11 +420,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session; Bun, tsx loader runs and pnpm stores keep the review, matching what the Windows sink can stage.",
+   "note": "Routes a direct Node test runner call (runner name, npx, a manager's exec, or node on the runner entry) to the Windows AppContainer read-only test profile only when the runner is installed in a flat node_modules inside the session, including tsx's own `--test` launcher; Bun and pnpm stores keep the review, matching what the Windows sink can stage.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_runner( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
    "cfg": "not(unix)",
-   "body": "db075ed59df9"
+   "body": "cc1bf92f8b71"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",

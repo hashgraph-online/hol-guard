@@ -13,6 +13,33 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::LazyLock;
 
+/// The only caller settings the Windows read-only sink hands to a contained
+/// run; it drops every other name. Presentation and locale only.
+pub const WINDOWS_SINK_ENVIRONMENT: [&str; 22] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "PATHEXT",
+    "COMSPEC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_IDENTIFIER",
+    "OS",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "TZ",
+    "CI",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "COLUMNS",
+    "LINES",
+    "PYTHONUTF8",
+    "PYTHONIOENCODING",
+    "PYTHONUNBUFFERED",
+];
+
 const NODE_INVALID: &str = "node_test_restricted_invalid_command";
 const VITEST_INVALID: &str = "vitest_restricted_invalid_command";
 
@@ -370,6 +397,34 @@ pub fn tsx_test_invocation(
 /// are the script's own arguments, and the run is no longer a test run.
 pub fn tsx_test_runner_flags(command: &[String]) -> Result<Vec<String>, RestrictedPytestError> {
     Ok(tsx_test_parts(command)?.map_or_else(Vec::new, |parts| parts.flags.to_vec()))
+}
+
+/// A tsx test run read into the words a planner re-emits.
+pub struct TsxTestCall {
+    /// The Node test-runner flags ahead of the script.
+    pub flags: Vec<String>,
+    /// The script, or the first path the test runner loads.
+    pub script: Option<String>,
+    /// The script's own arguments, or the further paths the runner loads.
+    pub arguments: Vec<String>,
+    /// Whether Node is its own test runner here, so every word is a path.
+    pub test_mode: bool,
+}
+
+/// The tsx test run a command spells, if it spells one.
+pub fn tsx_test_call(command: &[String]) -> Result<Option<TsxTestCall>, RestrictedPytestError> {
+    Ok(tsx_test_parts(command)?.map(|parts| TsxTestCall {
+        flags: parts.flags.to_vec(),
+        script: parts.script.cloned(),
+        arguments: parts.arguments.to_vec(),
+        test_mode: tsx_runner_test_mode(parts.flags),
+    }))
+}
+
+/// Whether Bun is handed an installed runner entry as the file to run, the
+/// run a Node launch of the same entry names.
+pub fn bun_runs_runner_entry(command: &[String]) -> bool {
+    bun_runner_entry_launch(command)
 }
 
 pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
@@ -879,6 +934,10 @@ pub fn runner_package_entries(tool: &str) -> (&'static str, &'static [&'static s
             "tap/package.json",
             &["tap/dist/esm/run.mjs", "tap/bin/run.js"],
         ),
+        // The tsx launcher itself. Only the Windows planner starts it, as the
+        // entry a `tsx --test` call names; the Unix planner starts Node with
+        // tsx's loader instead.
+        "tsx" => ("tsx/package.json", &["tsx/dist/cli.mjs"]),
         "borp" => ("borp/package.json", &["borp/borp.js"]),
         "poku" => ("poku/package.json", &["poku/lib/bin/index.js"]),
         "lab" => ("@hapi/lab/package.json", &["@hapi/lab/bin/lab"]),

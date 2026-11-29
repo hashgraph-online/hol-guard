@@ -43,31 +43,10 @@ const WITHHELD_DIRECTORIES: [&str; 3] = [".git", "node_modules", "__pycache__"];
 /// Withheld unless it is the environment the run was launched from, which
 /// `keep` names. A `.venv` nested inside that one is still withheld.
 const ENVIRONMENT_DIRECTORIES: [&str; 1] = [".venv"];
-/// Presentation and locale only; nothing here selects code to load.
-const INHERITED_ENVIRONMENT: [&str; 22] = [
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "PATHEXT",
-    "COMSPEC",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "PROCESSOR_IDENTIFIER",
-    "OS",
-    "LANG",
-    "LANGUAGE",
-    "LC_ALL",
-    "TZ",
-    "CI",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "TERM",
-    "COLUMNS",
-    "LINES",
-    "PYTHONUTF8",
-    "PYTHONIOENCODING",
-    "PYTHONUNBUFFERED",
-];
+/// Presentation and locale only; nothing here selects code to load. The list
+/// lives beside the hook's environment-prefix screen, which has to read the
+/// same names as the ones a contained run keeps.
+const INHERITED_ENVIRONMENT: [&str; 22] = guard_command::contained_argv::WINDOWS_SINK_ENVIRONMENT;
 
 fn error(reason_code: &str, message: &str) -> RestrictedPytestError {
     RestrictedPytestError {
