@@ -468,9 +468,15 @@ transcript in the pull request (after BP-T052).
     - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
       reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
       declare one.
-    - Still open: the relay sending that probe before a site grant covers a call with no URL, so a
-      navigation that lands after the last report is seen, and the "left the granted site" marker
-      on the card.
+    - A site grant allows a call with no URL only on a confirmed page
+      (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
+      relay to send the driver's probe and decides again on the page it reports
+      (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
+      reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
+      probe is Guard's own call: the host never sees it and it spends no approval.
+    - Still open: the "left the granted site" marker on the card, the receipt recording that the
+      page came from Guard's probe, and marking the session when a covered call reports another
+      origin.
 - [ ] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through

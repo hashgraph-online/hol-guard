@@ -408,3 +408,6 @@ mod tools_call;
 
 #[path = "mcp_relay_core_prompt_tests.rs"]
 mod inline_prompt;
+
+#[path = "mcp_relay_core_probe_tests.rs"]
+mod page_probe;

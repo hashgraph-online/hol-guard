@@ -165,6 +165,13 @@ pub(crate) struct Relay<C, H, A> {
     /// The fingerprint of the catalog last handed to the authority, which
     /// owns its delivery and retries it until the resident records it.
     reported: Option<String>,
+    /// Page probes sent this session, and the nonce their ids carry.
+    probes: u64,
+    probe_nonce: u64,
+    /// How long one page probe waits for its answer.
+    probe_timeout: Duration,
+    /// Probes that timed out, whose late answers are dropped.
+    late_probes: probe::LateProbes,
 }
 
 impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
@@ -188,6 +195,10 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             depth: 0,
             report_due: false,
             reported: None,
+            probes: 0,
+            probe_nonce: probe::session_nonce(),
+            probe_timeout: probe::PROBE_TIMEOUT,
+            late_probes: probe::LateProbes::default(),
         }
     }
 
@@ -246,6 +257,7 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             return self.forward_request(&message).map(Some);
         };
         let mut asked = false;
+        let mut probed = false;
         loop {
             // A resumed call drained before it took the prompt's answer, so
             // draining again here would hand the answer to a nested call.
@@ -287,6 +299,17 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                         return Ok(Some(sync_failed_response(message.get("id"), &params)));
                     }
                     self.authority.elicited(answer.as_ref());
+                    continue;
+                }
+                // One probe per call, as one prompt: a second request for
+                // one decided nothing.
+                ToolCallVerdict::ConfirmPage(_) if probed => {
+                    Ok(Some(no_decision_response(message.get("id"), &params)))
+                }
+                ToolCallVerdict::ConfirmPage(probe) => {
+                    probed = true;
+                    let answer = self.probe_page(probe)?;
+                    self.authority.page_probed(answer.as_ref());
                     continue;
                 }
             };
@@ -414,7 +437,7 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             return self.proxy_child_request(frame);
         }
         if frame.get("id").is_some() {
-            if live_id(frame.get("id")).is_some() {
+            if live_id(frame.get("id")).is_some() && !self.late_probes.take(&frame) {
                 self.child_responses.buffer(frame);
             }
             return Ok(());
@@ -422,6 +445,9 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         self.host.send(&frame)
     }
 }
+
+#[path = "mcp_relay_core_probe.rs"]
+mod probe;
 
 #[path = "mcp_relay_core_prompt.rs"]
 mod prompt;
