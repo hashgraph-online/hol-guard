@@ -72,10 +72,10 @@ mod operands;
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
 mod shapes;
-#[path = "native_command_unmodeled_substitution.rs"]
-mod substitution;
 #[path = "native_command_substituted_producers.rs"]
 mod substituted_producers;
+#[path = "native_command_unmodeled_substitution.rs"]
+mod substitution;
 #[path = "native_command_unmodeled_xargs.rs"]
 mod xargs;
 use case_labels::without_case_labels;

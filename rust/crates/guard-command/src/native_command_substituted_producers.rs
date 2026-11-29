@@ -11,9 +11,33 @@
 /// Programs that print what they read or compute and write no file. Each is
 /// matched as the first word of a pipeline stage, by its exact name.
 const READERS: &[&str] = &[
-    "basename", "cat", "cut", "date", "dirname", "echo", "expr", "grep", "head", "id", "jq",
-    "ls", "printf", "pwd", "readlink", "realpath", "seq", "sha1sum", "sha256sum", "shasum",
-    "stat", "tail", "tr", "uname", "wc", "whoami", "awk",
+    "basename",
+    "cat",
+    "cut",
+    "date",
+    "dirname",
+    "echo",
+    "expr",
+    "grep",
+    "head",
+    "id",
+    "jq",
+    "ls",
+    "printf",
+    "pwd",
+    "readlink",
+    "realpath",
+    "seq",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+    "stat",
+    "tail",
+    "tr",
+    "uname",
+    "wc",
+    "whoami",
+    "awk",
 ];
 
 /// Git verbs that only print what the repository holds.
@@ -25,7 +49,15 @@ const GIT_READS: &[&str] = &["describe", "log", "merge-base", "rev-list", "rev-p
 const WRITING_OPTIONS: &[(&str, &[&str])] = &[
     (
         "git",
-        &["--output", "--ext-diff", "--textconv", "-p", "--patch", "-u", "--exec"],
+        &[
+            "--output",
+            "--ext-diff",
+            "--textconv",
+            "-p",
+            "--patch",
+            "-u",
+            "--exec",
+        ],
     ),
     ("date", &["-s", "--set"]),
     ("awk", &["-f", "--file", "-i", "--include", "-l", "--load"]),

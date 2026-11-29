@@ -159,10 +159,7 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(result.minimum_action, "allow", "{command}");
-        assert_ne!(
-            result.reason_code, "native_exact_safe_command",
-            "{command}"
-        );
+        assert_ne!(result.reason_code, "native_exact_safe_command", "{command}");
     }
     // A redirect that rewrites the script is caught by the write review that
     // follows, so it reaches review rather than the failure, never allow.
