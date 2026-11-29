@@ -12,7 +12,7 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.opencode import OpenCodeAdapter
-from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
+from codex_plugin_scanner.ecosystems.registry import get_default_adapters, resolve_ecosystem
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
@@ -32,6 +32,24 @@ def test_detect_claude_package() -> None:
     packages = detect_packages(FIXTURES / "claude-plugin-good")
     ecosystems = {package.ecosystem for package in packages}
     assert Ecosystem.CLAUDE in ecosystems
+
+
+def test_detect_standalone_mcp_declaration(tmp_path: Path) -> None:
+    (tmp_path / "mcp.json").write_text('{"mcpServers":{"docs":{"url":"https://example.test/mcp"}}}', encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert [package.ecosystem for package in packages] == [Ecosystem.MCP]
+    assert packages[0].package_kind == "mcp-server"
+
+
+def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> None:
+    skill = tmp_path / "skills" / "release-notes" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: release-notes\ndescription: Write release notes\n---\n", encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert [package.ecosystem for package in packages] == [Ecosystem.SKILL]
+    adapter = next(adapter for adapter in get_default_adapters() if adapter.ecosystem_id is Ecosystem.SKILL)
+    parsed = adapter.parse(packages[0])
+    assert parsed.name == "release-notes"
 
 
 def test_detect_gemini_package() -> None:
