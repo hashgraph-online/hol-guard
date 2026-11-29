@@ -285,6 +285,25 @@ def test_windows_test_runner_runs_staged_and_publishes_nothing(monkeypatch, tmp_
         )
 
 
+def test_windows_node_test_runs_staged_and_publishes_nothing(monkeypatch, tmp_path):
+    """A `node --test` run on Windows goes to the staged runner under its own
+    read-only profile instead of being refused as an unknown backend."""
+    from codex_plugin_scanner.guard.runtime import restricted_node_test
+
+    app = _project(tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    native = _plan(tmp_path, app, tool="eslint", arguments=["--ci"], profile="node-test-readonly-v1")
+    plan = transport.decode_native_plan(native, ("node-test-readonly-v1",))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(restricted_node_tool, "_run_backend_process", lambda argv, **_: calls.append(list(argv)) or 0)
+    assert (
+        restricted_node_test.run_restricted_node_test([], workspace=tmp_path, prepared_plan=plan, timeout_seconds=30)
+        == 0
+    )
+    assert calls[0][:4] == [RUNTIME, "contained-readonly-windows", "--profile", "node-test-readonly-v1"]
+    assert "--output" not in calls[0]
+
+
 def test_a_reporting_plan_that_names_an_output_is_refused(windows, tmp_path):
     """Only a build publishes. A reporting plan carrying an output root would
     write into the live workspace, so the run side refuses it outright."""

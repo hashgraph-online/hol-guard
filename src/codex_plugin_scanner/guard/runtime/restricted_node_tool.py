@@ -13,6 +13,7 @@ from typing import NamedTuple
 from ..native_restricted_pytest import decode_native_plan, native_launch_plan, restricted_native
 from .restricted_pytest_model import (
     NODE_BUILD_OUTPUT_PROFILE_VERSION,
+    NODE_TEST_READ_ONLY_PROFILE_VERSION,
     NODE_TOOL_READ_ONLY_PROFILE_VERSION,
     PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
     VITEST_READ_ONLY_PROFILE_VERSION,
@@ -291,6 +292,16 @@ def run_restricted_node_tool(
     )
 
 
+_WINDOWS_NODE_PROFILES = frozenset(
+    {
+        NODE_BUILD_OUTPUT_PROFILE_VERSION,
+        NODE_TEST_READ_ONLY_PROFILE_VERSION,
+        NODE_TOOL_READ_ONLY_PROFILE_VERSION,
+        VITEST_READ_ONLY_PROFILE_VERSION,
+    }
+)
+
+
 def _run_windows_node_tool(plan: RestrictedPytestPlan, *, timeout_seconds: int, merge_stderr: bool) -> int:
     """The native runner stages the run and publishes only the output roots.
 
@@ -300,8 +311,7 @@ def _run_windows_node_tool(plan: RestrictedPytestPlan, *, timeout_seconds: int, 
     build = plan.profile_version == NODE_BUILD_OUTPUT_PROFILE_VERSION
     if (
         sys.platform != "win32"
-        or plan.profile_version
-        not in {NODE_BUILD_OUTPUT_PROFILE_VERSION, NODE_TOOL_READ_ONLY_PROFILE_VERSION, VITEST_READ_ONLY_PROFILE_VERSION}
+        or plan.profile_version not in _WINDOWS_NODE_PROFILES
         or bool(plan.output_roots) != build
         or not 0 < timeout_seconds <= 86400
     ):
