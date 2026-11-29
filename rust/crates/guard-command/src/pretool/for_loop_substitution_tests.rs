@@ -48,6 +48,9 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in a b; do echo \"x: $(ca$f)\"; done",
         "for f in a b; do echo \"x: $(ca${f} y)\"; done",
         "for f in a b; do echo \"x: $( /bin/$f y)\"; done",
+        // A leading assignment leaves the word in command position.
+        "for f in a b; do echo \"x: $(X=1 $f y)\"; done",
+        "for f in a b; do echo \"x: $(X=$f cat y)\"; done",
         // A different name, nested expansion, arithmetic or quoting.
         "for f in a b; do echo \"x: $(cat $g)\"; done",
         "for f in a b; do echo \"x: $(cat $fx)\"; done",

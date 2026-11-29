@@ -603,8 +603,10 @@ fn plain_substitution(
         }
     }
     // The reference may be an argument but never any part of the command word.
+    // A leading `NAME=value` is an assignment that hands command position to
+    // the next word, so a first word holding `=` is refused outright.
     let command = inner.split(' ').find(|word| !word.is_empty())?;
-    if command.contains(MARKER) {
+    if command.contains(MARKER) || command.contains('=') {
         return None;
     }
     Some(format!("$({inner})"))
