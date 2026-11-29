@@ -36,7 +36,7 @@ def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
 
 def test_mcp_message_parser_rejects_stdout_banners() -> None:
     with pytest.raises(ValueError, match="non-JSON"):
-        _parse_mcp_messages("startup banner\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}")
+        _parse_mcp_messages('startup banner\n{"jsonrpc":"2.0","id":1,"result":{}}')
 
 
 def test_verify_plugin_passes_for_good_fixture():

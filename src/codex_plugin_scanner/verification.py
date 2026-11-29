@@ -765,6 +765,7 @@ def _probe_mcp_stdio_server(
                 "XDG_STATE_HOME": isolated_home,
             }
         )
+
         def run_probe(protocol_version: str):
             return run_bounded_scanner_process(
                 command,
