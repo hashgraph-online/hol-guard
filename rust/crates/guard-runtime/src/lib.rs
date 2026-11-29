@@ -110,6 +110,7 @@ pub mod browser_driver_ledger;
 mod browser_explain_command;
 mod browser_grant_eligibility;
 mod browser_grant_scope;
+mod browser_grant_shape;
 mod browser_hold_text;
 mod browser_open;
 mod browser_page_scope;
@@ -119,6 +120,7 @@ mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_deny;
 mod browser_site_grant;
+mod browser_sites_routes;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
