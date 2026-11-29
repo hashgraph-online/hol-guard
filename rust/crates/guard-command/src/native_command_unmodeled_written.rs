@@ -64,9 +64,9 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
             return false;
         };
-        if !only_on_success
-            && !(steps[..write].iter().all(prepares_nothing) && absent(path, moves, context))
-        {
+        let unchanged_since_read =
+            steps[..write].iter().all(prepares_nothing) && absent(path, moves, context);
+        if !(only_on_success || unchanged_since_read) {
             return false;
         }
         launched = true;
