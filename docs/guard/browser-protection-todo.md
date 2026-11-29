@@ -610,9 +610,11 @@ transcript in the pull request (after BP-T052).
     signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
     site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
     derives it, and a site already blocked answers `already_blocked`.
-- [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
+- [x] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
+  Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
+  forgotten from the page; a new site allow is made from the approval card or the CLI.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
   native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
@@ -839,9 +841,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T131** CLI `hol-guard integrations list|status|connect|disconnect|test|settings`. The key is
   read from a prompt or stdin, never an argument, never echoed. Python is glue only, modeled on
   `cli/approval_pulse_commands.py` and `cli/approval_pulse_parser.py`.
-  - [x] `cli/integrations_providers_command.py` calls the daemon routes. Connect, disconnect and
+  - [x] The native `integrations-providers` command (`integrations_providers_cli.rs`) calls the
+    daemon routes; `cli/integrations_command.py` only hands it every word. Connect, disconnect and
     settings show the daemon preview and ask (or need `--yes`) before spending its proof; the key is
-    read with `getpass` or one line of `--key-stdin` and sent only in the connect body.
+    read with echo off or as one line of `--key-stdin` and sent only in the connect body.
 - [x] **BP-T132** Integrations page `/extensions/integrations` and provider detail
   `/extensions/provider.<slug>`: capability text, "What leaves this device" rendered from `shares`,
   privacy and terms links, publisher verification state, Connect.

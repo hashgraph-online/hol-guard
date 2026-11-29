@@ -1,6 +1,9 @@
-"""``hol-guard integrations``: the conformance kit here, the provider routes in a sibling module.
+"""``hol-guard integrations``: the conformance kits here, the provider routes in the native runtime.
 
-``conformance`` runs the provider conformance kit on one manifest.
+``conformance`` runs the provider conformance kit on one manifest. ``list``, ``status``,
+``connect``, ``disconnect``, ``test`` and ``settings`` are the native ``integrations-providers``
+command: this module hands it every argument with the terminal attached, so it can read a key with
+echo off and ask before a change.
 
 The native runtime reads the manifest, finds the provider's recorded responses and the benign gate
 in the checkout that holds it (or the paths given), and runs the five checks. Nothing is written and
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -19,6 +23,14 @@ from typing import TextIO
 from ...argparse_utils import FriendlyArgumentParser
 
 _NATIVE_TIMEOUT_SECONDS = 60.0
+PROVIDER_COMMANDS = {
+    "list": "List the providers this Guard ships and their state",
+    "status": "Show one provider's connection, shares and settings",
+    "connect": "Connect a provider with your own key",
+    "disconnect": "Disconnect a provider and delete its key",
+    "test": "Run one live lookup for a public origin; the answer is not stored",
+    "settings": "Change what a connected provider's signals may do",
+}
 
 
 class IntegrationsCommandError(Exception):
@@ -30,8 +42,6 @@ class IntegrationsCommandError(Exception):
 def configure_guard_integrations_parser(
     guard_subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
-    from .integrations_providers_command import configure_provider_subcommands
-
     parser = guard_subparsers.add_parser("integrations", help="Connect, test and check provider integrations")
     commands = parser.add_subparsers(dest="integrations_command", required=True, parser_class=FriendlyArgumentParser)
     conformance = commands.add_parser(
@@ -47,7 +57,10 @@ def configure_guard_integrations_parser(
         "--gate", help="Benign gate file (default: tests/fixtures/benign_false_positive_gate.json)"
     )
     conformance.add_argument("--json", action="store_true", help="Print the native answer as JSON")
-    configure_provider_subcommands(commands)
+    for name, help_text in PROVIDER_COMMANDS.items():
+        # The native runtime reads every word, options included, and prints its own help.
+        provider = commands.add_parser(name, help=help_text, add_help=False, prefix_chars="\x00")
+        provider.add_argument("provider_args", nargs=argparse.REMAINDER)
     secret_conformance = commands.add_parser(
         "secret-conformance",
         help="Validate a secret-provider manifest without connecting to its provider",
@@ -64,12 +77,10 @@ def run_integrations_command(
 ) -> int:
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
-    if getattr(args, "integrations_command", None) not in {"conformance", "secret-conformance"}:
-        from .integrations_providers_command import run_provider_command
-
-        return run_provider_command(args, output_stream=stream, error_stream=errors)
-    as_json = bool(getattr(args, "json", False))
+    as_json = bool(getattr(args, "json", False)) or "--json" in (getattr(args, "provider_args", None) or [])
     try:
+        if args.integrations_command in PROVIDER_COMMANDS:
+            return _run_provider_command(args)
         result = _secret_conformance(args) if args.integrations_command == "secret-conformance" else _conformance(args)
     except IntegrationsCommandError as exc:
         if as_json:
@@ -85,6 +96,27 @@ def run_integrations_command(
     else:
         _print(result, stream)
     return 0 if result.get("passed") is True else 1
+
+
+def _run_provider_command(args: argparse.Namespace) -> int:
+    """Hand a provider command to the runtime with the terminal attached, so it can ask."""
+    from ..config import resolve_guard_home
+    from ..native_runtime import native_runtime_status
+    from .runtime_forward import _guard_home_argument, _MissingHomeError
+
+    status = native_runtime_status()
+    if not status.available or not status.compatible or status.identity is None:
+        raise IntegrationsCommandError("native_runtime_unavailable", "The HOL Guard native runtime is required.")
+    default_home = getattr(args, "guard_home", None) or getattr(args, "home", None)
+    try:
+        words, raw_home = _guard_home_argument(list(args.provider_args), default_home)
+    except _MissingHomeError as exc:
+        raise IntegrationsCommandError("invalid_request", "--guard-home needs a folder.") from exc
+    argv = [args.integrations_command, *words]
+    if not {"-h", "--help"} & set(words):
+        argv[:0] = ["--guard-home", str(resolve_guard_home(raw_home))]
+    completed = subprocess.run([str(status.identity.path), "integrations-providers", *argv], check=False)
+    return completed.returncode
 
 
 def _absolute(value: object) -> str | None:

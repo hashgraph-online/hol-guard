@@ -3,30 +3,9 @@
 
 use serde_json::{Map, Value};
 
+use crate::daemon_cli_reply::{present, show};
+
 const NO_SESSION_SITE: &str = "a site no live session is on";
-
-/// The value as a person reads it: text as is, a missing value as `None`.
-fn show(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => "None".to_owned(),
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Bool(true)) => "True".to_owned(),
-        Some(Value::Bool(false)) => "False".to_owned(),
-        Some(other) => other.to_string(),
-    }
-}
-
-/// Whether the value says something: not missing, empty, zero or false.
-fn present(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(flag)) => *flag,
-        Some(Value::Number(number)) => number.as_f64().is_some_and(|number| number != 0.0),
-        Some(Value::String(text)) => !text.is_empty(),
-        Some(Value::Array(items)) => !items.is_empty(),
-        Some(Value::Object(fields)) => !fields.is_empty(),
-    }
-}
 
 fn first_present(row: &Map<String, Value>, keys: &[&str]) -> String {
     keys.iter()
