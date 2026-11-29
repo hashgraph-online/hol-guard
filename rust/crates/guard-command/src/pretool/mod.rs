@@ -680,7 +680,11 @@ fn selects_secret_outside_message(segment: &crate::CommandSegmentV1) -> bool {
     let pattern_options = matches!(program.as_str(), "grep" | "rg")
         || git_subcommand.is_some_and(|command| command == "grep");
     // `--no-index` reads its operands as plain files, not pathspecs.
-    let pathspecs = git && !segment.arguments.iter().any(|argument| argument == "--no-index");
+    let pathspecs = git
+        && !segment
+            .arguments
+            .iter()
+            .any(|argument| argument == "--no-index");
     let mut pattern_value = false;
     arguments_outside_message(segment).any(|argument| {
         let is_pattern_value = std::mem::take(&mut pattern_value);

@@ -72,8 +72,7 @@ fn tracked_target(value: &str, leading: &[String], context: super::PathContext<'
 /// and a value before `--`, where Git may read it as an index object name,
 /// keep the review.
 fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
-    arguments[..index].iter().any(|argument| argument == "--")
-        && exclusion_magic(&arguments[index])
+    arguments[..index].iter().any(|argument| argument == "--") && exclusion_magic(&arguments[index])
 }
 
 /// The spelling of a plain exclusion pathspec, wherever it stands. Only a
