@@ -42,6 +42,14 @@ fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
         "bash tools/run.sh $(git log -1 --stat)",
         "bash tools/run.sh $(git log -1 -Gx)",
         "bash tools/run.sh $(git describe --dirty)",
+        // An expansion may spell a writing option once it runs.
+        r#"bash tools/run.sh $(git log -1 "$flags")"#,
+        "bash tools/run.sh $(git log -1 $flags)",
+        r#"bash tools/run.sh $(git rev-parse "${ref}")"#,
+        // `%G` runs the configured signature verifier.
+        "bash tools/run.sh $(git log -1 --format=%G?)",
+        "bash tools/run.sh $(git log -1 '--pretty=format:%GS')",
+        "bash tools/run.sh $(git rev-list -1 --format=%GK HEAD)",
         "bash tools/run.sh $(awk -f prog.awk a.txt)",
         // gawk loads a program file, or writes one.
         "bash tools/run.sh $(awk -E prog.awk a.txt)",

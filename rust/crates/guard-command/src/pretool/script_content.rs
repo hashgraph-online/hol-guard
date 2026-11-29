@@ -137,6 +137,9 @@ pub(super) struct Findings {
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
     pub(super) language: Option<Language>,
+    /// Every local module the program imports was read with it. A graph cut
+    /// short at its file or depth limit leaves a module that still runs.
+    pub(super) complete: bool,
 }
 
 /// What each script this command launches does, one entry per program whose
@@ -392,27 +395,31 @@ pub(crate) fn sole_program_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<String>> {
-    sole_sources(model, context, false)
+    sole_sources(model, context, false).map(|(sources, _)| sources)
 }
 
 /// The sources of the program a lone interpreter launch runs, read as
 /// [`sole_program_sources`] reads them, with a script file in the workspace
 /// read too. `python3 tools/report.py 42` runs the programs `report.py`
 /// names. A program that can run code, a program or a module an argument
-/// names (`exec(sys.argv[1])`) is not read.
+/// names (`exec(sys.argv[1])`) is not read, and neither is one whose local
+/// imports were cut short: a module past the read limit still runs.
 pub(crate) fn sole_launch_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<String>> {
     sole_sources(model, context, true)
-        .filter(|sources| !script_arguments::program_runs_its_arguments(sources))
+        .filter(|(sources, complete)| {
+            *complete && !script_arguments::program_runs_its_arguments(sources)
+        })
+        .map(|(sources, _)| sources)
 }
 
 fn sole_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
     scripts: bool,
-) -> Option<Vec<String>> {
+) -> Option<(Vec<String>, bool)> {
     let sole = model.wrapper_chain.is_empty()
         && !model.path_overridden
         && structure(model, context).is_some_and(|(_, segments)| {
@@ -425,7 +432,7 @@ fn sole_sources(
         return None;
     }
     match <[Findings; 1]>::try_from(assess_programs(model, context, scripts)) {
-        Ok([only]) => Some(only.sources),
+        Ok([only]) => Some((only.sources, only.complete)),
         Err(_) => None,
     }
 }
@@ -833,6 +840,7 @@ fn assess_programs(
         }
         found.sources = sources;
         found.language = Some(language);
+        found.complete = complete;
         findings.push(found);
     }
     findings

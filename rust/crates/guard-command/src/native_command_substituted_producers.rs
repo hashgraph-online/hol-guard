@@ -213,6 +213,12 @@ fn stage_only_reads(stage: &str) -> bool {
 /// that only shapes what is printed. A quote the shell drops still spells
 /// the option.
 fn git_option_only_prints(word: &str) -> bool {
+    // An expansion spells its option only when the substitution runs, so
+    // `"$flags"` may arrive as `--output=FILE`. A `%G` placeholder makes git
+    // verify a signature, running the verifier its settings name.
+    if word.contains(['$', '`']) || word.contains("%G") {
+        return false;
+    }
     let word = word.trim_start_matches(['\'', '"']);
     if !word.starts_with('-') {
         return true;

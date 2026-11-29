@@ -186,7 +186,11 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
     } else {
         line
     };
+    // `2>&1` and `&>log` are redirections, not a background `&`.
     without_braced_expansions(commands)
+        .replace("&>", ">")
+        .replace(">&", ">")
+        .replace("<&", "<")
         .split([';', '&', '|', '(', ')', '{', '}', '`'])
         .any(command_runs_unnamed_program)
 }
@@ -233,9 +237,19 @@ fn command_runs_unnamed_program(command: &str) -> bool {
     if command.split_whitespace().next() == Some("case") {
         return false;
     }
-    let mut words = command
-        .split_whitespace()
-        .skip_while(|word| RESERVED.contains(word) || assignment_name(word).is_some());
+    // A redirection may come before the program (`>out "$1" --version`), and
+    // a detached one (`> out`) takes the next word as its target.
+    let mut target = false;
+    let mut words = command.split_whitespace().skip_while(|word| {
+        if std::mem::take(&mut target) {
+            return true;
+        }
+        if let Some(operator) = redirection(word) {
+            target = operator;
+            return true;
+        }
+        RESERVED.contains(word) || assignment_name(word).is_some()
+    });
     let Some(program) = words.next() else {
         return false;
     };
@@ -247,6 +261,7 @@ fn command_runs_unnamed_program(command: &str) -> bool {
     let rest: Vec<&str> = words.collect();
     let dynamic = |word: &&str| word.starts_with(['$', '"', '\'']);
     RUNNERS.contains(&program)
+        || rest.iter().any(|word| selects_a_helper(program, word))
         // A pattern in program position runs whatever file it matches. The test
         // keywords `[` and `[[` are not patterns; their arithmetic operators are
         // refused line by line before this.
@@ -259,6 +274,64 @@ fn command_runs_unnamed_program(command: &str) -> bool {
             && rest
                 .iter()
                 .any(|word| word.starts_with(['-', '+']) || dynamic(word)))
+}
+
+/// Whether a word is a redirection, and whether it leaves its target to the
+/// next word: `>out` and `2>&1` hold theirs, `>` and `2>>` do not.
+fn redirection(word: &str) -> Option<bool> {
+    let operator = word.trim_start_matches(|character: char| character.is_ascii_digit());
+    let operator = operator.strip_prefix('&').unwrap_or(operator);
+    if !operator.starts_with(['<', '>']) {
+        return None;
+    }
+    let target = operator.trim_start_matches(['<', '>', '&', '|', '-']);
+    Some(target.is_empty())
+}
+
+/// Options that name a helper program the tool starts on its own, such as
+/// `rg --pre ./worker`. The helper is named by the option's value, never in
+/// program position, so the script's own words would not show it.
+const HELPER_OPTIONS: &[&str] = &[
+    "--pre",
+    "--to-command",
+    "--use-compress-program",
+    "--checkpoint-action",
+    "--info-script",
+    "--new-volume-script",
+    "--rsh",
+    "--rsync-path",
+    "--exec",
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "--command",
+    "--pager",
+    "--editor",
+    "--diff-program",
+    "--unzip-command",
+    "--compress-program",
+];
+
+/// Short options that name a helper for one program.
+const HELPER_SHORT_OPTIONS: &[(&str, &str)] = &[
+    ("tar", "-I"),
+    ("tar", "-F"),
+    ("rsync", "-e"),
+    ("zip", "-TT"),
+    ("git", "-c"),
+];
+
+fn selects_a_helper(program: &str, word: &str) -> bool {
+    let word = word.trim_start_matches(['\'', '"']);
+    HELPER_OPTIONS.iter().any(|option| {
+        word == *option
+            || word
+                .strip_prefix(option)
+                .is_some_and(|rest| rest.starts_with('='))
+    }) || HELPER_SHORT_OPTIONS
+        .iter()
+        .any(|(name, option)| *name == program && word.starts_with(option))
 }
 
 /// The variable name a `name=value` word assigns, if it is one.
@@ -408,6 +481,17 @@ const DYNAMIC_NAMES: &[&str] = &[
 /// code, a program or a module that a value it receives names.
 pub(super) fn program_runs_its_arguments(sources: &[String]) -> bool {
     sources.iter().any(|source| {
+        // Python folds a compatibility spelling of an identifier to its plain
+        // form (NFKC), so a fullwidth `ｅｘｅｃ` is `exec`. Fold the source the
+        // same way before reading its words.
+        let source: std::borrow::Cow<'_, str> = if source.is_ascii() {
+            source.as_str().into()
+        } else {
+            unicode_normalization::UnicodeNormalization::nfkc(source.as_str())
+                .collect::<String>()
+                .into()
+        };
+        let source = source.as_ref();
         source
             .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
             .any(|word| DYNAMIC_NAMES.contains(&word))

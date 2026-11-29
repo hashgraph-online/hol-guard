@@ -11,6 +11,10 @@ fn a_script_that_keeps_its_argument_an_argument_is_read() {
         "#!/bin/sh\ncase \"$1\" in\n  --help) echo usage ;;\n  *) gh pr view \"$1\" ;;\nesac\n",
         "#!/bin/sh\nwhile read -r line; do echo \"$line\"; done < notes.txt\n",
         "#!/bin/sh\n[ \"$1\" -eq 0 ] && echo zero\n",
+        // A redirection before the program leaves a named program in place.
+        "#!/bin/sh\n>out gh pr view \"$1\"\n",
+        "#!/bin/sh\n2> err.log gh run view \"$1\"\n",
+        "#!/bin/sh\nrg -n \"$1\" notes.txt\n",
     ] {
         assert!(!shell_script_runs_unnamed_programs(text), "{text}");
     }
@@ -79,6 +83,20 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         // An expansion inside the program word lets a value choose it.
         "ba$1 -c id\n",
         "x=1 ba\"$1\" -c id\n",
+        // A redirection may come before the program word.
+        ">out \"$1\" --version\n",
+        "> out \"$1\" --version\n",
+        "< in \"$1\"\n",
+        "2>&1 \"$1\"\n",
+        "&>log \"$1\"\n",
+        // An option that names a helper the tool starts itself.
+        "rg --pre \"$1\" needle notes.txt\n",
+        "rg --pre=\"$1\" needle notes.txt\n",
+        "tar -I \"$1\" -xf a.tar\n",
+        "tar --use-compress-program=\"$1\" -xf a.tar\n",
+        "rsync -e \"$1\" a b:\n",
+        "git -c core.pager=\"$1\" log\n",
+        "sort --compress-program=\"$1\" notes.txt\n",
     ] {
         assert!(shell_script_runs_unnamed_programs(text), "{text}");
     }
@@ -92,6 +110,7 @@ fn a_program_that_could_run_its_argument_is_not_read() {
         "import json, sys\njson.dump({'id': sys.argv[1]}, sys.stdout)\n",
         "const id = process.argv[2];\nconsole.log(require('path').basename(id));\n",
         "import('node:fs').then((fs) => console.log(fs.existsSync(process.argv[2])));\n",
+        "import sys\nprint('café', sys.argv[1])\n",
     ] {
         assert!(!read(text), "{text}");
     }
@@ -120,6 +139,9 @@ fn a_program_that_could_run_its_argument_is_not_read() {
         "import sys, code\ncode.InteractiveConsole().push(sys.argv[1])\n",
         "import sys, trace\ntrace.Trace().run(sys.argv[1])\n",
         "import sys\nfrom pkgutil import resolve_name\nresolve_name(sys.argv[1])\n",
+        // Python folds a fullwidth identifier to its plain spelling.
+        "import sys\n\u{ff45}\u{ff58}\u{ff45}\u{ff43}(sys.argv[1])\n",
+        "import sys\n\u{ff45}val(sys.argv[1])\n",
     ] {
         assert!(read(text), "{text}");
     }

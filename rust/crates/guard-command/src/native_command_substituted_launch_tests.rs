@@ -117,7 +117,16 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
             "tools/label.sh",
             "#!/bin/sh\ncase \"$1\" in\n  x) \"$1\" ;;\nesac\n",
         ),
+        ("tools/redirect.sh", "#!/bin/sh\n>out \"$1\" --version\n"),
+        (
+            "tools/search.sh",
+            "#!/bin/sh\nrg --pre \"$1\" needle notes.txt\n",
+        ),
         ("tools/run.py", "import sys\nexec(sys.argv[1])\n"),
+        (
+            "tools/wide.py",
+            "import sys\n\u{ff45}\u{ff58}\u{ff45}\u{ff43}(sys.argv[1])\n",
+        ),
         (
             "tools/run.js",
             "require('child_process').execSync(process.argv[2]);\n",
@@ -136,6 +145,27 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(result.reason_code, FAILED, "{command}");
     }
+    // A local import chain longer than the read limit leaves a module unread
+    // that still runs, so the launch keeps the failure.
+    let deep = project.join("tools/deep");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(
+        deep.join("main.py"),
+        "import sys\nimport m0\nprint(sys.argv)\n",
+    )
+    .unwrap();
+    for index in 0..40 {
+        std::fs::write(
+            deep.join(format!("m{index}.py")),
+            format!("import m{}\n", index + 1),
+        )
+        .unwrap();
+    }
+    std::fs::write(deep.join("m40.py"), "VALUE = 1\n").unwrap();
+    let command = "python3 tools/deep/main.py $(git rev-parse HEAD | cut -c1-12)";
+    let result = evaluate_in(&binding, command, home.path(), &project);
+    assert_ne!(result.minimum_action, "allow", "{command}");
+    assert_eq!(result.reason_code, FAILED, "{command}");
     // A substitution that writes the script, or runs a program the shell
     // would not name, before the launch reads it keeps the failure.
     for command in [
