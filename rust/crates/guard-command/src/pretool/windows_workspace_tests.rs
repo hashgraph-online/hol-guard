@@ -71,13 +71,27 @@ fn a_build_then_return_to_the_root_is_two_steps_in_one_root() {
         let chain = chain(&f, command).unwrap_or_else(|| panic!("{command}"));
         assert_eq!(chain.root, f.app.clone(), "{command}");
         assert_eq!(chain.steps.len(), 3, "{command}");
-        assert!(matches!(chain.steps[0].action, Action::Enter { announce: false, .. }));
+        assert!(matches!(
+            chain.steps[0].action,
+            Action::Enter {
+                announce: false,
+                ..
+            }
+        ));
         let build = run(&chain.steps[1]);
         assert_eq!(build.cwd, f.app.join("dashboard"));
-        assert_eq!(build.program, Program::Shim { tool: "vite".into() });
+        assert_eq!(
+            build.program,
+            Program::Shim {
+                tool: "vite".into()
+            }
+        );
         assert_eq!(build.arguments, ["build"]);
         let output = build.output.as_ref().unwrap();
-        assert_eq!((output.kind, output.count, output.merge_stderr), ("tail", 15, true));
+        assert_eq!(
+            (output.kind, output.count, output.merge_stderr),
+            ("tail", 15, true)
+        );
         assert_eq!(chain.steps[2].link, link, "{command}");
         match &chain.steps[2].action {
             Action::Enter {
@@ -130,7 +144,10 @@ fn a_sibling_repository_roots_the_chain_there() {
     let jest = run(&quiet.steps[1]);
     assert_eq!(jest.stderr, Stderr::Discard);
     let output = jest.output.as_ref().unwrap();
-    assert_eq!((output.kind, output.count, output.merge_stderr), ("head", 40, false));
+    assert_eq!(
+        (output.kind, output.count, output.merge_stderr),
+        ("head", 40, false)
+    );
 }
 
 #[test]
@@ -157,7 +174,11 @@ fn a_bare_merge_and_a_pipe_chain_are_kept() {
     let f = fixture();
     let merged = chain(&f, "node node_modules/jest/bin/jest.js 2>&1").unwrap();
     assert_eq!(run(&merged.steps[0]).stderr, Stderr::Merge);
-    let piped = chain(&f, "node node_modules/jest/bin/jest.js 2>&1 | grep -E fail | head -5").unwrap();
+    let piped = chain(
+        &f,
+        "node node_modules/jest/bin/jest.js 2>&1 | grep -E fail | head -5",
+    )
+    .unwrap();
     let output = run(&piped.steps[0]).output.as_ref().unwrap();
     assert_eq!((output.kind, output.merge_stderr), ("pipe", true));
     assert_eq!(output.stages.len(), 2);
@@ -201,7 +222,12 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     }
     // A chain with nothing to run, or the home directory as its root.
     assert!(chain(&f, &format!("cd {other}")).is_none());
-    assert!(split("node node_modules/jest/bin/jest.js", &f.home, f.home.to_str()).is_none());
+    assert!(split(
+        "node node_modules/jest/bin/jest.js",
+        &f.home,
+        f.home.to_str()
+    )
+    .is_none());
     // No home, no sibling proof.
     assert!(split("node node_modules/jest/bin/jest.js", &f.app, None).is_none());
 }
@@ -232,7 +258,11 @@ fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
     };
     assert_eq!(host.words, ["status", "--short"]);
     assert!(host.text.starts_with("cd '"), "{}", host.text);
-    assert!(host.text.ends_with("' && git status --short"), "{}", host.text);
+    assert!(
+        host.text.ends_with("' && git status --short"),
+        "{}",
+        host.text
+    );
     assert!(matches!(chain.steps[2].action, Action::Run(_)));
 }
 

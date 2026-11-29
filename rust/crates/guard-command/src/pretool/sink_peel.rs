@@ -378,7 +378,10 @@ pub(in crate::pretool) fn operator(token: &Token) -> Option<&str> {
 /// the receipt would leave that receipt unredeemable and send the run to the
 /// sandbox whole. Admission stays with the classifier, which still needs a
 /// repository for every other route.
-pub(in crate::pretool) fn sibling_root(directory: &Path, home_dir: Option<&str>) -> Option<PathBuf> {
+pub(in crate::pretool) fn sibling_root(
+    directory: &Path,
+    home_dir: Option<&str>,
+) -> Option<PathBuf> {
     contained_wrapper::project_root(
         directory,
         home_dir?,
