@@ -292,3 +292,4 @@ a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool
 a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:159
 5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:rust/crates/guard-scanner/src/case_label.rs:generic-api-key:113
 5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43105
+33494e0b00ed3d274ab97b4ffbe66def1a6b3d39:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43569

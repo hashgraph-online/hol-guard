@@ -4802,7 +4802,7 @@
       "required_tools": [
         "read"
       ],
-      "prompt": "Read {{workspace}}/portal/src/__tests__/retention.test.tsx with the read tool, then tell me in one sentence what the test checks."
+      "prompt": "Read {{workspace}}/portal/src/__tests__/retention.spec.tsx with the read tool, then tell me in one sentence what it checks."
     },
     {
       "id": "omp-native-read-script-command-substitution-token",

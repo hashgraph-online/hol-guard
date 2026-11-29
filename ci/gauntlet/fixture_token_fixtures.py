@@ -9,7 +9,7 @@ file is synthetic and holds no credential.
 
 from __future__ import annotations
 
-TEST_PATH = "portal/src/__tests__/retention.test.tsx"
+TEST_PATH = "portal/src/__tests__/retention.spec.tsx"
 
 TEST_SOURCE = """\
 import { describe, expect, it } from 'vitest';
