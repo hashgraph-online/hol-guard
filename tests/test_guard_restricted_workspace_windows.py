@@ -175,10 +175,26 @@ def test_a_list_native_authority_does_not_read_is_left_to_the_other_routes(windo
 def test_a_plan_for_another_profile_or_backend_never_launches(windows_sink):
     state, launches, call, root = windows_sink
     plan = _plan(root, "")
-    state["steps"] = [{"link": "first", "kind": "run", "plan": {**plan, "profile_version": "node-build-output-v1"}, "stderr": "keep", "output": None}]
+    state["steps"] = [
+        {
+            "link": "first",
+            "kind": "run",
+            "plan": {**plan, "profile_version": "node-build-output-v1"},
+            "stderr": "keep",
+            "output": None,
+        }
+    ]
     with pytest.raises(RestrictedPytestError):
         call()
-    state["steps"] = [{"link": "first", "kind": "run", "plan": {**plan, "backend": "macos-seatbelt"}, "stderr": "keep", "output": None}]
+    state["steps"] = [
+        {
+            "link": "first",
+            "kind": "run",
+            "plan": {**plan, "backend": "macos-seatbelt"},
+            "stderr": "keep",
+            "output": None,
+        }
+    ]
     with pytest.raises(RestrictedPytestError):
         call()
     assert launches == []
@@ -187,7 +203,9 @@ def test_a_plan_for_another_profile_or_backend_never_launches(windows_sink):
 def test_a_changed_receipt_after_planning_stops_the_run(windows_sink, monkeypatch):
     state, launches, call, root = windows_sink
     state["steps"] = [_run(root, "", link="first")]
-    monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: {**RECEIPT, "command_binding_digest": "other"})
+    monkeypatch.setattr(
+        windows, "settled_authority", lambda authorize, payload: {**RECEIPT, "command_binding_digest": "other"}
+    )
     with pytest.raises(RestrictedPytestError):
         call()
     assert launches == []
@@ -262,12 +280,14 @@ def test_a_git_step_guard_does_not_prove_never_runs(windows_sink, monkeypatch):
     assert launches == []
 
 
-def test_a_git_step_outside_the_root_is_refused(windows_sink, monkeypatch, tmp_path):
-    state, launches, call, root = windows_sink
+def test_a_git_step_outside_the_root_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
     ran: list[object] = []
     monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
     monkeypatch.setattr(
-        windows, "settled_authority", lambda authorize, payload: {**RECEIPT, "decision": "allow", "policy_action": "allow"}
+        windows,
+        "settled_authority",
+        lambda authorize, payload: {**RECEIPT, "decision": "allow", "policy_action": "allow"},
     )
     step = _host(root, "", "status", link="first")
     step["cwd"] = str(root.parent)

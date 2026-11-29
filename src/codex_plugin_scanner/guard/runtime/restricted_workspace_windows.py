@@ -122,9 +122,7 @@ def _host_step(
         or response.get("observe_mode") is True
     ):
         raise _reject("Guard could not prove the Git step on its own; it did not run.")
-    return run_git_on_host(
-        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,)
-    )
+    return run_git_on_host(arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,))
 
 
 def run_windows_chain(
