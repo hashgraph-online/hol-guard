@@ -70,12 +70,19 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         return None;
     };
     let components: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
-    if components.is_empty() {
+    // The pattern stands for a version or similar entry in the middle of the
+    // path, as in `~/.nvm/versions/node/*/bin`. A pattern as the last word
+    // hands `ls` every entry of a directory, such as `.git/*` or a shared
+    // temporary root, which may hold names created after this check.
+    if components
+        .last()
+        .is_none_or(|last| last.contains(['*', '?']))
+    {
         return None;
     }
     let mut current = vec![base];
-    for (index, component) in components.iter().enumerate() {
-        let last = index + 1 == components.len();
+    let mut expanded = false;
+    for component in &components {
         if *component == "." || *component == ".." {
             return None;
         }
@@ -83,11 +90,16 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
         for directory in &current {
             if !component.contains(['*', '?']) {
                 let path = directory.join(component);
-                if std::fs::symlink_metadata(&path).is_ok() {
-                    next.push(path);
+                match std::fs::symlink_metadata(&path) {
+                    // Below a matched entry every word, the listed one too,
+                    // must be a real directory, never a link or a file.
+                    Ok(metadata) if expanded && !metadata.is_dir() => return None,
+                    Ok(_) => next.push(path),
+                    Err(_) => {}
                 }
                 continue;
             }
+            expanded = true;
             if component.starts_with('.') {
                 return None;
             }
@@ -106,10 +118,12 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                     return None;
                 }
                 let path = directory.join(name);
-                // A non-final component continues only through a directory.
-                if last || std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
-                    next.push(path);
+                // A matched entry must be a real directory: a link could lead
+                // the rest of the path anywhere, such as into a key folder.
+                if !std::fs::symlink_metadata(&path).ok()?.is_dir() {
+                    return None;
                 }
+                next.push(path);
             }
         }
         if next.len() > MAX_MATCHES {
@@ -160,11 +174,21 @@ mod tests {
 
     #[test]
     fn star_and_question_match_as_the_shell_does() {
-        for (pattern, name) in [("*", "v25.2.1"), ("v2?.*", "v25.2.1"), ("*posthog*", "posthog")] {
-            assert!(matches(pattern.as_bytes(), name.as_bytes()), "{pattern} {name}");
+        for (pattern, name) in [
+            ("*", "v25.2.1"),
+            ("v2?.*", "v25.2.1"),
+            ("*posthog*", "posthog"),
+        ] {
+            assert!(
+                matches(pattern.as_bytes(), name.as_bytes()),
+                "{pattern} {name}"
+            );
         }
         for (pattern, name) in [("v1*", "v25.2.1"), ("?", "ab"), ("*.sh", "run.py")] {
-            assert!(!matches(pattern.as_bytes(), name.as_bytes()), "{pattern} {name}");
+            assert!(
+                !matches(pattern.as_bytes(), name.as_bytes()),
+                "{pattern} {name}"
+            );
         }
     }
 }

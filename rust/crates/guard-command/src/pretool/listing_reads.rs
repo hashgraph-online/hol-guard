@@ -9,10 +9,10 @@
 use super::read_paths::hidden_listing;
 use super::{safe_reads, search};
 
-#[path = "listing_words.rs"]
-mod words;
 #[path = "listing_glob_matches.rs"]
 mod glob_matches;
+#[path = "listing_words.rs"]
+mod words;
 pub(super) use words::literal_words;
 pub(super) use words::quoted_words;
 

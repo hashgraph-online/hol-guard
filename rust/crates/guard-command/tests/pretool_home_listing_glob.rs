@@ -39,10 +39,20 @@ fn home() -> PathBuf {
     write(home.join(".cargo/bin/tool"), "\u{7f}ELF inert program\n");
     write(home.join(".ssh/id_ed25519"), "INERT KEY\n");
     write(home.join(".ssh/config"), "Host example\n");
-    write(home.join(".fnm/node-versions/v24.0.0/installation/bin/node"), "\n");
-    write(home.join(".fnm/node-versions/.hidden/installation/bin/node"), "\n");
+    write(
+        home.join(".fnm/node-versions/v24.0.0/installation/bin/node"),
+        "\n",
+    );
+    write(
+        home.join(".fnm/node-versions/.hidden/installation/bin/node"),
+        "\n",
+    );
     std::fs::create_dir_all(home.join(".volta/tools/image/node")).unwrap();
-    symlink("../../../../.ssh", home.join(".volta/tools/image/node/v24.0.0")).unwrap();
+    symlink(
+        "../../../../.ssh",
+        home.join(".volta/tools/image/node/v24.0.0"),
+    )
+    .unwrap();
     std::fs::canonicalize(home).unwrap()
 }
 
@@ -130,6 +140,9 @@ fn a_glob_that_reaches_a_listing_the_typed_paths_would_not_keeps_review() {
     for command in [
         // A version entry that is a link into the key folder.
         "ls ~/.volta/tools/image/node/*",
+        "ls ~/.volta/tools/image/node/*/config",
+        // The listed word below a match is a file, not a directory.
+        "ls ~/.nvm/versions/node/*/bin/node",
         // A hidden version entry `dotglob` would hand over.
         "ls ~/.fnm/node-versions/*/installation/bin",
         // Matches a credential folder.
