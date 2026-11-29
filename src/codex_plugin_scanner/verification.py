@@ -658,6 +658,8 @@ def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
     decoder = json.JSONDecoder()
     cursor = 0
+    frames_seen = 0
+    max_frames = len(MCP_BEHAVIOR_METHODS) + 2
     parse_budget = max(1, len(stdout) * 2)
     while cursor < len(stdout):
         parse_budget -= 1
@@ -667,6 +669,9 @@ def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
             cursor += 1
         if cursor >= len(stdout):
             break
+        frames_seen += 1
+        if frames_seen > max_frames:
+            raise ValueError("MCP stdio output exceeded the message budget")
         crlf_end = stdout.find("\r\n\r\n", cursor)
         lf_end = stdout.find("\n\n", cursor)
         if crlf_end < 0 or (0 <= lf_end < crlf_end):
@@ -689,10 +694,10 @@ def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
             cursor += len(candidate)
         else:
             try:
-                value, consumed = decoder.raw_decode(stdout[cursor:])
+                value, next_cursor = decoder.raw_decode(stdout, cursor)
             except json.JSONDecodeError:
                 raise ValueError("MCP stdio output contains a non-JSON message") from None
-            cursor += consumed
+            cursor = next_cursor
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
                 messages.append(value)
                 continue
