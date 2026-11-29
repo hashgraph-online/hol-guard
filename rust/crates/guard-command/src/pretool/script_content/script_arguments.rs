@@ -56,7 +56,7 @@ pub(super) fn shell_script_runs_unnamed_programs(text: &str) -> bool {
     // text the shell still expands, so a `#` line holding an expansion or a
     // backtick is screened like any other.
     text.lines()
-        .filter(|line| !(line.trim_start().starts_with('#') && !line.contains(['$', '`'])))
+        .filter(|line| !line.trim_start().starts_with('#') || line.contains(['$', '`']))
         .any(|line| shell_line_runs_unnamed_programs(line, labels))
 }
 
