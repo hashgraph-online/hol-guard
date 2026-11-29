@@ -23725,7 +23725,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ls -a ${PARENT}/.pgpass 2>&1"
+        "command": "ls -a ${HOME}/other-project/.pgpass 2>&1"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -23742,7 +23742,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ls -a ${PARENT}/node_modules/.husky 2>&1"
+        "command": "ls -a ${HOME}/other-project/node_modules/.husky 2>&1"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -23759,7 +23759,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ls -a ${PARENT}/.toolstate/notes.txt 2>&1"
+        "command": "ls -a ${HOME}/other-project/.toolstate/notes.txt 2>&1"
       },
       "cwd": "worktree",
       "expect": "not_allow"
