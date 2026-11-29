@@ -40915,6 +40915,76 @@
       "expect": "allow"
     },
     {
+      "id": "session-sqlite-select-filtering-on-a-write-word-literal",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 inventory.db \"select id from items where action = 'delete' and note not like '%;%'; select count(*) from items\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-sqlite-master-select-with-write-word-literal",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 notes.db \"select name from sqlite_master where type = 'table' and name not like '%delete%'; select count(*) from sqlite_master\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-neg-sqlite-literal-then-delete-statement",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 ~/inventory.db \"select 'delete'; delete from items\""
+      },
+      "cwd": "org_app",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-neg-sqlite-unclosed-literal",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 ~/inventory.db \"select id from items where name = 'open; drop table items\""
+      },
+      "cwd": "org_app",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "session-neg-psql-drop-table",
       "fix_area": "negative",
       "harnesses": [
