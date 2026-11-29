@@ -258,3 +258,46 @@ fn a_rust_module_named_by_the_prompt_maps_its_own_file() {
     let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
     assert!(!text.contains("src/error.rs:7-10"), "{text}");
 }
+
+const MACROS_RS: &str = r#"/// Return early with an error if a condition is not satisfied.
+#[macro_export]
+macro_rules! ensure {
+    ($cond:expr) => {
+        if !$cond {
+            return Err($crate::Error::msg("condition failed"));
+        }
+    };
+}
+
+macro_rules! iterator_methods {
+    () => {
+        fn next(&mut self) -> Option<Self::Item> {
+            self.iter.next()
+        }
+    };
+}
+"#;
+
+/// A Rust macro is a definition: a prompt naming `ensure!` maps the macro, and
+/// a prompt naming the `macros` module outlines its macros, not the functions
+/// a macro body writes.
+#[test]
+fn a_rust_macro_is_a_definition_the_map_can_place() {
+    let cargo = ("Cargo.toml", "[package]\nname = \"anyhow\"\n");
+    let lib = "#[macro_use]\nmod macros;\n\npub struct Error {\n    msg: String,\n}\n";
+    let (home, _project, root) = project(
+        ON,
+        &[cargo, ("src/lib.rs", lib), ("src/macros.rs", MACROS_RS)],
+    );
+    for prompt in [
+        "Refer to Err by absolute path in `ensure!`",
+        "Improve the map/set macros",
+    ] {
+        let text = prompt_map(home.path(), &root, prompt).unwrap_or_default();
+        assert!(
+            text.contains("-9 macro_rules! ensure {"),
+            "{prompt}: {text}"
+        );
+        assert!(!text.contains("fn next("), "{prompt}: {text}");
+    }
+}
