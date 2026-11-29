@@ -118,6 +118,7 @@ mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;
 pub mod browser_session_store;
+mod browser_site_block_routes;
 mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;

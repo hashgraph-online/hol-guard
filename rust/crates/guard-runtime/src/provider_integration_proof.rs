@@ -25,6 +25,9 @@ pub enum ProofAction {
     /// Forgetting what Guard remembers for one site (`browser_sites_routes.rs`,
     /// BP-T073). The subject names the site and the digest the rows.
     BrowserSiteForget,
+    /// Blocking one site from Guard settings (`browser_site_block_routes.rs`,
+    /// BP-T073). The subject names the site and the digest its selector.
+    BrowserSiteBlock,
     /// Stop asking for one reason code (BP-T177).
     Quiet,
 }

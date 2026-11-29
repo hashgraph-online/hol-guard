@@ -119,6 +119,9 @@ fn owns_only_the_browser_routes() {
     assert!(owns("GET", "/v1/browser/sites"));
     assert!(owns("POST", "/v1/browser/sites/forget/preview"));
     assert!(owns("POST", "/v1/browser/sites/forget"));
+    assert!(owns("POST", "/v1/browser/sites/block/preview"));
+    assert!(owns("POST", "/v1/browser/sites/block"));
+    assert!(!owns("GET", "/v1/browser/sites/block"));
     assert!(!owns("POST", "/v1/browser/sites"));
     let connection = store();
     let context = BrowserContext {

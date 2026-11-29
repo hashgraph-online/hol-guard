@@ -574,7 +574,7 @@ transcript in the pull request (after BP-T052).
   open: until it lands, a shared or remote-debugging session can still auto-open the approval page.
   - Done: `browser_hold_text.rs` adds the note to the stored row's hook reply, for paused reviews
     and silent blocks. A block no approval can release says not to wait.
-- [ ] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
+- [x] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
   `daemon_route_paths.rs` and `daemon_edge_route_calls.rs`, with preview plus one-use proof on every
   mutation.
   - Done: `browser_routes.rs` answers `GET /v1/browser/sessions`, `GET /v1/browser/grants` and the
@@ -586,7 +586,12 @@ transcript in the pull request (after BP-T052).
     one-use proof bound to the site and that exact row set; the forget spends it and clears the
     rows). An origin forgets its site block and every site grant on it; a bare site group forgets
     its group block and group grants. With nothing remembered both answer `nothing_remembered`.
-  - Open: the site block route (`/v1/browser/sites/block/preview` and `/v1/browser/sites/block`).
+  - Done: `browser_site_block_routes.rs` answers the site block (`/v1/browser/sites/block/preview`
+    issues a one-use proof bound to the site and its selector; the block spends it and the edge
+    files one `deny-site` or `deny-site-group` block for every harness through the resident store,
+    signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
+    site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
+    derives it, and a site already blocked answers `already_blocked`.
 - [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
