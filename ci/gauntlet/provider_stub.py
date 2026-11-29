@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Loopback provider stub for Guard Gauntlet provider cases (PRD 8.3, BP-T179). Standard library only.
 
-It answers as the embedded fixture provider (``provider.fixture-shield``) that the resident serves
+It answers as the embedded fixture providers (``provider.fixture-shield`` and the verified
+``provider.fixture-sentinel``, which asks under ``/v1/guard/sentinel``) that the resident serves
 when ``HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`` holds a loopback origin. It listens on 127.0.0.1 only,
 answers from a per-case script and appends every request to a journal, so a judge can check what
 Guard sent against the declared share set.
@@ -20,7 +21,9 @@ down between steps. Its shape::
 
 An origin with no entry gets ``default``. ``"down": true`` answers 503 to everything, as does an
 entry with ``"status": 503``. An entry's ``"delay_ms"`` holds the lookup answer back that long, so a
-case can let the provider miss its deadline; the ``verify`` answer is never delayed. Each journal line holds the method, the path, whether the request
+case can let the provider miss its deadline; the ``verify`` answer is never delayed. A ``"sentinel"``
+entry, in the same shape, answers the sentinel's requests; without one the sentinel gets the
+top-level script. Each journal line holds the method, the path, whether the request
 carried the literal fixture key, and the parsed body. The key value itself is never written.
 """
 
@@ -37,6 +40,10 @@ FIXTURE_KEY = "fixture-provider-key-not-a-secret"
 KEY_HEADER = "x-provider-key"
 ORIGIN_PATH = "/v1/guard/origin"
 VERIFY_PATH = "/v1/guard/key"
+# The verified fixture provider (``provider.fixture-sentinel``) asks under its own prefix.
+SENTINEL_PREFIX = "/v1/guard/sentinel"
+SENTINEL_ORIGIN_PATH = f"{SENTINEL_PREFIX}/origin"
+SENTINEL_VERIFY_PATH = f"{SENTINEL_PREFIX}/key"
 MAX_BODY_BYTES = 16384
 DEFAULT_TTL_SECONDS = 600
 
@@ -54,6 +61,20 @@ def _entry(script: dict[str, Any], origin: Any) -> dict[str, Any]:
     origins = script.get("origins") or {}
     entry = origins.get(origin) if isinstance(origin, str) else None
     return entry if isinstance(entry, dict) else script.get("default") or {"verdict": "clean"}
+
+
+def route(script: dict[str, Any], path: str) -> tuple[dict[str, Any], str]:
+    """The script and the shield-style path one request is answered from.
+
+    A request under the sentinel prefix is answered from the script's ``sentinel`` entry when it has
+    one, otherwise from the script itself, so a case with only the sentinel connected needs no
+    separate entry and a two-provider case can answer each provider differently.
+    """
+    rest = path.removeprefix(SENTINEL_PREFIX)
+    if rest == path or not rest.startswith("/"):
+        return script, path
+    scoped = script.get("sentinel")
+    return (scoped if isinstance(scoped, dict) else script), f"/v1/guard{rest}"
 
 
 def delay_seconds(script: dict[str, Any], method: str, path: str, body: Any) -> float:
@@ -106,9 +127,9 @@ def make_handler(script_path: Path, journal_path: Path) -> type[BaseHTTPRequestH
             except ValueError:
                 body = {"unparsed": True}
             self._journal(method, path, body)
-            script = _read_json(script_path)
-            time.sleep(delay_seconds(script, method, path, body))
-            status, payload = answer(script, method, path, body)
+            script, routed = route(_read_json(script_path), path)
+            time.sleep(delay_seconds(script, method, routed, body))
+            status, payload = answer(script, method, routed, body)
             self._send(status, payload)
 
         def _journal(self, method: str, path: str, body: Any) -> None:
