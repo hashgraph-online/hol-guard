@@ -34,10 +34,12 @@ pub(crate) fn is_fixture_token(value: &str) -> bool {
 
 /// Whether the text after a match ends the value there: a rule's match can
 /// stop short of characters a token may still hold, such as `=` padding, and
-/// then only a prefix of the value would have been read.
+/// then only a prefix of the value would have been read. Any other character,
+/// such as a closing quote, backtick or bracket, ends the value.
 pub(crate) fn ends_the_value(rest_of_line: &str) -> bool {
     rest_of_line.chars().next().is_none_or(|character| {
-        character.is_whitespace() || matches!(character, '\'' | '"' | ';' | ',' | ')')
+        !(character.is_alphanumeric()
+            || matches!(character, '.' | '_' | '~' | '+' | '/' | '=' | '-'))
     })
 }
 
@@ -85,6 +87,9 @@ mod tests {
             "  const INITIAL_TOKEN = 'tok.retention-check.sig';\n",
             "  const SESSION_TOKEN = \"header.payload.signature\";\n",
             "Authorization: Bearer tok.retention-check.sig\n",
+            "Send `Authorization: Bearer tok.retention-check.sig` with each call.\n",
+            "  headers: [`Bearer tok.retention-check.sig`],\n",
+            "  <code>Authorization: Bearer tok.retention-check.sig</code>\n",
         ] {
             assert!(!flagged(line, false), "{line}");
         }
@@ -101,6 +106,8 @@ mod tests {
             "  const INITIAL_TOKEN = 'tok.retention-check.sig.extra-part';\n",
             "Authorization: Bearer tok.retention-check.sig==\n",
             "Authorization: Bearer tok.retention-check.sig/Kq7v\n",
+            "Authorization: Bearer tok.retention-check.sig~Kq7v\n",
+            "Authorization: Bearer tok.retention-check.sig+Kq7v\n",
             "  const INITIAL_TOKEN = tok.retention-check.sig==\n",
             "  const INITIAL_TOKEN = 'retention-check-words';\n",
         ] {
