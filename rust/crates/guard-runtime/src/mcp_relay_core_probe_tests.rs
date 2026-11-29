@@ -153,6 +153,78 @@ fn a_second_probe_for_one_call_decides_nothing() {
         .is_none());
 }
 
+fn reverse_request() -> Value {
+    json!({"jsonrpc": "2.0", "id": 90, "method": "sampling/createMessage", "params": {}})
+}
+
+fn host_notice() -> Value {
+    json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 5}})
+}
+
+fn reverse_reply() -> Value {
+    json!({"jsonrpc": "2.0", "id": 90, "result": {}})
+}
+
+#[test]
+fn a_probe_answer_after_host_traffic_was_handled_is_dropped() {
+    // While the probe waits, the child asks the host something and the host
+    // sends another message before it answers. That message may have moved
+    // the page, so the probe's answer no longer describes it.
+    let mut child = FakeChild::default();
+    child.queue.push_back(Step::Timeout);
+    child.queue.push_back(Step::Frame(reverse_request()));
+    child.queue.push_back(Step::Frame(echo(
+        json!("guard-page-probe-0000000000000000-1"),
+        "tools/call",
+    )));
+    let host = FakeHost::with(vec![click(3), host_notice(), reverse_reply()]);
+    let mut relay = relay(child, host, ProbingAuthority::default());
+    relay.probe_nonce = 0;
+    assert_eq!(relay.serve(), Ok(RelayExit::HostClosed));
+    assert_eq!(relay.authority.probed, vec![None]);
+}
+
+#[test]
+fn a_probed_call_is_not_written_after_host_traffic_at_the_quiet_edge() {
+    let mut child = FakeChild::default();
+    child.quiet.push_back(Ok(Quiet::Frame(reverse_request())));
+    let host = FakeHost::with(vec![host_notice(), reverse_reply()]);
+    let mut relay = relay(child, host, ProbingAuthority::default());
+    let expected = relay.catalog.snapshot();
+    let mark = Some(relay.nested);
+    let guarded = relay.forward_guarded(&click(3), &expected, mark);
+    assert!(matches!(guarded, Ok(Guarded::BoundaryChanged)));
+    // Only the host's reply to the reverse request reached the child.
+    assert!(relay.child.sent.iter().all(|sent| sent["id"] != json!(3)));
+}
+
+#[test]
+fn an_unprobed_call_is_still_written_after_host_traffic_at_the_quiet_edge() {
+    let mut child = FakeChild::replying();
+    child.quiet.push_back(Ok(Quiet::Frame(reverse_request())));
+    let host = FakeHost::with(vec![host_notice(), reverse_reply()]);
+    let mut relay = relay(child, host, ProbingAuthority::default());
+    let expected = relay.catalog.snapshot();
+    let guarded = relay.forward_guarded(&click(3), &expected, None);
+    assert!(matches!(guarded, Ok(Guarded::Response(_))));
+    assert!(relay.child.sent.iter().any(|sent| sent["id"] == json!(3)));
+}
+
+#[test]
+fn a_probe_mark_holds_only_while_no_host_message_was_handled() {
+    let mut relay = relay(
+        FakeChild::default(),
+        FakeHost::default(),
+        ProbingAuthority::default(),
+    );
+    assert!(!relay.moved_since(None));
+    assert!(!relay.moved_since(Some(0)));
+    relay.nested = 1;
+    assert!(relay.moved_since(Some(0)));
+    assert!(!relay.moved_since(Some(1)));
+    assert!(!relay.moved_since(None));
+}
+
 #[test]
 fn no_probe_is_sent_while_a_reverse_request_is_serviced() {
     let mut relay = relay(

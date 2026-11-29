@@ -172,6 +172,9 @@ pub(crate) struct Relay<C, H, A> {
     probe_timeout: Duration,
     /// Probes that timed out, whose late answers are dropped.
     late_probes: probe::LateProbes,
+    /// Host messages handled while a reverse request was serviced. A probed
+    /// decision holds only while this count is unchanged since the probe.
+    nested: u64,
 }
 
 impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
@@ -199,6 +202,7 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
             probe_nonce: probe::session_nonce(),
             probe_timeout: probe::PROBE_TIMEOUT,
             late_probes: probe::LateProbes::default(),
+            nested: 0,
         }
     }
 
@@ -258,6 +262,10 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         };
         let mut asked = false;
         let mut probed = false;
+        // The nested count when the probe was sent. A host message handled
+        // after it may have moved the page, so the probe's answer and any
+        // decision taken on it no longer hold.
+        let mut probe_mark: Option<u64> = None;
         loop {
             // A resumed call drained before it took the prompt's answer, so
             // draining again here would hand the answer to a nested call. A
@@ -272,19 +280,21 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 .authority
                 .decide(&message, &params, order, &self.catalog)
             {
-                ToolCallVerdict::Claim(ticket) => self.claim(ticket),
+                ToolCallVerdict::Claim(ticket) => self.claim(ticket, probe_mark),
                 verdict => verdict,
             };
             return match verdict {
                 ToolCallVerdict::Respond(response) => Ok(Some(response)),
-                ToolCallVerdict::Forward(ticket) => match self
-                    .forward_guarded(&ticket.message, &ticket.expected)?
-                {
-                    Guarded::Response(response) => {
-                        Ok(Some(self.authority.complete(ticket, response)))
+                ToolCallVerdict::Forward(ticket) => {
+                    match self.forward_guarded(&ticket.message, &ticket.expected, probe_mark)? {
+                        Guarded::Response(response) => {
+                            Ok(Some(self.authority.complete(ticket, response)))
+                        }
+                        Guarded::BoundaryChanged => {
+                            Ok(Some(self.authority.boundary_changed(ticket)))
+                        }
                     }
-                    Guarded::BoundaryChanged => Ok(Some(self.authority.boundary_changed(ticket))),
-                },
+                }
                 // A claim answers with a respond or a forward, never a claim.
                 ToolCallVerdict::Claim(ticket) => Ok(Some(ticket.no_decision())),
                 // One prompt per call: the answer is a fact of this call, and
@@ -311,7 +321,9 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 }
                 ToolCallVerdict::ConfirmPage(probe) => {
                     probed = true;
-                    let answer = self.probe_page(probe)?;
+                    let mark = self.nested;
+                    probe_mark = Some(mark);
+                    let answer = self.probe_page(probe)?.filter(|_| self.nested == mark);
                     self.authority.page_probed(answer.as_ref());
                     continue;
                 }
@@ -322,12 +334,12 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
     /// `_allow_and_forward` before its claim: drain the child stream and
     /// claim only while the catalog the decision saw is still current. A
     /// claim the relay never asks for expires unspent in the authority.
-    fn claim(&mut self, ticket: ClaimTicket) -> ToolCallVerdict {
+    fn claim(&mut self, ticket: ClaimTicket, probe_mark: Option<u64>) -> ToolCallVerdict {
         if self.drain(Duration::ZERO).is_err() {
             self.catalog.poison();
             return ToolCallVerdict::Respond(ticket.no_decision());
         }
-        if !self.catalog.matches(&ticket.expected) {
+        if !self.catalog.matches(&ticket.expected) || self.moved_since(probe_mark) {
             return ToolCallVerdict::Respond(ticket.no_decision());
         }
         self.authority.claim(ticket)
@@ -381,9 +393,10 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         &mut self,
         message: &Value,
         expected: &CatalogSnapshot,
+        probe_mark: Option<u64>,
     ) -> Result<Guarded, String> {
         loop {
-            if !self.catalog.matches(expected) {
+            if !self.catalog.matches(expected) || self.moved_since(probe_mark) {
                 return Ok(Guarded::BoundaryChanged);
             }
             match self.child.next_quiet(PREWRITE_QUIET) {
@@ -396,6 +409,12 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         self.child.send(message)?;
         self.await_response(message.get("id"))
             .map(Guarded::Response)
+    }
+
+    /// Whether a host message was handled since the probe that `mark`
+    /// recorded, which voids a decision taken on the probe's answer.
+    fn moved_since(&self, mark: Option<u64>) -> bool {
+        mark.is_some_and(|mark| self.nested != mark)
     }
 
     /// Multiplex every queued child frame until `quiet` passes in silence.

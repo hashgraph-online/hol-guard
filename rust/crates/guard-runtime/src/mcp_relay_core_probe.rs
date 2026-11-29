@@ -13,6 +13,10 @@
 //! - A missed probe never quarantines the child, as a missed decided call
 //!   does: the call it was for was not written.
 //! - One probe per call. A second request for one decides nothing.
+//! - The answer holds only while the host sends nothing else. A host message
+//!   handled after the probe was sent, while a reverse request or a prompt was
+//!   serviced, may have moved the page: the answer is dropped, and a call
+//!   decided on it is neither claimed nor written.
 //! - No probe is sent while a reverse request is being serviced, because the
 //!   wait would hold the host's nested traffic behind it.
 
