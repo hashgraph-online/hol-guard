@@ -98,11 +98,42 @@ pub(crate) fn is_finding_location(matched: &str, preceding: &str, rest_of_line: 
         return false;
     }
     let word = format!("{lead}{matched}{tail}");
+    // A spaced separator inside the match, as in `password: <value>:...`,
+    // makes the word an assignment followed by text, not one location.
+    if word.contains(char::is_whitespace) {
+        return false;
+    }
     let mut parts = word.rsplitn(3, ':');
     let (Some(line), Some(rule), Some(file)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    rule_id(rule) && line_number(line) && names_a_file(file)
+    // The file part is a bare path, or a fingerprint's commit and a bare
+    // path. Anything else before the path, such as `password=` or
+    // `token:<value>`, is an assignment the suffix would otherwise hide.
+    let (path, path_start) = match file.split_once(':') {
+        Some((commit, path)) if commit_hash(commit) => (path, commit.len() + 1),
+        Some(_) => return false,
+        None => (file, 0),
+    };
+    // The match starts in the file's last component, which the rule read as
+    // a setting name, or at the rule id itself.
+    let leaf_start = path_start + path.rfind('/').map_or(0, |at| at + 1);
+    let rule_start = file.len() + 1;
+    let start = lead.len();
+    rule_id(rule)
+        && line_number(line)
+        && names_a_file(path)
+        && (leaf_start..=rule_start).contains(&start)
+}
+
+/// The fewest and most hex digits read as a fingerprint's commit.
+const COMMIT_DIGITS: std::ops::RangeInclusive<usize> = 7..=64;
+
+fn commit_hash(value: &str) -> bool {
+    COMMIT_DIGITS.contains(&value.len())
+        && value
+            .chars()
+            .all(|character| character.is_ascii_digit() || ('a'..='f').contains(&character))
 }
 
 fn rule_id(name: &str) -> bool {
@@ -124,11 +155,9 @@ fn line_number(value: &str) -> bool {
 }
 
 /// Whether a location's file part is a file path: it has a `/`, or a last
-/// component with a short extension after a `.`. A fingerprint's commit
-/// before the file is skipped.
+/// component with a short extension after a `.`.
 fn names_a_file(file: &str) -> bool {
-    let file = file.rsplit(':').next().unwrap_or_default();
-    if file.is_empty() || file.contains(['"', '\'', '=', '`']) {
+    if file.is_empty() || file.contains(['"', '\'', '=', '`', ':']) {
         return false;
     }
     let last = file.rsplit('/').next().unwrap_or_default();
@@ -192,6 +221,24 @@ mod tests {
             "token:generic-api-key:42\n".to_owned(),
             "config/credentials:generic-api-key:42x\n".to_owned(),
             "config/credentials:db-password:42\n".to_owned(),
+            // A location suffix after an assignment does not hide it.
+            format!("{}=:a/b:generic-api-key:42\n", ["pass", "word"].concat()),
+            format!(
+                "export {}=:x.js:generic-api-key:42\n",
+                ["API_", "KEY"].concat()
+            ),
+            format!(
+                "{}:{random}/x:generic-api-key:42\n",
+                ["pass", "word"].concat()
+            ),
+            format!(
+                "{}:deadbeef12/x:generic-api-key:42\n",
+                ["to", "ken"].concat()
+            ),
+            format!(
+                "{}: {random}:a/b:generic-api-key:42\n",
+                ["pass", "word"].concat()
+            ),
         ] {
             assert!(credential_assignment(&text), "{text}");
         }
@@ -216,10 +263,28 @@ mod tests {
             &format!("{long}:"),
             ""
         ));
+        assert!(is_finding_location("generic-api-key:113", "x a/b:", " "));
         assert!(is_finding_location(
+            "generic-api-key:113",
+            "x 0123456789abcdef:a/b:",
+            " "
+        ));
+        // Text before the path that is not a commit is an assignment.
+        assert!(!is_finding_location(
             "generic-api-key:113",
             "x README:a/b:",
             " "
+        ));
+        assert!(!is_finding_location(
+            "secret=:a/b:generic-api-key",
+            "",
+            ":113"
+        ));
+        // The match starts in the path's last component or at the rule id.
+        assert!(!is_finding_location(
+            "config/credentials:generic-api-key",
+            "",
+            ":42"
         ));
         assert!(!is_finding_location("generic-api-key:113", "src/a.rs", ""));
         assert!(!is_finding_location("generic-api-key:113", "README:", ""));
