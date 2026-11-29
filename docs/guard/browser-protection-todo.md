@@ -223,7 +223,9 @@ place to put its cases.
     `hol-guard integrations status <id>` prints the week's reviews, allowed-through count, blocks,
     reviews held back by `observe` and the quieted reason codes. The effect level per capability
     was already on that page.
-  - Open: mark a review allowed through when the user approves it, and the provider page view.
+  - Landed: the dashboard provider page shows the same counts for a connected provider, with the
+    quieted reason codes listed as "Shown only as findings".
+  - Open: mark a review allowed through when the user approves it.
 
 ### Live cases beyond the browser catalog
 

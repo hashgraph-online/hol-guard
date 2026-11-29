@@ -14,6 +14,7 @@ import {
   surfaceLabel,
 } from "./integrations-copy";
 import { ProviderConnectDialog } from "./provider-connect-dialog";
+import { ProviderNoiseSection } from "./provider-noise-section";
 import { followExtensionsLink, INTEGRATIONS_HREF, navigateExtensions, providerHref, type IntegrationsRoute } from "./integrations-route";
 import {
   fetchProviderDetail,
@@ -202,6 +203,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
           ))}
         </ul>
       </section>
+      {summary.state === "connected" ? <ProviderNoiseSection noise={detail.noise} /> : null}
       <section aria-labelledby="provider-shares" className={EXTENSION_PANEL_CLASS}>
         <h2 id="provider-shares" className="text-base font-semibold text-brand-dark">What leaves this device</h2>
         <p className="mt-1 text-sm text-brand-dark/70">Each lookup sends only these facts. Page contents and form data stay here. Your API key goes only to the provider's hosts, to authenticate each lookup.</p>
