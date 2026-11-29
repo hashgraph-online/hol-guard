@@ -101,7 +101,8 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
     }
     // `echo "exit $?" >> run.log` records the status of the run before it.
     // The status is a number, so a word holding it can name the written file
-    // only when that file's name holds a digit, as `0.js` would.
+    // only when that file's path holds a digit, as `0.js` or `0/index.js`
+    // would: `node $?` loads `0/index.js` and `lib$?` names `lib0/`.
     let mut numbered = false;
     for word in &spelled {
         let found = expansion(word);
@@ -111,9 +112,11 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
         numbered |= found.number;
     }
     if numbered
-        && targets
-            .iter()
-            .any(|target| file_name(target).bytes().any(|byte| byte.is_ascii_digit()))
+        && targets.iter().any(|target| {
+            unquoted_word(target)
+                .bytes()
+                .any(|byte| byte.is_ascii_digit())
+        })
     {
         return true;
     }

@@ -96,6 +96,10 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         "printf x > 0.js; node $?.js > /tmp/x.log 2>&1 &",
         "printf x > 0.js; node \"$?.js\"; echo \"exit $?\" >> /tmp/x.log",
         "node server.js; echo \"exit $?\" >> /tmp/run1.log",
+        // The digit can sit in a directory the status names, not only in the
+        // last component.
+        "mkdir -p 0 && printf x > 0/index.js; node $? > /tmp/x.log 2>&1 &",
+        "printf x > lib0/index.js; node lib$? > /tmp/x.log 2>&1 &",
         // A braced status and any other parameter keep the failure.
         "node server.js; echo \"exit ${?}\" >> /tmp/x.log",
         "node server.js; echo \"exit $x\" >> /tmp/x.log",
