@@ -24,6 +24,7 @@ use guard_contracts::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::provider_integration_quiet::{ensure_provider_quiet_schema, forget_quieted_reasons};
 use crate::provider_integration_store::{
     capability_settings, in_write_savepoint, ProviderStoreError, ProviderStoreResult,
 };
@@ -45,9 +46,10 @@ const SCHEMA: &str = "create table if not exists recent_provider_effects (
     primary key (provider_id, capability, subject_digest, revision)
 )";
 
-/// Creates the noise table when absent.
+/// Creates the noise table, and the quieted reasons built on its allow-throughs, when absent.
 pub fn ensure_provider_noise_schema(connection: &Connection) -> ProviderStoreResult<()> {
-    Ok(connection.execute_batch(SCHEMA)?)
+    connection.execute_batch(SCHEMA)?;
+    ensure_provider_quiet_schema(connection)
 }
 
 /// What one provider answer did to a decision.
@@ -274,12 +276,13 @@ pub fn provider_noise_summary(
     Ok(summary)
 }
 
-/// Drops every effect of `provider_id` (disconnect), or every effect when `None` (purge). A store
-/// without the noise table has nothing to drop.
+/// Drops every effect and quieted reason of `provider_id` (disconnect), or all of them when `None`
+/// (purge). Returns the effects dropped. A store without the noise table has no effect to drop.
 pub fn forget_provider_effects(
     connection: &Connection,
     provider_id: Option<&str>,
 ) -> ProviderStoreResult<usize> {
+    forget_quieted_reasons(connection, provider_id)?;
     if !table_exists(connection)? {
         return Ok(0);
     }
