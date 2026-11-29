@@ -83,6 +83,25 @@ fn the_probe_is_the_relays_own_call_and_its_answer_decides_again() {
 }
 
 #[test]
+fn the_call_decides_before_any_frame_after_the_probe_answer_is_serviced() {
+    // A frame the child sends after the probe answer waits until the probed
+    // call is decided, so no nested call serviced in between can take the
+    // confirmation or change the page it describes.
+    let child = FakeChild {
+        trailing: vec![progress()],
+        ..FakeChild::replying()
+    };
+    let host = FakeHost::with(vec![click(3)]);
+    let mut relay = relay(child, host, ProbingAuthority::default());
+    assert_eq!(relay.serve(), Ok(RelayExit::HostClosed));
+    assert_eq!(relay.authority.probed.len(), 1);
+    assert_eq!(
+        relay.host.sent.first(),
+        Some(&json!({"jsonrpc": "2.0", "id": 3, "result": {"probed": 1}}))
+    );
+}
+
+#[test]
 fn a_probe_that_is_not_answered_in_time_hands_back_nothing() {
     let host = FakeHost::with(vec![click(3)]);
     let mut relay = relay(FakeChild::default(), host, ProbingAuthority::default());

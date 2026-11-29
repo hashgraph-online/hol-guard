@@ -260,8 +260,11 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
         let mut probed = false;
         loop {
             // A resumed call drained before it took the prompt's answer, so
-            // draining again here would hand the answer to a nested call.
-            if !asked && self.drain(Duration::ZERO).is_err() {
+            // draining again here would hand the answer to a nested call. A
+            // probed call decides straight from the probe's answer: a drain
+            // here could service a nested call that takes the confirmation
+            // or changes the page the answer described.
+            if !asked && !probed && self.drain(Duration::ZERO).is_err() {
                 self.catalog.poison();
                 return Ok(Some(sync_failed_response(message.get("id"), &params)));
             }

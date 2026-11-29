@@ -21,6 +21,8 @@ struct FakeChild {
     queue: VecDeque<Step>,
     quiet: VecDeque<Result<Quiet, ChildEof>>,
     auto_reply: bool,
+    /// Frames emitted right after the first auto-reply.
+    trailing: Vec<Value>,
     sent: Vec<Value>,
     quarantined: bool,
 }
@@ -48,6 +50,8 @@ impl ChildLink for FakeChild {
                 "result": {"echo": message["method"].clone()},
             });
             self.queue.push_back(Step::Frame(reply));
+            let trailing = std::mem::take(&mut self.trailing);
+            self.queue.extend(trailing.into_iter().map(Step::Frame));
         }
         self.sent.push(message.clone());
         Ok(())
