@@ -179,6 +179,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "archive-inspect",
     "bounded-hook-bridge",
     "browser-explain",
+    "browser-state",
     "capabilities",
     "claude-hook-bridge",
     "cline-hook-worker",

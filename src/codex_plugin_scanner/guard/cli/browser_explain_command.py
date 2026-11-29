@@ -8,7 +8,9 @@ grant or setting is read.
 skeleton for a public issue. Every argument value is a placeholder and every site is synthetic.
 Nothing is written or sent.
 
-``status``, ``sites`` and ``grants`` call the daemon's browser routes; see ``browser_state_command``.
+``status``, ``sites`` and ``grants``: the native runtime's ``browser-state`` command parses the
+arguments, calls the daemon's browser routes, asks before a change and prints the answer. Python
+only finds the runtime and the Guard home and hands every argument over.
 
 This module only parses the arguments, sends one request and prints the answer.
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from typing import TextIO
 
@@ -24,6 +27,11 @@ from ...argparse_utils import FriendlyArgumentParser
 
 _MAX_ARGUMENTS_CHARS = 64 * 1024
 _NATIVE_TIMEOUT_SECONDS = 30.0
+STATE_COMMANDS = {
+    "status": "Show live browser sessions and how many grants are live",
+    "sites": "List, block or forget what Guard remembers for a site",
+    "grants": "List or revoke live browser grants",
+}
 
 
 class BrowserExplainError(Exception):
@@ -55,9 +63,15 @@ def configure_guard_browser_parser(
     report.add_argument("--json", action="store_true", help="Print the native answer as JSON")
     report.add_argument("--home", help=argparse.SUPPRESS)
     report.add_argument("--guard-home", help=argparse.SUPPRESS)
-    from .browser_state_command import configure_browser_state_subcommands
-
-    configure_browser_state_subcommands(commands)
+    for name, help_text in STATE_COMMANDS.items():
+        # The native runtime reads these arguments and prints its own help.
+        state = commands.add_parser(name, help=help_text, add_help=False)
+        state.add_argument("--json", action="store_true")
+        state.add_argument("--yes", action="store_true")
+        state.add_argument("-h", "--help", dest="state_help", action="store_true")
+        state.add_argument("--home", help=argparse.SUPPRESS)
+        state.add_argument("--guard-home", help=argparse.SUPPRESS)
+        state.add_argument("state_args", nargs=argparse.REMAINDER)
 
 
 def run_browser_command(
@@ -68,14 +82,11 @@ def run_browser_command(
 ) -> int:
     stream = output_stream if output_stream is not None else sys.stdout
     errors = error_stream if error_stream is not None else sys.stderr
-    from .browser_state_command import STATE_COMMANDS, run_browser_state_command
-
-    if getattr(args, "browser_command", None) in STATE_COMMANDS:
-        # These call the daemon's browser routes; explain and report-prompt stay native and offline.
-        return run_browser_state_command(args, output_stream=stream, error_stream=errors)
     as_json = bool(getattr(args, "json", False))
     report = getattr(args, "browser_command", None) == "report-prompt"
     try:
+        if getattr(args, "browser_command", None) in STATE_COMMANDS:
+            return _run_state_command(args)
         result = _report_prompt(args) if report else _explain(args)
     except BrowserExplainError as exc:
         if as_json:
@@ -125,6 +136,23 @@ def _report_prompt(args: argparse.Namespace) -> dict[str, object]:
         message = str(error.get("message") or "The approval could not be reported.")
         raise BrowserExplainError(str(error.get("code") or "browser_report_prompt"), message)
     return {key: value for key, value in reply.items() if key != "ok"}
+
+
+def _run_state_command(args: argparse.Namespace) -> int:
+    """Hand ``status``, ``sites`` or ``grants`` to the runtime with the terminal attached, so it can ask."""
+    from ..config import resolve_guard_home
+    from ..native_runtime import native_runtime_status
+
+    status = native_runtime_status()
+    if not status.available or not status.compatible or status.identity is None:
+        raise BrowserExplainError("native_runtime_unavailable", "The HOL Guard native runtime is required.")
+    flags = {"--json": args.json, "--yes": args.yes, "--help": args.state_help}
+    argv = [args.browser_command, *args.state_args, *(flag for flag, given in flags.items() if given)]
+    if not args.state_help:
+        guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
+        argv[:0] = ["--guard-home", str(guard_home)]
+    completed = subprocess.run([str(status.identity.path), "browser-state", *argv], check=False)
+    return completed.returncode
 
 
 def _native_request(line: str, *, command: str = "browser-explain") -> dict[str, object]:

@@ -108,6 +108,7 @@ mod browser_driver_builder_command;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_explain_command;
+mod browser_state_cli;
 mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_grant_shape;
