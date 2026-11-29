@@ -40,7 +40,14 @@ from .feature_directory_fixtures import CONSOLE
 from .feature_directory_fixtures import SOURCES as FEATURE_SOURCES
 from .publish_workflow_fixtures import SOURCES as PUBLISH_SOURCES
 from .run_log_fixtures import SOURCES as RUN_LOG_SOURCES
-from .source_output_fixtures import EXAMPLE_SOURCES, FALLBACK_SOURCES, PORTAL, SCRIPT_SOURCES, SOURCES
+from .source_output_fixtures import (
+    EXAMPLE_SOURCES,
+    FALLBACK_SOURCES,
+    PORTAL,
+    SCRIPT_SOURCES,
+    SETUP_SOURCES,
+    SOURCES,
+)
 
 DASHBOARD = "dashboard"
 VITE_VERSION = "5.4.0"
@@ -387,6 +394,7 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         **FALLBACK_SOURCES,
         **EXAMPLE_SOURCES,
         **SCRIPT_SOURCES,
+        **SETUP_SOURCES,
     }.items():
         _write(main / relative, text)
     for relative, text in PUBLISH_SOURCES.items():

@@ -21,6 +21,7 @@ mod match_spans;
 mod path_segment;
 mod payment_key;
 mod prose_answer_value;
+mod punctuation_value;
 mod reference_value;
 mod result_pass;
 mod self_named_value;
@@ -396,7 +397,9 @@ fn is_sample(
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
             || assignment_value(matched).is_some_and(|value| {
-                inert_code_expression_regex().is_match(value) || masked_value::is_masked(value)
+                inert_code_expression_regex().is_match(value)
+                    || masked_value::is_masked(value)
+                    || punctuation_value::is_bare_marks(value, preceding, rest_of_line)
             })
             || reference_value::is_reference(matched, preceding, rest_of_line)
             || command_value::is_command_substitution(matched, rest_of_line)
