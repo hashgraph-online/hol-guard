@@ -168,9 +168,10 @@ fn the_silent_row_files_its_intent_like_a_prompted_row() {
         hash.as_deref(),
         &arguments,
         "opencode",
+        None,
     );
     expected["risk_categories"] = json!(["browser_navigation"]);
-    scope_intent(&mut projected, "/guard", &arguments, "opencode");
+    scope_intent(&mut projected, "/guard", &arguments, "opencode", None);
     let queue = Queue {
         harness: "opencode",
         cwd: Value::Null,
@@ -301,3 +302,6 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
     // A row of a call that is not a browser intent at all.
     assert_eq!(temporary_mcp_approval(&Map::new()), None);
 }
+
+#[path = "mcp_relay_decide_ask_invariant_tests.rs"]
+mod invariant;

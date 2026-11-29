@@ -66,6 +66,11 @@ fn body_items_at<'a>(
     let mut command_position = true;
     let mut redirect_target = false;
     let mut at_word_start = true;
+    // A list that a `done` closes may hold an `until` or `while` loop of its
+    // own, whose `done` closes that loop and not the list. The loop's items
+    // stay in the list as written; the reader of the list decides whether it
+    // follows them.
+    let mut open_loops = 0usize;
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -126,6 +131,12 @@ fn body_items_at<'a>(
                         }
                     }
                 } else {
+                    if terminators.contains(&"done")
+                        && (starts_with_keyword(&trimmed, "until")
+                            || starts_with_keyword(&trimmed, "while"))
+                    {
+                        open_loops += 1;
+                    }
                     items.push((trimmed, separator));
                 }
                 item.clear();
@@ -136,7 +147,9 @@ fn body_items_at<'a>(
                 if separator == "; " {
                     let after = &text[chars.get(i).map_or(text.len(), |(b, _)| *b)..];
                     let lead = after.trim_start_matches([' ', '\t', '\n', ';']);
-                    if let Some(&closer) = terminators
+                    if open_loops > 0 && starts_with_keyword(lead, "done") {
+                        open_loops -= 1;
+                    } else if let Some(&closer) = terminators
                         .iter()
                         .find(|keyword| starts_with_keyword(lead, keyword))
                     {
@@ -463,7 +476,8 @@ fn starts_with_keyword(text: &str, keyword: &str) -> bool {
 
 /// Consume a `$NAME` or `${NAME}` reference (the `$` is already consumed) and
 /// return a placeholder. A reference in command or redirect position, a
-/// different variable, or any other expansion rejects the loop.
+/// different variable, or any other expansion rejects the loop. A plain
+/// command substitution is read by [`plain_substitution`].
 fn reference(
     chars: &[(usize, char)],
     i: &mut usize,
@@ -473,6 +487,9 @@ fn reference(
 ) -> Option<String> {
     if !argument {
         return None;
+    }
+    if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
+        return plain_substitution(chars, i, name, rewrites_references);
     }
     let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
     if braced {
@@ -526,6 +543,105 @@ fn reference(
         return None;
     }
     Some(MARKER.to_string())
+}
+
+/// Consume a plain `$( … )` command substitution (the `$` is already consumed
+/// and `chars[*i]` is its `(`) whose words may read the loop variable, and
+/// return it with each reference turned into the placeholder.
+///
+/// The loop writes its word where the reference stood, and the unrolled text
+/// is judged in full, so the substitution has to read as the same command
+/// once the word is in place. Only plain words are taken: no quote, escape,
+/// pattern, operator, nested expansion, arithmetic or other name, and the
+/// reference never names the command. Anything else keeps the loop reviewed.
+fn plain_substitution(
+    chars: &[(usize, char)],
+    i: &mut usize,
+    name: &str,
+    rewrites_references: bool,
+) -> Option<String> {
+    if name.is_empty() || rewrites_references {
+        return None;
+    }
+    *i += 1;
+    if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
+        return None;
+    }
+    let mut inner = String::new();
+    loop {
+        let c = chars.get(*i)?.1;
+        *i += 1;
+        match c {
+            ')' => break,
+            '$' => {
+                let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
+                if braced {
+                    *i += 1;
+                }
+                let mut ident = String::new();
+                while let Some(&(_, c)) = chars.get(*i) {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        ident.push(c);
+                        *i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if ident != name {
+                    return None;
+                }
+                if braced {
+                    if chars.get(*i)?.1 != '}' {
+                        return None;
+                    }
+                    *i += 1;
+                }
+                inner.push(MARKER);
+            }
+            c if c.is_ascii_alphanumeric() || " -_./:=,+%@".contains(c) => inner.push(c),
+            _ => return None,
+        }
+    }
+    // The reference may be an argument but never any part of the command word.
+    // A leading `NAME=value` is an assignment that hands command position to
+    // the next word, so a first word holding `=` is refused outright.
+    let command = inner.split(' ').find(|word| !word.is_empty())?;
+    if command.contains(MARKER) || command.contains('=') {
+        return None;
+    }
+    Some(format!("$({inner})"))
+}
+
+/// Whether a substitution in the item reads the loop variable, which only
+/// [`plain_substitution`] writes: a `$(` the shell opens (not one inside
+/// single quotes or behind an escape) whose closing `)` comes after a
+/// placeholder.
+pub(crate) fn reads_the_variable_in_a_substitution(item: &str) -> bool {
+    let mut single = false;
+    let mut double = false;
+    let mut escaped = false;
+    for (at, c) in item.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single
+                && item[at + 1..].starts_with('(')
+                && item[at + 2..]
+                    .split(')')
+                    .next()
+                    .is_some_and(|inner| inner.contains(MARKER)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Where the loop variable stood in the body, kept out of the shell's own

@@ -599,13 +599,17 @@ pub(super) fn payload_facts(
         || reason_code.contains("credential")
         || reason_code.contains("exfiltration");
     // A harness code tool proven to run only a constant has no effect a
-    // publisher could make worse; a declared publisher still counts.
+    // publisher could make worse; a declared publisher still counts. The
+    // Claude app's own in-process tools have no publisher but the app.
     let publisher_relevant = publisher.is_some()
         || artifact.is_some()
         || unusable_identity
         || action_type == PreToolActionTypeV1::Package
         || (action_type == PreToolActionTypeV1::McpTool
-            && reason_code != "native_pure_constant_eval");
+            && !matches!(
+                reason_code,
+                "native_pure_constant_eval" | "native_claude_host_tool"
+            ));
     let mut change_maps = Vec::new();
     guard_authored_maps(payload, 0, &mut change_maps);
     Ok(PolicyFacts {

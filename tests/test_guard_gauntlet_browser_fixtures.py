@@ -44,7 +44,8 @@ def test_every_named_page_exists_with_the_required_parts() -> None:
 def test_page_names_and_hosts_are_synthetic() -> None:
     for page in server.PAGES.values():
         host = server.origin_of(page["url"]).split("://", 1)[1].split(":", 1)[0]
-        assert host.endswith(".example.test") or host == "127.0.0.1", host
+        # ``example.com`` is reserved too; the provider cases need an origin Guard may share.
+        assert host.endswith((".example.test", ".example.com")) or host == "127.0.0.1", host
 
 
 @pytest.mark.parametrize(
@@ -54,6 +55,8 @@ def test_page_names_and_hosts_are_synthetic() -> None:
         ("https://shop.example.test/basket/", "shop-basket"),
         ("https://shop.example.test/basket?coupon=1#top", "shop-basket"),
         ("http://127.0.0.1:5173/items/sample", "local-dev"),
+        ("https://docs.example.com/guide/configuration", "public-docs"),
+        ("https://docs.example.com/guidebook", None),
         ("https://unknown.example.test/", None),
         ("https://shop.example.test/basketball", None),
         ("http://127.0.0.1:51730/", None),

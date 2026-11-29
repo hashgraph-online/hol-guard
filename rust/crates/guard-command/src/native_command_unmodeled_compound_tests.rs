@@ -43,9 +43,32 @@ fn only_plain_lowercase_shell_variables_are_set_aside() {
         "node_options=--require=x",
         "http_proxy=http://x",
         "api_token=x",
+        // Programs read uppercase names from their environment, so a prefix
+        // such as `ROOT=/x make` must keep moving data.
         "ROOT=/x",
     ] {
         assert!(!binds_a_shell_variable(word), "{word}");
+    }
+}
+
+#[test]
+fn only_plain_scratch_names_with_literal_values_are_set_aside() {
+    for word in ["ROOT=/x", "D=/tmp/run", "OUT=\"/tmp/run\"", "widgets_dir=a"] {
+        assert!(binds_a_scratch_name(word), "{word}");
+    }
+    for word in [
+        "PATH=/tmp",
+        "GIT_DIR=/x",
+        "TMPDIR=/x",
+        "NODE_OPTIONS=--require=x",
+        "API_TOKEN=x",
+        // The value may not take a parameter or a substitution, even as the
+        // quoted root of a path.
+        "ROOT=\"$HOME/x\"",
+        "ROOT=$SECRET",
+        "ROOT=`cat id`",
+    ] {
+        assert!(!binds_a_scratch_name(word), "{word}");
     }
 }
 
@@ -188,4 +211,23 @@ fn a_shell_variable_may_expand_only_a_quoted_path_root() {
     assert!(binds_a_shell_variable("x=\"${HOME}/a\""));
     // The leaf of a path a loop variable names is a segment too.
     assert!(binds_a_shell_variable("x=\"${HOME}/a/$leaf\""));
+}
+
+#[test]
+fn only_a_pipe_a_background_job_runs_counts_as_backgrounded() {
+    for foreground in [
+        "node app.js | grep ok",
+        "printf a  \nnode app.js | grep ok\ngit config user.name",
+        "node app.js && ls | grep ok",
+        "node 'a&b.js' | grep ok",
+    ] {
+        assert!(!background_pipeline(foreground), "{foreground}");
+    }
+    for backgrounded in [
+        "node app.js | grep ok &",
+        "node app.js | grep ok & echo started",
+        "node app.js | tee log.txt & pid=$!; kill $pid",
+    ] {
+        assert!(background_pipeline(backgrounded), "{backgrounded}");
+    }
 }

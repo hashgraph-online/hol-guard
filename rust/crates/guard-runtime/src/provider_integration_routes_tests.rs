@@ -10,6 +10,13 @@ use super::*;
 use crate::provider_integration_secret::{load_provider_key, store_provider_key, ProviderKey};
 use crate::provider_integration_store::{capability_settings, ensure_provider_integration_schema};
 
+#[path = "provider_integration_routes_level_tests.rs"]
+mod levels;
+#[path = "provider_integration_routes_noise_tests.rs"]
+mod noise;
+#[path = "provider_integration_routes_quiet_tests.rs"]
+mod quiet_routes;
+
 pub(crate) const SHIELD: &str = "provider.exampleshield";
 const NOW: u64 = 50_000_000;
 const KEY: &str = "fixture-key-aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -533,3 +540,6 @@ fn a_failed_settings_apply_leaves_nothing_applied() {
     let again = fixture.call("POST", &path("/settings"), with_proof(&change, &proof));
     assert_eq!(code(&again), PROOF_INVALID, "the proof stays spent");
 }
+
+#[path = "provider_integration_routes_fixture_tests.rs"]
+mod fixture_mark;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { GuardBrowserProviderFindingV1 } from "../guard-types";
 import { checkedAgo, providerCapabilityText, STATE_TEXT, VERDICT_TEXT } from "./browser-provider-finding-model";
+import { ProviderQuietOffer, type QuietReason } from "./browser-provider-quiet-offer";
 
 const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
 
@@ -23,7 +24,7 @@ function VerdictChip({ row }: { row: GuardBrowserProviderFindingV1 }) {
 }
 
 /** One provider's row: name, what it checked, its verdict, up to three reasons and the answer's age. */
-export function ProviderFindingRow({ row, nowMs }: { row: GuardBrowserProviderFindingV1; nowMs: number }) {
+export function ProviderFindingRow({ row, nowMs, quiet }: { row: GuardBrowserProviderFindingV1; nowMs: number; quiet?: QuietReason }) {
   return (
     <li data-provider-finding={row.provider_id} className="py-2 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -41,7 +42,18 @@ export function ProviderFindingRow({ row, nowMs }: { row: GuardBrowserProviderFi
           ))}
         </ul>
       )}
-      <p className="mt-0.5 text-xs text-brand-dark/50">{checkedAgo(row.observed_at_ms, nowMs)}</p>
+      {/* Core sends 0 for a provider that never answered for this site: there is no age to show. */}
+      {row.observed_at_ms > 0 && <p className="mt-0.5 text-xs text-brand-dark/50">{checkedAgo(row.observed_at_ms, nowMs)}</p>}
+      {row.state === "fresh" &&
+        row.quiet_offers.map((offer) => (
+          <ProviderQuietOffer
+            key={offer.reason_code}
+            providerId={row.provider_id}
+            providerName={row.provider_name}
+            offer={offer}
+            quiet={quiet}
+          />
+        ))}
     </li>
   );
 }
@@ -59,12 +71,19 @@ function useNow(intervalMs: number, enabled: boolean): number {
 /**
  * Provider findings, after Guard's own facts. The rows come with each queue refresh, so an answer
  * that arrives while the card is open appears on the next poll without changing Guard's findings.
+ * Core sends at most three rows, strongest verdict first, and counts the rest in `more`.
  */
-export function BrowserProviderFindings(props: { findings: GuardBrowserProviderFindingV1[]; nowMs?: number }) {
+export function BrowserProviderFindings(props: {
+  findings: GuardBrowserProviderFindingV1[];
+  more?: number;
+  nowMs?: number;
+  quiet?: QuietReason;
+}) {
   const labelId = useId();
   const ticking = useNow(10_000, props.nowMs === undefined && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
+  const more = props.more ?? 0;
   return (
     <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
       <p id={labelId} className="text-xs font-medium text-brand-dark/60">
@@ -72,9 +91,14 @@ export function BrowserProviderFindings(props: { findings: GuardBrowserProviderF
       </p>
       <ul aria-labelledby={labelId} className="mt-1.5 divide-y divide-slate-100">
         {props.findings.map((row) => (
-          <ProviderFindingRow key={`${row.provider_id}:${row.capability}`} row={row} nowMs={nowMs} />
+          <ProviderFindingRow key={`${row.provider_id}:${row.capability}`} row={row} nowMs={nowMs} quiet={props.quiet} />
         ))}
       </ul>
+      {more > 0 && (
+        <p data-provider-more={more} className="mt-1.5 text-xs text-brand-dark/60">
+          {more === 1 ? "1 more provider" : `${more} more providers`}
+        </p>
+      )}
     </div>
   );
 }

@@ -4,7 +4,8 @@ A provider integration lets a security product the user already uses add evidenc
 browser reviews. The manifest format, file naming and trust binding are described in
 [`contributions/provider-integrations/README.md`](../../../contributions/provider-integrations/README.md).
 This guide covers what a provider can do to a decision, how Guard keeps a provider from adding
-prompts, and what a maintainer needs before marking a publisher `verified`.
+prompts, and what a maintainer needs before marking a publisher `verified`. For how a user connects
+and configures a provider, see [Provider integrations](../provider-integrations.md).
 
 Provider integrations are still being built. The rules below are enforced in
 `rust/crates/guard-provider-integrations`; the Integrations page and the connect flow are not in a

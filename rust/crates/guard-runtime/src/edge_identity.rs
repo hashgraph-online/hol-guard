@@ -97,8 +97,30 @@ pub(super) fn request_payload_identity(
         for key in transport_call_id_keys(harness) {
             identity.remove(*key);
         }
+        drop_retry_label(&mut identity, harness);
     }
     Ok(Value::Object(identity))
+}
+
+/// Claude Code's Bash tool carries a `description`: a label the model writes
+/// for the person watching, which the shell never sees. The agent often words
+/// it differently on the retry an approval unblocks, so committing it sent an
+/// unchanged command back to review. Only that one field of that one tool is
+/// dropped; `command`, `timeout`, `run_in_background` and the sandbox switch
+/// stay in the commitment.
+fn drop_retry_label(identity: &mut serde_json::Map<String, Value>, harness: &str) {
+    if harness != "claude-code" || identity.get("tool_name").and_then(Value::as_str) != Some("Bash")
+    {
+        return;
+    }
+    if let Some(input) = identity
+        .get_mut("tool_input")
+        .and_then(Value::as_object_mut)
+    {
+        if input.get("description").is_some_and(Value::is_string) {
+            input.remove("description");
+        }
+    }
 }
 
 /// The root payload keys that carry a harness's own session identity.

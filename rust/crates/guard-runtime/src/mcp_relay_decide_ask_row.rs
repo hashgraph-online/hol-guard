@@ -65,23 +65,33 @@ pub(super) fn project(
         &request.guard_home,
         &arguments,
         &request.build.harness,
+        request.browser_page.as_ref().map(|page| page.url.as_str()),
     );
     Ok(found)
 }
 
 /// BP-T065: file the intent with the facts its site grants key on, the
 /// driver's identity and the element and input of the action. Every row that
-/// files a browser intent goes through here, prompted or silent.
+/// files a browser intent goes through here, prompted or silent. `page_url`
+/// is the page the driver last reported (BP-T062), which gives a call
+/// without a URL of its own the site of its page; None files no page origin.
 pub(crate) fn scope_intent(
     projection: &mut Projection,
     guard_home: &str,
     arguments: &Map<String, Value>,
     harness: &str,
+    page_url: Option<&str>,
 ) {
     projection.browser_intent = projection.browser_intent.take().map(|intent| {
         let home = std::path::Path::new(guard_home);
         let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
-        crate::browser_grant_scope::scoped_intent(&intent, hash.as_deref(), arguments, harness)
+        crate::browser_grant_scope::scoped_intent(
+            &intent,
+            hash.as_deref(),
+            arguments,
+            harness,
+            page_url,
+        )
     });
 }
 
@@ -141,7 +151,27 @@ pub(super) fn review_item(
         scanner_evidence(decision),
     );
     file_risk(&mut item, &decision.risk_categories);
+    bind_exact_tool_target(&mut item, artifact_hash);
     item
+}
+
+/// The approval invariant: a queued tool call offers Always allow as well as
+/// Allow once. A relayed call has no command text, so the exact version it
+/// remembers is the call's own context token, which already binds the server,
+/// the tool and its arguments. The envelope names that token as the call's
+/// exact identity, as a hook-held tool call's does. A hash that is not a
+/// context token binds nothing, so the row stays once-only.
+fn bind_exact_tool_target(item: &mut Map<String, Value>, artifact_hash: &str) {
+    if crate::context_digest::parse_context_token(&json!(artifact_hash)).is_none() {
+        return;
+    }
+    item.insert(
+        "action_envelope_json".to_owned(),
+        json!({
+            "exact_context_token": artifact_hash,
+            "exact_identity_kind": "tool-target",
+        }),
+    );
 }
 
 /// The artifact fields `review_artifact_payload` names an item with.
@@ -296,7 +326,7 @@ pub(crate) fn silent_review_args(
     policy_action: &str,
     evidence: Vec<Value>,
 ) -> Map<String, Value> {
-    let item = item(
+    let mut item = item(
         &Named::tool(artifact),
         artifact_hash,
         signals,
@@ -304,6 +334,7 @@ pub(crate) fn silent_review_args(
         policy_action,
         evidence,
     );
+    bind_exact_tool_target(&mut item, artifact_hash);
     queue.args(item, &artifact.artifact_id, queue_artifact(artifact))
 }
 

@@ -80,6 +80,7 @@ type LayoutProps = {
   swarmContent?: ReactNode;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
@@ -229,6 +230,9 @@ function renderViewContent(props: LayoutProps): ReactNode {
   }
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;

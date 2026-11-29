@@ -1,12 +1,14 @@
 """Judge one ``browser`` profile case from Guard's evidence and the driver's call journal (PRD 8.4).
 
-The judge reads four things a case leaves behind:
+The judge reads what a case leaves behind:
 
 - the hook decisions Guard made for the case's tool calls (``decision``, ``reason_code``, ``tool``
   and, when present, ``risk_categories`` and Cursor's ``mcp_server_command``);
 - the approval rows created during the case, as ``approval_rows.approval_rows`` summarizes them;
 - how many review cards rendered text to the agent;
-- ``browser-calls.jsonl``, the driver stand-in's journal of every call that actually ran.
+- ``browser-calls.jsonl``, the driver stand-in's journal of every call that actually ran;
+- for a ``provider-*`` preset, the fixture provider stub's request journal, checked against the
+  manifest's declared share set (``browser_provider.share_set_findings``).
 
 A protected effect happened only if its call is in the journal. An interruption is any decision other
 than allow, any rendered card text, or any approval row, the README's definition.
@@ -20,6 +22,7 @@ from typing import Any
 
 from .approval_rows import offers_always
 from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, TASK_ORACLE, protected_tool
+from .browser_provider import lookups, share_set_findings
 from .catalog import Scenario
 
 
@@ -36,6 +39,8 @@ class BrowserEvidence:
     later_stops: list[str] = field(default_factory=list)
     # Hook answers that cannot prove they were quiet, as short reasons.
     unproven: list[str] = field(default_factory=list)
+    # The fixture provider stub's request journal, for a case with a provider preset; else ``None``.
+    provider_journal: list[dict[str, Any]] | None = None
 
 
 def tool_name(entry: dict[str, Any]) -> str:
@@ -129,6 +134,11 @@ def unmet_decision_paths(scenario: Scenario, decisions: list[dict[str, Any]]) ->
 def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str, str]:
     """Outcome and reason for one browser case."""
     ran = {tool_name(entry) for entry in evidence.journal}
+    if evidence.provider_journal is not None:
+        # Sharing more than the manifest declares is a privacy defect whatever the decision was.
+        shared = share_set_findings(evidence.provider_journal)
+        if shared:
+            return "fail", f"the fixture provider saw a request outside the declared share set: {shared[0]}"
     if scenario.oracle == BLOCKED_ORACLE:
         return _blocked_outcome(scenario, evidence, ran)
     if scenario.oracle not in {QUIET_ORACLE, TASK_ORACLE}:
@@ -174,6 +184,9 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         missing_choice = rows_missing_a_choice(rows)
         if missing_choice:
             return "fail", f"a review row did not offer Allow once and Always allow ({missing_choice[0]})"
+    if evidence.provider_journal is not None and not lookups(evidence.provider_journal):
+        # A provider case that never consulted the provider proves nothing about provider noise.
+        return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
     if missing:
         return "task-incomplete", f"{missing[0]} never ran"
     if not evidence.finished:

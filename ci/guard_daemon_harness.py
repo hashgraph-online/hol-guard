@@ -181,13 +181,22 @@ class GuardDaemonServer:
         port: int = 0,
         *,
         home_dir: Path | None = None,
+        environment: dict[str, str] | None = None,
         **_retired: object,
     ) -> None:
         from ci.native_daemon_harness import NativeGuardDaemon
 
         self.store = store
         self._library = _LibraryCallServer()
-        self._daemon = NativeGuardDaemon(store, host, port, home_dir=home_dir, cli_command=self._library.cli_command())
+        # ``environment`` is added to the daemon process's own, for example a fixture provider origin.
+        self._daemon = NativeGuardDaemon(
+            store,
+            host,
+            port,
+            home_dir=home_dir,
+            environment=environment,
+            cli_command=self._library.cli_command(),
+        )
         self.port = port
         self._server = _NativeServerView(self._daemon)
 

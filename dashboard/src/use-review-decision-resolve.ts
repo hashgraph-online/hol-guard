@@ -20,7 +20,8 @@ import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import { GuardDecisionSignInRequiredError, guardDecisionSession } from "./guard-api";
 import type { DecisionSignInReason } from "./dashboard-session-scope";
 import type {
-  DecisionScope, GuardApprovalGatePublicConfig, GuardApprovalRequest, GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget,
+  DecisionScope, GuardApprovalGatePublicConfig, GuardApprovalRequest, GuardBrowserSiteDenyTarget, GuardTemporaryMcpGrantDuration,
+  GuardTemporaryMcpGrantTarget,
 } from "./guard-types";
 import type { ReviewWorkspaceProps } from "./review-workspace";
 
@@ -51,8 +52,9 @@ type ReviewDecisionResolveParams = {
   canSubmitAllow: boolean;
   watchOnlyObservation: boolean;
   rememberExactAction: boolean;
-  /** Bounded grant fields an allow submits, from `useTemporaryMcpGrant`. */
+  /** Grant fields an allow submits (`useTemporaryMcpGrant`) and site-block fields a block submits (`useBrowserSiteDeny`). */
   allowGrantFields?: { mcp_grant_target?: GuardTemporaryMcpGrantTarget; mcp_grant_duration?: GuardTemporaryMcpGrantDuration };
+  blockGrantFields?: { mcp_grant_target?: GuardBrowserSiteDenyTarget; mcp_grant_duration?: GuardTemporaryMcpGrantDuration };
   extensionDialogActive: boolean;
   decisionContractKey: string | null;
   decisionSubjectKey: string | null;
@@ -73,7 +75,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
     canSubmitAllow,
     watchOnlyObservation,
     rememberExactAction,
-    allowGrantFields,
+    allowGrantFields, blockGrantFields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -207,7 +209,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
             reason: action === "allow" ? "approved in review" : "blocked in review",
             persistExactAction,
           }),
-          ...(action === "allow" ? allowGrantFields : {}),
+          ...(action === "allow" ? allowGrantFields : blockGrantFields),
           ...proof,
           ...(includeGateFields
             ? {
@@ -267,7 +269,7 @@ export function useReviewDecisionResolve(params: ReviewDecisionResolveParams) {
       blockScope,
       watchOnlyObservation,
       rememberExactAction,
-      allowGrantFields,
+      allowGrantFields, blockGrantFields,
       onResolve,
       approvalGate,
       approvalPassword,

@@ -94,53 +94,11 @@ pub(super) fn prepare_vitest(input: &Input) -> Result<Value, RestrictedPytestErr
     let mut plan = prepare_node(&base)?;
     let workspace = Path::new(plan["workspace"].as_str().unwrap());
     let cwd = Path::new(plan["cwd"].as_str().unwrap());
-    // Each contained runner is the workspace's own installed entry point.
-    // Mocha publishes two spellings of its `bin` shim across the releases
-    // this route reads: `bin/mocha.js` from Mocha 10 on, and the
-    // extensionless `bin/mocha` of Mocha 8 and 9. The installed one decides
-    // which the run executes, so a project on either release runs rather than
-    // reporting the package it holds as missing, and the walk up to the
-    // project root looks for the manifest both spellings ship beside rather
-    // than for one of them.
-    let (installed, package_entries): (&str, &[&str]) = match tool {
-        "jest" => ("jest/bin/jest.js", &["jest/bin/jest.js"]),
-        "mocha" => (
-            "mocha/package.json",
-            &["mocha/bin/mocha.js", "mocha/bin/mocha"],
-        ),
-        // AVA moved its entry twice without renaming the package, so the
-        // manifest is the one spelling every release ships and the entries
-        // are read in the order the releases introduced them.
-        "ava" => (
-            "ava/package.json",
-            &[
-                "ava/entrypoints/cli.js",
-                "ava/entrypoints/cli.mjs",
-                "ava/cli.js",
-            ],
-        ),
-        "jasmine" => ("jasmine/package.json", &["jasmine/bin/jasmine.js"]),
-        "qunit" => ("qunit/package.json", &["qunit/bin/qunit.js"]),
-        "uvu" => ("uvu/package.json", &["uvu/bin.js"]),
-        "tape" => ("tape/package.json", &["tape/bin/tape"]),
-        "tsd" => ("tsd/package.json", &["tsd/dist/cli.js"]),
-        // tap moved its entry once without renaming the package: tap 21 ships
-        // the ESM runner, tap 16 through 20 the CommonJS one. The manifest is
-        // the spelling every release ships and the entries are read in the
-        // order the releases introduced them.
-        "tap" => (
-            "tap/package.json",
-            &["tap/dist/esm/run.mjs", "tap/bin/run.js"],
-        ),
-        "borp" => ("borp/package.json", &["borp/borp.js"]),
-        "poku" => ("poku/package.json", &["poku/lib/bin/index.js"]),
-        "lab" => ("@hapi/lab/package.json", &["@hapi/lab/bin/lab"]),
-        "cucumber-js" => (
-            "@cucumber/cucumber/package.json",
-            &["@cucumber/cucumber/bin/cucumber.js"],
-        ),
-        _ => ("vitest/vitest.mjs", &["vitest/vitest.mjs"]),
-    };
+    // Each contained runner is the workspace's own installed entry point, as
+    // the table every platform's planner shares names it. The installed
+    // spelling decides which entry the run executes, so a project on any
+    // listed release runs rather than reporting its package as missing.
+    let (installed, package_entries) = crate::contained_argv::runner_package_entries(tool);
     let modules = nearest_project_root(cwd, workspace, &format!("node_modules/{installed}"))?
         .join("node_modules");
     let entry = package_entries.iter().find_map(|package_entry| {

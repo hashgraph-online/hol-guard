@@ -168,6 +168,7 @@ pub(super) fn decide_package_leg(
                     Some(inputs.saved),
                     Some(inputs.saved.connection),
                     catalog,
+                    None,
                 )?,
                 inputs.resolve()?,
             ))

@@ -10,7 +10,7 @@ from .store_approvals import InvalidApprovalCursorError, _decode_page_cursor
 # pyright: reportAttributeAccessIssue=false, reportUndefinedVariable=false
 # ruff: noqa: F403,F405
 from .store_base import *
-from .temporary_mcp_approvals import temporary_mcp_approval_payloads
+from .temporary_mcp_approvals import temporary_mcp_offer_hints
 from .trusted_local_tools import local_tool_approval_payload
 
 _NO_ANSWER = "native_guard_store_unavailable"
@@ -49,11 +49,8 @@ def hook_approval_center_url(store: object) -> str:
 def _with_approval_hints(payloads: list[dict[str, object]], guard_home: Path) -> list[dict[str, object]]:
     """Attach the queue hints the resident leaves to Python, as the scope payload did."""
 
-    for payload, temporary_mcp_approval in zip(
-        payloads, temporary_mcp_approval_payloads(payloads, guard_home=guard_home), strict=True
-    ):
-        if temporary_mcp_approval is not None:
-            payload["temporary_mcp_approval"] = temporary_mcp_approval
+    for payload, offer_hints in zip(payloads, temporary_mcp_offer_hints(payloads, guard_home=guard_home), strict=True):
+        payload.update(offer_hints)
         local_tool_approval = local_tool_approval_payload(payload)
         if local_tool_approval is not None:
             payload["local_tool_approval"] = local_tool_approval

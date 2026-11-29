@@ -423,6 +423,20 @@ fn a_wait_flattens_to_the_question_it_asks() {
             "until nc -z localhost 5432; do sleep 1; done\nwhile kill -0 4821 2>/dev/null; do sleep 5; done; echo done",
             "nc -z localhost 5432; sleep 1; kill -0 4821 2>/dev/null; sleep 5; echo done",
         ),
+        // A step between two waits runs once, after the first wait and before
+        // the second, which is the list a `for` loop of waits writes out.
+        (
+            "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done; echo b",
+            "test -e a; sleep 5; echo a; test -e b; sleep 5; echo b",
+        ),
+        (
+            "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done",
+            "test -e a; sleep 5; echo a; test -e b; sleep 5",
+        ),
+        (
+            "while test -e a; do sleep 1; done\necho a\nwhile test -e b; do sleep 1; done; echo b",
+            "test -e a; sleep 1; echo a\ntest -e b; sleep 1; echo b",
+        ),
     ] {
         assert_eq!(flatten(command).as_deref(), Some(expected), "{command}");
     }
@@ -493,6 +507,13 @@ fn a_wait_that_builds_up_across_passes_keeps_its_review() {
         "until nc -z localhost 5432; do sleep 1; done && until nc -z localhost 6379; do sleep 1; done",
         "until nc -z localhost 5432; do sleep 1; done; until nc -z localhost 6379; do sleep 1; done > wait.log",
         "until nc -z localhost 5432; do sleep 1; done; for f in a b; do sleep 1; done",
+        // A later wait after a step is held to the same reading as the first.
+        "until test -e a; do sleep 5; done; echo a; until test -e b; do rm -rf build; done",
+        "until test -e a; do sleep 5; done; echo a; until test -e b; do sleep 5; done > wait.log",
+        "until test -e a; do sleep 5; done; echo a | until test -e b; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a; until test -e $B; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a; until cd build; ls; do sleep 5; done",
+        "until test -e a; do sleep 5; done; echo a & until test -e b; do sleep 5; done",
         // An expansion need not name the same text on the next pass.
         "until nc -z localhost $PORT; do sleep 1; done",
         "until nc -z localhost `cat port`; do sleep 1; done",

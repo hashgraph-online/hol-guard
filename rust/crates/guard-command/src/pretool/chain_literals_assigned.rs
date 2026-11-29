@@ -243,7 +243,9 @@ fn assignment(
     }
     // A temporary path or a date already has a stand-in the chain reads.
     if super::stand_in(body).is_some_and(|value| {
-        value != super::git_value::COMMIT_VALUE && value != line_number::LINE_VALUE
+        value != super::git_value::COMMIT_VALUE
+            && value != line_number::LINE_VALUE
+            && value != super::gh_id::ID_VALUE
     }) {
         return None;
     }

@@ -76,6 +76,8 @@ mod shapes;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_written.rs"]
+mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
 mod xargs;
 use case_labels::without_case_labels;
@@ -407,6 +409,11 @@ impl CompiledNativeCommandControls {
                         .iter()
                         .flat_map(|source| named_words(source)),
                 ),
+                // A script the step right before wrote from a heredoc that
+                // expands nothing runs the body spelled in this text, whose
+                // words `named` already holds. The file was not there to read
+                // yet, which is all that made it look unopened.
+                None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => named.extend(
                     compound::listed_inline_sources(&bare, sourced_bounded, context)?
                         .iter()
@@ -962,7 +969,7 @@ fn background_pipeline(text: &str) -> bool {
         return text.contains('|');
     };
     let chars: Vec<char> = text.chars().collect();
-    let last_job = segments
+    let found_job = segments
         .iter()
         .filter(|segment| {
             let mut rest = chars[segment.end..]
@@ -971,11 +978,50 @@ fn background_pipeline(text: &str) -> bool {
             rest.next() == Some(&'&') && rest.next() != Some(&'&')
         })
         .map(|segment| segment.end)
-        .max()
-        .unwrap_or(chars.len());
+        .max();
+    // With no `&` outside quotes other than `&&`, nothing runs in the
+    // background, so every pipe is a foreground one. Counting them all as
+    // backgrounded refused `node app.js | grep ok` beside a logged write
+    // outright, with no approval left to give it. A lone `&` the segments do
+    // not place still counts every pipe before the end.
+    let last_job = match found_job {
+        Some(end) => end,
+        None if !bare_ampersand(text) => return false,
+        None => chars.len(),
+    };
     segments
         .iter()
         .any(|segment| segment.pipeline_index > 0 && segment.start < last_job)
+}
+
+/// Whether an `&` outside quotes, not escaped and not part of `&&`, appears in
+/// the text. `grep "a&b"` and `grep a\\&b` pass `&` as an argument, so they
+/// background nothing. A heredoc or an unterminated quote keeps every `&`
+/// other than `&&` in view.
+fn bare_ampersand(text: &str) -> bool {
+    if text.contains("<<") {
+        return text.replace("&&", "").contains('&');
+    }
+    let mut chars = text.chars().peekable();
+    let (mut single, mut double, mut found) = (false, false, false);
+    while let Some(character) = chars.next() {
+        match character {
+            '\'' if !double => single = !single,
+            _ if single => {}
+            '\\' => {
+                if chars.next().is_none() {
+                    return text.replace("&&", "").contains('&');
+                }
+            }
+            '"' => double = !double,
+            '&' if !double => found |= chars.next_if_eq(&'&').is_none(),
+            _ => {}
+        }
+    }
+    if single || double {
+        return text.replace("&&", "").contains('&');
+    }
+    found
 }
 
 /// Whether shell text redirects, substitutes or sets the environment of a
@@ -983,12 +1029,13 @@ fn background_pipeline(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
-        || command_words(literal).any(|word| {
-            (is_assignment(word)
-                && !saves_job_pid(word)
-                && !assigns_nothing(word)
-                && !compound::binds_a_shell_variable(word)
-                && !keeps_substituted_output(word))
+        || pieces_leading_words(command_pieces(literal)).any(|(word, standalone)| {
+            !(!is_assignment(word)
+                || saves_job_pid(word)
+                || assigns_nothing(word)
+                || compound::binds_a_shell_variable(word)
+                || standalone && compound::binds_a_scratch_name(word)
+                || keeps_substituted_output(word))
                 || matches!(
                     word,
                     "export" | "declare" | "typeset" | "readonly" | "local" | "unset" | "alias"
@@ -1560,26 +1607,77 @@ fn mask_span(quoted: &str, words: bool) -> String {
 /// The leading assignments and first word of each simple command, after
 /// any shell keyword that takes a command position.
 fn command_words(literal: &str) -> impl Iterator<Item = &str> {
-    literal
-        .split(|character: char| {
-            matches!(
+    leading_words(literal).map(|(word, _)| word)
+}
+
+/// [`command_words`], each paired with whether its statement holds only
+/// assignments, so that none of them is a prefix to a program's environment.
+fn leading_words(literal: &str) -> impl Iterator<Item = (&str, bool)> {
+    pieces_leading_words(
+        literal
+            .split(|character: char| {
+                matches!(
+                    character,
+                    ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The leading words of each piece, as [`leading_words`] reads them.
+fn pieces_leading_words(pieces: Vec<&str>) -> impl Iterator<Item = (&str, bool)> {
+    pieces.into_iter().flat_map(|piece| {
+        let words = piece
+            .split_whitespace()
+            .skip_while(|word| SHELL_PREFIXES.contains(word));
+        let mut leading = Vec::new();
+        let mut standalone = true;
+        for word in words {
+            leading.push(word);
+            if !is_assignment(word) {
+                standalone = false;
+                break;
+            }
+        }
+        leading.into_iter().map(move |word| (word, standalone))
+    })
+}
+
+/// The pieces of `literal` between command separators the shell acts on, for
+/// [`moves_data`] alone: it refuses a substitution or a backtick first, so a
+/// double-quoted span holds nothing the shell would run. A
+/// separator inside double quotes is part of a word: in
+/// `hol-guard command explain "grep -E 'a|token=' f"` the `|` is a character
+/// of the argument, so `token=` after it starts no command. Reading it as a
+/// pipe made that text an assignment of a credential name, which refused the
+/// review floor and blocked the command with no approval left to give it.
+fn command_pieces(literal: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut start, mut double, mut single, mut escaped) = (0, false, false, false);
+    for (index, character) in literal.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if !double
+            && matches!(
                 character,
                 ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
             )
-        })
-        .flat_map(|piece| {
-            let words = piece
-                .split_whitespace()
-                .skip_while(|word| SHELL_PREFIXES.contains(word));
-            let mut leading = Vec::new();
-            for word in words {
-                leading.push(word);
-                if !is_assignment(word) {
-                    break;
-                }
-            }
-            leading
-        })
+        {
+            pieces.push(&literal[start..index]);
+            start = index + character.len_utf8();
+        }
+    }
+    pieces.push(&literal[start..]);
+    pieces
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
@@ -1688,7 +1786,6 @@ mod tree_group_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_quoted_angle_tests.rs"]
 mod quoted_angle_tests;
-
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;

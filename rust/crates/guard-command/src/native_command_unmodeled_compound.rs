@@ -146,10 +146,28 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
         .into_iter()
         .filter(|word| !word.is_empty())
         .collect();
-    if targets
-        .iter()
-        .chain(&spelled)
-        .any(|word| could_expand(word))
+    // A target the text does not spell exactly could be any file.
+    if targets.iter().any(|word| could_expand(word)) {
+        return true;
+    }
+    // `echo "exit $?" >> run.log` records the status of the run before it.
+    // The status is a number, so a word holding it can name the written file
+    // only when that file's path holds a digit, as `0.js` or `0/index.js`
+    // would: `node $?` loads `0/index.js` and `lib$?` names `lib0/`.
+    let mut numbered = false;
+    for word in &spelled {
+        let found = expansion(word);
+        if found.any {
+            return true;
+        }
+        numbered |= found.number;
+    }
+    if numbered
+        && targets.iter().any(|target| {
+            unquoted_word(target)
+                .bytes()
+                .any(|byte| byte.is_ascii_digit())
+        })
     {
         return true;
     }
@@ -246,13 +264,28 @@ fn file_name(word: &str) -> String {
     }
 }
 
-/// Whether the shell could expand the word into a name it does not spell: a
-/// glob or a brace outside quotes, or a parameter outside single quotes other
-/// than `$!`, the last job's process ID.
-fn could_expand(word: &str) -> bool {
+/// What the shell could expand a word into beyond the text it spells.
+#[derive(Default)]
+struct Expansion {
+    /// A glob or a brace outside quotes, or a parameter outside single quotes
+    /// other than `$!` (the last job's process ID), `$?` or `$#`.
+    any: bool,
+    /// A `$?` exit status or a `$#` argument count outside single quotes.
+    /// Each expands to a decimal number and nothing else.
+    number: bool,
+}
+
+/// Whether the shell could expand the word into a name it does not spell.
+/// `$?` and `$#` expand to digits only; [`Expansion::number`] reports them so
+/// the caller can check whether digits could complete the name.
+fn expansion(word: &str) -> Expansion {
     let chars: Vec<char> = word.chars().collect();
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for (index, &character) in chars.iter().enumerate() {
+    let mut found = Expansion::default();
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        index += 1;
         if single {
             single = character != '\'';
         } else if escaped {
@@ -263,13 +296,27 @@ fn could_expand(word: &str) -> bool {
             single = true;
         } else if character == '"' {
             double = !double;
-        } else if (character == '$' && chars.get(index + 1) != Some(&'!'))
-            || (!double && matches!(character, '*' | '?' | '[' | '{'))
-        {
-            return true;
+        } else if character == '$' {
+            match chars.get(index) {
+                Some('!') => {}
+                // The `?` or `#` is the parameter's name, not a glob or a
+                // comment, so it is consumed with the `$`.
+                Some('?' | '#') => {
+                    found.number = true;
+                    index += 1;
+                }
+                _ => found.any = true,
+            }
+        } else if !double && matches!(character, '*' | '?' | '[' | '{') {
+            found.any = true;
         }
     }
-    false
+    found
+}
+
+fn could_expand(word: &str) -> bool {
+    let found = expansion(word);
+    found.any || found.number
 }
 
 /// The inline program of every interpreter launch in a list or a loop, read
@@ -482,6 +529,26 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
         name.chars().any(|character| character.is_ascii_lowercase())
             && crate::pretool::generic::chain_literals::ordinary_name(name)
             && (!value.contains('$') || parameters_only_root_paths(value))
+    })
+}
+
+/// `D=/tmp/run;`: an uppercase scratch name set as a statement of its own
+/// before a loop that reads it.
+///
+/// The caller asks only for an assignment that stands alone. A prefix such as
+/// `FOO=1 sort` puts the name in the environment of the program it precedes,
+/// and programs read uppercase names from there, so a prefix still moves data.
+/// A standalone assignment is not exported: only the text's own later words
+/// see it. `ordinary_name` refuses the uppercase names a shell, Git, a package
+/// manager, a cloud CLI or a credential reads, and the value may expand
+/// nothing, so the literal is all the variable can hold and no secret or
+/// parameter reaches it. `ROOT="$HOME/x"` still moves data. Refusing the
+/// literal form made `D=/tmp/x; for t in a b; do cat "$D/$t.log"; done` an
+/// evaluation failure with no approval to give, while the same chain without
+/// the loop reached review.
+pub(super) fn binds_a_scratch_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| {
+        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
     })
 }
 

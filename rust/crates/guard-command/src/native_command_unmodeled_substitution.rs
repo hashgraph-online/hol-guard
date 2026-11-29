@@ -473,8 +473,17 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 /// own.
 fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
     let mut consumers = BTreeSet::new();
+    let mut names = names.clone();
     for piece in statements(text)? {
-        if !expands_a_name(&piece, names) {
+        if !expands_a_name(&piece, &names) {
+            continue;
+        }
+        // `for p in "$x"; do echo "$p"; done` hands the value to the loop's
+        // own name, and the body is where a program receives it. The loop
+        // name is followed from here on like the name the assignment kept,
+        // so the body's programs join the receivers.
+        if let Some(name) = loop_name(&piece) {
+            names.insert(name);
             continue;
         }
         let mut receiver = None;
@@ -528,6 +537,33 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
         consumers.insert(receiver?);
     }
     Some(consumers)
+}
+
+/// The name a `for NAME in WORDS` header binds, when the statement is exactly
+/// that header with a plain name. A `select` loop, a C-style `for ((...))`,
+/// a header with no `in`, and a quoted or built name are `None`, and the
+/// statement is read as before.
+fn loop_name(piece: &str) -> Option<String> {
+    let mut words = piece.split_whitespace();
+    let keyword = words.next()?;
+    let keyword = keyword.trim_start_matches(['{', '}']);
+    let keyword = if keyword == "do" || keyword == "then" || keyword == "else" {
+        words.next()?
+    } else {
+        keyword
+    };
+    if keyword != "for" {
+        return None;
+    }
+    let name = words.next()?;
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+    (plain && words.next() == Some("in")).then(|| name.to_owned())
 }
 
 /// The text's statements, split where the shell reads a separator.
@@ -756,7 +792,7 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     let regrouped;
     let find_walk = runs_a_find_walk(inner);
     let inner = if find_walk {
-        regrouped = with_find_operators_as_words(inner);
+        regrouped = with_printf_formats_covered(&with_find_operators_as_words(inner));
         regrouped.as_str()
     } else {
         inner
@@ -861,6 +897,51 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     }
     programs.extend(filters);
     (!programs.is_empty()).then_some(programs)
+}
+
+/// The text with the format of every find `-printf` action replaced by a
+/// plain `%p`.
+///
+/// `find docs -type d -printf '%f\n'` prints each name on a line of its own.
+/// The format is text find expands, never shell syntax, yet the find walk is
+/// checked as written and the `\` of its `\n` refused the substitution, so
+/// keeping the newest folder's name blocked with no approval to give. Only a
+/// single-quoted format, or a double-quoted one with no `$` or backtick, is
+/// replaced, and only after the exact word `-printf`: `-fprintf` writes a
+/// file and keeps its refusal.
+fn with_printf_formats_covered(inner: &str) -> String {
+    let chars: Vec<char> = inner.chars().collect();
+    let mut out = String::with_capacity(inner.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let at_word = index == 0 || chars[index - 1].is_whitespace();
+        let action: String = chars[index..].iter().take(8).collect();
+        if at_word && action == "-printf " {
+            let mut start = index + 7;
+            while chars.get(start).is_some_and(|value| *value == ' ') {
+                start += 1;
+            }
+            if let Some(&quote) = chars.get(start).filter(|value| matches!(value, '\'' | '"')) {
+                if let Some(length) = chars[start + 1..].iter().position(|value| *value == quote) {
+                    let end = start + 1 + length;
+                    let format = &chars[start + 1..end];
+                    let plain =
+                        quote == '\'' || !format.iter().any(|value| matches!(value, '$' | '`'));
+                    let closed = chars.get(end + 1).is_none_or(|next| {
+                        next.is_whitespace() || matches!(next, ';' | '|' | '&' | ')')
+                    });
+                    if plain && closed {
+                        out.push_str("-printf '%p'");
+                        index = end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
 }
 
 /// Whether a command in the substitution's text is a `find` walk.

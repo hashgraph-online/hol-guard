@@ -204,13 +204,21 @@ pub(crate) fn arguments_map(arguments: &McpToolArgumentsV1) -> Map<String, Value
     }
 }
 
+/// The projected action's facts a site grant keys on.
+struct SurfaceFacts {
+    element: Option<Value>,
+    input: Option<Value>,
+    verb: Option<Value>,
+}
+
 /// The element and input of the projected action, in the shape the
-/// eligibility check reads. `None` when no first-party profile classifies it.
+/// eligibility check reads, and its verb. `None` when no first-party profile
+/// classifies it.
 fn surface_facts(
     intent: &Map<String, Value>,
     arguments: &Map<String, Value>,
     harness: &str,
-) -> Option<(Option<Value>, Option<Value>)> {
+) -> Option<SurfaceFacts> {
     let tool_name = text(intent, "mcp_tool_name")?;
     let call = BrowserToolCallIdentity {
         harness_tool_name: tool_name,
@@ -234,32 +242,52 @@ fn surface_facts(
     let input = action
         .input
         .map(|input| json!({"preview_class": input.preview_class}));
-    Some((element, input))
+    let verb = serde_json::to_value(action.verb).ok();
+    Some(SurfaceFacts {
+        element,
+        input,
+        verb,
+    })
 }
 
 /// `intent` with the site-scope facts added. A driver hash is added only when
 /// known; a call the profile cannot classify is marked unclean, so no site
-/// grant covers it.
+/// grant covers it. A call with no URL of its own takes the origin of the page
+/// the relay reports (BP-T062).
 pub(crate) fn scoped_intent(
     intent: &Value,
     driver_identity_hash: Option<&str>,
     arguments: &Map<String, Value>,
     harness: &str,
+    page_url: Option<&str>,
 ) -> Value {
     let Some(fields) = intent.as_object() else {
         return intent.clone();
     };
     let mut scoped = fields.clone();
+    // Only the projection below names the verb a durable allow binds.
+    scoped.remove("verb");
+    if let Some(origin) = crate::browser_page_scope::page_origin(fields, arguments, page_url) {
+        scoped.insert("target_origin".to_owned(), json!(origin));
+        scoped.insert(
+            "origin_source".to_owned(),
+            json!(crate::browser_page_scope::PAGE_ORIGIN_SOURCE),
+        );
+    }
     if let Some(hash) = driver_identity_hash {
         scoped.insert("driver_identity_hash".to_owned(), json!(hash));
     }
     match surface_facts(fields, arguments, harness) {
-        Some((element, input)) => {
-            if let Some(element) = element {
-                scoped.insert("element".to_owned(), element);
-            }
-            if let Some(input) = input {
-                scoped.insert("input".to_owned(), input);
+        Some(facts) => {
+            let named = [
+                ("element", facts.element),
+                ("input", facts.input),
+                ("verb", facts.verb),
+            ];
+            for (key, value) in named {
+                if let Some(value) = value {
+                    scoped.insert(key.to_owned(), value);
+                }
             }
         }
         None => {
@@ -339,7 +367,13 @@ fn site_selectors_for(
         _ => return Err(Stop::Fail(ERR_OBSERVATION)),
     };
     let arguments = arguments_map(&subject.arguments);
-    let scoped = scoped_intent(&filed, Some(hash), &arguments, &subject.harness);
+    let scoped = scoped_intent(
+        &filed,
+        Some(hash),
+        &arguments,
+        &subject.harness,
+        ctx.page_url,
+    );
     Ok(site_grant_selectors(&scoped, risks))
 }
 
