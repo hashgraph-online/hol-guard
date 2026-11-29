@@ -264,6 +264,10 @@ place to put its cases.
   card; one-hour site grant then three actions with no card; session-site in a shared profile; block
   site then a stopped second attempt with no new card; `danger` on a saved Always allow shown as
   paused and still approvable; one relayed approval link for a browser card.
+  - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
+    `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
+    Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
+    a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
