@@ -607,6 +607,11 @@ python -m ci.gauntlet installed \
   `installed_contract.json`, which is the lane's, not the product's: asserting against a shipped
   contract would let an emptied one pass. A build that reports a successful install and registers
   nothing fails here.
+- **Browser calls are replayed too.** The lane appends the rows of
+  `tests/fixtures/gauntlet_replay_browser_mcp.json` to the contract's own cases
+  (`installed_browser_replay.py`) on the harnesses that send `mcp__<server>__<tool>`: a quiet row
+  must be allowed, a one-card or protect row must not be. A row the replay lane lists in
+  `known_gaps` is reported in the evidence's `known_gaps` rather than failing on a quiet miss.
 - **The frozen bundle counts as a different artifact.** `--require-frozen` refuses a wheel console
   script. A bundle qualifies only when it carries a sibling `_internal/` with the sealed native
   runtime and its `runtime-manifest.json`, and only when it still answers `--version` with `PATH`
