@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HiMiniArrowLeft, HiMiniArrowTopRightOnSquare, HiMiniCheckBadge } from "react-icons/hi2";
 
 import { EXTENSION_CHIP_CLASS, EXTENSION_PANEL_CLASS, EXTENSION_ROW_CLASS } from "../protection-center/protection-surface";
@@ -14,6 +14,8 @@ import {
   surfaceLabel,
 } from "./integrations-copy";
 import { ProviderConnectDialog } from "./provider-connect-dialog";
+import { ProviderNoiseSection } from "./provider-noise-section";
+import { ProviderQuietedSection } from "./provider-quieted-section";
 import { followExtensionsLink, INTEGRATIONS_HREF, navigateExtensions, providerHref, type IntegrationsRoute } from "./integrations-route";
 import {
   fetchProviderDetail,
@@ -69,6 +71,16 @@ export function ProviderStateChip(props: { state: ProviderState }) {
   return <span className={`${EXTENSION_CHIP_CLASS} ${STATE_TONE[props.state]}`}>{providerStateLabel(props.state)}</span>;
 }
 
+/** Marks the loopback provider a live test run serves, so nobody mistakes it for a real integration. */
+export function FixtureChip(props: { fixture: boolean }) {
+  if (!props.fixture) return null;
+  return (
+    <span className={`${EXTENSION_CHIP_CLASS} guard-extensions-tone-attention`} title="Served by a local test run. Not a real provider.">
+      Test fixture
+    </span>
+  );
+}
+
 export function VerificationLabel(props: { verified: boolean; publisher?: string }) {
   if (props.verified) {
     return (
@@ -119,7 +131,10 @@ export function ProviderListView(props: { providers: ProviderSummary[] }) {
                       {provider.capabilities.map(capabilityLabel).join(", ")}
                     </span>
                   </span>
-                  <ProviderStateChip state={provider.state} />
+                  <span className="flex items-center gap-2">
+                    <FixtureChip fixture={provider.fixture} />
+                    <ProviderStateChip state={provider.state} />
+                  </span>
                 </a>
               </li>
             ))}
@@ -141,7 +156,7 @@ function ExternalLink(props: { href: string | null; label: string }) {
   );
 }
 
-export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: () => void }) {
+export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: () => void; onChanged?: () => void }) {
   const { detail } = props;
   const { summary } = detail;
   const optInNote = (fact: string) =>
@@ -159,6 +174,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <FixtureChip fixture={summary.fixture} />
           <ProviderStateChip state={summary.state} />
           <button
             type="button"
@@ -188,6 +204,13 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
           ))}
         </ul>
       </section>
+      {summary.state === "connected" ? <ProviderNoiseSection noise={detail.noise} /> : null}
+      <ProviderQuietedSection
+        providerId={summary.id}
+        providerName={summary.name}
+        reasons={detail.quietedReasons}
+        onChanged={props.onChanged ?? (() => undefined)}
+      />
       <section aria-labelledby="provider-shares" className={EXTENSION_PANEL_CLASS}>
         <h2 id="provider-shares" className="text-base font-semibold text-brand-dark">What leaves this device</h2>
         <p className="mt-1 text-sm text-brand-dark/70">Each lookup sends only these facts. Page contents and form data stay here. Your API key goes only to the provider's hosts, to authenticate each lookup.</p>
@@ -230,6 +253,16 @@ function ProviderDetailPage(props: { providerId: string }) {
   const read = useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
   const [state, retry] = useLoad(read);
   const [connecting, setConnecting] = useState(false);
+  const connectingRef = useRef(false);
+  const openConnect = (open: boolean) => {
+    connectingRef.current = open;
+    setConnecting(open);
+  };
+  // A reload unmounts the page, so an Undo that finishes while the connection dialog is open must
+  // not reload and discard what the person typed. Closing the dialog reloads instead.
+  const reloadAfterUndo = useCallback(() => {
+    if (!connectingRef.current) retry();
+  }, [retry]);
   if (state.kind === "loading") return <ExtensionsLoadingState label="Loading provider" />;
   if (state.kind === "error" && state.code === "provider_not_found") {
     return (
@@ -245,14 +278,14 @@ function ProviderDetailPage(props: { providerId: string }) {
   }
   return (
     <>
-      <ProviderDetailView detail={state.value} onConnect={() => setConnecting(true)} />
+      <ProviderDetailView detail={state.value} onConnect={() => openConnect(true)} onChanged={reloadAfterUndo} />
       {connecting ? (
         <ProviderConnectDialog
           providerId={props.providerId}
           name={state.value.summary.name}
           obtainUrl={state.value.obtainUrl}
           onClose={() => {
-            setConnecting(false);
+            openConnect(false);
             retry();
           }}
         />

@@ -126,6 +126,8 @@ pub(crate) struct ResidentRelayAuthority {
     /// of that same call carries. One slot: the relay hands the answer over
     /// with nothing else running, and the next request spends it.
     inline_answer: Option<InlineReply>,
+    /// BP-T062: the page the relayed browser session is on.
+    page: crate::mcp_relay_browser_page::BrowserPage,
 }
 
 /// What a commit request did with one ticket.
@@ -187,6 +189,7 @@ impl ResidentRelayAuthority {
             report: None,
             inline_available: false,
             inline_answer: None,
+            page: Default::default(),
         }
     }
 

@@ -137,6 +137,13 @@ fn installed_program_metadata_proceeds() {
         format!("stat -L ~/{NODE}/bin/npm"),
         format!("stat ~/.cargo/bin/tool ~/{NODE}/bin/node"),
         format!("stat {}/.cargo/bin/tool", home.display()),
+        // A link lookup prints a path, as `ls -l` of the same name does.
+        "readlink ~/.cargo/bin/tool".to_owned(),
+        "readlink -f ~/.local/bin/script".to_owned(),
+        "realpath ~/.local/bin/script".to_owned(),
+        format!("readlink ~/{NODE}/bin/npm"),
+        format!("realpath ~/{NODE}/bin/npm"),
+        format!("realpath -q {}/.cargo/bin/tool", home.display()),
     ] {
         assert_allowed(&home, &home, &command);
     }
@@ -159,6 +166,13 @@ fn program_bytes_keys_and_links_into_stores_still_ask() {
         "stat ~/.claude/bin/helper".to_owned(),
         "stat ~/.cargo/bin/.hidden".to_owned(),
         "stat ~/.cargo/bin/*".to_owned(),
+        "readlink ~/.cargo/bin/sneaky".to_owned(),
+        "realpath ~/.cargo/bin/sneaky".to_owned(),
+        "readlink -f ~/.ssh/id_ed25519".to_owned(),
+        "realpath ~/.cargo/credentials.toml".to_owned(),
+        "readlink ~/.claude/bin/helper".to_owned(),
+        "realpath ~/.cargo/bin/.hidden".to_owned(),
+        "realpath --relative-to=/tmp ~/.cargo/bin/tool".to_owned(),
     ] {
         assert_not_allowed(&home, &home, &command);
     }
@@ -180,6 +194,8 @@ fn a_tilde_path_under_another_shell_home_still_asks() {
         "file -L ~/.cargo/bin/tool",
         "stat ~/.cargo/bin/tool",
         "file ~/.cargo/bin/tool",
+        "readlink -f ~/.cargo/bin/tool",
+        "realpath ~/.cargo/bin/tool",
     ] {
         assert_not_allowed(&home, &actual, command);
     }

@@ -491,3 +491,6 @@ fn a_reconnect_under_another_manifest_drops_the_old_cached_answers() {
     assert_eq!(fixture.finish(other, true).status, 200);
     assert_eq!(cached_signals(&fixture), 0);
 }
+
+#[path = "provider_integration_acceptance_tests.rs"]
+mod acceptance;

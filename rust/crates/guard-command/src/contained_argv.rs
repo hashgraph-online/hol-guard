@@ -20,7 +20,7 @@ const VITEST_INVALID: &str = "vitest_restricted_invalid_command";
 /// `bin` shim, `dist/cli.js` is the module that shim imports, and
 /// `node_modules/.bin/vitest` is the link the installer writes to the first
 /// of them, so every spelling starts the project's own installed runner.
-pub(crate) fn local_vitest_entry(argument: &str) -> bool {
+pub fn local_vitest_entry(argument: &str) -> bool {
     local_package_entry(argument, "vitest/vitest.mjs")
         || local_package_entry(argument, "vitest/dist/cli.js")
         || local_bin_entry(argument, "vitest")

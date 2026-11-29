@@ -10,7 +10,7 @@ from typing import Final, Literal, cast
 from .models import DECISION_SCOPE_VALUES, DecisionScope
 from .native_package_workspace_scope import native_package_workspace_scopes
 from .package_execution_context import PackageExecutionContext
-from .temporary_mcp_approvals import temporary_mcp_approval_payload
+from .temporary_mcp_approvals import temporary_mcp_offer_hints
 from .trusted_local_tools import local_tool_approval_payload
 
 APPROVAL_SCOPE_CONTRACT_VERSION_PREFIX: Final = "guard.approval-scopes.v"
@@ -245,9 +245,7 @@ def scope_payload_for_request(
     """Attach non-resident approval hints to a contract already derived."""
 
     payload = contract.to_dict()
-    temporary_mcp_approval = temporary_mcp_approval_payload(request, guard_home=guard_home)
-    if temporary_mcp_approval is not None:
-        payload["temporary_mcp_approval"] = temporary_mcp_approval
+    payload.update(temporary_mcp_offer_hints([request], guard_home=guard_home)[0])
     local_tool_approval = local_tool_approval_payload(request)
     if local_tool_approval is not None:
         payload["local_tool_approval"] = local_tool_approval

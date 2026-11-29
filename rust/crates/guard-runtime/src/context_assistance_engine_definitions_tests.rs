@@ -75,6 +75,8 @@ fn keyword_definitions_in_more_languages_are_named() {
         ("enum Color {", "Color"),
         ("object Registry extends Base {", "Registry"),
         ("extension Array where Element: Equatable {", "Array"),
+        ("macro_rules! ensure {", "ensure"),
+        ("    macro_rules! iterator_methods {", "iterator_methods"),
     ] {
         assert_eq!(named(line).as_deref(), Some(name), "{line}");
     }

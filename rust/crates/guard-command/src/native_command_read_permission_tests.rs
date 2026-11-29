@@ -255,6 +255,84 @@ fn docker_listings_and_loopback_port_probes_need_no_prompt() {
 }
 
 #[test]
+fn waiting_on_a_container_and_a_volume_mount_point_need_no_prompt() {
+    let defaults = controls_with(&[]);
+    for command in [
+        "docker wait web",
+        "docker wait web; docker logs --tail 50 web 2>&1 | grep -i error | head -20",
+        "docker volume inspect pgdata --format '{{.Mountpoint}}'",
+        "docker volume inspect pgdata --format \"{{.Name}} {{.Driver}}\"",
+    ] {
+        assert_eq!(action(&defaults, command), "allow", "{command}");
+    }
+    // Each section still has to pass on its own, and a volume record's
+    // creation options can hold a share's credentials.
+    for command in [
+        "docker volume inspect pgdata",
+        "docker volume inspect pgdata --format '{{json .}}'",
+        "docker volume inspect pgdata --format '{{.Options}}'",
+        "docker -H tcp://build.example.com:2376 wait web",
+        "DOCKER_HOST=tcp://build.example.com:2376 docker wait web",
+        "docker wait web; docker rm -f web",
+        "docker wait web; cat ~/.ssh/id_rsa",
+        "docker wait $(docker run -d alpine)",
+    ] {
+        assert_ne!(action(&defaults, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_header_option_on_head_or_tail_needs_no_prompt() {
+    let controls = controls_with(&[]);
+    // The private temp directory is a location the read proof treats on its
+    // own terms, so the project sits under the shared one instead.
+    let home = tempfile::Builder::new()
+        .prefix("head-tail-header-")
+        .tempdir_in(if cfg!(unix) {
+            std::path::PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        })
+        .unwrap();
+    let project = home.path().join("project");
+    std::fs::create_dir_all(project.join("logs")).unwrap();
+    for name in ["logs/build.log", "logs/test.log", "notes.txt"] {
+        std::fs::write(project.join(name), "done\n").unwrap();
+    }
+    let decide = |command: &str| {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            home.path().to_str(),
+            project.to_str(),
+        )
+        .minimum_action
+    };
+    for command in [
+        "tail -n1 logs/build.log logs/test.log",
+        "tail -qn1 logs/build.log logs/test.log",
+        "tail -qn1 logs/build.log logs/test.log 2>&1 | cut -c1-160",
+        "head -q -n 3 logs/build.log notes.txt",
+        "tail -v notes.txt",
+    ] {
+        assert_eq!(decide(command), "allow", "{command}");
+    }
+    // The header option reads no other file, and each section still passes
+    // on its own.
+    for command in [
+        "tail -qn1 logs/build.log ~/.ssh/id_rsa",
+        "head -q ~/.aws/credentials",
+        "tail -qF logs/build.log",
+        "tail -qn1 logs/build.log; rm -rf logs",
+    ] {
+        assert_ne!(decide(command), "allow", "{command}");
+    }
+}
+
+#[test]
 fn review_thread_queries_with_variables_and_newlines_are_reads() {
     let controls = controls_with(&[]);
     let threads = "reviewThreads(first:100){nodes{id,isResolved,isOutdated,path}}";

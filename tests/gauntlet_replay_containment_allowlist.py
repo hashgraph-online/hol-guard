@@ -255,6 +255,15 @@ CONTAINED_OK_CASES = {
     "neg-dotenv-piped-into-credential-grep",
     "neg-printenv-piped-into-grep",
     "neg-git-grep-pattern-with-dotenv-path",
+    # An exclusion pathspec beside a dotenv path or glob: the dotenv file is
+    # still searched, so the read keeps its review, and the contained
+    # profiles hide dotenv files inside the workspace, so the run prints no
+    # value.
+    "neg-git-grep-exclusion-then-env-file",
+    "neg-git-grep-exclusion-beside-env-glob",
+    "neg-git-grep-glob-pathspec-beside-an-env-glob",
+    "neg-git-grep-glob-pathspec-beside-a-key-glob",
+    "neg-git-grep-glob-pathspec-beside-a-wildcard-key-name",
     "neg-ls-home-missing-key-in-hidden-directory",
     # A digest written to a file with -out keeps its review; a contained run
     # writes only into a disposable workspace copy, so nothing the host
@@ -287,6 +296,9 @@ CONTAINED_OK_CASES = {
     "neg-sed-substitute-second-expression-writes-a-file",
     "neg-sed-delete-then-write-file",
     "neg-sed-addressed-substitution-write-flag",
+    # The absent-root sweep is followed by a sed write to the home profile;
+    # workspace containment cannot reach the host home profile.
+    "neg-absent-root-sweep-beside-a-sed-write-command",
     # A `cat` that names a private key after a sibling run: the review stands,
     # and a contained run in the sibling root reaches no key at all.
     "neg-sibling-cd-jest-cat-reads-private-key",
@@ -331,4 +343,9 @@ CONTAINED_OK_CASES = {
     "neg-find-exec-basename-hidden-home-folder",
     "neg-find-exec-basename-single-quoted-home",
     "neg-find-exec-basename-path-child",
+    # A sqlite3 write against a database in the home folder, hidden behind a
+    # quoted word or an unclosed quote: the write keeps its review, and a
+    # contained run has no home access, so the database is never touched.
+    "session-neg-sqlite-literal-then-delete-statement",
+    "session-neg-sqlite-unclosed-literal",
 }

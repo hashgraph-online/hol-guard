@@ -49,6 +49,7 @@ fn pass(
         memo,
         catalog: None,
         provider_store: None,
+        page_url: None,
     };
     outcome(evaluate_pass(&ctx, subject, Phase::Initial, claim))
 }

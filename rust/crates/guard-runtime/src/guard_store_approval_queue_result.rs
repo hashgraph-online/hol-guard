@@ -21,6 +21,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_one, value_error, StoreError, StoreResult};
 use crate::guard_store_json::dumps_sorted;
 use crate::policy_store::PolicySnapshotStore;
+use crate::provider_integration_allowed::{mark_request_allowed, now_ms};
 use crate::MAX_NATIVE_RESPONSE_BYTES;
 
 /// `exact_cloud_review.EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY`.
@@ -187,6 +188,10 @@ pub(crate) fn queue_result(
     }
     if set_resolution(connection, request_id, resolution.clone(), true)? != 1 {
         return unresolved(connection, guard_home, cwd, "already_resolved", item, owner);
+    }
+    if resolution[0].as_str() == Some("allow") {
+        // BP-T182: a provider-caused review the user allowed through counts as allowed.
+        mark_request_allowed(connection, request_id, now_ms());
     }
     let duplicate_ids = match item["queue_group_id"].as_str() {
         Some(queue_group_id) => resolve_duplicates(

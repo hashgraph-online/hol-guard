@@ -42,6 +42,12 @@
       "items": {
         "$ref": "#/$defs/case"
       }
+    },
+    "traces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trace"
+      }
     }
   },
   "$defs": {
@@ -75,6 +81,38 @@
         "name": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1},
         "sourcePath": {"type": ["string", "null"]}
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component",
+        "name",
+        "command",
+        "returncode",
+        "stdout",
+        "stderr",
+        "timed_out",
+        "protocolVersion",
+        "transport",
+        "capabilities",
+        "evidenceHash",
+        "redacted"
+      ],
+      "properties": {
+        "component": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "command": {"type": "array", "items": {"type": "string"}},
+        "returncode": {"type": ["integer", "null"]},
+        "stdout": {"type": "string"},
+        "stderr": {"type": "string"},
+        "timed_out": {"type": "boolean"},
+        "protocolVersion": {"type": ["string", "null"]},
+        "transport": {"type": ["string", "null"]},
+        "capabilities": {"type": "array", "items": {"type": "string"}},
+        "evidenceHash": {"type": ["string", "null"]},
+        "redacted": {"type": "boolean"}
       }
     }
   }

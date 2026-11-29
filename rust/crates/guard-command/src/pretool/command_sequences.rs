@@ -25,6 +25,9 @@ use crate::pretool::segment_proof::{cwd_read_executable, exact_safe_segment_with
 use crate::pretool::{executable_basename, sensitive_command, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "command_sequences_cd_walk.rs"]
+mod cd_walk;
+
 const MAX_SEGMENTS: usize = 12;
 
 fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
@@ -91,6 +94,7 @@ pub(in crate::pretool) fn exact_safe_sequence(
     exact_model(model)
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
+            || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
 }
 

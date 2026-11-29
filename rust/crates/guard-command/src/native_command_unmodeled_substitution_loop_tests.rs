@@ -252,3 +252,112 @@ fn only_an_escaped_backtick_is_read_as_a_plain_character() {
     let command = "for f in a; do v=$(cat f); echo \"`$v`\"; done";
     assert_eq!(decision(&controls, command).1, FAILED, "{command}");
 }
+
+/// A substitution that drops its errors with `2>/dev/null` or merges them
+/// with `2>&1` reaches the same review card as the one without, instead of an
+/// evaluation failure that leaves no approval to give.
+#[test]
+fn a_substitution_that_discards_its_errors_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for d in wt-*; do b=$(git -C $d branch --show-current 2>/dev/null); echo "$d $b"; done | grep fix"#,
+        r#"for d in wt-*; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done"#,
+        r#"for d in a b; do v=$(cat "$d/VERSION" 2>&1); echo "$d $v"; done"#,
+        r#"b=$(git branch --show-current 2>/dev/null); echo "$b""#,
+        r#"echo "$(git rev-parse --short HEAD 2>/dev/null)""#,
+        r#"n=$(wc -l notes.txt >/dev/null 2>&1); echo "$n""#,
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}\n{}", diagnose(command));
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+}
+
+/// Any redirect that writes somewhere, a quoted or glued spelling the shell
+/// could read differently, or a value handed to an interpreter keeps the
+/// failure.
+#[test]
+fn a_substitution_that_writes_or_runs_its_value_keeps_the_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        r#"for d in a; do b=$(git -C "$d" branch --show-current > out.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/tmp/err.log); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/dev/null >>notes.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>/dev/null.txt); echo "$b"; done"#,
+        r#"for d in a; do b=$(cat "$d" 2>"/dev/null" > out); echo "$b"; done"#,
+        r#"for d in a; do v=$(cat "$d" 2>/dev/null); bash -c "$v"; done"#,
+        r#"for d in a; do v=$(cat "$d" 2>/dev/null; sh x.sh); echo "$v"; done"#,
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn only_whole_unquoted_discarding_words_are_dropped() {
+    use super::redirections::without_discarded_output as quiet;
+    assert_eq!(quiet("git branch 2>/dev/null"), "git branch ");
+    assert_eq!(quiet("cat f 2>&1"), "cat f ");
+    assert_eq!(quiet("cat f >/dev/null 2>&1"), "cat f  ");
+    for kept in [
+        "grep 'a 2>/dev/null' f",
+        "grep \"a 2>&1\" f",
+        "cat f \\ 2>/dev/null",
+        "cat f;2>/dev/null",
+        "cat f 2>/dev/null.txt",
+        "cat f 2>\"/dev/null\"",
+        "cat f 2> /dev/null",
+        "cat f > out.txt",
+    ] {
+        assert_eq!(quiet(kept), kept, "{kept}");
+    }
+}
+
+/// A value kept from a substitution and walked by a `for` loop, a `case` with
+/// more than one arm inside a loop over a substitution, and a find walk that
+/// prints each name with `-printf`, each reached an evaluation failure: a
+/// block with no approval left to give. Each runs only programs its text
+/// names, so it reaches the review card the same text reaches without them.
+#[test]
+fn a_looped_value_a_case_with_arms_and_a_printf_walk_reach_review() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        r#"x=$(ls); for p in "$x"; do echo "$p"; done"#,
+        r#"x=$(ls docs | tail -n1); for p in "docs/$x"/*; do echo "$p"; done"#,
+        r#"newest=$(find docs -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n1); printf '%s\n' "$newest""#,
+        r#"for f in $(ls); do case "$f" in *.md) echo md ;; *) echo other ;; esac; done"#,
+        r#"for f in $(git ls-tree -r --name-only HEAD); do case "$f" in *.md|*.txt) git show "HEAD:$f";; esac; done"#,
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}\n{}", diagnose(command));
+        assert!(
+            matches!(action.as_str(), "allow" | "review"),
+            "{command}: {action} {code}"
+        );
+    }
+}
+
+/// The same shapes keep their failure where the part that changed could run
+/// something the text does not name: a loop body that runs the value itself,
+/// a find action that writes a file or runs a shell, a format that expands a
+/// substitution, and a label that runs one.
+#[test]
+fn the_looped_value_and_printf_shapes_keep_their_floor_when_they_run_something_else() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        r#"x=$(ls); for p in "$x"; do "$p"; done"#,
+        r#"x=$(ls); for p in $x; do bash "$p"; done"#,
+        r#"x=$(ls); select p in $x; do echo "$p"; done"#,
+        r#"newest=$(find docs -type d -fprintf out.txt '%f\n'); printf '%s\n' "$newest""#,
+        r#"newest=$(find docs -type d -printf '%f\n' -exec sh -c 'id' \;); printf '%s\n' "$newest""#,
+        r#"newest=$(find docs -type d -printf "$(id)"); printf '%s\n' "$newest""#,
+        r#"for f in $(ls); do case "$f" in *.md) "$f" ;; *) sh "$f" ;; esac; done"#,
+        r#"for f in $(ls); do case "$f" in $(id)) echo a ;; *) echo b ;; esac; done"#,
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert!(
+            code == FAILED || !matches!(action.as_str(), "allow"),
+            "{command}: {action} {code}"
+        );
+        assert_ne!(action, "allow", "{command}: {code}");
+    }
+}

@@ -5,12 +5,14 @@ use std::collections::BTreeMap;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
     ProviderAuthKindV1, ProviderCapabilitySettingsV1, ProviderConnectionStateV1, ProviderDetailV1,
-    ProviderShareableFactV1, ProviderSummaryV1,
+    ProviderNoiseV1, ProviderShareableFactV1, ProviderSummaryV1,
 };
 use serde_json::{json, Value};
 
 use super::settings::settings_baseline;
 use super::{error, fact_rank, ok, unavailable, RouteAnswer, RouteContext, NOT_FOUND};
+use crate::provider_integration_noise::{provider_noise_summary, NOISE_WINDOW_MS};
+use crate::provider_integration_quiet::{quiet_offers, quieted_reasons};
 use crate::provider_integration_store::{
     capability_settings, provider_connection, provider_connections, ProviderConnection,
 };
@@ -30,6 +32,7 @@ fn summary(
         name: provider.name.clone(),
         summary: provider.summary.clone(),
         verified: provider.verified,
+        fixture: guard_provider_integrations::fixture_origin::is_fixture_provider(&provider.id),
         state: state_of(stored),
         capabilities: provider
             .capabilities
@@ -64,6 +67,24 @@ pub(super) fn shares(provider: &CompiledProviderIntegrationV1) -> Vec<ProviderSh
     facts
 }
 
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// The noise view for the provider page: the stored counts over [`NOISE_WINDOW_MS`].
+fn noise(
+    context: &RouteContext<'_>,
+    provider_id: &str,
+) -> Result<ProviderNoiseV1, crate::provider_integration_store::ProviderStoreError> {
+    let summary = provider_noise_summary(context.connection, provider_id, context.now_ms)?;
+    Ok(ProviderNoiseV1 {
+        window_days: u32::try_from(NOISE_WINDOW_MS / DAY_MS).unwrap_or(u32::MAX),
+        reviews: summary.reviews,
+        allowed_through: summary.allowed_through,
+        blocks: summary.blocks,
+        would_have_reviewed: summary.would_have_reviewed,
+        quieted_reason_codes: summary.quieted_reason_codes,
+    })
+}
+
 pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnswer {
     let Some(provider) = context.provider(provider_id) else {
         return error(404, NOT_FOUND);
@@ -72,6 +93,8 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
         || -> Result<ProviderDetailV1, crate::provider_integration_store::ProviderStoreError> {
             let stored = provider_connection(context.connection, provider_id)?;
             let local = capability_settings(context.connection, provider_id)?;
+            // A quieted reason code holds for the provider, so every capability lists it.
+            let quieted = quieted_reasons(context.connection, provider_id)?;
             let settings = provider
                 .capabilities
                 .iter()
@@ -88,7 +111,7 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                         capability: capability.capability,
                         effect: setting.effect_level,
                         require_fresh_check: setting.require_fresh,
-                        quieted_reason_codes: Vec::new(),
+                        quieted_reason_codes: quieted.clone(),
                     }
                 })
                 .collect();
@@ -123,6 +146,8 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                 last_verified_at_ms: stored.and_then(|stored| stored.last_verified_at_ms),
                 cache_counts,
                 settings_baseline: settings_baseline(context.connection, provider_id)?,
+                noise: noise(context, provider_id)?,
+                quiet_offers: quiet_offers(context.connection, provider_id, context.now_ms)?,
             })
         };
     match read() {

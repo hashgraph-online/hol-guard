@@ -89,7 +89,8 @@ fn resolve_saved(
         guard_home: &request.guard_home,
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
-    let mut decision = run_policy(&subject, saved, connection, &catalog)?;
+    let page_url = request.browser_page.as_ref().map(|page| page.url.as_str());
+    let mut decision = run_policy(&subject, saved, connection, &catalog, page_url)?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
         &decision,

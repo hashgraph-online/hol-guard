@@ -161,3 +161,32 @@ fn a_written_date_or_a_project_file_may_be_the_threshold() {
         }
     }
 }
+
+/// `-quit` stops the walk at the first match, as in "has anything here
+/// changed since yesterday?": it only shortens the list of printed names.
+#[test]
+fn quit_after_the_first_match_stays_a_read() {
+    let fixture = fixture("quit");
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "find src -newermt \"2026-11-27 05:00\" -print -quit",
+            "find . -name '*.py' -type f -print -quit",
+        ] {
+            assert_eq!(
+                action(&fixture, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        for command in [
+            "find src -print -quit -delete",
+            "find src -quit -exec rm {} +",
+        ] {
+            assert_ne!(
+                action(&fixture, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}

@@ -1,0 +1,202 @@
+"""Universal result contract tests."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+
+from codex_plugin_scanner.models import Finding, IntegrationResult, ScanResult, Severity, build_severity_counts
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
+
+
+def test_universal_result_keeps_identity_and_security_decision_separate() -> None:
+    finding = Finding(
+        rule_id="SEC-CRITICAL",
+        severity=Severity.CRITICAL,
+        category="security",
+        title="Critical finding",
+        description="A dangerous capability needs review.",
+    )
+    result = ScanResult(
+        score=42,
+        grade="F",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+        packages=(),
+    )
+
+    payload = build_json_payload(
+        replace(result, integrations=(IntegrationResult("optional", "skipped", "not available"),)),
+        profile="strict-security",
+        policy_pass=False,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )
+
+    universal = payload["universal"]
+    assert universal["schemaVersion"] == "universal-scan-result.v1"
+    assert universal["artifact"]["sourceRevision"] == "abc123"
+    assert universal["decision"]["securityScore"] == 42
+    assert universal["decision"]["safetyGate"] == "blocked"
+    assert universal["decision"]["tier"] == "blocked"
+    assert universal["decision"]["confidence"] == "medium"
+    assert "sourcePath" not in universal["artifact"]
+    assert "/private/worktree/source" not in str(universal)
+
+
+def test_universal_result_marks_missing_identity_as_low_confidence() -> None:
+    result = ScanResult(
+        score=90,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="/private/worktree/source",
+        packages=(),
+    )
+
+    universal = build_json_payload(result)["universal"]
+    assert universal["decision"]["confidence"] == "low"
+    assert "source_identity_missing" in universal["decision"]["reasonCodes"]
+    assert universal["decision"]["tier"] == "reviewed"
+
+
+def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
+    result = ScanResult(
+        score=96,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+        integrations=(
+            IntegrationResult(
+                "cisco-mcp-scanner",
+                "skipped",
+                "No .mcp.json found.",
+                metadata={"applicability": "not_applicable"},
+            ),
+        ),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )["universal"]
+    assert universal["decision"]["safetyGate"] == "pass"
+    assert universal["decision"]["confidence"] == "medium"
+    assert "incomplete_integration" not in universal["decision"]["reasonCodes"]
+
+
+def test_universal_gate_uses_unsuppressed_findings() -> None:
+    finding = Finding(
+        rule_id="SEC-CRITICAL",
+        severity=Severity.CRITICAL,
+        category="security",
+        title="Critical finding",
+        description="A dangerous capability needs review.",
+    )
+    raw_result = ScanResult(
+        score=40,
+        grade="F",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+    )
+    filtered_result = replace(
+        raw_result,
+        score=100,
+        grade="A",
+        findings=(),
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(
+        filtered_result,
+        security_result=raw_result,
+    )["universal"]
+    assert universal["decision"]["safetyGate"] == "blocked"
+    assert "repository_policy_applied" in universal["decision"]["reasonCodes"]
+
+
+def test_universal_gate_downgrades_failed_verification() -> None:
+    result = ScanResult(
+        score=96,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(result, verify_pass=False)["universal"]
+    assert universal["decision"]["safetyGate"] == "review"
+    assert universal["decision"]["tier"] == "reviewed"
+    assert "verification_failed" in universal["decision"]["reasonCodes"]
+
+
+def test_universal_behavior_receipts_omit_trace_names() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="/private/worktree",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio:/private/maintainer-host",
+                command=(),
+                returncode=0,
+                stdout="[]",
+                stderr="[stderr redacted; 0 bytes; sha256=" + "0" * 64 + "]",
+                transport="stdio",
+                protocol_version="2025-11-25",
+                capabilities=("tools",),
+                evidence_hash="1" * 64,
+            ),
+        ),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=verification,
+    )["universal"]
+    assert universal["decision"]["tier"] == "verified"
+    assert universal["decision"]["confidence"] == "high"
+    behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
+    assert behavior["receipts"][0]["name"] is None
+    assert "private/maintainer-host" not in json.dumps(universal)
+
+
+def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
+    )["universal"]
+    assert universal["decision"]["tier"] == "reviewed"
+    assert universal["decision"]["confidence"] == "medium"

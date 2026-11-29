@@ -46,9 +46,9 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
-use crate::provider_integration_secret::load_provider_key;
+use crate::provider_integration_secret::load_provider_key_runtime;
 use crate::provider_integration_store::{
-    provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
+    in_write_savepoint, provider_connection, put_signal, ProviderStoreResult, PutSignalOutcome,
 };
 use crate::provider_integration_worker::{
     refresh_at, Admission, ExchangeOutcome, ProviderWorker, Recorded,
@@ -91,6 +91,8 @@ pub enum NotSent {
     BodyInvalid,
     /// The provider has no stored key.
     KeyMissing,
+    /// The native credential store could not be read.
+    KeyUnavailable,
     /// The worker held the lookup back.
     Held(Admission),
 }
@@ -105,6 +107,7 @@ impl NotSent {
             Self::FactRefused(_) => "provider_fact_refused",
             Self::BodyInvalid => "provider_body_invalid",
             Self::KeyMissing => "provider_key_missing",
+            Self::KeyUnavailable => "provider_key_unavailable",
             Self::Held(Admission::Send) => "provider_admitted",
             Self::Held(Admission::NotConnected(_)) => "provider_not_connected",
             Self::Held(Admission::CircuitOpen { .. }) => "provider_circuit_open",
@@ -279,8 +282,10 @@ pub fn run_lookup(
         Ok(body) => body,
         Err(_) => return not_sent(NotSent::BodyInvalid),
     };
-    let Some(key) = load_provider_key(secrets, &manifest.id) else {
-        return not_sent(NotSent::KeyMissing);
+    let key = match load_provider_key_runtime(secrets, &manifest.id) {
+        Ok(Some(key)) => key,
+        Ok(None) => return not_sent(NotSent::KeyMissing),
+        Err(_) => return not_sent(NotSent::KeyUnavailable),
     };
     let digest = job.subject.digest.as_str();
     let admission = worker.admit(
@@ -301,6 +306,7 @@ pub fn run_lookup(
         },
         host: capability.request.host.clone(),
         path: capability.request.path.clone(),
+        query: None,
         header: manifest.auth.header.clone(),
         key: Zeroizing::new(key.expose().to_owned()),
         body: Some(body),
@@ -372,7 +378,11 @@ pub fn run_lookup(
     // The provider answered, so the circuit closes whether or not the cache keeps this answer.
     let recorded = record(worker, ExchangeOutcome::Answered)?;
     let stored = if job.cache {
-        Some(put_signal(connection, &signal)?)
+        Some(cache_while_connected(
+            connection,
+            job.manifest_digest,
+            &signal,
+        )?)
     } else {
         None
     };
@@ -381,6 +391,27 @@ pub fn run_lookup(
         signal,
         stored,
         recorded,
+    })
+}
+
+/// Caches `signal` only if the provider is still connected under the manifest the lookup ran for.
+/// The check and the write share one savepoint, so a disconnect or a reconnect under another
+/// manifest made while the request was in flight is never undone by its late answer: either the
+/// check sees it, or the write fails against the newer committed state and nothing is cached.
+fn cache_while_connected(
+    connection: &Connection,
+    manifest_digest: &str,
+    signal: &ProviderSignalV1,
+) -> ProviderStoreResult<PutSignalOutcome> {
+    // The store's savepoint helper also unwinds when the outer release (the commit) fails, so the
+    // connection never keeps an open write transaction.
+    in_write_savepoint(connection, || {
+        match provider_connection(connection, &signal.provider_id)? {
+            Some(stored) if stored.manifest_digest == manifest_digest => {
+                put_signal(connection, signal)
+            }
+            _ => Ok(PutSignalOutcome::NotRetained),
+        }
     })
 }
 

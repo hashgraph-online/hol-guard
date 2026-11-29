@@ -22,12 +22,15 @@ use serde::Deserialize;
 
 #[path = "browser_driver_compile_error.rs"]
 mod error;
+#[path = "browser_driver_compile_probe.rs"]
+mod probe;
 #[path = "browser_driver_compile_raw.rs"]
 mod raw;
 #[path = "browser_driver_compile_text.rs"]
 mod text;
 
 pub use error::BrowserDriverCompileError;
+pub use probe::CompiledBrowserPageProbeV1;
 use raw::{RawDriver, RawOperation, RawTool};
 
 /// The only accepted `schemaVersion`.
@@ -146,6 +149,8 @@ pub struct CompiledBrowserDriverV1 {
     pub profile_flags: CompiledBrowserProfileFlagsV1,
     pub tools: BTreeMap<String, CompiledBrowserToolV1>,
     pub volatile_fields: Vec<String>,
+    /// The read-only call that reports the current page. First-party profiles only.
+    pub page_probe: Option<CompiledBrowserPageProbeV1>,
 }
 
 /// Compile one profile.
@@ -266,6 +271,7 @@ fn compile_raw(
     {
         return Err(E::IconInvalid);
     }
+    let page_probe = probe::compile_page_probe(driver.page_probe, origin, &tools)?;
     Ok(CompiledBrowserDriverV1 {
         id: driver.id,
         name: driver.name,
@@ -280,6 +286,7 @@ fn compile_raw(
         profile_flags,
         tools,
         volatile_fields: driver.volatile_fields,
+        page_probe,
     })
 }
 

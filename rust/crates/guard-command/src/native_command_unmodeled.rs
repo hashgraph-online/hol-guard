@@ -426,15 +426,20 @@ impl CompiledNativeCommandControls {
         if delegated.is_some() && self.external_source_names_a_program(&named) {
             return None;
         }
-        // A substitution's output becomes arguments of the command around it,
-        // and the extension rules never read the command it runs. A
-        // contributed extension that owns either judges text this one does not
-        // hold, so `gh pr view "$(cat id)"` and `echo $(gh pr list)` keep the
-        // evaluation failure, as `xargs gh` does. A required owner, such as
-        // the one for `git` or `kill`, still supplies its floor below.
+        // A substitution's output becomes arguments of the command around it.
+        // A contributed extension that owns that receiving command judges
+        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
+        // evaluation failure, as `xargs gh` does.
+        //
+        // The command a substitution runs is different: every word of
+        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
+        // among the names the floor below reads, so the owner's strongest
+        // rule floor applies to it exactly as it does to a loop body. Refusing
+        // it left a block with no approval to give, while a blocked
+        // permission still blocks through that floor.
         if bounded_substitutions(text)
             .or_else(|| reviewable_substitutions(text))
-            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.programs))
+            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
         {
             return None;
         }
@@ -968,12 +973,13 @@ fn background_pipeline(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
-        || command_words(literal).any(|word| {
-            (is_assignment(word)
-                && !saves_job_pid(word)
-                && !assigns_nothing(word)
-                && !compound::binds_a_shell_variable(word)
-                && !keeps_substituted_output(word))
+        || pieces_leading_words(command_pieces(literal)).any(|(word, standalone)| {
+            !(!is_assignment(word)
+                || saves_job_pid(word)
+                || assigns_nothing(word)
+                || compound::binds_a_shell_variable(word)
+                || standalone && compound::binds_a_scratch_name(word)
+                || keeps_substituted_output(word))
                 || matches!(
                     word,
                     "export" | "declare" | "typeset" | "readonly" | "local" | "unset" | "alias"
@@ -1545,26 +1551,77 @@ fn mask_span(quoted: &str, words: bool) -> String {
 /// The leading assignments and first word of each simple command, after
 /// any shell keyword that takes a command position.
 fn command_words(literal: &str) -> impl Iterator<Item = &str> {
-    literal
-        .split(|character: char| {
-            matches!(
+    leading_words(literal).map(|(word, _)| word)
+}
+
+/// [`command_words`], each paired with whether its statement holds only
+/// assignments, so that none of them is a prefix to a program's environment.
+fn leading_words(literal: &str) -> impl Iterator<Item = (&str, bool)> {
+    pieces_leading_words(
+        literal
+            .split(|character: char| {
+                matches!(
+                    character,
+                    ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The leading words of each piece, as [`leading_words`] reads them.
+fn pieces_leading_words(pieces: Vec<&str>) -> impl Iterator<Item = (&str, bool)> {
+    pieces.into_iter().flat_map(|piece| {
+        let words = piece
+            .split_whitespace()
+            .skip_while(|word| SHELL_PREFIXES.contains(word));
+        let mut leading = Vec::new();
+        let mut standalone = true;
+        for word in words {
+            leading.push(word);
+            if !is_assignment(word) {
+                standalone = false;
+                break;
+            }
+        }
+        leading.into_iter().map(move |word| (word, standalone))
+    })
+}
+
+/// The pieces of `literal` between command separators the shell acts on, for
+/// [`moves_data`] alone: it refuses a substitution or a backtick first, so a
+/// double-quoted span holds nothing the shell would run. A
+/// separator inside double quotes is part of a word: in
+/// `hol-guard command explain "grep -E 'a|token=' f"` the `|` is a character
+/// of the argument, so `token=` after it starts no command. Reading it as a
+/// pipe made that text an assignment of a credential name, which refused the
+/// review floor and blocked the command with no approval left to give it.
+fn command_pieces(literal: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut start, mut double, mut single, mut escaped) = (0, false, false, false);
+    for (index, character) in literal.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if !double
+            && matches!(
                 character,
                 ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
             )
-        })
-        .flat_map(|piece| {
-            let words = piece
-                .split_whitespace()
-                .skip_while(|word| SHELL_PREFIXES.contains(word));
-            let mut leading = Vec::new();
-            for word in words {
-                leading.push(word);
-                if !is_assignment(word) {
-                    break;
-                }
-            }
-            leading
-        })
+        {
+            pieces.push(&literal[start..index]);
+            start = index + character.len_utf8();
+        }
+    }
+    pieces.push(&literal[start..]);
+    pieces
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
@@ -1673,7 +1730,6 @@ mod tree_group_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_quoted_angle_tests.rs"]
 mod quoted_angle_tests;
-
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_tests.rs"]
 mod substitution_tests;

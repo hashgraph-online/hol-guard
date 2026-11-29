@@ -672,15 +672,31 @@ fn selects_secret_outside_message(segment: &crate::CommandSegmentV1) -> bool {
     let mut positional = false;
     // For grep/rg, -e/-f (or --regexp/--file) consume their next word as
     // a pattern or pattern-file operand, even when that word is "--".
-    let pattern_options = matches!(
-        crate::command_compatibility::basename(segment).as_str(),
-        "grep" | "rg"
-    );
+    let program = crate::command_compatibility::basename(segment);
+    let git = program == "git";
+    let git_subcommand = crate::command_compatibility::git_command_index(&segment.arguments)
+        .and_then(|index| segment.arguments.get(index))
+        .filter(|_| git);
+    let pattern_options = matches!(program.as_str(), "grep" | "rg")
+        || git_subcommand.is_some_and(|command| command == "grep");
+    // `--no-index` reads its operands as plain files, not pathspecs.
+    let pathspecs = git
+        && !segment
+            .arguments
+            .iter()
+            .any(|argument| argument == "--no-index");
     let mut pattern_value = false;
     arguments_outside_message(segment).any(|argument| {
         let is_pattern_value = std::mem::take(&mut pattern_value);
         if argument == "--" && !is_pattern_value {
             positional = true;
+            return false;
+        }
+        // An exclusion pathspec after `--` only removes paths from what Git
+        // reads, so a glob in it selects nothing: `git grep x -- src
+        // ':!*.md'` searches less than `git grep x -- src`. The glob would
+        // otherwise read as one that could pick a key-named document.
+        if positional && pathspecs && git_reads::exclusion_magic(argument) {
             return false;
         }
         if pattern_options
@@ -1729,8 +1745,14 @@ mod for_loop_bracket_word_tests;
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
 #[cfg(test)]
+#[path = "for_loop_substitution_tests.rs"]
+mod for_loop_substitution_tests;
+#[cfg(test)]
 #[path = "for_loop_tests.rs"]
 mod for_loop_tests;
+#[cfg(test)]
+#[path = "for_loop_wait_tests.rs"]
+mod for_loop_wait_tests;
 #[cfg(test)]
 #[path = "guard_named_repository_tests.rs"]
 mod guard_named_repository_tests;

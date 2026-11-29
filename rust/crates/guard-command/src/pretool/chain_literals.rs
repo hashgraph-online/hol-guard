@@ -26,6 +26,8 @@ mod home;
 mod pwd;
 #[path = "chain_literals_start.rs"]
 mod start;
+#[path = "chain_literals_timeout.rs"]
+mod timeout;
 #[path = "chain_literals_unused.rs"]
 mod unused;
 
@@ -103,6 +105,18 @@ pub(super) fn rejudge(
     context: PathContext<'_>,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
+    let producers = timeout::Producers::default();
+    let judged = project(raw, payload, context, &evaluate, &producers);
+    timeout::settle(judged, payload, &producers, evaluate)
+}
+
+fn project(
+    raw: PreToolResultV1,
+    payload: &Value,
+    context: PathContext<'_>,
+    evaluate: impl Fn(&Value) -> PreToolResultV1,
+    producers: &timeout::Producers,
+) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
     if raw.minimum_action != "review" && !unevaluated {
         return raw;
@@ -119,10 +133,20 @@ pub(super) fn rejudge(
     // the exception (`inert::cat_unrefused`).
     let allowed = |body: &str| {
         let verdict = evaluate(&super::payload_with_command(payload, &command, body));
-        verdict.minimum_action == "allow"
-            || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict))
+        let allowed = verdict.minimum_action == "allow"
+            || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
+        producers.note(body, &verdict, allowed)
     };
-    let opened = inert::project(&command, allowed);
+    // A loop over plain words whose body labels a read of each word, such as
+    // `for f in a b; do echo "$f: $(head -1 $f)"; done`, opens as the list it
+    // unrolls to: the substitutions there read the written words, which the
+    // stand-ins judge one by one. A `~/` word unrolls only while the shell's
+    // HOME is the declared home.
+    let opened = inert::project(&command, allowed).or_else(|| {
+        let home = context.home_dir.filter(|_| context.shell_home_matches);
+        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)?;
+        inert::project(&unrolled, allowed)
+    });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.

@@ -8,6 +8,8 @@ from .contributor_review import build_contributor_review, contributor_review_lin
 from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
+from .universal_result import build_universal_result
+from .verification import VerificationResult, build_verification_payload
 from .version import __version__
 
 
@@ -80,6 +82,11 @@ def build_json_payload(
     verify_pass: bool = True,
     raw_score: int | None = None,
     effective_score: int | None = None,
+    security_result: ScanResult | None = None,
+    source_revision: str | None = None,
+    release_version: str | None = None,
+    package_digest: str | None = None,
+    verification: VerificationResult | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
@@ -169,7 +176,22 @@ def build_json_payload(
         ],
         "timestamp": result.timestamp,
         "pluginDir": result.plugin_dir,
+        "universal": build_universal_result(
+            result,
+            profile=profile,
+            policy_pass=policy_pass,
+            verify_pass=verify_pass,
+            raw_score=result.score if raw_score is None else raw_score,
+            effective_score=result.score if effective_score is None else effective_score,
+            security_result=security_result,
+            source_revision=source_revision,
+            release_version=release_version,
+            package_digest=package_digest,
+            verification=build_verification_payload(verification) if verification is not None else None,
+        ),
     }
+    if verification is not None:
+        payload["verification"] = build_verification_payload(verification)
     if result.scope == "repository":
         payload["repository"] = {
             "marketplaceFile": result.marketplace_file,
@@ -220,6 +242,11 @@ def format_json(
     verify_pass: bool = True,
     raw_score: int | None = None,
     effective_score: int | None = None,
+    security_result: ScanResult | None = None,
+    source_revision: str | None = None,
+    release_version: str | None = None,
+    package_digest: str | None = None,
+    verification: VerificationResult | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -231,6 +258,11 @@ def format_json(
             verify_pass=verify_pass,
             raw_score=raw_score,
             effective_score=effective_score,
+            security_result=security_result,
+            source_revision=source_revision,
+            release_version=release_version,
+            package_digest=package_digest,
+            verification=verification,
         ),
         indent=2,
     )

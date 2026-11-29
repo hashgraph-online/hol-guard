@@ -68,8 +68,14 @@ pub(super) struct BoundedSubstitutions {
     /// The text with each bounded substitution replaced by an inert word.
     pub(super) text: String,
     /// The programs the substitutions run and the commands their output
-    /// reaches.
+    /// reaches. The floor reads every name in the text instead, so only the
+    /// scan's tests read this set.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) programs: BTreeSet<String>,
+    /// The commands a substitution's output reaches: the program it is an
+    /// argument of, and every command that expands a value one keeps. Their
+    /// arguments are words this text does not hold.
+    pub(super) receivers: BTreeSet<String>,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -152,6 +158,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut programs = BTreeSet::new();
+    let mut receivers = BTreeSet::new();
     let (mut single, mut double, mut escaped) = (false, false, false);
     // The words of the current simple command, and whether the word being read
     // is the target of a redirect.
@@ -215,7 +222,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 None => {
                     let inner: String = chars[index + 2..close].iter().collect();
                     programs.extend(inner_programs(&inner, flow)?);
-                    programs.extend(receiver);
+                    programs.extend(receiver.clone());
+                    receivers.extend(receiver);
                     OUTPUT
                 }
             };
@@ -248,7 +256,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
-            programs.extend(receiver);
+            programs.extend(receiver.clone());
+            receivers.extend(receiver);
             word.push_str(OUTPUT);
             out.push_str(OUTPUT);
             index = close + 1;
@@ -342,11 +351,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
     if !assigned.is_empty() {
-        programs.extend(value_consumers(text, &assigned)?);
+        let consumers = value_consumers(text, &assigned)?;
+        programs.extend(consumers.iter().cloned());
+        receivers.extend(consumers);
     }
     Some(BoundedSubstitutions {
         text: out,
         programs,
+        receivers,
     })
 }
 
@@ -461,8 +473,17 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 /// own.
 fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
     let mut consumers = BTreeSet::new();
+    let mut names = names.clone();
     for piece in statements(text)? {
-        if !expands_a_name(&piece, names) {
+        if !expands_a_name(&piece, &names) {
+            continue;
+        }
+        // `for p in "$x"; do echo "$p"; done` hands the value to the loop's
+        // own name, and the body is where a program receives it. The loop
+        // name is followed from here on like the name the assignment kept,
+        // so the body's programs join the receivers.
+        if let Some(name) = loop_name(&piece) {
+            names.insert(name);
             continue;
         }
         let mut receiver = None;
@@ -516,6 +537,33 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
         consumers.insert(receiver?);
     }
     Some(consumers)
+}
+
+/// The name a `for NAME in WORDS` header binds, when the statement is exactly
+/// that header with a plain name. A `select` loop, a C-style `for ((...))`,
+/// a header with no `in`, and a quoted or built name are `None`, and the
+/// statement is read as before.
+fn loop_name(piece: &str) -> Option<String> {
+    let mut words = piece.split_whitespace();
+    let keyword = words.next()?;
+    let keyword = keyword.trim_start_matches(['{', '}']);
+    let keyword = if keyword == "do" || keyword == "then" || keyword == "else" {
+        words.next()?
+    } else {
+        keyword
+    };
+    if keyword != "for" {
+        return None;
+    }
+    let name = words.next()?;
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+    (plain && words.next() == Some("in")).then(|| name.to_owned())
 }
 
 /// The text's statements, split where the shell reads a separator.
@@ -634,7 +682,7 @@ fn receiving_program(
 
 /// The `)` that closes a substitution opened just before `start`. A nested
 /// parenthesis, an unterminated quote or a missing close is `None`.
-fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
+pub(super) fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
     let (mut single, mut double, mut escaped) = (false, false, false);
     for (index, &character) in chars.iter().enumerate().skip(start) {
         if single {
@@ -660,6 +708,15 @@ fn closing_parenthesis(chars: &[char], start: usize) -> Option<usize> {
 /// closing `)` does not read comments, so a `)` inside one ends the text early
 /// and the words after it would never reach this list.
 fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
+    // `$(git -C "$d" branch --show-current 2>/dev/null)` keeps the branch and
+    // drops the error a folder that is not a repository prints. A redirect
+    // that only discards or merges output writes nowhere and starts nothing,
+    // yet its `>` refused the substitution below, so a loop that read every
+    // folder's branch blocked with no approval to give. Only whole unquoted
+    // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
+    // keeps the refusal.
+    let quieted = super::redirections::without_discarded_output(inner);
+    let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and
     // prints starts nothing, and the reader outside a substitution already
@@ -701,7 +758,7 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     let regrouped;
     let find_walk = runs_a_find_walk(inner);
     let inner = if find_walk {
-        regrouped = with_find_operators_as_words(inner);
+        regrouped = with_printf_formats_covered(&with_find_operators_as_words(inner));
         regrouped.as_str()
     } else {
         inner
@@ -806,6 +863,51 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     }
     programs.extend(filters);
     (!programs.is_empty()).then_some(programs)
+}
+
+/// The text with the format of every find `-printf` action replaced by a
+/// plain `%p`.
+///
+/// `find docs -type d -printf '%f\n'` prints each name on a line of its own.
+/// The format is text find expands, never shell syntax, yet the find walk is
+/// checked as written and the `\` of its `\n` refused the substitution, so
+/// keeping the newest folder's name blocked with no approval to give. Only a
+/// single-quoted format, or a double-quoted one with no `$` or backtick, is
+/// replaced, and only after the exact word `-printf`: `-fprintf` writes a
+/// file and keeps its refusal.
+fn with_printf_formats_covered(inner: &str) -> String {
+    let chars: Vec<char> = inner.chars().collect();
+    let mut out = String::with_capacity(inner.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let at_word = index == 0 || chars[index - 1].is_whitespace();
+        let action: String = chars[index..].iter().take(8).collect();
+        if at_word && action == "-printf " {
+            let mut start = index + 7;
+            while chars.get(start).is_some_and(|value| *value == ' ') {
+                start += 1;
+            }
+            if let Some(&quote) = chars.get(start).filter(|value| matches!(value, '\'' | '"')) {
+                if let Some(length) = chars[start + 1..].iter().position(|value| *value == quote) {
+                    let end = start + 1 + length;
+                    let format = &chars[start + 1..end];
+                    let plain =
+                        quote == '\'' || !format.iter().any(|value| matches!(value, '$' | '`'));
+                    let closed = chars.get(end + 1).is_none_or(|next| {
+                        next.is_whitespace() || matches!(next, ';' | '|' | '&' | ')')
+                    });
+                    if plain && closed {
+                        out.push_str("-printf '%p'");
+                        index = end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
 }
 
 /// Whether a command in the substitution's text is a `find` walk.

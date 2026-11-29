@@ -34,7 +34,7 @@ _SELECTION_FIELDS: Final = (
 class TemporaryMcpGrantSelection:
     target: str
     duration: str
-    expires_at: str
+    expires_at: str | None
     server_name: str
     server_identity_hash: str
     category: str
@@ -50,14 +50,24 @@ def temporary_mcp_approval_payload(
 def temporary_mcp_approval_payloads(
     requests: Sequence[Mapping[str, object]], *, guard_home: Path | None = None
 ) -> list[dict[str, object] | None]:
+    """The grant each request's card may offer, in order."""
+
+    return [hints.get("temporary_mcp_approval") for hints in temporary_mcp_offer_hints(requests, guard_home=guard_home)]
+
+
+def temporary_mcp_offer_hints(
+    requests: Sequence[Mapping[str, object]], *, guard_home: Path | None = None
+) -> list[dict[str, dict[str, object]]]:
     """What the approval card may offer for each request, in order.
 
-    A request that files no browser intent can carry no grant, so it is
-    answered without a round-trip. A resident that cannot answer offers
-    nothing: the request keeps its once-only choices.
+    ``temporary_mcp_approval`` names the grants a pick may carry and
+    ``browser_site_deny`` the "Block on this site" choices. A request that
+    files no browser intent can carry neither, so it is answered without a
+    round-trip. A resident that cannot answer offers nothing: the request
+    keeps its once-only choices.
     """
 
-    answers: list[dict[str, object] | None] = [None] * len(requests)
+    answers: list[dict[str, dict[str, object]]] = [{} for _ in requests]
     asking = [index for index, request in enumerate(requests) if isinstance(request.get("browser_intent"), Mapping)]
     for start in range(0, len(asking), _BATCH):
         batch = asking[start : start + _BATCH]
@@ -74,8 +84,14 @@ def temporary_mcp_approval_payloads(
         if not isinstance(approvals, list) or len(approvals) != len(batch):
             _LOGGER.warning("Temporary MCP grant offers malformed for %d request(s)", len(batch))
             continue
-        for index, approval in zip(batch, approvals, strict=True):
-            answers[index] = approval if isinstance(approval, dict) else None
+        denials = payload.get("site_denials")
+        if not isinstance(denials, list) or len(denials) != len(batch):
+            denials = [None] * len(batch)
+        for index, approval, denial in zip(batch, approvals, denials, strict=True):
+            if isinstance(approval, dict):
+                answers[index]["temporary_mcp_approval"] = approval
+            if isinstance(denial, dict):
+                answers[index]["browser_site_deny"] = denial
     return answers
 
 
@@ -110,9 +126,21 @@ def parse_temporary_mcp_grant_selection(
         raise ValueError(refusal)
     selection = payload.get("selection")
     values = [selection.get(key) for key in _SELECTION_FIELDS] if isinstance(selection, dict) else []
-    if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in values):
+    # Only the durable "always" pick may come back with a null expiry; every other pick expires.
+    durable = len(values) == len(_SELECTION_FIELDS) and values[1] == "always"
+    required = [value for index, value in enumerate(values) if not (durable and index == 2 and value is None)]
+    if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in required):
         raise NativeRunnerAuthorityError("native_temporary_mcp_grant_invalid")
-    return TemporaryMcpGrantSelection(*(str(value) for value in values))
+    target_text, duration_text, expires_at, server_name, server_identity_hash, category, picked_id = values
+    return TemporaryMcpGrantSelection(
+        target=str(target_text),
+        duration=str(duration_text),
+        expires_at=None if expires_at is None else str(expires_at),
+        server_name=str(server_name),
+        server_identity_hash=str(server_identity_hash),
+        category=str(category),
+        artifact_id=str(picked_id),
+    )
 
 
 def temporary_mcp_grant_decision(

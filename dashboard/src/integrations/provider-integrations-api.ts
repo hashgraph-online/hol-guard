@@ -9,6 +9,8 @@ export type ProviderSummary = {
   name: string;
   summary: string;
   verified: boolean;
+  /** The loopback test provider a live test run serves. Never a real integration. */
+  fixture: boolean;
   state: ProviderState;
   capabilities: string[];
 };
@@ -33,6 +35,19 @@ export type ProviderDetail = {
   enabledOptInFacts: string[];
   settings: ProviderCapabilitySetting[];
   lastVerifiedAtMs: number | null;
+  noise: ProviderNoise;
+  /** Reason codes the person stopped being asked about (BP-T177), sorted. Each can be undone. */
+  quietedReasons: string[];
+};
+
+/** Mirrors `ProviderNoiseV1`: what the provider did to decisions over the counted window. */
+export type ProviderNoise = {
+  windowDays: number;
+  reviews: number;
+  allowedThrough: number;
+  blocks: number;
+  wouldHaveReviewed: number;
+  quietedReasonCodes: Array<{ code: string; count: number }>;
 };
 
 export class ProviderIntegrationApiError extends Error {
@@ -50,6 +65,8 @@ export class ProviderIntegrationApiError extends Error {
 const STATES: readonly ProviderState[] = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS: readonly ProviderEffect[] = ["observe", "tighten", "enforce"];
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+/** Mirrors `provider_reason_code_is_valid`. */
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -87,6 +104,10 @@ export function isProviderId(value: string): boolean {
   return PROVIDER_ID.test(value);
 }
 
+export function isReasonCode(value: string): boolean {
+  return REASON_CODE.test(value);
+}
+
 export function normalizeProviderSummary(value: unknown): ProviderSummary {
   if (!isRecord(value)) throw new Error("Invalid provider summary");
   const id = text(value.id);
@@ -94,11 +115,15 @@ export function normalizeProviderSummary(value: unknown): ProviderSummary {
   const state = text(value.state) as ProviderState;
   if (!STATES.includes(state)) throw new Error("Invalid provider state");
   if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
+  if (value.fixture !== undefined && typeof value.fixture !== "boolean") {
+    throw new Error("Invalid provider fixture mark");
+  }
   return {
     id,
     name: text(value.name),
     summary: text(value.summary),
     verified: value.verified,
+    fixture: value.fixture === true,
     state,
     capabilities: strings(value.capabilities),
   };
@@ -115,6 +140,27 @@ function normalizeSetting(value: unknown): ProviderCapabilitySetting {
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text(value.capability), effect, requireFreshCheck: value.require_fresh_check };
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+/** An answer from a Guard without the noise record reads as an empty week. */
+export function normalizeProviderNoise(value: unknown): ProviderNoise {
+  const noise = isRecord(value) ? value : {};
+  const codes = isRecord(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  return {
+    windowDays: count(noise.window_days) || 7,
+    reviews: count(noise.reviews),
+    allowedThrough: count(noise.allowed_through),
+    blocks: count(noise.blocks),
+    wouldHaveReviewed: count(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes)
+      .map(([code, value]) => ({ code, count: count(value) }))
+      .filter((entry) => entry.count > 0)
+      .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code)),
+  };
 }
 
 export function normalizeProviderDetail(value: unknown): ProviderDetail {
@@ -134,7 +180,21 @@ export function normalizeProviderDetail(value: unknown): ProviderDetail {
     enabledOptInFacts: strings(value.enabled_opt_in_facts),
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
+    noise: normalizeProviderNoise(value.noise),
+    quietedReasons: quietedReasons(value.settings),
   };
+}
+
+/** A quieted reason holds for the whole provider, so every setting lists it; a malformed code is dropped. */
+function quietedReasons(settings: unknown[]): string[] {
+  const codes = new Set<string>();
+  for (const setting of settings) {
+    const listed = isRecord(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    for (const code of listed) {
+      if (typeof code === "string" && isReasonCode(code)) codes.add(code);
+    }
+  }
+  return [...codes].sort();
 }
 
 async function readProviderJson(response: Response): Promise<unknown> {
@@ -209,4 +269,28 @@ export async function connectProvider(
     enabled_opt_in_facts: request.enabledOptInFacts,
   });
   return normalizeProviderDetail(await readProviderJson(response));
+}
+
+/**
+ * Stops asking about one reason from the provider, after the person chose it on the card (BP-T177).
+ * The preview issues a one-use proof only while the offer stands; the apply spends it.
+ */
+export async function quietProviderReason(providerId: string, reasonCode: string): Promise<boolean> {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const base = `/v1/integrations/providers/${providerId}/quiet`;
+  const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
+  const challenge = isRecord(preview) ? text(preview.challenge) : "";
+  if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
+  const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
+  return isRecord(payload) && payload.quieted === true;
+}
+
+/** Asks again about a quieted reason. Needs no proof: undo only restores Guard's prompt. */
+export async function undoProviderQuiet(providerId: string, reasonCode: string): Promise<boolean> {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const payload = await readProviderJson(response);
+  return isRecord(payload) && payload.undone === true;
 }

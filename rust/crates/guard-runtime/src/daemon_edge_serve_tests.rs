@@ -270,10 +270,11 @@ fn a_standalone_daemon_proves_its_identity_on_the_hook_connection() {
     let mut response = String::new();
     client.read_to_string(&mut response).unwrap();
     // The proof admits the hook to review rather than a 401. This echoing
-    // CLI is no resident library, so the review fails safe.
+    // CLI is no resident library: it never answers the review call, so the
+    // hook spends its deadline waiting and fails safe naming the deadline.
     assert!(response.starts_with("HTTP/1.0 200 OK\r\n"), "{response}");
     assert!(
-        response.contains("native_hook_worker_unavailable"),
+        response.contains("\"reason_code\":\"daemon_hook_deadline_exhausted\""),
         "{response}"
     );
 }

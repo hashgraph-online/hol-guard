@@ -24,6 +24,13 @@ pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
         Some(executable) => {
             reads_only(executable)
                 || pathless_builtin(executable)
+                // A `sed` or `find` whose script or expression is screened
+                // to write nothing, with every word reaching it as written.
+                // No home is trusted here, so a `~` or `$HOME` word refuses.
+                || crate::pretool::write_free_steps::writes_nothing(
+                    segment,
+                    crate::pretool::PathContext::default(),
+                )
                 || (segment.pipeline_index > 0
                     && crate::pretool::segment_proof::stdin_filter_segment(segment))
         }

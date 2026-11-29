@@ -260,6 +260,7 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         return shell.to_owned();
     };
     let mut out: Vec<String> = Vec::new();
+    let mut replaced = false;
     let mut at_command = true;
     let mut index = 0;
     while index < pieces.len() {
@@ -332,10 +333,17 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
         });
         if plain {
             out.push("true".to_owned());
+            replaced = true;
         } else {
             out.extend(pieces[index..end].iter().map(|(word, _)| word.clone()));
         }
         index = end;
+    }
+    // Rejoining the pieces spaces out every operator, so `$(ls)` came back as
+    // `$ ( ls )` and later reads saw a bare `(` where the shell has only a
+    // substitution. A text with no plain awk to drop keeps its own spelling.
+    if !replaced {
+        return shell.to_owned();
     }
     out.join(" ")
 }

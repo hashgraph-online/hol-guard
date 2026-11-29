@@ -145,6 +145,35 @@ fn a_missing_operand_is_not_proven_beside_a_step_that_could_create_it() {
         (format!("grep -rln x {r}/cfg || printf 'none\\n'"), true),
         (format!("grep -rln x {r}/cfg || touch {r}/cfg"), false),
         (format!("grep -rln x {r}/cfg || echo none > {r}/cfg"), false),
+        // A `sed` or `find` screened to write nothing puts nothing there
+        // either, so the sweep-then-print shape keeps the proof. One whose
+        // script or expression can write, or whose words the shell could
+        // rewrite, still could.
+        (
+            format!("grep -rn x {r}/cfg; sed -n 1,2p {r}/src/index.ts"),
+            true,
+        ),
+        (
+            format!("grep -rn x {r}/cfg && find {r}/src -name '*.ts'"),
+            true,
+        ),
+        (
+            format!("grep -rn x {r}/cfg; sed -i s/x/y/ {r}/src/index.ts"),
+            false,
+        ),
+        (
+            format!("grep -rn x {r}/cfg; sed -n 'w {r}/cfg' {r}/src/index.ts"),
+            false,
+        ),
+        (format!("grep -rn x {r}/cfg; sed -n 1p *.ts"), false),
+        (
+            format!("grep -rn x {r}/cfg; find {r}/src -fprint {r}/cfg"),
+            false,
+        ),
+        (
+            format!("grep -rn x {r}/cfg; find {r}/src -exec cp {{}} {r}/cfg ';'"),
+            false,
+        ),
     ] {
         let model = crate::parse_command(&crate::CommandModelRequestV1 {
             command: command.clone(),

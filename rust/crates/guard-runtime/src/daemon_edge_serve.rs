@@ -356,6 +356,7 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
     super::lifecycle::record(&home, "hook_worker_warming", None, None, None);
     if config.workers {
         resident_prewarm::prewarm_resident(&home);
+        super::reads::start_provider_lookup_pass(&reads);
     }
     crate::runtime_output::stdout_line(format_args!("{}", json!({"port": port, "pid": pid})));
     let _ = io::stdout().flush();

@@ -138,6 +138,16 @@ pub(super) fn grant(
     request_id: &str,
     target: &str,
 ) -> Result<Value, (String, String)> {
+    grant_with_expiry(home, request_id, target, json!(EXPIRES_AT))
+}
+
+/// A grant call with the expiry native selection chose; null is the durable pick.
+pub(super) fn grant_with_expiry(
+    home: &Path,
+    request_id: &str,
+    target: &str,
+    expires_at: Value,
+) -> Result<Value, (String, String)> {
     store_call(
         home,
         "guard",
@@ -156,7 +166,7 @@ pub(super) fn grant(
                 "source": "approval-gate",
                 "artifact_id": format!("mcp-temporary-grant:v1:{SERVER}:{target}"),
                 "reason": REASON,
-                "expires_at": EXPIRES_AT,
+                "expires_at": expires_at,
             },
         }),
     )

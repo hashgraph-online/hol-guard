@@ -626,3 +626,35 @@ def test_a_resident_that_cannot_answer_logs_the_lost_offers(
     with caplog.at_level("WARNING", logger=temporary_mcp_approvals.__name__):
         assert temporary_mcp_approvals.temporary_mcp_approval_payloads(requests) == [None, None]
     assert "malformed for 1 request(s)" in caplog.text
+
+
+def test_only_the_durable_always_pick_may_come_back_without_an_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import temporary_mcp_approvals
+    from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+
+    def answer(duration: str, expires_at: str | None):
+        selection = {
+            "target": "site-verb" if duration == "always" else "site",
+            "duration": duration,
+            "expires_at": expires_at,
+            "server_name": "playwright",
+            "server_identity_hash": "server-identity-example",
+            "category": "browser_interaction",
+            "artifact_id": "browser-grant:v2:example-selector",
+        }
+        return lambda *_a, **_k: {"selection": selection}
+
+    request = {"browser_intent": {"intent": "browser.interact"}, "artifact_id": "a", "artifact_hash": "h"}
+    monkeypatch.setattr(temporary_mcp_approvals, "native_runner_authority", answer("always", None))
+    durable = temporary_mcp_approvals.parse_temporary_mcp_grant_selection(
+        request, target="site-verb", duration="always", now="2026-07-21T12:00:00+00:00"
+    )
+    assert durable.expires_at is None
+    decision = temporary_mcp_approvals.temporary_mcp_grant_decision(harness="codex", selection=durable, reason=None)
+    assert decision.expires_at is None
+
+    monkeypatch.setattr(temporary_mcp_approvals, "native_runner_authority", answer("1h", None))
+    with pytest.raises(NativeRunnerAuthorityError, match="native_temporary_mcp_grant_invalid"):
+        temporary_mcp_approvals.parse_temporary_mcp_grant_selection(
+            request, target="site", duration="1h", now="2026-07-21T12:00:00+00:00"
+        )

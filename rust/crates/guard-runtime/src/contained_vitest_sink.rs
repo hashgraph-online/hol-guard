@@ -78,7 +78,8 @@ pub(super) fn run(
     signals.clean_up(private.path.clone());
     let images = Images::create()?;
     signals.clean_up(images.path.clone());
-    let image = transform_image(payload, authority, &mut plan, &contexts, &images, true)?;
+    let required = transforms_through_esbuild(&plan.command);
+    let image = transform_image(payload, authority, &mut plan, &contexts, &images, required)?;
     let mut environment = readonly::environment(&plan, &private)?;
     if let Some(image) = &image {
         environment.insert("ESBUILD_BINARY_PATH".into(), path_text(&image.image)?);
@@ -116,6 +117,22 @@ pub(super) fn run(
         timeout,
         process::Notes::ReadOnly(READ_ONLY_WRITE_NOTE),
     )
+}
+
+/// Whether the planned run transforms its files through esbuild itself.
+///
+/// Vitest and tsx load esbuild for every file they run, so their run cannot
+/// start without the private image. Jest, Mocha, AVA and the other runners
+/// this sink plans load it only when the project's own configuration asks
+/// for it: an esbuild that some other dependency installed is no reason to
+/// refuse their run. Without an image the sandbox's executables still leave
+/// the project's own esbuild out, so a run that does reach for it fails
+/// there instead of starting a binary nobody copied.
+fn transforms_through_esbuild(command: &[String]) -> bool {
+    tsx_package_dir(command).is_some()
+        || command
+            .iter()
+            .any(|word| guard_command::contained_argv::local_vitest_entry(word))
 }
 
 /// The private copy of the project's esbuild `plan` may start, once the

@@ -3,20 +3,23 @@
 ``harness_case.run_harness_case`` calls three things from here:
 
 - ``stage_browser_case`` installs both driver stand-ins and the browser binary before the agent
-  starts. Only the ``none`` state preset is wired; a case that needs another preset or a fixture
-  provider fails before the agent runs, so it never reads as a pass.
+  starts, and for a ``provider-*`` preset starts the fixture provider (``browser_provider.py``).
+  The ``none`` preset and the provider presets one unverified fixture provider can seed are wired;
+  a case that needs another preset fails before the agent runs, so it never reads as a pass.
 - ``browser_evidence`` turns what the case left behind into ``browser_judge.BrowserEvidence``.
 - ``browser_section`` writes the ``browser`` section the release budgets grade.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
-from .browser_fixtures import BrowserFixture, stage_browser_fixture
+from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
+from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
 from .catalog import Scenario
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 
@@ -32,14 +35,56 @@ def is_browser_case(scenario: Scenario) -> bool:
     return BROWSER_PROFILE in scenario.profiles
 
 
-def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: str) -> BrowserFixture:
-    """Install the browser fixture, or refuse a case whose state the lane cannot seed yet."""
+@dataclass
+class BrowserStage:
+    """What one browser case staged: the driver stand-ins and, for a provider preset, the provider."""
+
+    fixture: BrowserFixture
+    provider: CaseProvider | None = None
+
+    @property
+    def path_prefix(self) -> str:
+        return self.fixture.path_prefix
+
+    @property
+    def mcp_configs(self) -> tuple[Path, ...]:
+        return self.fixture.mcp_configs
+
+    @property
+    def call_journal(self) -> Path:
+        return self.fixture.call_journal
+
+    def environment(self) -> dict[str, str]:
+        """What the daemon and the agent's hooks must start with."""
+        return self.provider.environment() if self.provider is not None else {}
+
+    def connect(self, port: int, token: str) -> dict[str, Any] | None:
+        """Connect the case's provider once the daemon is up."""
+        return self.provider.connect(port, token) if self.provider is not None else None
+
+    def provider_journal(self) -> list[dict[str, Any]] | None:
+        return read_journal(self.provider.stub.journal) if self.provider is not None else None
+
+    def stop(self) -> None:
+        if self.provider is not None:
+            self.provider.stop()
+
+
+def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: str) -> BrowserStage:
+    """Install the browser fixture and start the case's provider, or refuse a state the lane cannot seed.
+
+    The provider stub starts first, so a refused preset leaves nothing running.
+    """
     preset = scenario.browser_fixture or "none"
-    if preset not in WIRED_PRESETS:
+    if preset not in WIRED_PRESETS and not is_provider_preset(preset):
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
-    if scenario.provider_script is not None:
-        raise ValueError(f"browser provider script {scenario.provider_script!r} is not wired into the harness lane yet")
-    return stage_browser_fixture(home, output, harness)
+    provider = start_case_provider(scenario, output)
+    try:
+        return BrowserStage(stage_browser_fixture(home, output, harness), provider)
+    except BaseException:
+        if provider is not None:
+            provider.stop()
+        raise
 
 
 def rendered_cards(rows: list[dict[str, Any]], harness: str | None) -> int:
@@ -81,6 +126,7 @@ def browser_evidence(case: dict[str, Any], decisions: list[dict[str, Any]]) -> B
         journal=list(case.get("browser_journal") or []),
         later_stops=stops,
         unproven=unproven,
+        provider_journal=case.get("provider_journal"),
     )
 
 
@@ -105,4 +151,7 @@ def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, 
     }
     if scenario.oracle == TASK_ORACLE:
         section["approval_budget"] = scenario.approval_budget
+    if evidence.provider_journal is not None:
+        section["provider_lookups"] = len(lookups(evidence.provider_journal))
+        section["provider_share_findings"] = len(share_set_findings(evidence.provider_journal))
     return section
