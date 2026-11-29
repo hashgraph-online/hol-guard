@@ -189,6 +189,28 @@ def input_matches(tool: str, executed: dict, reviewed: dict) -> bool:
 INTERNAL_READ_URL = re.compile(r"(?!file://)[a-z][a-z0-9+.-]*://[A-Za-z0-9_./-]+")
 
 
+def displays_selected_line(display: dict[str, Any], first: int, *, single: bool) -> bool:
+    """The host result starts at the selected line, or shows it after leading context.
+
+    A range (`:1-15`) and a raw read start exactly at their first line. A single
+    line (`:100000`) is shown with the line before it, so its display may start
+    earlier, but the line numbers it lists must still contain the selected line.
+    """
+    start = display.get("startLine")
+    if start == first:
+        return True
+    if not single or not isinstance(start, int) or isinstance(start, bool) or not 1 <= start < first:
+        return False
+    numbers = display.get("lineNumbers")
+    return (
+        isinstance(numbers, list)
+        and bool(numbers)
+        and numbers[0] == start
+        and first in numbers
+        and all(type(n) is int for n in numbers)
+    )
+
+
 def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str, Any], result: Any = None) -> bool:
     """Bind resolved read paths without accepting a different target or read options."""
     if reviewed == completed:
@@ -220,6 +242,7 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
         details = result.get("details") if isinstance(result, dict) else None
         if not isinstance(details, dict):
             return False
+        single_line = last is None and "raw" not in original[len(base) :]
         meta, display = details.get("meta"), details.get("displayContent")
         source = meta.get("source") if isinstance(meta, dict) else None
         # OMP's own documents (`help://eval`) resolve to an internal source,
@@ -230,7 +253,7 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
             not isinstance(source, dict)
             or source != {"type": "internal" if internal else "path", "value": resolved}
             or not isinstance(display, dict)
-            or display.get("startLine") != int(first)
+            or not displays_selected_line(display, int(first), single=single_line)
         ):
             return False
         # The actual SDK result proves it resolved a selector rather than read
