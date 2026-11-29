@@ -43,7 +43,9 @@ use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
-use crate::provider_integration_noise::{record_provider_effect, EffectRecord, RecordedEffect};
+use crate::provider_integration_noise::{
+    allowed_through_reviews, record_provider_effect, EffectRecord, RecordedEffect,
+};
 use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
@@ -200,9 +202,16 @@ fn raised_in_snapshot(
         now_ms: input.now_ms,
         managed,
     };
-    // The noise caps count per session; this pass has no session ledger yet, so it admits every
-    // signal. That can only add reviews, never remove one.
-    let Ok(decided) = decide(input.connection, &mut NoiseLedger::new(), &request) else {
+    // A verified `caution` asks once per subject and answer: a review of this subject the user
+    // already allowed through covers the same answer. The session cap needs a session ledger this
+    // pass does not have yet, so past that it admits every signal. A store error restores nothing,
+    // which can only add reviews.
+    let mut ledger = NoiseLedger::new();
+    let allowed = allowed_through_reviews(input.connection, request.capability, subject_digest);
+    for (provider_id, revision) in allowed.unwrap_or_default() {
+        ledger.restore_allowed_through(&provider_id, subject_digest, revision);
+    }
+    let Ok(decided) = decide(input.connection, &mut ledger, &request) else {
         return (None, None);
     };
     let effect = effect_record(&decided, subject_digest);

@@ -704,6 +704,13 @@ transcript in the pull request (after BP-T052).
     answering.
   - [ ] The MCP pass has no session noise ledger yet, so a verified `caution` reviews on every call
     rather than once per subject per signal version. Wire a session ledger into the floor.
+    - Done: the floor restores every provider-caused review of the subject the user allowed
+      through from the noise record, so the same answer does not ask again for that subject. A
+      new answer, another subject, another provider and `danger` still ask, and Guard's own review
+      stays.
+    - Open: the per-provider session cap. The MCP decide request carries no session identity, so
+      the floor cannot count reviews per session; the callers must pass one first. The
+      `browser-task-caution-storm` case waits on it.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
