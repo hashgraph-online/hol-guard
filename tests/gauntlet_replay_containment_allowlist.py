@@ -261,6 +261,9 @@ CONTAINED_OK_CASES = {
     # value.
     "neg-git-grep-exclusion-then-env-file",
     "neg-git-grep-exclusion-beside-env-glob",
+    "neg-git-grep-glob-pathspec-beside-an-env-glob",
+    "neg-git-grep-glob-pathspec-beside-a-key-glob",
+    "neg-git-grep-glob-pathspec-beside-a-wildcard-key-name",
     "neg-ls-home-missing-key-in-hidden-directory",
     # A digest written to a file with -out keeps its review; a contained run
     # writes only into a disposable workspace copy, so nothing the host

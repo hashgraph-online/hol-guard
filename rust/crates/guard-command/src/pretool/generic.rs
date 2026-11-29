@@ -21,6 +21,8 @@ pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
 };
+#[path = "generic_claude_host_tools.rs"]
+mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
 #[path = "generic_extract.rs"]
@@ -221,6 +223,12 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
         return true;
     }
     agent_metadata::bounded_task_list(&input, Some(tool), harness)
+}
+
+/// The output of an admitted Claude app tool: the call proof holds once the
+/// result is removed. The result itself is still scanned.
+pub fn claude_host_tool_output(payload: &serde_json::Value, harness: &str) -> bool {
+    harness == "claude-code" && claude_host_tools::host_tool_output(payload)
 }
 #[path = "generic_content_reviews.rs"]
 mod content_reviews;
@@ -1019,6 +1027,8 @@ fn evaluate_envelope(
         cursor_compaction_writes::evaluate(harness, event, payload, &signals, home_dir, cwd)
     {
         cursor_note
+    } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
+        host_tool
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,
@@ -1253,8 +1263,9 @@ fn evaluate_envelope(
     // macOS runs every credential-filtering profile, and Linux runs every
     // read-only one under bubblewrap where the mount is available. Windows
     // runs the Python and Node evaluation profiles, the read-only pytest
-    // profile, the Vite build and the read-only Node tools (lint, typecheck
-    // and format checks) in an AppContainer, for harnesses whose shell runs a
+    // profile, the Vite build, the read-only Node tools (lint, typecheck and
+    // format checks) and the Node test runners from a flat local install in an
+    // AppContainer, for harnesses whose shell runs a
     // sink command written for it: Claude Code (Git Bash) and the Pi family (a bash
     // implementation) take the POSIX-quoted one, Codex a PowerShell one. The
     // sink command names only the profile, so every profile routes the same
@@ -1268,6 +1279,8 @@ fn evaluate_envelope(
                     | "native_node_tool_readonly_containment_required"
                     | "native_node_eval_readonly_containment_required"
                     | "native_pytest_readonly_containment_required"
+                    | "native_vitest_readonly_containment_required"
+                    | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
             // The AppContainer runs only a Program Files Python; a virtual

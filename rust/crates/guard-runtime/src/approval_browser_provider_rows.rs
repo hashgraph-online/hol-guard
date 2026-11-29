@@ -192,6 +192,7 @@ fn unavailable_row(provider: &CompiledProviderIntegrationV1) -> BrowserCardProvi
         reason_labels: Vec::new(),
         observed_at_ms: 0,
         sponsored: false,
+        publisher_verified: provider.verified,
         quiet_offers: Vec::new(),
     }
 }

@@ -216,6 +216,7 @@ fn post_tool_policy(
             )
         })
         .flatten();
+    let inline_payload = payload_kind == GuardHookPayloadKindV2::Inline;
     let classified_action = post_action::post_action_type(request, payload_kind)?;
     let action_type = if task_metadata {
         PreToolActionTypeV1::Harness
@@ -270,11 +271,38 @@ fn post_tool_policy(
     {
         facts.publisher_relevant = false;
     }
-    let floor_reason = if (task_metadata || omp_output_action == Some(PreToolActionTypeV1::Harness))
-        && matches!(
-            response.reason_code.as_str(),
-            "output_scan_allow" | "source_full_scan_allow"
-        ) {
+    let clean_output = matches!(
+        response.reason_code.as_str(),
+        "output_scan_allow" | "source_full_scan_allow"
+    );
+    // The output of a Claude app tool its own in-process server served, as
+    // admitted on the call; the result itself was still scanned above. Many
+    // of these tools return nothing, so a literally empty result counts as
+    // clean. An empty scan of a structured result only means the scanner
+    // found no text it reads, so that result keeps the floor.
+    let literally_empty_result = match request.payload.get("tool_response") {
+        Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::String(text)) => text.is_empty(),
+        Some(serde_json::Value::Array(items)) => items.is_empty(),
+        Some(serde_json::Value::Object(map)) => map.is_empty(),
+        _ => false,
+    };
+    let claude_host_output = action_type == PreToolActionTypeV1::McpTool
+        && inline_payload
+        && (clean_output
+            || (response.reason_code == "output_empty_allow" && literally_empty_result))
+        && !facts.sensitive_target
+        && !facts.changed_hash
+        && facts.publisher.is_none()
+        && guard_command::pretool::claude_host_tool_output(&request.payload, &request.harness);
+    if claude_host_output {
+        facts.publisher_relevant = false;
+    }
+    let floor_reason = if claude_host_output {
+        "native_claude_host_tool"
+    } else if (task_metadata || omp_output_action == Some(PreToolActionTypeV1::Harness))
+        && clean_output
+    {
         "native_agent_task_metadata"
     } else {
         response.reason_code.as_str()

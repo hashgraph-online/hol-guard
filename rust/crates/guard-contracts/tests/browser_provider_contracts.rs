@@ -240,6 +240,7 @@ fn card_round_trips_and_checks_invariant() {
         },
         risk_chips: vec![BrowserSensitiveSurfaceV1::PasswordField],
         provider_findings: vec![],
+        more_provider_findings: 0,
         choices: vec![
             BrowserCardChoiceV1::AllowOnce,
             BrowserCardChoiceV1::AlwaysAllow,
