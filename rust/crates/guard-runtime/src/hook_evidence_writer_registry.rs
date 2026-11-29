@@ -234,6 +234,23 @@ pub(crate) fn record_edge_receipt<E>(
     .flatten()
 }
 
+/// Encode an edge answer and queue its post-tool activity with the live writer.
+/// The activity is only accepted when the answer was encoded successfully.
+pub(crate) fn record_edge_activity<E>(
+    guard_home: &Path,
+    encode: impl FnOnce() -> Result<Vec<u8>, E>,
+    queue: impl FnOnce(&RuntimeHookEvidenceWriter) -> bool,
+) -> Option<Result<Vec<u8>, E>> {
+    with_live(guard_home, |resident| {
+        let encoded = match encode() {
+            Ok(encoded) => encoded,
+            Err(error) => return Some(Err(error)),
+        };
+        queue(resident.writer.as_ref()).then_some(Ok(encoded))
+    })
+    .flatten()
+}
+
 /// Queue a direct answer's evidence with `queue`, which may first record its
 /// receipt and command activity with the live writer for `guard_home` it is
 /// handed, holding that writer the whole time.

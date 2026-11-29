@@ -142,8 +142,10 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
+    asked: dict[str, object] = {}
 
-    def edge(*_args: object, **_kwargs: object) -> dict[str, object]:
+    def edge(*_args: object, **kwargs: object) -> dict[str, object]:
+        asked.update(kwargs)
         answer: dict[str, object] = {
             "event_name": "PostToolUse",
             "harness": "codex",
@@ -180,6 +182,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
         )
     finally:
         worker.close()
+    assert asked["record_activity"] is True
     # An edge that queued the activity behind its receipt says so; the daemon
     # records it otherwise, including for an older resident that never says.
     assert activities == ([] if recorded else ["codex"])
