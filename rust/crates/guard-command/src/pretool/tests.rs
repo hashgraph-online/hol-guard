@@ -776,6 +776,37 @@ fn magic_pathspecs_are_screened_by_the_path_they_name() {
     }
 }
 
+/// An exclusion pathspec after `--` only drops paths from what a git read
+/// selects, so a glob inside it selects no file and the fixed floor leaves it
+/// alone. The same text before `--`, under `--no-index`, or beside a pathspec
+/// that does select a credential keeps the floor.
+#[test]
+fn an_exclusion_pathspec_selects_nothing_for_the_secret_floor() {
+    let model = |command: &str| {
+        crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap()
+    };
+    for command in [
+        "git grep -n needle -- src ':!*.md'",
+        "git grep -n needle -- src ':^*.json'",
+        "git grep -n needle -- src ':(exclude)*.md'",
+        "git log -p -1 -- src ':!*.lock'",
+    ] {
+        assert!(!fixed_command_floor(&model(command)), "{command}");
+    }
+    for command in [
+        "git grep -n needle -- '.en*' ':!*.md'",
+        "git grep -n needle -- src ':!*.md' .en?",
+        "git log -p -1 -- ':(top).en*' ':!*.md'",
+        "git diff --no-index ':!*.md' .en?",
+        "git diff --no-index .en? ':!*.md'",
+    ] {
+        assert!(fixed_command_floor(&model(command)), "{command}");
+    }
+}
+
 /// A `git config --get-regexp` operand is matched against the keys in the
 /// configuration file, so the fixed floor asks of it only what a search
 /// pattern is asked: does the glob's own text name a private file? The wider
