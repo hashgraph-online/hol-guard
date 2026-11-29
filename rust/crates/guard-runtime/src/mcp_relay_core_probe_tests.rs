@@ -13,6 +13,8 @@ struct ProbingAuthority {
     probed: Vec<Option<Value>>,
     /// Ask for a second probe for the same call instead of deciding it.
     insistent: bool,
+    /// Forward the call once probed instead of answering it.
+    forwarding: bool,
 }
 
 impl RelayAuthority for ProbingAuthority {
@@ -21,10 +23,17 @@ impl RelayAuthority for ProbingAuthority {
         message: &Value,
         _params: &Map<String, Value>,
         _order: Option<&[String]>,
-        _catalog: &RelayCatalog,
+        catalog: &RelayCatalog,
     ) -> ToolCallVerdict {
         if self.insistent || self.probed.is_empty() {
             return ToolCallVerdict::ConfirmPage(probe_params());
+        }
+        if self.forwarding {
+            return ToolCallVerdict::Forward(ForwardTicket {
+                message: message.clone(),
+                expected: catalog.snapshot(),
+                evidence: None,
+            });
         }
         ToolCallVerdict::Respond(json!({
             "jsonrpc": "2.0",
@@ -182,6 +191,33 @@ fn a_probe_answer_after_host_traffic_was_handled_is_dropped() {
     relay.probe_nonce = 0;
     assert_eq!(relay.serve(), Ok(RelayExit::HostClosed));
     assert_eq!(relay.authority.probed, vec![None]);
+}
+
+#[test]
+fn a_call_decided_without_its_dropped_probe_answer_is_still_written() {
+    // The probe answer is dropped after host traffic, so the decision used
+    // no page. Nothing the decision relied on moved, so the call goes out.
+    let mut child = FakeChild::default();
+    child.queue.push_back(Step::Timeout);
+    child.queue.push_back(Step::Frame(reverse_request()));
+    child.queue.push_back(Step::Frame(echo(
+        json!("guard-page-probe-0000000000000000-1"),
+        "tools/call",
+    )));
+    child
+        .queue
+        .push_back(Step::Frame(echo(json!(3), "tools/call")));
+    let host = FakeHost::with(vec![click(3), host_notice(), reverse_reply()]);
+    let authority = ProbingAuthority {
+        forwarding: true,
+        ..ProbingAuthority::default()
+    };
+    let mut relay = relay(child, host, authority);
+    relay.probe_nonce = 0;
+    assert_eq!(relay.serve(), Ok(RelayExit::HostClosed));
+    assert_eq!(relay.authority.probed, vec![None]);
+    assert!(relay.child.sent.iter().any(|sent| sent["id"] == json!(3)));
+    assert_eq!(relay.host.sent.last(), Some(&echo(json!(3), "tools/call")));
 }
 
 #[test]

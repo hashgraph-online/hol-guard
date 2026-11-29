@@ -322,8 +322,10 @@ impl<C: ChildLink, H: HostLink, A: RelayAuthority> Relay<C, H, A> {
                 ToolCallVerdict::ConfirmPage(probe) => {
                     probed = true;
                     let mark = self.nested;
-                    probe_mark = Some(mark);
                     let answer = self.probe_page(probe)?.filter(|_| self.nested == mark);
+                    // A discarded answer leaves no probe to guard, so the
+                    // call is decided without one.
+                    probe_mark = answer.as_ref().map(|_| mark);
                     self.authority.page_probed(answer.as_ref());
                     continue;
                 }
