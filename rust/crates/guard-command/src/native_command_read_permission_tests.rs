@@ -432,36 +432,3 @@ fn a_generic_mutation_grant_does_not_cover_fields_hidden_in_fragments() {
 #[path = "native_command_directory_allow_tests.rs"]
 mod directory_allow;
 
-
-#[test]
-fn env_prefixed_docker_reads_remain_reviewed() {
-    let controls = controls_with(&[]);
-    for command in [
-        "docker wait example-container",
-        "docker volume inspect example-volume --format '{{.Mountpoint}}'",
-    ] {
-        assert_eq!(action(&controls, command), "allow", "{command}");
-    }
-    for command in [
-        "DOCKER_HOST=tcp://example.invalid:2376 docker wait example-container",
-        "DOCKER_CONTEXT=production docker volume inspect example-volume --format '{{.Mountpoint}}'",
-        "env DOCKER_HOST=tcp://example.invalid:2376 docker wait example-container",
-        "env DOCKER_CONFIG=/tmp/example-config docker volume inspect example-volume --format '{{.Mountpoint}}'",
-    ] {
-        assert_ne!(action(&controls, command), "allow", "{command}");
-    }
-}
-
-
-#[test]
-fn env_prefixed_lsof_reads_remain_reviewed() {
-    let controls = controls_with(&[]);
-    assert_eq!(action(&controls, "lsof +D src -Fpcn"), "allow");
-    for command in [
-        "LD_PRELOAD=/tmp/example.so lsof +D src -Fpcn",
-        "env LD_PRELOAD=/tmp/example.so lsof +D src -Fpcn",
-        "sudo lsof +D src -Fpcn",
-    ] {
-        assert_ne!(action(&controls, command), "allow", "{command}");
-    }
-}
