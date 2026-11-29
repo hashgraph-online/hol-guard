@@ -74,6 +74,9 @@ def structured_outage_overlay(
     except (OSError, RuntimeError, TypeError, ValueError):
         rendered = None
     if deadline is not None and monotonic() >= deadline:
+        native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
+        if native_overlay:
+            return withhold
         return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
     if rendered is not None and rendered[0] == "document":
         overlay = rendered[1]
