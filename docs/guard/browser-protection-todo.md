@@ -188,11 +188,15 @@ place to put its cases.
     three real allow-throughs and the card offer.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
-- [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
+- [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
   - `compose.rs` holds the vectors (order, "N more", arrival order, stale rows, one review per
-    subject). The Playwright spec waits for the provider rows on the card (BP-T047).
+    subject). The browser card's `ordered_findings` uses the same order, keeps three rows and sends
+    the rest as `more_provider_findings`; a compose test checks the two agree for every arrival
+    order with sponsored rows mixed in. Each row carries the manifest's `publisher_verified`.
+  - `browser-approval-card.spec.ts` shows four providers as three rows and "1 more provider" at
+    320 and 1024 px.
 - [x] **BP-T179** `fixture_origin.rs` and the loopback provider stub (PRD 8.3).
   `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN`, modeled on `HOL_GUARD_DISCOVERY_FIXTURE_ORIGIN`. One Rust test
   per restriction: loopback only; `provider.fixture-` ids only; the compiler rejects that prefix under

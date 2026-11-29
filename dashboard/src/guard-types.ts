@@ -1402,6 +1402,8 @@ export type GuardBrowserCardV1 = {
   };
   risk_chips: GuardBrowserSurfaceV1[];
   provider_findings: GuardBrowserProviderFindingV1[];
+  /** Provider rows Core left off the card (at most three are shown), rendered as "N more". */
+  more_provider_findings?: number;
   choices: string[];
   steps: string[];
 };
