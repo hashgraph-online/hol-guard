@@ -36,6 +36,8 @@ pub(crate) struct CommandSequenceConfig {
     options_with_values: BTreeSet<String>,
     #[serde(default)]
     forbidden_flags: BTreeSet<String>,
+    #[serde(default)]
+    ignore_forbidden_flags_after_delimiter: bool,
     #[serde(skip)]
     arities: BTreeMap<String, usize>,
 }
@@ -214,11 +216,16 @@ impl CommandSequenceConfig {
         if !segment_matches_executable(segment, &self.executables)? {
             return Ok(false);
         }
-        for argument in segment
-            .arguments
-            .iter()
-            .take_while(|argument| argument.as_str() != "--")
-        {
+        let arguments = if self.ignore_forbidden_flags_after_delimiter {
+            segment
+                .arguments
+                .iter()
+                .take_while(|argument| argument.as_str() != "--")
+                .collect::<Vec<_>>()
+        } else {
+            segment.arguments.iter().collect::<Vec<_>>()
+        };
+        for argument in arguments {
             if self.forbidden_flags.contains(&normalize_option_token(
                 argument.split('=').next().unwrap_or(""),
             )?) {

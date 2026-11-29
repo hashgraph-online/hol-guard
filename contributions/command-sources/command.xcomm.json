@@ -211,7 +211,8 @@
                   "run"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             },
             {
@@ -239,7 +240,8 @@
                   "run"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             }
           ]
@@ -448,7 +450,8 @@
                   "pulse"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             },
             {
@@ -504,7 +507,8 @@
                   "pulse"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             }
           ]
@@ -583,7 +587,8 @@
                       "xfer"
                     ],
                     "options_with_values": [],
-                    "forbidden_flags": []
+                    "forbidden_flags": [],
+                    "ignore_forbidden_flags_after_delimiter": true
                   }
                 },
                 {
@@ -615,7 +620,8 @@
                       "recv"
                     ],
                     "options_with_values": [],
-                    "forbidden_flags": []
+                    "forbidden_flags": [],
+                    "ignore_forbidden_flags_after_delimiter": true
                   }
                 }
               ]
@@ -644,7 +650,8 @@
                       "xfer"
                     ],
                     "options_with_values": [],
-                    "forbidden_flags": []
+                    "forbidden_flags": [],
+                    "ignore_forbidden_flags_after_delimiter": true
                   }
                 },
                 {
@@ -676,7 +683,8 @@
                       "recv"
                     ],
                     "options_with_values": [],
-                    "forbidden_flags": []
+                    "forbidden_flags": [],
+                    "ignore_forbidden_flags_after_delimiter": true
                   }
                 }
               ]
@@ -761,7 +769,8 @@
                   "stop"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             },
             {
@@ -793,7 +802,8 @@
                   "stop"
                 ],
                 "options_with_values": [],
-                "forbidden_flags": []
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": true
               }
             }
           ]
