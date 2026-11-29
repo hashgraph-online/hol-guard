@@ -41060,7 +41060,7 @@
         "command": "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed"
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "allow"
     },
     {
       "id": "neg-gh-listed-pull-request-merged-as-admin",
