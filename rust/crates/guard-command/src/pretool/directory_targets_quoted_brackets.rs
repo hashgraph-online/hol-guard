@@ -17,7 +17,11 @@ use crate::CommandSegmentV1;
 /// still keeps the review, quoted or not.
 ///
 /// PowerShell's `Set-Location -Path` reads brackets as a wildcard class even
-/// inside quotes, so a Windows PowerShell host keeps the review.
+/// inside quotes, so a Windows PowerShell host keeps the review, except that
+/// a real Windows host takes the literal proof when no sibling name could
+/// match the class (see [`powershell_wildcard_matches_nothing`]): the shell
+/// then enters the named folder or fails to enter anything, whichever shell
+/// reads the words.
 pub(in crate::pretool) fn verified_segment_cwd_target(
     segment: &CommandSegmentV1,
     target: &str,
@@ -25,11 +29,81 @@ pub(in crate::pretool) fn verified_segment_cwd_target(
 ) -> Option<String> {
     super::verified_cwd_target(target, context).or_else(|| {
         (target.contains(['[', ']'])
-            && !crate::powershell_reads::windows_powershell_host()
+            && (!crate::powershell_reads::windows_powershell_host()
+                || (cfg!(windows) && powershell_wildcard_matches_nothing(target, context)))
             && brackets_quoted(&segment.text))
         .then(|| super::verified_cwd_target_with(target, context, true))
         .flatten()
     })
+}
+
+/// Whether no existing sibling name matches a bracketed folder name read as a
+/// PowerShell wildcard.
+///
+/// `Set-Location -Path 'app/items/[slug]'` reads `[slug]` as a class that
+/// matches the one-letter names `s`, `l`, `u` and `g`, never the folder
+/// literally named `[slug]`. With no such sibling the wildcard names nothing
+/// and the command fails, so the folder the literal proof resolved is the only
+/// place the command can enter. A class counts as one character, and `*` and
+/// `?` keep their meaning, so the match reads more names than PowerShell would
+/// and never fewer.
+fn powershell_wildcard_matches_nothing(
+    target: &str,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    use std::path::{Component, Path, PathBuf};
+    if target.starts_with('~') {
+        return false;
+    }
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let mut directory = PathBuf::new();
+    if !Path::new(target).is_absolute() {
+        directory.push(cwd);
+    }
+    for component in Path::new(target).components() {
+        let Component::Normal(part) = component else {
+            directory.push(component.as_os_str());
+            continue;
+        };
+        let name = part.to_string_lossy();
+        if name.contains(['[', ']']) {
+            let pattern = class_as_one_character(&name);
+            let Ok(entries) = std::fs::read_dir(&directory) else {
+                return false;
+            };
+            if entries.flatten().any(|entry| {
+                let sibling = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                super::super::safe_reads::wildcard_matches(
+                    pattern.to_ascii_lowercase().as_bytes(),
+                    sibling.as_bytes(),
+                )
+            }) {
+                return false;
+            }
+        }
+        directory.push(part);
+    }
+    true
+}
+
+/// The wildcard with each `[...]` class standing for one character.
+fn class_as_one_character(name: &str) -> String {
+    let mut pattern = String::new();
+    let mut in_class = false;
+    for character in name.chars() {
+        match (in_class, character) {
+            (false, '[') => {
+                in_class = true;
+                pattern.push('?');
+            }
+            (true, ']') => in_class = false,
+            (true, _) => {}
+            (false, _) => pattern.push(character),
+        }
+    }
+    pattern
 }
 
 /// Whether every `[` and `]` in the text sits inside single or double
@@ -64,6 +138,10 @@ fn brackets_quoted(text: &str) -> bool {
     }
     quote.is_none()
 }
+
+#[cfg(all(test, windows))]
+#[path = "directory_targets_quoted_brackets_windows_tests.rs"]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {
