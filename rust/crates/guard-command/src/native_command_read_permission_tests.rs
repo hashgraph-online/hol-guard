@@ -432,8 +432,6 @@ fn a_generic_mutation_grant_does_not_cover_fields_hidden_in_fragments() {
 #[path = "native_command_directory_allow_tests.rs"]
 mod directory_allow;
 
-
-
 #[test]
 fn env_prefixed_docker_reads_remain_reviewed() {
     let controls = controls_with(&[]);
