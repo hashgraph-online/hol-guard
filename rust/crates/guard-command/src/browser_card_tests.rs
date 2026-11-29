@@ -250,6 +250,7 @@ fn finding(
         reason_labels: vec!["One".into(), "Two".into(), "Three".into(), "Four".into()],
         observed_at_ms: 1_000,
         sponsored: false,
+        quiet_offers: Vec::new(),
     }
 }
 

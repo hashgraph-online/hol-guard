@@ -51,6 +51,8 @@ pub fn provider_finding_row(
         observed_at_ms: signal.observed_at_ms,
         // The discovery feed carries the paid flag (BP-T140); until then no listing is sponsored.
         sponsored: false,
+        // The runtime adds the offers from the stored allow-through ledger (BP-T177).
+        quiet_offers: Vec::new(),
     })
 }
 

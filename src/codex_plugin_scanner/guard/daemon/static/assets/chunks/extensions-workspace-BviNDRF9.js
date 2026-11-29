@@ -1,4 +1,4 @@
-import { r as reactExports, cK as fetchExtensionCatalog, cL as ExtensionControlApiError, cM as normalizeExtensionCatalogSummary, cN as normalizeExtensionPermission, cO as ExtensionControlProtocolError, cP as normalizeExtensionCatalogItem, cQ as guardApiCacheScope, cR as fetchExtensionCatalogV2Api, cS as localPermissionDraftState, cT as setLocalPermissionDraftState, cU as extensionPolicyAuthorityUnchanged, cV as newExtensionPolicyDraftIdentity, cW as extensionPolicyDraftIsDirty, cX as setLocalPermissionDraftStates, cY as buildExtensionPolicyDraftMutation, cZ as fetchEffectiveExtensionControls, c_ as previewExtensionMutation, c$ as isCurrentExtensionPolicyDraft, d0 as applyExtensionMutation, d1 as fetchExtensionControlHistory, j as jsxRuntimeExports, d2 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d3 as controlProvenance, d4 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d5 as useResolvedApprovalGate, d6 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, d7 as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d8 as LocalCliApiError, d9 as hasSuggestedRules, da as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, db as StyledSelect, dc as bulkCommandState, q as HiMiniChevronRight, dd as fetchLocalCliApi, de as ExtensionBrandMark, x as HiMiniChevronDown, df as fetchMcpProviderActions, dg as connectorSetupReady, dh as shortIdentity, di as customExtensionDisplayName, dj as previewLocalCliMutation, dk as applyLocalCliMutation, dl as LOCAL_CLI_CAPABILITIES, dm as loadLocalCliCommands, dn as DiscoveryFailure, dp as readJson, dq as enrollablePackageScriptCommands, dr as seenSuggestionMeta, H as HiMiniPlus, ds as looksLikeProjectRelocatePaste, dt as packageScriptFilterNeedle, y as HiMiniCheck, du as initialAddCommand, dv as suggestedPackageScriptExtensions, dw as filterExtensionSuggestions, dx as suggestedHarnessExtensions, dy as suggestedSeenExtensions, dz as keepsPackageScriptCatalog, dA as prefillSuggestedStates, dB as recognizeLocalCli, dC as preferredPackageScriptExtension, dD as looksLikePackageScriptPaste, dE as enrollmentCommandStates, dF as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dG as fetchLocalCliList, dH as normalizeLocalCliList, dI as unreviewedToolChangeCount, dJ as connectorSetupMatch, dK as refreshMcpInventory, dL as connectorGroupOutcome, dM as allowedEarlierVersion, dN as startGuardCloudConnect, dO as extensionEffectiveState, dP as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dQ as fetchExtensionControlApi, dR as permissionForRule, dS as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dT as fetchExtensionDiscoveryApi, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dU as startCancelableDiscoveryJob, dV as waitForMcpDiscoveryJob, dW as isLocalCliId, cc as guardAwareHref, dX as localCliHref, bI as isGuardDemoMode, dY as fetchPluginUpdatesApi, dZ as filterCodexHostApps, d_ as connectorWorkspaceItems, d$ as customExtensionNeedsReview, e0 as profileSetupCommand, e1 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e2 as extensionDisplayName, e3 as catalogRowSecondLine, e4 as extensionStateLabel, e5 as HiMiniGlobeAlt, e6 as HiMiniFunnel, e7 as loadCurrentDashboardBuild, e8 as fetchProviderIntegrationApi, e9 as discoveryFailureMessage, cC as WorkspacePageHeader, ea as refreshCodexHostInventory, eb as CODEX_HOST_FALLBACK, ec as CONFIGURED_CONNECTIONS_FALLBACK, ed as readExtensionDetailUrlState, ee as parseProtectionRoute, ef as canonicalExtensionId, eg as extensionDetailHref, eh as DEFAULT_EXTENSION_DETAIL_URL_STATE, ei as addCustomExtensionPrefillHref, ej as acknowledgeDegradedExtensionControlAuthority, ek as recoverExtensionControlAuthority, el as connectorSetupLinkFromSearch, em as addCustomExtensionHref, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, en as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { r as reactExports, cK as fetchExtensionCatalog, cL as ExtensionControlApiError, cM as normalizeExtensionCatalogSummary, cN as normalizeExtensionPermission, cO as ExtensionControlProtocolError, cP as normalizeExtensionCatalogItem, cQ as guardApiCacheScope, cR as fetchExtensionCatalogV2Api, cS as localPermissionDraftState, cT as setLocalPermissionDraftState, cU as extensionPolicyAuthorityUnchanged, cV as newExtensionPolicyDraftIdentity, cW as extensionPolicyDraftIsDirty, cX as setLocalPermissionDraftStates, cY as buildExtensionPolicyDraftMutation, cZ as fetchEffectiveExtensionControls, c_ as previewExtensionMutation, c$ as isCurrentExtensionPolicyDraft, d0 as applyExtensionMutation, d1 as fetchExtensionControlHistory, j as jsxRuntimeExports, d2 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d3 as controlProvenance, d4 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d5 as useResolvedApprovalGate, d6 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, d7 as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d8 as LocalCliApiError, d9 as hasSuggestedRules, da as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, db as StyledSelect, dc as bulkCommandState, q as HiMiniChevronRight, dd as fetchLocalCliApi, de as ExtensionBrandMark, x as HiMiniChevronDown, df as fetchMcpProviderActions, dg as connectorSetupReady, dh as shortIdentity, di as customExtensionDisplayName, dj as previewLocalCliMutation, dk as applyLocalCliMutation, dl as LOCAL_CLI_CAPABILITIES, dm as loadLocalCliCommands, dn as DiscoveryFailure, dp as readJson, dq as enrollablePackageScriptCommands, dr as seenSuggestionMeta, H as HiMiniPlus, ds as looksLikeProjectRelocatePaste, dt as packageScriptFilterNeedle, y as HiMiniCheck, du as initialAddCommand, dv as suggestedPackageScriptExtensions, dw as filterExtensionSuggestions, dx as suggestedHarnessExtensions, dy as suggestedSeenExtensions, dz as keepsPackageScriptCatalog, dA as prefillSuggestedStates, dB as recognizeLocalCli, dC as preferredPackageScriptExtension, dD as looksLikePackageScriptPaste, dE as enrollmentCommandStates, dF as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dG as fetchLocalCliList, dH as normalizeLocalCliList, dI as unreviewedToolChangeCount, dJ as connectorSetupMatch, dK as refreshMcpInventory, dL as connectorGroupOutcome, dM as allowedEarlierVersion, dN as startGuardCloudConnect, dO as extensionEffectiveState, dP as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dQ as fetchExtensionControlApi, dR as permissionForRule, dS as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dT as fetchExtensionDiscoveryApi, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dU as startCancelableDiscoveryJob, dV as waitForMcpDiscoveryJob, dW as isLocalCliId, cc as guardAwareHref, dX as localCliHref, bI as isGuardDemoMode, dY as fetchPluginUpdatesApi, dZ as filterCodexHostApps, d_ as connectorWorkspaceItems, d$ as customExtensionNeedsReview, e0 as profileSetupCommand, e1 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e2 as extensionDisplayName, e3 as catalogRowSecondLine, e4 as extensionStateLabel, e5 as HiMiniGlobeAlt, e6 as HiMiniFunnel, e7 as loadCurrentDashboardBuild, e8 as isProviderId, e9 as discoveryFailureMessage, cC as WorkspacePageHeader, ea as refreshCodexHostInventory, eb as CODEX_HOST_FALLBACK, ec as CONFIGURED_CONNECTIONS_FALLBACK, ed as readExtensionDetailUrlState, ee as parseProtectionRoute, ef as canonicalExtensionId, eg as extensionDetailHref, eh as DEFAULT_EXTENSION_DETAIL_URL_STATE, ei as addCustomExtensionPrefillHref, ej as acknowledgeDegradedExtensionControlAuthority, ek as recoverExtensionControlAuthority, el as connectorSetupLinkFromSearch, em as addCustomExtensionHref, en as ProviderIntegrationApiError, eo as safeHttpsUrl, ep as previewProviderConnect, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, eq as connectProvider, er as undoProviderQuiet, es as fetchProviderDetail, et as fetchProviderList, eu as HiMiniCheckBadge } from "../guard-dashboard.js";
 import { u as useConfirmDialog, E as ErrorNote, b as PULSE_LABEL_CLASS, F as Field, P as PULSE_INPUT_CLASS } from "./pulse-setup-parts-DumagxlL.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -69,7 +69,7 @@ const CATALOG_PREPARATION_FAILED = "catalog_read_preparation_failed";
 class CatalogV2UnsupportedError extends ExtensionControlApiError {
 }
 const readCache = /* @__PURE__ */ new Map();
-function isRecord$2(value) {
+function isRecord$1(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function protocolError(message, code) {
@@ -92,13 +92,13 @@ async function readOnce(path, ifNoneMatch, signal) {
     payload = void 0;
   }
   if (!response.ok) {
-    const code = isRecord$2(payload) && typeof payload.error === "string" ? payload.error : void 0;
+    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : void 0;
     if (UNSUPPORTED.has(`${response.status}:${code ?? ""}`)) {
       throw new CatalogV2UnsupportedError("Guard does not serve the v2 catalog", response.status, code);
     }
     throw new ExtensionControlApiError(code ?? `Request failed (${response.status})`, response.status, code);
   }
-  if (!isRecord$2(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
+  if (!isRecord$1(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
   return { status: 200, etag, payload, size };
 }
 function waitBeforeRetry(delayMs, signal) {
@@ -154,7 +154,7 @@ async function readSized(route, query, signal) {
 }
 function pageFields(page) {
   const { snapshot_id, native_catalog_digest, total_count, items, next_cursor } = page;
-  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$2) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
+  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$1) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
     throw protocolError("Guard returned an invalid catalog page");
   }
   return { snapshot_id, digest: native_catalog_digest, total: total_count, items, next: next_cursor ?? null };
@@ -216,7 +216,7 @@ function requireSnapshot(observed, expected) {
 async function v2Detail(extensionId, snapshotId) {
   const detail = (await readSized(extensionRoute(extensionId), "")).payload;
   const { extension, collections } = detail;
-  if (typeof detail.snapshot_id !== "string" || !isRecord$2(extension) || !isRecord$2(collections) || !isRecord$2(extension.catalog_defaults)) {
+  if (typeof detail.snapshot_id !== "string" || !isRecord$1(extension) || !isRecord$1(collections) || !isRecord$1(extension.catalog_defaults)) {
     throw protocolError("Guard returned an invalid catalog detail");
   }
   requireSnapshot(detail.snapshot_id, snapshotId);
@@ -1349,7 +1349,7 @@ function PolicyReviewSheet(props) {
   const ref = useModalDialog(props.onClose, !props.busy);
   const [password, setPassword] = reactExports.useState("");
   const [totpCode, setTotpCode] = reactExports.useState("");
-  const count2 = props.preview.semantic_preview.changed_target_count;
+  const count = props.preview.semantic_preview.changed_target_count;
   const submitDisabled = isApprovalProofSubmitDisabled(props.approvalGate, { approvalPassword: password, approvalTotpCode: totpCode }, props.busy, false, true);
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -1372,9 +1372,9 @@ function PolicyReviewSheet(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-bold uppercase tracking-[0.18em] text-brand-blue", children: "Protection review" }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { id: "extension-policy-review-title", className: "mt-1 text-xl font-semibold text-brand-dark", children: [
               "Review and apply ",
-              count2,
+              count,
               " protection setting change",
-              count2 === 1 ? "" : "s"
+              count === 1 ? "" : "s"
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: props.busy, "aria-label": "Close protection review", onClick: props.onClose, className: "grid size-11 place-items-center rounded-full text-brand-dark disabled:opacity-50", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniXMark, { className: "size-5" }) })
@@ -1397,7 +1397,7 @@ function PolicyReviewSheet(props) {
           props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-3 text-sm text-red-950", children: props.error }) : null,
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "sticky bottom-0 z-10 -mx-5 mt-4 flex flex-wrap items-center justify-end gap-2 bg-[var(--surface-1)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: props.busy, onClick: props.onClose, className: "inline-flex min-h-11 items-center justify-center rounded-xl border border-[rgba(63,65,116,0.2)] px-4 text-center text-sm font-semibold text-brand-dark", children: "Continue editing" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: submitDisabled, className: "inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-blue px-4 text-center text-sm font-semibold text-[#f4f7fb] disabled:opacity-40", children: props.busy ? "Applying…" : `Apply ${count2} reviewed change${count2 === 1 ? "" : "s"}` })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: submitDisabled, className: "inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-blue px-4 text-center text-sm font-semibold text-[#f4f7fb] disabled:opacity-40", children: props.busy ? "Applying…" : `Apply ${count} reviewed change${count === 1 ? "" : "s"}` })
           ] })
         ] })
       ]
@@ -1607,13 +1607,13 @@ function mcpCatalogCopy(item) {
     title: "Inventory not checked",
     description: "Guard knows observed tools from this connector. Its full inventory has not been verified."
   };
-  const count2 = `${catalog.known_count} ${catalog.known_count === 1 ? "tool" : "tools"}`;
+  const count = `${catalog.known_count} ${catalog.known_count === 1 ? "tool" : "tools"}`;
   if (catalog.complete && catalog.fresh_until && Date.parse(catalog.fresh_until) <= Date.now()) return {
-    title: `${count2} cached · Refresh available`,
+    title: `${count} cached · Refresh available`,
     description: "This inventory's freshness window ended. Existing choices are kept; list tools again to check for changes."
   };
   if (catalog.complete) return {
-    title: `${count2} listed`,
+    title: `${count} listed`,
     description: "Discovery finished. Permission choices apply separately to each tool."
   };
   if (catalog.reason === "catalog_changed") return {
@@ -1621,11 +1621,11 @@ function mcpCatalogCopy(item) {
     description: "Guard kept your choices. List tools again to review a consistent inventory."
   };
   if (catalog.reason === "refresh_failed" || catalog.reason === "list_failed") return {
-    title: catalog.stale ? `${count2} cached · Refresh failed` : "Discovery did not finish",
+    title: catalog.stale ? `${count} cached · Refresh failed` : "Discovery did not finish",
     description: catalog.known_count > 0 ? "Known tools and choices are still available. Retry discovery to check the current inventory." : "Guard could not finish listing tools. Retry discovery to check this connector."
   };
   return {
-    title: `${count2} known · Inventory incomplete`,
+    title: `${count} known · Inventory incomplete`,
     description: "Discovery reached a limit or returned an incomplete inventory. Unknown tools still need review."
   };
 }
@@ -1688,8 +1688,8 @@ function listedVariationsSummary(commands) {
   const listed = commands.filter((command) => !SPECIAL_COMMAND_IDS.has(command.command_id));
   const options = listed.filter((command) => command.command_id.startsWith("-")).length;
   const subcommands = listed.length - options;
-  const count2 = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  const parts = [subcommands > 0 ? count2(subcommands, "command") : "", options > 0 ? count2(options, "option") : ""];
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const parts = [subcommands > 0 ? count(subcommands, "command") : "", options > 0 ? count(options, "option") : ""];
   const found = parts.filter(Boolean);
   return found.length > 0 ? found.join(" and ") : null;
 }
@@ -2100,7 +2100,7 @@ function commandBrowserCopy(surface) {
       searchPlaceholder: "Find a tool by name or description",
       catalogOrder: "Server order",
       units: "tools",
-      unit: (count2) => count2 === 1 ? "tool" : "tools"
+      unit: (count) => count === 1 ? "tool" : "tools"
     };
   }
   if (surface === "package-scripts") {
@@ -2109,7 +2109,7 @@ function commandBrowserCopy(surface) {
       searchPlaceholder: "Find a script by name or what it runs",
       catalogOrder: "package.json order",
       units: "scripts",
-      unit: (count2) => count2 === 1 ? "script" : "scripts"
+      unit: (count) => count === 1 ? "script" : "scripts"
     };
   }
   return {
@@ -2117,7 +2117,7 @@ function commandBrowserCopy(surface) {
     searchPlaceholder: "Find a command by name or usage",
     catalogOrder: "Help order",
     units: "commands",
-    unit: (count2) => count2 === 1 ? "command" : "commands"
+    unit: (count) => count === 1 ? "command" : "commands"
   };
 }
 function bulkPolicyCopy(surface) {
@@ -2138,8 +2138,8 @@ function bulkPolicyCopy(surface) {
     mixedCopy: "Custom mix. Pick Recommended, Allow all, or Block all to reset every command."
   };
 }
-function keepChoicesCopy(count2) {
-  const tools = count2 === 1 ? "1 tool is" : `${count2} tools are`;
+function keepChoicesCopy(count) {
+  const tools = count === 1 ? "1 tool is" : `${count} tools are`;
   return `${tools} new or changed since you last saved. Keep the choices shown to mark them reviewed.`;
 }
 const FRESH_TOTP_REQUIRED_MESSAGE = "Enter the current six-digit code from your authenticator.";
@@ -2238,8 +2238,8 @@ function connectorSetupCopy(match, name) {
     body: "Guard held an agent action because it does not know this connector yet. Setting it up with the recommended settings allows its commands on this device, then approves the requests held on it once. Detector floors and sensitive-file reviews still apply, and nothing changes until you confirm."
   };
 }
-function heldRequests(count2) {
-  return `${count2} held request${count2 === 1 ? "" : "s"}`;
+function heldRequests(count) {
+  return `${count} held request${count === 1 ? "" : "s"}`;
 }
 function connectorGroupOutcomeCopy(outcome) {
   const hint = outcome.retryHint ? ` ${outcome.retryHint.replace(/\.?$/, ".")}` : "";
@@ -2474,8 +2474,8 @@ function CommandFamily(props) {
   const handleFamily = reactExports.useCallback((state) => {
     props.onBulkChange(new Set(eligible.map((command) => command.command_id)), state);
   }, [eligible, props]);
-  const count2 = props.group.commands.length;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": `${props.group.label} ${props.unitLabel(count2)}`, className: "border-b border-slate-200 last:border-b-0", children: [
+  const count = props.group.commands.length;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": `${props.group.label} ${props.unitLabel(count)}`, className: "border-b border-slate-200 last:border-b-0", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2 py-2.5 pl-1 pr-4 sm:flex-row sm:items-center sm:justify-between", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "button",
@@ -2497,9 +2497,9 @@ function CommandFamily(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block truncate font-mono text-sm font-semibold text-brand-dark", children: props.group.label }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block text-xs text-brand-dark/60", children: [
-                count2,
+                count,
                 " ",
-                props.unitLabel(count2),
+                props.unitLabel(count),
                 " · ",
                 groupStateSummary(props.group.commands),
                 unsaved > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-semibold text-brand-blue", children: [
@@ -3755,13 +3755,13 @@ function McpListingStatus(props) {
 }
 function suggestionSummary(item) {
   if (isObservedMcpItem(item)) {
-    const count2 = item.commands.filter((entry) => entry.command_id !== "other").length;
-    return `${count2} detected ${count2 === 1 ? "tool" : "tools"}. Set permissions for each one. New tools keep the usual review, and safety policy still applies.`;
+    const count = item.commands.filter((entry) => entry.command_id !== "other").length;
+    return `${count} detected ${count === 1 ? "tool" : "tools"}. Set permissions for each one. New tools keep the usual review, and safety policy still applies.`;
   }
   if (item.surface === "package-scripts" && item.commands.length > 0) {
-    const count2 = enrollableCount(item);
-    const unit = count2 === 1 ? "script" : "scripts";
-    return `${count2} ${unit} from ${item.source_label ?? item.name}. Allow lets this project's scripts run. Nested names stay grouped.`;
+    const count = enrollableCount(item);
+    const unit = count === 1 ? "script" : "scripts";
+    return `${count} ${unit} from ${item.source_label ?? item.name}. Allow lets this project's scripts run. Nested names stay grouped.`;
   }
   if (item.surface === "package-scripts") {
     return `Find this tool to list npm scripts from ${item.name}.`;
@@ -3859,9 +3859,9 @@ function projectFolderLabel(item) {
   return folder && folder !== item.name ? folder : null;
 }
 function projectMetaLine(item) {
-  const count2 = scriptCount(item);
+  const count = scriptCount(item);
   const folder = projectFolderLabel(item);
-  return [folder, `${count2} ${count2 === 1 ? "script" : "scripts"}`].filter(Boolean).join(" · ");
+  return [folder, `${count} ${count === 1 ? "script" : "scripts"}`].filter(Boolean).join(" · ");
 }
 function SelectedProject(props) {
   const listId = reactExports.useId();
@@ -7056,7 +7056,7 @@ const VIEWABLE_DWELL_MS = 1e3;
 let measurementRefused = false;
 const tokens = /* @__PURE__ */ new Map();
 const recorded = /* @__PURE__ */ new WeakMap();
-function postJson$1(path, body) {
+function postJson(path, body) {
   return fetchExtensionDiscoveryApi(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -7070,7 +7070,7 @@ function renderToken(placement, surface, snapshotId) {
   const pending = (async () => {
     if (measurementRefused || typeof crypto?.randomUUID !== "function") return null;
     try {
-      const response = await postJson$1("/v1/discovery/extensions/renders", {
+      const response = await postJson("/v1/discovery/extensions/renders", {
         snapshotId,
         publicPlacementId: placement.publicPlacementId,
         creativeVersion: placement.creativeVersion,
@@ -7099,7 +7099,7 @@ async function sendEvent(token, kind) {
   const value = await token;
   if (!value || measurementRefused) return;
   try {
-    await postJson$1("/v1/discovery/extensions/events", { events: [{ token: value, kind }] });
+    await postJson("/v1/discovery/extensions/events", { events: [{ token: value, kind }] });
   } catch {
   }
 }
@@ -7184,12 +7184,12 @@ function protectionLine(catalog) {
   return `Watches for ${phrases.join(" and ")}.`;
 }
 function ruleCountLabel(catalog) {
-  const count2 = catalog.rule_count;
-  if (!Number.isFinite(count2) || count2 <= 0) return null;
-  return `${count2.toLocaleString()} ${count2 === 1 ? "rule" : "rules"}`;
+  const count = catalog.rule_count;
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return `${count.toLocaleString()} ${count === 1 ? "rule" : "rules"}`;
 }
-function commandsCheckedLabel(count2) {
-  return `${count2.toLocaleString()} ${count2 === 1 ? "command" : "commands"} checked here`;
+function commandsCheckedLabel(count) {
+  return `${count.toLocaleString()} ${count === 1 ? "command" : "commands"} checked here`;
 }
 function buildSpotlight(input) {
   const cards = [];
@@ -8012,14 +8012,14 @@ function SkillPreflightPreview({ plan }) {
 }
 const FALLBACK_FAILURE = "Guard could not check for plugin updates. Try again in a minute.";
 const MAX_UPDATES = 200;
-function isRecord$1(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text$1(value) {
+function text(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
 }
 function safeReleasesUrl(value) {
-  const raw = text$1(value);
+  const raw = text(value);
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -8029,11 +8029,11 @@ function safeReleasesUrl(value) {
   }
 }
 function parsePluginUpdate(value) {
-  if (!isRecord$1(value)) return null;
-  const slug = text$1(value.slug);
-  const runtime = text$1(value.runtime);
-  const installedVersion = text$1(value.installedVersion);
-  const latestVersion = text$1(value.latestVersion);
+  if (!isRecord(value)) return null;
+  const slug = text(value.slug);
+  const runtime = text(value.runtime);
+  const installedVersion = text(value.installedVersion);
+  const latestVersion = text(value.latestVersion);
   if (!slug || !runtime || !installedVersion || !latestVersion) return null;
   const reason = value.reason === "security_fix" || value.reason === "installed_high_severity" ? value.reason : null;
   return {
@@ -8049,7 +8049,7 @@ function parsePluginUpdate(value) {
 async function failureMessage(response) {
   try {
     const payload = await response.json();
-    if (isRecord$1(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
+    if (isRecord(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
       return payload.message;
     }
   } catch {
@@ -8067,7 +8067,7 @@ async function checkPluginUpdates(signal) {
   }
   if (!response.ok) return { status: "failed", message: await failureMessage(response) };
   const payload = await response.json().catch(() => null);
-  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) {
+  if (!isRecord(payload) || !Array.isArray(payload.updates)) {
     return { status: "failed", message: FALLBACK_FAILURE };
   }
   const updates = payload.updates.slice(0, MAX_UPDATES).map(parsePluginUpdate).filter((update) => update !== null).sort((left, right) => Number(right.urgent) - Number(left.urgent) || left.slug.localeCompare(right.slug));
@@ -8722,16 +8722,16 @@ function pruneCatalogFilters(filters, extensions) {
     areas: filters.areas.filter((area) => presentAreas.has(area))
   };
 }
-function catalogToolUnit(count2) {
-  if (count2 === 1) return "tool";
+function catalogToolUnit(count) {
+  if (count === 1) return "tool";
   return "tools";
 }
 function catalogFilterCountCopy(visible, total, filtering) {
   if (!filtering) return `${total} ${catalogToolUnit(total)}`;
   return `${visible} of ${total} ${catalogToolUnit(total)}`;
 }
-function catalogFilterChipAriaLabel(label, count2) {
-  return `${label}, ${count2} ${catalogToolUnit(count2)}`;
+function catalogFilterChipAriaLabel(label, count) {
+  return `${label}, ${count} ${catalogToolUnit(count)}`;
 }
 function populatedCatalogAreas(extensions) {
   const present = /* @__PURE__ */ new Set();
@@ -9540,11 +9540,11 @@ function CatalogPostureSummary(props) {
   const total = props.extensions.length;
   if (total === 0) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 rounded-2xl border border-[rgba(63,65,116,0.1)] bg-white px-4 py-3", "data-testid": "catalog-posture-summary", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-posture-bar", role: "img", "aria-label": counts.map(({ state, count: count2 }) => `${count2} ${extensionStatePillLabel(state).toLowerCase()}`).join(", "), children: counts.map(({ state, count: count2 }) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "guard-posture-segment", "data-state": state, style: { flexGrow: count2 } }, state)) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-posture-bar", role: "img", "aria-label": counts.map(({ state, count }) => `${count} ${extensionStatePillLabel(state).toLowerCase()}`).join(", "), children: counts.map(({ state, count }) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "guard-posture-segment", "data-state": state, style: { flexGrow: count } }, state)) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "mt-3 flex flex-wrap items-center gap-x-4 gap-y-2", "aria-label": "Catalog status", children: [
-      counts.map(({ state, count: count2 }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "inline-flex items-center gap-1.5 text-sm text-brand-dark/75", children: [
+      counts.map(({ state, count }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "inline-flex items-center gap-1.5 text-sm text-brand-dark/75", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionStatePill, { state }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold tabular-nums text-brand-dark", children: count2 })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold tabular-nums text-brand-dark", children: count })
       ] }, state)),
       external > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "inline-flex items-center gap-1.5 text-sm text-brand-dark/70 sm:ml-auto", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniGlobeAlt, { className: "size-4 text-brand-dark/45", "aria-hidden": "true" }),
@@ -9577,189 +9577,6 @@ function pushExtensionHistory(href) {
 }
 function replaceExtensionHistory(href) {
   window.history.replaceState({}, "", guardAwareHref(href));
-}
-class ProviderIntegrationApiError extends Error {
-  code;
-  status;
-  constructor(code, status) {
-    super(code);
-    this.name = "ProviderIntegrationApiError";
-    this.code = code;
-    this.status = status;
-  }
-}
-const STATES$1 = ["not_connected", "connected", "key_invalid", "disabled"];
-const EFFECTS$1 = ["observe", "tighten", "enforce"];
-const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
-const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function strings(value) {
-  if (!Array.isArray(value)) throw new Error("Invalid provider list field");
-  return value.map((item) => {
-    if (typeof item !== "string") throw new Error("Invalid provider list item");
-    return item;
-  });
-}
-function text(value) {
-  if (typeof value !== "string") throw new Error("Invalid provider text field");
-  return value;
-}
-function optionalText(value) {
-  return value === null || value === void 0 ? null : text(value);
-}
-function safeHttpsUrl(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-function isProviderId(value) {
-  return PROVIDER_ID.test(value);
-}
-function isReasonCode(value) {
-  return REASON_CODE.test(value);
-}
-function normalizeProviderSummary(value) {
-  if (!isRecord(value)) throw new Error("Invalid provider summary");
-  const id = text(value.id);
-  if (!isProviderId(id)) throw new Error("Invalid provider id");
-  const state = text(value.state);
-  if (!STATES$1.includes(state)) throw new Error("Invalid provider state");
-  if (typeof value.verified !== "boolean") throw new Error("Invalid provider verification");
-  if (value.fixture !== void 0 && typeof value.fixture !== "boolean") {
-    throw new Error("Invalid provider fixture mark");
-  }
-  return {
-    id,
-    name: text(value.name),
-    summary: text(value.summary),
-    verified: value.verified,
-    fixture: value.fixture === true,
-    state,
-    capabilities: strings(value.capabilities)
-  };
-}
-function normalizeProviderList(value) {
-  if (!isRecord(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
-  return value.providers.map(normalizeProviderSummary);
-}
-function normalizeSetting(value) {
-  if (!isRecord(value)) throw new Error("Invalid provider setting");
-  const effect = text(value.effect);
-  if (!EFFECTS$1.includes(effect)) throw new Error("Invalid provider effect");
-  if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
-  return { capability: text(value.capability), effect, requireFreshCheck: value.require_fresh_check };
-}
-function count(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-}
-function normalizeProviderNoise(value) {
-  const noise = isRecord(value) ? value : {};
-  const codes = isRecord(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
-  return {
-    windowDays: count(noise.window_days) || 7,
-    reviews: count(noise.reviews),
-    allowedThrough: count(noise.allowed_through),
-    blocks: count(noise.blocks),
-    wouldHaveReviewed: count(noise.would_have_reviewed),
-    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
-  };
-}
-function normalizeProviderDetail(value) {
-  if (!isRecord(value)) throw new Error("Invalid provider detail");
-  if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
-  const verifiedAt = value.last_verified_at_ms;
-  return {
-    summary: normalizeProviderSummary(value.summary),
-    publisherName: text(value.publisher_name),
-    publisherUrl: safeHttpsUrl(optionalText(value.publisher_url)),
-    surfaces: strings(value.surfaces),
-    hosts: strings(value.hosts),
-    privacyUrl: text(value.privacy_url),
-    termsUrl: text(value.terms_url),
-    obtainUrl: safeHttpsUrl(optionalText(value.obtain_url)),
-    shares: strings(value.shares),
-    enabledOptInFacts: strings(value.enabled_opt_in_facts),
-    settings: value.settings.map(normalizeSetting),
-    lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
-    noise: normalizeProviderNoise(value.noise),
-    quietedReasons: quietedReasons(value.settings)
-  };
-}
-function quietedReasons(settings) {
-  const codes = /* @__PURE__ */ new Set();
-  for (const setting of settings) {
-    const listed = isRecord(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
-    for (const code of listed) {
-      if (typeof code === "string" && isReasonCode(code)) codes.add(code);
-    }
-  }
-  return [...codes].sort();
-}
-async function readProviderJson(response) {
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
-    throw new ProviderIntegrationApiError(code, response.status);
-  }
-  return payload;
-}
-async function fetchProviderList() {
-  return normalizeProviderList(await readProviderJson(await fetchProviderIntegrationApi("/v1/integrations/providers")));
-}
-async function fetchProviderDetail(providerId) {
-  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await fetchProviderIntegrationApi(`/v1/integrations/providers/${providerId}`);
-  return normalizeProviderDetail(await readProviderJson(response));
-}
-function normalizeConnectPreview(value) {
-  if (!isRecord(value)) throw new Error("Invalid connect preview");
-  const challenge = text(value.challenge);
-  const expiresAtMs = value.expires_at_ms;
-  if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
-    throw new Error("Invalid connect preview proof");
-  }
-  return {
-    providerId: text(value.provider_id),
-    shares: strings(value.shares),
-    optInFacts: strings(value.opt_in_facts),
-    hosts: strings(value.hosts),
-    challenge,
-    expiresAtMs
-  };
-}
-function postJson(path, body) {
-  return fetchProviderIntegrationApi(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-}
-async function previewProviderConnect(providerId) {
-  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect/preview`, {});
-  return normalizeConnectPreview(await readProviderJson(response));
-}
-async function connectProvider(providerId, request2) {
-  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect`, {
-    key: request2.key,
-    proof: request2.proof,
-    enabled_opt_in_facts: request2.enabledOptInFacts
-  });
-  return normalizeProviderDetail(await readProviderJson(response));
-}
-async function undoProviderQuiet(providerId, reasonCode) {
-  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
-  const payload = await readProviderJson(response);
-  return isRecord(payload) && payload.undone === true;
 }
 const INTEGRATIONS_HREF = "/extensions/integrations";
 function parseIntegrationsRoute(pathname) {
@@ -11031,8 +10848,8 @@ function ProviderConnectDialog(props) {
     ] }) : null
   ] }) });
 }
-function plural(count2, one, many) {
-  return `${count2} ${count2 === 1 ? one : many}`;
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 function ProviderNoiseSection(props) {
   const { noise } = props;
