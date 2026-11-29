@@ -227,6 +227,71 @@ fn execution_intent_same_session_call_id_is_harness_scoped() {
 }
 
 #[test]
+fn a_claude_bash_retry_with_a_reworded_description_keeps_its_identity() {
+    let first = {
+        let mut value = envelope(
+            "PreToolUse",
+            serde_json::json!({
+                "tool_name": "Bash",
+                "tool_use_id": "first-call",
+                "session_id": "session-one",
+                "tool_input": {"command": "gh run view 42", "description": "Show the run"}
+            }),
+        );
+        value.harness = "claude-code".to_owned();
+        value
+    };
+    let digests = |envelope: &GuardHookEnvelopeV2| {
+        (
+            execution_intent_digest(envelope).unwrap(),
+            request_identity(envelope).unwrap().1,
+            review_anchor_digest(envelope, None).unwrap(),
+        )
+    };
+    let mut retry = first.clone();
+    retry.raw_payload["tool_use_id"] = serde_json::json!("retry-call");
+    retry.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+    assert_eq!(digests(&first), digests(&retry));
+    retry.raw_payload["tool_input"]
+        .as_object_mut()
+        .unwrap()
+        .remove("description");
+    assert_eq!(digests(&first), digests(&retry));
+
+    // Every field that changes what runs, and the label of another tool or
+    // harness, stays committed.
+    for (field, value) in [
+        ("command", serde_json::json!("gh run view 43")),
+        ("timeout", serde_json::json!(5)),
+        ("run_in_background", serde_json::json!(true)),
+        ("dangerouslyDisableSandbox", serde_json::json!(true)),
+        ("description", serde_json::json!({"text": "Show the run"})),
+    ] {
+        let mut changed = first.clone();
+        changed.raw_payload["tool_input"][field] = value;
+        assert_ne!(digests(&first), digests(&changed), "{field}");
+    }
+    for (harness, tool) in [
+        ("claude-code", "Task"),
+        ("codex", "Bash"),
+        ("cursor", "Bash"),
+    ] {
+        let mut before = first.clone();
+        before.harness = harness.to_owned();
+        before.raw_payload["tool_name"] = serde_json::json!(tool);
+        let mut after = before.clone();
+        after.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+        assert_ne!(digests(&before), digests(&after), "{harness} {tool}");
+    }
+    // Without a session the whole payload stays committed, as call ids do.
+    let mut before = first.clone();
+    before.raw_payload["session_id"] = serde_json::json!("");
+    let mut after = before.clone();
+    after.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+    assert_ne!(digests(&before), digests(&after), "no session");
+}
+
+#[test]
 fn execution_intent_digest_binds_cwd_session_arguments_and_target() {
     let first = {
         let mut value = envelope(
