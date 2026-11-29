@@ -1,0 +1,235 @@
+use serde_json::{json, Map, Value};
+
+use super::args::{parse, Action, Parsed};
+use super::{execute, render, state_command};
+
+const PLAYWRIGHT: &str = "browser.playwright-mcp";
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+/// Run `browser` with `items`; the exit code, standard output and standard error.
+fn run(items: &[&str]) -> (i32, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = execute(&words(items), &mut out, &mut err);
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap_or_default();
+    (code, text(out), text(err))
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+#[test]
+fn state_commands_go_to_browser_state_after_the_guard_home() {
+    assert!(state_command(&words(&[
+        "--guard-home",
+        "/g",
+        "sites",
+        "list"
+    ])));
+    assert!(state_command(&words(&[
+        "--guard-home=/g",
+        "grants",
+        "--help"
+    ])));
+    assert!(state_command(&words(&["status"])));
+    assert!(!state_command(&words(&["--guard-home", "/g", "explain"])));
+    assert!(!state_command(&words(&["report-prompt", "status"])));
+    assert!(!state_command(&words(&["--guard-home"])));
+}
+
+#[test]
+fn explain_reads_options_in_any_order_with_inline_values() {
+    let parsed = parse(&words(&[
+        "--guard-home",
+        "/g",
+        "explain",
+        "--tool=browser_snapshot",
+        "--json",
+        "--args",
+        "{\"depth\": 2}",
+        "--driver",
+        PLAYWRIGHT,
+    ]));
+    let Ok(Parsed::Run(command)) = parsed else {
+        panic!("explain parses: {parsed:?}");
+    };
+    assert!(command.json);
+    assert_eq!(command.guard_home.as_deref(), Some("/g"));
+    assert_eq!(
+        command.action,
+        Action::Explain {
+            driver: PLAYWRIGHT.to_owned(),
+            tool: "browser_snapshot".to_owned(),
+            arguments: "{\"depth\": 2}".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn explain_names_every_missing_option_and_refuses_stray_ones() {
+    let (code, out, err) = run(&["explain"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("required: --driver, --tool"), "{err}");
+    let (code, _, err) = run(&["explain", "--driver", PLAYWRIGHT, "--tool", "t", "--yes"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unrecognized arguments: --yes"), "{err}");
+    let (code, _, err) = run(&["teleport"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("invalid choice: 'teleport'"), "{err}");
+}
+
+#[test]
+fn help_is_per_command_and_needs_nothing_else() {
+    let (code, out, _) = run(&["--help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("report-prompt  Print an anonymized case skeleton"));
+    let (_, out, _) = run(&["explain", "-h"]);
+    assert!(out.contains("--driver DRIVER"));
+    let (_, out, _) = run(&["report-prompt", "--help"]);
+    assert!(out.contains("REQUEST_ID"));
+}
+
+#[test]
+fn a_shipped_profile_explains_a_read_and_a_script() {
+    let (code, out, _) = run(&[
+        "explain",
+        "--driver",
+        PLAYWRIGHT,
+        "--tool",
+        "browser_snapshot",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+    assert!(!answer.contains_key("ok"));
+    assert_eq!(answer["action"]["intent"], json!("browser.inspect"));
+    assert_eq!(answer["grant"]["eligible"], json!(true));
+    let (code, out, _) = run(&[
+        "explain",
+        "--driver",
+        PLAYWRIGHT,
+        "--tool",
+        "browser_evaluate",
+        "--args",
+        "{\"function\": \"() => 1\"}",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+    assert_eq!(answer["grant"]["eligible"], json!(false));
+    assert!(!matches!(
+        answer["decision"]["action"].as_str(),
+        Some("allow" | "warn")
+    ));
+}
+
+#[test]
+fn the_text_answer_names_the_action_decision_and_grant() {
+    let (code, out, _) = run(&[
+        "explain",
+        "--driver",
+        PLAYWRIGHT,
+        "--tool",
+        "browser_snapshot",
+    ]);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("browser_snapshot on "), "{out}");
+    assert!(out.contains("  intent: browser.inspect\n"), "{out}");
+    assert!(out.contains("Default decision: "), "{out}");
+    assert!(
+        out.contains("A temporary browser grant can cover this call ("),
+        "{out}"
+    );
+}
+
+#[test]
+fn arguments_that_are_not_an_object_are_refused_before_the_projection() {
+    for raw in ["{", "null", "[1]", "\"text\""] {
+        let (code, out, _) = run(&[
+            "explain", "--driver", PLAYWRIGHT, "--tool", "t", "--args", raw, "--json",
+        ]);
+        let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+        assert_eq!(
+            (code, &answer["error"]["code"]),
+            (2, &json!("arguments_invalid"))
+        );
+    }
+    let (code, out, err) = run(&[
+        "explain", "--driver", PLAYWRIGHT, "--tool", "t", "--args", "null",
+    ]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.starts_with("arguments_invalid: "), "{err}");
+    let long = format!("{{\"a\": \"{}\"}}", "x".repeat(64 * 1024));
+    let (_, _, err) = run(&[
+        "explain", "--driver", PLAYWRIGHT, "--tool", "t", "--args", &long,
+    ]);
+    assert!(
+        err.starts_with("arguments_invalid: --args is too long."),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_unknown_profile_names_the_shipped_ones() {
+    let (code, out, _) = run(&[
+        "explain",
+        "--driver",
+        "browser.example",
+        "--tool",
+        "open",
+        "--json",
+    ]);
+    assert_eq!(code, 2);
+    let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+    let message = answer["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("Shipped profiles: "), "{message}");
+    assert!(message.contains(PLAYWRIGHT), "{message}");
+}
+
+#[test]
+fn report_prompt_needs_a_guard_home_and_reports_a_missing_approval() {
+    let (code, out, _) = run(&["report-prompt", "req-1", "--json"]);
+    let answer = object(serde_json::from_str(&out).unwrap_or(Value::Null));
+    assert_eq!(
+        (code, &answer["error"]["code"]),
+        (2, &json!("guard_home_invalid"))
+    );
+    let (code, _, err) = run(&["report-prompt", "--json", "req-1", "extra"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unrecognized arguments: extra"), "{err}");
+    let home = tempfile::tempdir().expect("temp home");
+    let home_text = home.path().display().to_string();
+    let (code, _, err) = run(&["--guard-home", &home_text, "report-prompt", "req-1"]);
+    assert_eq!(code, 2);
+    assert!(!err.is_empty());
+}
+
+#[test]
+fn a_report_prints_a_pasteable_block() {
+    let answer = object(
+        json!({"skeleton": {"tool": "browser_navigate", "origin": {"placeholder": "https://site-a.example.test/"}}}),
+    );
+    let text = render::report(&answer);
+    assert!(text.contains(
+        "```json\n{\n  \"origin\": {\n    \"placeholder\": \"https://site-a.example.test/\"\n  },"
+    ));
+    assert!(text.ends_with("Guard has not sent it anywhere.\n"));
+}
+
+#[test]
+fn an_unclassified_call_says_so_and_offers_no_grant() {
+    let answer = object(json!({
+        "driver": {"id": PLAYWRIGHT, "name": "Playwright MCP"},
+        "tool": "browser_teleport",
+        "action": null,
+        "unclassified": "tool_not_listed",
+        "decision": {"action": "require-reapproval", "summaryCode": "risk"},
+        "grant": {"eligible": false, "category": null},
+    }));
+    let text = render::explained(&answer);
+    assert!(text.contains("  unclassified: tool_not_listed\n"));
+    assert!(text.contains("No temporary browser grant can cover this call.\n"));
+}
