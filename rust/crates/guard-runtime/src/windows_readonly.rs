@@ -362,7 +362,13 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),
-        Some(profile) if profile == crate::windows_node_build::TOOL_PROFILE => {
+        // A test run stages the same way a reporting tool does and publishes
+        // nothing: snapshots, coverage and caches stay in the private copy.
+        Some(profile)
+            if profile == crate::windows_node_build::TOOL_PROFILE
+                || profile == crate::windows_node_test::PROFILE
+                || profile == crate::windows_node_test::NODE_TEST_PROFILE =>
+        {
             (true, true, false, false)
         }
         Some(_) => return Err(invalid()),

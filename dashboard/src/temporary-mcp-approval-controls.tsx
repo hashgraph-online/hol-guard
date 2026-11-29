@@ -9,6 +9,8 @@ import {
   type TemporaryMcpApprovalOptions,
 } from "./temporary-mcp-approval";
 
+export { BrowserSiteDenyControls } from "./browser-site-deny-controls";
+
 type Props = {
   options: TemporaryMcpApprovalOptions;
   target: GuardTemporaryMcpGrantTarget;
