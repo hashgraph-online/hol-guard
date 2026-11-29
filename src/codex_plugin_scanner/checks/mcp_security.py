@@ -192,10 +192,11 @@ def resolve_mcp_security_context(
         return McpSecurityContext(summary=None, skip_message="No .mcp.json found.", target_present=False)
 
     scan_options = options or ScanOptions()
-    return McpSecurityContext(
-        summary=run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan, config_path=selected_config),
-        target_present=True,
-    )
+    if selected_config == plugin_dir / ".mcp.json":
+        summary = run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan)
+    else:
+        summary = run_cisco_mcp_scan(plugin_dir, scan_options.cisco_mcp_scan, config_path=selected_config)
+    return McpSecurityContext(summary=summary, target_present=True)
 
 
 def run_mcp_security_checks(
