@@ -15,7 +15,6 @@ use serde_json::{json, Map, Value};
 #[path = "discovery_placement_contract.rs"]
 mod contract;
 use contract::*;
-pub use contract::{DISCOVERY_PROJECT_REQUEST_SCHEMA_V2, DISCOVERY_SNAPSHOT_SCHEMA_V2};
 
 pub const DISCOVERY_PLACEMENT_FEATURE: &str = "discovery-placement-projection-v1";
 pub const DISCOVERY_PROJECT_REQUEST_SCHEMA: &str = "guard-discovery-project-request.v1";

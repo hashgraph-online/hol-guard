@@ -276,7 +276,9 @@ pub(in crate::daemon_edge) type Exchange =
 
 /// `discovery_placement_projection` after the gates, with the upstream read
 /// supplied by `fetcher`. The wall clock is read once the read is done, so
-/// the time spent fetching counts against the lease.
+/// the time spent fetching counts against the lease. The routes call
+/// [`placements_in`] with the requested family; this is its v1 form.
+#[cfg(test)]
 pub(in crate::daemon_edge) fn placements(
     policy_allowed: bool,
     fetcher: impl FnOnce(Option<&str>) -> Exchange,
