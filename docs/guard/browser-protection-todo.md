@@ -886,8 +886,12 @@ transcript in the pull request (after BP-T052).
     origin. It reads only cached answers, lists a provider only while it stays connected to the
     same compiled manifest, shows an answer past its expiry as stale, and leaves the card without
     provider rows when the cache cannot be read.
-- [ ] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
+- [x] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
   at the contract widths, with the testkit provider.
+  Landed: `dashboard/e2e/provider-integrations.spec.ts` drives the list, the provider page, the
+  connect dialog (preview proof sent once, key never rendered back, Escape returns focus) and the
+  provider finding row on a browser card at 320, 390, 720, 800, 1024 and 1440 px with no sideways
+  scroll, using the fixture provider's shapes.
 
 ### Sponsors and discovery
 
