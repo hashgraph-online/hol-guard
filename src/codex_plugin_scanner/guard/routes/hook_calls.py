@@ -127,10 +127,11 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The hook worker's answer, or the fail-safe reason when it raised."""
+    """The hook worker's answer, or the resident-rendered outage response."""
 
     from contextlib import nullcontext
 
+    from ..hook_review.hook_worker_unavailable import unavailable_event_response
     from ..sqlite_tuning import sqlite_operation_deadline
 
     server = _server(store, args)
@@ -150,8 +151,22 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
                 deadline=deadline,
             )
         except Exception as error:
-            # Fail safe: deny; there is no Python semantic fallback.
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
+            try:
+                unavailable = unavailable_event_response(
+                    server.hook_worker,
+                    payload=_payload(args),
+                    harness=_text(args.get("harness")) or "",
+                    guard_home=Path(guard_home) if guard_home else store.guard_home,
+                    workspace=Path(workspace) if workspace else None,
+                    deadline=deadline,
+                )
+            except Exception:
+                unavailable = None
+            if isinstance(unavailable, dict):
+                return {"answer": unavailable}
+            # The resident renderer is unavailable too. Keep the daemon's
+            # existing fixed refusal as the last fail-closed response.
             return {
                 "fail_safe": {
                     "reason": "HOL Guard could not complete local hook review safely.",
