@@ -333,7 +333,7 @@ fn git_grep_searches_proceed() {
 #[test]
 fn git_grep_glob_pathspecs_proceed() {
     // A glob pathspec after `--` only narrows the files the search reads, so
-    // one that might match a credential name, such as `*x*`, no longer asks.
+    // one that might match a credential name, such as `*run*`, no longer asks.
     let home = home();
     let project = home.join("project");
     std::fs::create_dir_all(project.join("scripts")).unwrap();
@@ -342,10 +342,10 @@ fn git_grep_glob_pathspecs_proceed() {
     git(&project, &["commit", "--quiet", "-m", "Synthetic script"]);
     for harness in HARNESSES {
         for command in [
-            "git grep -n one -- 'scripts/*x*'",
+            "git grep -n one -- 'scripts/*run*'",
             "git grep -n \"export\" -- 'scripts/*deploy*'",
-            "git grep -n \"one\\|two\" -- 'src/*.ts' 'scripts/*x*' | head -5; git grep -n one -- '*.ts' | head -5",
-            "git grep -l one HEAD -- 'src/**/*.ts' 'scripts/*x*'",
+            "git grep -n \"one\\|two\" -- 'src/*.ts' 'scripts/*run*' | head -5; git grep -n one -- '*.ts' | head -5",
+            "git grep -l one HEAD -- 'src/*.ts' 'scripts/*run*'",
         ] {
             let result = classify(&home, harness, command);
             assert_eq!(result.decision, "allow", "{harness}: {command}");
@@ -363,12 +363,16 @@ fn git_grep_credential_and_unseparated_globs_still_ask() {
             "git grep -n one -- 'config/*.key'",
             "git grep -n one -- 'config/*.*'",
             "git grep -n one -- 'certs/server.p*'",
-            "git grep -n one -- 'scripts/[a-z]*x*'",
+            "git grep -n one -- 'scripts/[a-z]*run*'",
             "git grep -n one -- '*secret*'",
-            "git grep -n one 'scripts/*x*'",
-            "git grep -n one -- ':(glob)scripts/*x*'",
-            "git grep -n one -- '../*x*'",
-            "git grep -n one -- '/tmp/*x*'",
+            "git grep -n one -- 'id_r?a'",
+            "git grep -n one -- 'secre?'",
+            "git grep -n one -- '.ss?/*'",
+            "git grep -n one -- '.e?v/*'",
+            "git grep -n one 'scripts/*run*'",
+            "git grep -n one -- ':(glob)scripts/*run*'",
+            "git grep -n one -- '../*run*'",
+            "git grep -n one -- '/tmp/*run*'",
             "git grep -n one -- 'src/*.ts' '.env*'; echo hi",
         ] {
             let result = classify(&home, harness, command);

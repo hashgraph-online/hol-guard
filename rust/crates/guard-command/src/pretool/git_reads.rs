@@ -76,11 +76,12 @@ fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
 }
 
 /// A plain glob pathspec after `--`, such as `'scripts/*deploy*'` or
-/// `'src/**/*.ts'`, whose only concern is that it might match a credential
+/// `'src/*.ts'`, whose only concern is that it might match a credential
 /// file name. A `git grep` pathspec only narrows the files the search reads:
 /// the same search with no pathspec reads every one of them, and the screens
 /// already let it run. A glob that spells a credential name once its
-/// wildcards are filled in (`.env*` names `.envx`), one that asks for key
+/// wildcards are filled in (`.env*` names `.envx`) or that some filling turns
+/// into one (`id_r?a` matches `id_rsa`, `.ss?/*` a file below `.ssh`), one that asks for key
 /// files by extension (`keys/*.pem`) or leaves the extension open
 /// (`config/*.*`), a character class, a magic pathspec, an absolute path, a
 /// `..` step and a word before `--` keep the review.
@@ -91,6 +92,7 @@ fn glob_pathspec(arguments: &[String], index: usize) -> bool {
         && !value.contains(['[', ']', '\\'])
         && log_names::listed_pathspec(value)
         && !super::sensitive_read_path_argument(&value.replace(['*', '?'], "x"))
+        && !super::search::literal_glob_names_sensitive_path(value)
         && !glob_names_key_files(value)
 }
 
