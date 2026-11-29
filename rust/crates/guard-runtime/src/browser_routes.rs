@@ -8,6 +8,7 @@
 //! | `/v1/browser/grants/revoke/preview`    | POST   | the grant and a one-use challenge   |
 //! | `/v1/browser/grants/revoke`            | POST   | revokes it when the proof matches   |
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
+//! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -31,6 +32,8 @@ use sha2::{Digest, Sha256};
 
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
+use crate::browser_site_block_routes as block;
+pub use crate::browser_site_block_routes::SiteBlock;
 use crate::browser_sites_routes as sites;
 pub use crate::browser_sites_routes::SiteForget;
 use crate::guard_store_json::epoch_micros;
@@ -59,6 +62,7 @@ pub fn owns(method: &str, path: &str) -> bool {
         (method, path),
         ("GET", SESSIONS | GRANTS) | ("POST", REVOKE_PREVIEW | REVOKE)
     ) || sites::owns(method, path)
+        || block::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -84,6 +88,9 @@ pub enum Step {
     /// The proof was spent: clear these remembered rows of one site, then
     /// answer with [`sites::forgotten`].
     Forget(SiteForget),
+    /// The proof was spent: file this site block, then answer with
+    /// [`block::blocked`].
+    Block(SiteBlock),
 }
 
 /// One live grant row.
@@ -117,6 +124,9 @@ pub fn answer(
 ) -> Option<Step> {
     if sites::owns(method, path) {
         return Some(sites::answer(ledger, context, path, body));
+    }
+    if block::owns(method, path) {
+        return Some(block::answer(ledger, context, path, body));
     }
     if !owns(method, path) {
         return None;

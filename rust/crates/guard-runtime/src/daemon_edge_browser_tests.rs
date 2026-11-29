@@ -63,17 +63,32 @@ impl Edge {
     }
 
     fn call(&self, method: &str, path: &str, body: Value, clear: Clear<'_>) -> RouteAnswer {
+        self.call_filing(method, path, body, clear, &no_file)
+    }
+
+    fn call_filing(
+        &self,
+        method: &str,
+        path: &str,
+        body: Value,
+        clear: Clear<'_>,
+        file: File<'_>,
+    ) -> RouteAnswer {
         let bytes = if body.is_null() {
             Vec::new()
         } else {
             serde_json::to_vec(&body).unwrap()
         };
-        serve(&self.config, NOW, method, path, &bytes, clear)
+        serve(&self.config, NOW, method, path, &bytes, clear, file)
     }
 }
 
 fn no_clear(_: &Map<String, Value>) -> Option<i64> {
     panic!("no clear expected")
+}
+
+fn no_file(_: &Map<String, Value>) -> Option<i64> {
+    panic!("no filed row expected")
 }
 
 #[test]
@@ -86,6 +101,8 @@ fn the_routes_need_the_token_and_stay_off_the_hosted_list() {
         "/v1/browser/sites",
         "/v1/browser/sites/forget/preview",
         "/v1/browser/sites/forget",
+        "/v1/browser/sites/block/preview",
+        "/v1/browser/sites/block",
     ] {
         assert!(requires_header_token(path), "{path}");
         assert!(!hosted_dashboard_api_path(path), "{path}");
@@ -189,6 +206,56 @@ fn a_site_forget_clears_exactly_the_previewed_rows() {
             "source": "approval-gate",
         })]
     );
+}
+
+#[test]
+fn a_site_block_files_one_row_for_every_harness() {
+    let edge = Edge::new();
+    edge.file_grant();
+    let site = json!({ "site": "https://shop.example.test" });
+    let preview = edge.call("POST", "/v1/browser/sites/block/preview", site, &no_clear);
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    let proof = preview.body["challenge"].as_str().unwrap().to_owned();
+    let seen = RefCell::new(Vec::new());
+    let file = |row: &Map<String, Value>| {
+        seen.borrow_mut().push(Value::Object(row.clone()));
+        Some(42)
+    };
+    let body = json!({ "site": "https://shop.example.test", "proof": proof });
+    let blocked = edge.call_filing("POST", "/v1/browser/sites/block", body, &no_clear, &file);
+    assert_eq!(blocked.status, 200, "{}", blocked.body);
+    assert_eq!(blocked.body["decision_id"], 42);
+    let origin = guard_policy_snapshot::digest_bytes(b"https://shop.example.test");
+    assert_eq!(
+        seen.borrow().as_slice(),
+        [json!({
+            "harness": "*",
+            "scope": "artifact",
+            "artifact_id": format!("browser-deny:v1:site:{origin}"),
+            "artifact_hash": null,
+            "workspace": null,
+            "publisher": null,
+            "action": "block",
+            "reason": "Blocked on this site from Guard settings.",
+            "owner": null,
+            "source": "approval-gate",
+            "expires_at": null,
+        })]
+    );
+}
+
+#[test]
+fn a_failed_site_block_answers_unavailable() {
+    let edge = Edge::new();
+    let site = json!({ "site": "example.test" });
+    let preview = edge.call("POST", "/v1/browser/sites/block/preview", site, &no_clear);
+    let proof = preview.body["challenge"].as_str().unwrap().to_owned();
+    let body = json!({ "site": "example.test", "proof": proof });
+    let failed = edge.call_filing("POST", "/v1/browser/sites/block", body, &no_clear, &|_| {
+        None
+    });
+    assert_eq!(failed.status, 503);
+    assert_eq!(failed.body["error"], STORE_UNAVAILABLE);
 }
 
 #[test]

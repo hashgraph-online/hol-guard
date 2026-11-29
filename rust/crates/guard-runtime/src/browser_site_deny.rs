@@ -120,13 +120,24 @@ impl DenyScope {
     }
 
     fn selector(&self, target: &str) -> Option<String> {
-        let digest = |text: &str| guard_policy_snapshot::digest_bytes(text.as_bytes());
         match target {
-            "deny-site" => Some(format!("{SELECTOR_PREFIX}:site:{}", digest(&self.origin))),
-            "deny-site-group" => Some(format!("{SELECTOR_PREFIX}:group:{}", digest(&self.group))),
+            "deny-site" => Some(origin_deny_selector(&self.origin)),
+            "deny-site-group" => Some(group_deny_selector(&self.group)),
             _ => None,
         }
     }
+}
+
+/// The `deny-site` selector of one canonical origin.
+pub(crate) fn origin_deny_selector(origin: &str) -> String {
+    let digest = guard_policy_snapshot::digest_bytes(origin.as_bytes());
+    format!("{SELECTOR_PREFIX}:site:{digest}")
+}
+
+/// The `deny-site-group` selector of one site group.
+pub(crate) fn group_deny_selector(group: &str) -> String {
+    let digest = guard_policy_snapshot::digest_bytes(group.as_bytes());
+    format!("{SELECTOR_PREFIX}:group:{digest}")
 }
 
 /// The selectors one scope is checked against, the site before its group.
