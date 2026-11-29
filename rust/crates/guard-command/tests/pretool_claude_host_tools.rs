@@ -188,6 +188,21 @@ fn forwarded_text_is_allowed_only_into_a_session_on_this_machine() {
             json!({"initiation": "user_asked", "title": "Parser", "prompt": note, "repository": "example-org/storefront-portal"}),
             false,
         ),
+        (
+            "mcp__ccd_session__hand_off_to_session",
+            json!({"title": "Parser", "remaining_plan": note}),
+            true,
+        ),
+        (
+            "mcp__ccd_session__hand_off_to_session",
+            json!({"title": "Parser", "remaining_plan": note, "target": "cloud"}),
+            false,
+        ),
+        (
+            "mcp__ccd_session__hand_off_to_session",
+            json!({"title": "Parser", "remaining_plan": note, "host": "devbox"}),
+            false,
+        ),
     ] {
         let result = evaluate("claude-code", &call(tool, "sdk", input.clone()));
         assert_eq!(allowed(&result), expect, "{tool} {input}");

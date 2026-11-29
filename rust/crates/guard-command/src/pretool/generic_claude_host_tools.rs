@@ -243,7 +243,9 @@ fn names_identity(value: &Value) -> bool {
 /// goes only to a `local_` session id; a short name or `parent` could name a
 /// cloud session, so it keeps the review. A session started in the cloud,
 /// over SSH, in another environment or repository, or from a saved preset
-/// may run where this Guard does not, so it keeps the review too.
+/// may run where this Guard does not, so it keeps the review too. A handoff
+/// forks this session locally; one that names a place anyway is held the
+/// same way.
 fn reaches_a_local_session(tool: &str, payload: &Value) -> bool {
     let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
         return false;
@@ -267,7 +269,7 @@ fn reaches_a_local_session(tool: &str, payload: &Value) -> bool {
                         })
                 })
         }
-        "start_session" => {
+        "start_session" | "hand_off_to_session" => {
             input
                 .get("target")
                 .is_none_or(|target| target.as_str() == Some("local"))
@@ -275,7 +277,7 @@ fn reaches_a_local_session(tool: &str, payload: &Value) -> bool {
                     .iter()
                     .any(|key| input.contains_key(*key))
         }
-        _ => true,
+        _ => false,
     }
 }
 

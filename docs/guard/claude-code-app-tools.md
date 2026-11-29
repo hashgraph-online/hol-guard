@@ -59,9 +59,9 @@ The screen is a backstop. These calls are allowed only when the text lands in
 a session on this computer, whose own tool calls go through the same Guard and
 are reviewed there. A message goes through only when it names its recipient by
 a `local_` session id; a short name or `parent` keeps the review. A
-`start_session` call that names a `cloud` or `ssh` target, a host, an
-environment, a repository or a preset keeps the review, because that session
-may run where this Guard does not.
+`start_session` or `hand_off_to_session` call that names a `cloud` or `ssh`
+target, a host, an environment, a repository or a preset keeps the review,
+because that session may run where this Guard does not.
 
 The output of an allowed call is still scanned. A literally empty result (an
 empty string, list or object) counts as clean. A result that holds a secret is
