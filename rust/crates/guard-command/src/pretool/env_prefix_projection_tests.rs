@@ -490,8 +490,6 @@ fn an_exec_the_projection_cannot_read_past_leaves_the_command_alone() {
     }
 }
 
-
-
 #[test]
 fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
     for (command, expected) in [
