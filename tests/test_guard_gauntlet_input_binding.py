@@ -116,6 +116,34 @@ def test_read_selector_resolution_requires_actual_host_result_metadata():
     assert not post_input_matches("read", pre, {**post, "limit": 500}, result)
 
 
+def test_single_line_read_selector_binds_when_the_host_shows_leading_context():
+    """Oh My Pi shows `numbers.txt:100000` from line 99999; the selected line must still be listed."""
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    pre, post = {"path": "numbers.txt:100000"}, {"path": "{{workspace}}\\numbers.txt"}
+
+    def result(start, numbers):
+        return {
+            "details": {
+                "meta": {"source": {"type": "path", "value": post["path"]}},
+                "displayContent": {"startLine": start, "lineNumbers": numbers},
+            }
+        }
+
+    shown = list(range(99999, 100004))
+    assert post_input_matches("read", pre, post, result(99999, shown))
+    assert post_input_matches("read", pre, post, result(100000, shown[1:]))
+    # The selected line must be among the lines shown, from the stated start.
+    assert not post_input_matches("read", pre, post, result(99999, [99999]))
+    assert not post_input_matches("read", pre, post, result(99998, shown))
+    assert not post_input_matches("read", pre, post, result(99999, None))
+    assert not post_input_matches("read", pre, post, result(100001, shown))
+    assert not post_input_matches("read", pre, {"path": "{{workspace}}\\.env"}, result(99999, shown))
+    # Ranges and raw reads still start exactly at their first line.
+    for selector in ("100000-100003", "100000:raw", "raw:100000"):
+        assert not post_input_matches("read", {"path": f"numbers.txt:{selector}"}, post, result(99999, shown)), selector
+
+
 def test_raw_read_selector_requires_whole_file_host_result_metadata():
     from ci.gauntlet.input_evidence import post_input_matches
 
