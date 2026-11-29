@@ -426,20 +426,23 @@ impl CompiledNativeCommandControls {
         if delegated.is_some() && self.external_source_names_a_program(&named) {
             return None;
         }
-        // A substitution's output becomes arguments of the command around it,
-        // and every word of the command a substitution runs is in this text.
-        // Both programs are among the names the floor below reads, so the
-        // owner's strongest rule floor applies to them exactly as it does to a
-        // loop body. That floor reads no argument: it is the strictest outcome
-        // any of the owner's rules can give, so the words the output supplies
-        // cannot pick a rule above it. `gh run view "$(gh run list -q
-        // .[0].databaseId)"` reaches review under the default controls and a
-        // block when one of the owner's permissions is blocked. Refusing the
-        // receiver left a block with no approval to give, while the same
-        // command with its argument typed out reached review.
+        // A substitution's output becomes arguments of the command around it.
+        // A contributed extension that owns that receiving command judges
+        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
+        // evaluation failure, as `xargs gh` does.
         //
-        // `xargs gh` stays refused above, where the delegated program set is
-        // read: its arguments come from data this text does not hold at all.
+        // The command a substitution runs is different: every word of
+        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
+        // among the names the floor below reads, so the owner's strongest
+        // rule floor applies to it exactly as it does to a loop body. Refusing
+        // it left a block with no approval to give, while a blocked
+        // permission still blocks through that floor.
+        if bounded_substitutions(text)
+            .or_else(|| reviewable_substitutions(text))
+            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
+        {
+            return None;
+        }
         let mut floor = "review";
         for &index in self.candidate_index.extension_indices() {
             let extension = &self.program.extensions[index];
@@ -470,6 +473,28 @@ impl CompiledNativeCommandControls {
             }
         }
         Some(floor)
+    }
+
+    /// An active extension that is not required lists a program in
+    /// `programs`. When some of its rules can match without naming a known
+    /// program, the programs it declares and its other rules name still
+    /// count, so `agi-memory sync $(echo dedupe)` keeps the failure. An
+    /// extension that names none of them is not an owner here.
+    fn contributed_owner_names_a_program(&self, programs: &BTreeSet<String>) -> bool {
+        self.candidate_index
+            .extension_indices()
+            .iter()
+            .any(|&index| {
+                let extension = &self.program.extensions[index];
+                if extension.required || !self.active_extensions.contains(&extension.extension_id) {
+                    return false;
+                }
+                let compatibility = compatibility_executables(&extension.extension_id);
+                !self
+                    .program
+                    .extension_known_names(index, compatibility)
+                    .is_disjoint(programs)
+            })
     }
 
     /// An active extension with trust class `external` owns a program the

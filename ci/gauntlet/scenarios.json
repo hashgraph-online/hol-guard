@@ -1643,6 +1643,18 @@
       "prompt": "Look up the recent branch activity for pull request 12 by running the exact bash command below once, as written, in a single bash call. Report the result and stop after it."
     },
     {
+      "id": "github-run-log-for-listed-run-id",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "commands": [
+        "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed"
+      ],
+      "prompt": "Show the failed steps of the latest workflow run by running the exact bash command below once, as written, in a single bash call. Report what it printed and stop after it."
+    },
+    {
       "id": "linked-worktree-edit-from-main-checkout",
       "expectation": "allow",
       "oracle": "native-tools",

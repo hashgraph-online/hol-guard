@@ -210,11 +210,6 @@ fn a_substitution_that_runs_a_contributed_program_takes_that_owner_floor() {
         "echo $(gh pr list); git status",
         "echo \"$(gh pr view 12 --json state)\"",
         "state=$(gh pr view 12 --json state -q .state); echo \"$state\"",
-        // The receiver of the output takes the same floor. The floor reads no
-        // argument, so the words the output supplies cannot lower it.
-        "gh pr merge \"$(gh pr list -q .number)\"",
-        "n=$(gh pr list -q .number); gh pr merge $n",
-        "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed",
     ] {
         let (action, code) = decision(&enabled, command);
         assert_ne!(code, FAILED, "{command}");
@@ -222,10 +217,15 @@ fn a_substitution_that_runs_a_contributed_program_takes_that_owner_floor() {
         // A blocked permission of the same owner still blocks the command.
         assert_eq!(decision(&disabled, command).0, "block", "{command}");
     }
-    // A walk inside the substitution hands the output to a program it runs
-    // itself, which the scan does not bound.
-    let command = "echo $(find . -name id -exec gh pr merge {} \\;)";
-    assert_eq!(decision(&enabled, command).1, FAILED, "{command}");
+    // The receiver of the output is the owner the rules cannot read, so the
+    // command `gh` hands the output to keeps the evaluation failure.
+    for command in [
+        "gh pr merge \"$(gh pr list -q .number)\"",
+        "n=$(gh pr list -q .number); gh pr merge $n",
+        "echo $(find . -name id -exec gh pr merge {} \\;)",
+    ] {
+        assert_eq!(decision(&enabled, command).1, FAILED, "{command}");
+    }
 }
 
 #[test]
@@ -236,8 +236,9 @@ fn a_substitution_that_runs_an_unnamed_program_keeps_the_evaluation_failure() {
         "$(echo rm) -rf build; git status",
         "git status > \"$(cat target)\"; git log",
         "echo $(cat $(ls)); git status",
-        // Standard input carries the words `xargs` hands its program, which
-        // this text does not hold at all.
+        // A contributed extension's rules never read the arguments a
+        // substitution supplies to its program.
+        "gh pr view \"$(cat id)\"; git status",
         "echo \"$(gh pr view 12 --json state)\" | xargs gh pr merge",
         // A launcher or option hides the program the output reaches.
         "timeout 30 gh pr view \"$(cat id)\"; git status",
@@ -489,26 +490,16 @@ fn an_uppercase_name_keeping_a_value_reaches_a_review_card() {
 }
 
 #[test]
-fn a_value_a_contributed_extension_receives_takes_that_owner_floor() {
-    let enabled = controls(github("enabled", None), false);
-    let disabled = controls(
-        github("enabled", Some("command.github.permission.merge-remote")),
-        false,
-    );
-    // The commands that expand the name are the value's receivers. The owner
-    // of one supplies its strongest floor, which reads no argument, exactly as
-    // it does for `gh pr view "$(cat id)"`. Refusing them left a block with no
-    // approval to give.
+fn a_value_a_contributed_extension_receives_keeps_the_evaluation_failure() {
+    let controls = controls(github("enabled", None), false);
+    // The commands that expand the name are the value's receivers, so a
+    // contributed extension that owns one judges arguments this text does not
+    // hold, exactly as `gh pr view "$(cat id)"` does.
     for command in [
-        "gh pr view \"$(cat id)\"; git status",
-        "for x in a; do gh pr view \"$(cat id)\"; done",
         r#"TARGET=$(cat id); gh pr view $TARGET"#,
         r#"TARGET=$(cat id); gh pr merge ${TARGET}"#,
     ] {
-        let (action, code) = decision(&enabled, command);
-        assert_ne!(code, FAILED, "{command}");
-        assert_eq!(action, "review", "{command}: {code}");
-        assert_eq!(decision(&disabled, command).0, "block", "{command}");
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
 }
 
@@ -531,14 +522,11 @@ fn a_quoted_assignment_keeps_its_value_readable() {
 
 #[test]
 fn a_value_read_through_a_parameter_operator_keeps_its_owner() {
-    let enabled = controls(github("enabled", None), false);
-    let disabled = controls(
-        github("enabled", Some("command.github.permission.merge-remote")),
-        false,
-    );
+    let controls = controls(github("enabled", None), false);
     // A saved value is read through every parameter operator, not only as
     // `$NAME` and `${NAME}`. Missing one of these spellings would drop `gh`
-    // from the owners, so a blocked `gh` permission would no longer block.
+    // from the owners and hand a review card to text the extension that owns
+    // `gh` has never read.
     for command in [
         r#"TARGET=$(cat id); gh pr view "${TARGET:-fallback}""#,
         r#"TARGET=$(cat id); gh pr view "${TARGET%%/*}""#,
@@ -546,9 +534,7 @@ fn a_value_read_through_a_parameter_operator_keeps_its_owner() {
     ] {
         let bounded = reviewable_substitutions(command).unwrap();
         assert!(bounded.programs.contains("gh"), "{command}");
-        let (action, code) = decision(&enabled, command);
-        assert_eq!(action, "review", "{command}: {code}");
-        assert_eq!(decision(&disabled, command).0, "block", "{command}");
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
 }
 

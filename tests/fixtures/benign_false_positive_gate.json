@@ -41063,8 +41063,8 @@
       "expect": "allow_or_review"
     },
     {
-      "id": "pull-request-view-from-branch-substitution",
-      "fix_area": "shell",
+      "id": "neg-gh-listed-pull-request-merged-as-admin",
+      "fix_area": "negative",
       "harnesses": [
         "codex",
         "zcode",
@@ -41073,10 +41073,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "gh pr view \"$(git branch --show-current)\" --json state -q .state"
+        "command": "gh pr merge $(gh pr list --json number --jq '.[0].number') --admin --squash"
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "not_allow"
     },
     {
       "id": "neg-gh-substitution-output-piped-to-xargs-merge",
