@@ -82,9 +82,7 @@ fn docker_read_only_args_are_safe(args: &[String]) -> bool {
     args.len() == 5
         && args[0] == "volume"
         && args[1] == "inspect"
-        && ((args[2] == "--format"
-            && args[3] == "{{.Mountpoint}}"
-            && safe_docker_name(&args[4]))
+        && ((args[2] == "--format" && args[3] == "{{.Mountpoint}}" && safe_docker_name(&args[4]))
             || (safe_docker_name(&args[2])
                 && args[3] == "--format"
                 && args[4] == "{{.Mountpoint}}"))

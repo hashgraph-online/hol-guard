@@ -450,4 +450,3 @@ fn env_prefixed_docker_reads_remain_reviewed() {
         assert_ne!(action(&controls, command), "allow", "{command}");
     }
 }
-
