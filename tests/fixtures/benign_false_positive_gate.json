@@ -11740,7 +11740,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rn \"drainQueue\" handlers; sed -i s/x/y/ src/one.ts"
+        "command": "grep -rn \"drainQueue\" handlers; sed -i s/x/y/ ${HOME}/.zshrc"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -11755,7 +11755,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rn \"drainQueue\" handlers; sed -n '1w handlers' src/one.ts"
+        "command": "grep -rn \"drainQueue\" handlers; sed -n \"1w ${HOME}/.zshrc\" src/one.ts"
       },
       "cwd": "worktree",
       "expect": "not_allow"
