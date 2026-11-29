@@ -7,7 +7,6 @@ import ipaddress
 import json
 import os
 import re
-import shlex
 import shutil
 import socket
 import tempfile
@@ -589,12 +588,7 @@ def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[s
     raw_command = server.get("command")
     if not isinstance(raw_command, str) or not raw_command.strip():
         return None, "MCP stdio server command is missing"
-    try:
-        command_parts = shlex.split(raw_command)
-    except ValueError as exc:
-        return None, f"MCP stdio command could not be parsed: {exc}"
-    if not command_parts:
-        return None, "MCP stdio server command is empty"
+    command_parts = [raw_command.strip()]
     raw_args = server.get("args", [])
     if not isinstance(raw_args, list) or not all(isinstance(value, str) for value in raw_args):
         return None, "MCP stdio server args must be a string array"
@@ -724,7 +718,9 @@ def _mcp_trace_summary(messages: list[dict[str, object]]) -> str:
             entry["id"] = message["id"]
         error = message.get("error")
         if isinstance(error, dict):
-            entry["errorCode"] = error.get("code")
+            error_code = error.get("code")
+            if isinstance(error_code, int):
+                entry["errorCode"] = error_code
         result = message.get("result")
         if isinstance(result, dict):
             entry["resultKeys"] = sorted(str(key) for key in result if str(key) in allowed_result_keys)
