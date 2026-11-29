@@ -76,6 +76,23 @@ def test_a_row_naming_something_missing_fails(change, message):
     assert any(message in line for line in found), found
 
 
+@pytest.mark.parametrize("key", ["class", "driver", "gate_row", "live_case"])
+def test_a_non_string_id_is_reported_not_raised(key):
+    found = problems(_ledger({**CLOSED, key: ["browser-example-read-title"]}, CLOSED), FACTS)
+    assert found, "a list id is a problem, not a TypeError"
+
+
+def test_a_line_break_in_the_reason_stays_on_one_row():
+    row = {
+        "class": "first-visit-card",
+        "reason_code": "browser_site_first_visit",
+        "driver": UNMATCHED_DRIVER,
+        "by_design": "The first visit asks once.\nThen the grant covers the task.",
+    }
+    rendered = table(_ledger(row))
+    assert "by design: The first visit asks once. Then the grant covers the task." in rendered
+
+
 def test_a_class_listed_twice_fails():
     assert any("listed twice" in line for line in problems(_ledger(CLOSED, CLOSED), FACTS))
 

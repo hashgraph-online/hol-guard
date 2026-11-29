@@ -90,17 +90,20 @@ def problems(ledger: Any, facts: Known) -> list[str]:
         for key in ("class", "reason_code"):
             if not isinstance(row.get(key), str) or not _SLUG.fullmatch(row[key]):
                 found.append(f"{where} needs a lowercase {key}")
-        if name in seen:
-            found.append(f"{where} is listed twice")
-        seen.add(name)
-        if row.get("driver") not in facts.drivers:
+        if isinstance(name, str):
+            if name in seen:
+                found.append(f"{where} is listed twice")
+            seen.add(name)
+        # Ids are compared against sets, so a hand-edited list or object is reported, never raised.
+        driver = row.get("driver")
+        if not isinstance(driver, str) or driver not in facts.drivers:
             found.append(f"{where} names a driver with no first-party profile; use {UNMATCHED_DRIVER!r}")
         pr = row.get("fix_pr")
         if pr is not None and (not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0):
             found.append(f"{where} needs fix_pr as a pull request number")
-        if (gate := row.get("gate_row")) is not None and gate not in facts.gate_rows:
+        if (gate := row.get("gate_row")) is not None and (not isinstance(gate, str) or gate not in facts.gate_rows):
             found.append(f"{where} names gate row {gate!r}, which is not in the benign gate")
-        if (case := row.get("live_case")) is not None and case not in facts.live_cases:
+        if (case := row.get("live_case")) is not None and (not isinstance(case, str) or case not in facts.live_cases):
             found.append(f"{where} names live case {case!r}, which is in no Gauntlet catalog")
         design = row.get("by_design")
         if design is not None and (not isinstance(design, str) or not design.strip()):
@@ -132,7 +135,8 @@ def table(ledger: dict[str, Any]) -> str:
     ]
     for row in rows:
         fix = (
-            "by design: " + row["by_design"].replace("|", "/")
+            # Whitespace collapses so a line break in the reason cannot split the table row.
+            "by design: " + " ".join(row["by_design"].split()).replace("|", "/")
             if row.get("by_design")
             else _cell(row.get("fix_pr"), "#")
         )
