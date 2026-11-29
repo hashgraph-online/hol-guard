@@ -460,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     requested_argv = _resolve_hol_guard_help_alias(program_name, requested_argv)
     if _is_hol_guard_program(program_name) and requested_argv and requested_argv[0] == "secrets":
         legacy_secret_commands = {"scan", "rules", "install-hook", "uninstall-hook"}
-        if len(requested_argv) == 1 or requested_argv[1] in legacy_secret_commands:
+        if len(requested_argv) == 1 or requested_argv[1] in (*legacy_secret_commands, "--help", "-h"):
             from .guard.secrets.cli import main as secrets_main
 
             return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
