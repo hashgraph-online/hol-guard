@@ -391,6 +391,24 @@ pub(crate) fn sole_program_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<String>> {
+    sole_sources(model, context, false)
+}
+
+/// The sources of the program a lone interpreter launch runs, read as
+/// [`sole_program_sources`] reads them, with a script file in the workspace
+/// read too. `bash scripts/run.sh 42` runs the programs `run.sh` names.
+pub(crate) fn sole_launch_sources(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<String>> {
+    sole_sources(model, context, true)
+}
+
+fn sole_sources(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    scripts: bool,
+) -> Option<Vec<String>> {
     let sole = model.wrapper_chain.is_empty()
         && !model.path_overridden
         && structure(model, context).is_some_and(|(_, segments)| {
@@ -402,10 +420,79 @@ pub(crate) fn sole_program_sources(
     if !sole {
         return None;
     }
-    match <[Findings; 1]>::try_from(assess_programs(model, context, false)) {
+    match <[Findings; 1]>::try_from(assess_programs(model, context, scripts)) {
         Ok([only]) => Some(only.sources),
         Err(_) => None,
     }
+}
+
+/// The text of the workspace shell script a sole `sh`, `bash`, `dash` or
+/// `zsh` launch runs, when the script is the launch's first word.
+///
+/// `bash tools/merge.sh 42` runs the commands the script spells, so its words
+/// name the programs the launch can run, exactly as a Python or Node file
+/// names them. A script that sources or evaluates text, hands control to
+/// another file, or runs a program named by an expansion holds programs its
+/// own words do not name, so it is not read.
+pub(crate) fn sole_shell_script_source(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<String> {
+    let (_, segments) = structure(model, context)?;
+    let [segment] = segments.as_slice() else {
+        return None;
+    };
+    if !model.wrapper_chain.is_empty()
+        || model.path_overridden
+        || !segment.wrapper_chain.is_empty()
+        || !segment.environment_names.is_empty()
+        || segment.path_overridden
+    {
+        return None;
+    }
+    let shell = super::executable_basename(segment.executable.as_deref()?);
+    // zsh reads `.zshenv` before any script, which is text this command does
+    // not hold, so only the shells that read nothing first are opened.
+    if !matches!(shell, "sh" | "bash" | "dash") {
+        return None;
+    }
+    let script = segment.arguments.first()?;
+    if script.starts_with(['-', '+']) {
+        return None;
+    }
+    let path = resolve(script, context)?;
+    if !loopback::in_working_directory(&path, context) {
+        return None;
+    }
+    let text = read_text(&path)?;
+    (!shell_script_runs_unnamed_programs(&text)).then_some(text)
+}
+
+/// Whether a shell script can run a program its own words do not name.
+fn shell_script_runs_unnamed_programs(text: &str) -> bool {
+    // A whole-line comment, the `#!` line among them, runs nothing.
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .any(|line| {
+            let mut commands = line.split([';', '&', '|', '(', ')', '{', '}', '`']);
+            let expanded_program = commands.any(|command| {
+                command
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|program| program.starts_with(['$', '"', '\'']))
+            });
+            expanded_program
+                || line
+                    .split(|character: char| {
+                        character.is_whitespace()
+                            || matches!(character, ';' | '&' | '|' | '(' | ')' | '`')
+                    })
+                    .any(|word| {
+                        matches!(word, "source" | "." | "eval" | "exec")
+                            || word.contains('/')
+                            || word.ends_with(".sh")
+                    })
+        })
 }
 
 /// The text of every file the command sources, when each one resolves to a

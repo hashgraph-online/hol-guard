@@ -398,7 +398,8 @@ pub use safe_scalar::PsqlEnvironment;
 pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
     activation_script_text, backgrounded_launch, models_exactly, prefixed_launch, sequential_jobs,
-    sole_program_sources, sourced_program_sources, sourcing_bounded_sources,
+    sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
+    sourcing_bounded_sources,
 };
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{

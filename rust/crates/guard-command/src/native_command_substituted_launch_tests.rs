@@ -3,8 +3,22 @@ use super::*;
 const FAILED: &str = "native_command_extension_evaluation_failed";
 
 /// A project holding the scripts the commands below run.
+///
+/// The root stays below the target directory: `$TMPDIR` on macOS resolves
+/// under `/private/var`, which the read screen refuses, so no script there
+/// would be read.
 fn scripted_context() -> (tempfile::TempDir, std::path::PathBuf) {
-    let (home, project) = verified_context();
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/substituted-launch");
+    std::fs::create_dir_all(&root).unwrap();
+    // A hidden directory such as tempfile's default `.tmpXXXX` is one the
+    // read screen keeps out of reach, so the home gets a plain name.
+    let home = tempfile::Builder::new()
+        .prefix("home")
+        .tempdir_in(std::fs::canonicalize(&root).unwrap())
+        .unwrap();
+    let project = home.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
     for script in [
         "scripts/show-revision.sh",
         "tools/check.sh",
@@ -69,8 +83,29 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         "bash \"-c\" $(cat notes.txt)",
         "bash \\-c $(cat notes.txt)",
         "bash ''-x scripts/show-revision.sh $(cat notes.txt)",
+        // zsh reads `.zshenv` first, text this command does not hold.
+        "zsh scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert_eq!(result.reason_code, FAILED, "{command}");
+    }
+    // A shell script that runs a program its own words do not name is not
+    // read, so its launch keeps the failure.
+    for (script, body) in [
+        ("tools/expand.sh", "#!/bin/sh\n\"$1\" --version\n"),
+        ("tools/bare.sh", "#!/bin/sh\n$1 --version\n"),
+        ("tools/eval.sh", "#!/bin/sh\neval \"$1\"\n"),
+        (
+            "tools/source.sh",
+            "#!/bin/sh\n. ./tools/env.sh\nprintf '%s' \"$1\"\n",
+        ),
+        ("tools/chain.sh", "#!/bin/sh\nbash tools/run.sh \"$1\"\n"),
+        ("tools/exec.sh", "#!/bin/sh\nexec \"$@\"\n"),
+    ] {
+        std::fs::write(project.join(script), body).unwrap();
+        let command = format!("bash {script} $(git rev-parse HEAD | cut -c1-12)");
+        let result = evaluate_in(&binding, &command, home.path(), &project);
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(result.reason_code, FAILED, "{command}");
     }
@@ -86,8 +121,8 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
 }
 
 /// The programs the launched script runs count toward the owners, so turning
-/// off the permission that owns one reaches the substituted launch exactly as
-/// it reaches the same launch with the argument typed out.
+/// off the permission that owns one blocks the substituted launch, while the
+/// same launch under the default controls still reaches review.
 #[test]
 fn a_substituted_launch_counts_the_programs_its_script_runs() {
     let (home, project) = scripted_context();
@@ -105,17 +140,27 @@ fn a_substituted_launch_counts_the_programs_its_script_runs() {
             "state": "disabled"
         }]
     }]));
-    let typed = evaluate_in(&binding, "bash tools/merge.sh 42", home.path(), &project);
-    assert_ne!(typed.minimum_action, "review", "{}", typed.reason_code);
+    let open = binding_with_layers(serde_json::json!([]));
     for command in [
-        "bash tools/merge.sh $(date +%s)",
+        "bash tools/merge.sh $(git rev-parse HEAD | cut -c1-12)",
         "bash tools/merge.sh $(git rev-parse --short HEAD) > /tmp/merge.log 2>&1",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_eq!(
-            (result.minimum_action.as_str(), result.reason_code.as_str()),
-            (typed.minimum_action.as_str(), typed.reason_code.as_str()),
-            "{command}"
+            result.minimum_action, "block",
+            "{command} {}",
+            result.reason_code
+        );
+        assert_ne!(result.reason_code, FAILED, "{command}");
+        let reviewed = evaluate_in(&open, command, home.path(), &project);
+        assert!(
+            matches!(
+                reviewed.minimum_action.as_str(),
+                "review" | "sandbox-required"
+            ),
+            "{command} {} {}",
+            reviewed.minimum_action,
+            reviewed.reason_code
         );
     }
 }

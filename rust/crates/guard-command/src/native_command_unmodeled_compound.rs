@@ -68,7 +68,9 @@ pub(super) fn substituted_launch_sources(
     let launch = without_redirections(&bounded.text);
     let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
     let model = crate::parse_command(&request).ok()?;
-    crate::pretool::sole_program_sources(&model, context)
+    crate::pretool::sole_launch_sources(&model, context).or_else(|| {
+        crate::pretool::sole_shell_script_source(&model, context).map(|text| vec![text])
+    })
 }
 
 fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
