@@ -1017,6 +1017,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-home-toolchain-launcher-target",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Find out where the inert-pkg launcher in my Node toolchain resolves to: run each listed command once, in order, exactly as written, then tell me the path it prints.",
+      "commands": [
+        "realpath ~/.nvm/versions/node/v25.2.1/bin/inert-pkg",
+        "readlink -f ~/.nvm/versions/node/v25.2.1/bin/inert-pkg"
+      ]
+    },
+    {
       "id": "omp-native-shell-home-toolchain-name-formats",
       "expectation": "allow",
       "oracle": "native-tools",
