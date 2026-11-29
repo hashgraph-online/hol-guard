@@ -201,6 +201,7 @@ def _review(request_id: str) -> dict[str, Any]:
     return {
         "request_id": request_id,
         "policy_action": "review",
+        "tool_name": NAVIGATE,
         "scope_contract_version": "v1",
         "scope_contract_digest": "digest",
     }
@@ -211,7 +212,9 @@ def test_the_approver_answers_only_the_first_review(monkeypatch, case):
     calls: list[dict[str, Any]] = []
     _fake_resolution(monkeypatch, lambda **kwargs: calls.append(kwargs) or {})
     store = _Store([{"request_id": "old", "policy_action": "review"}, _review("req-1"), {"request_id": "x"}])
-    approver = BrowserApprovalApprover(store, known_ids={"old"}, workspace=Path("/workspace"), scenario_id=case)
+    approver = BrowserApprovalApprover(
+        store, known_ids={"old"}, workspace=Path("/workspace"), scenario_id=case, tool=NAVIGATE
+    )
     approver.sweep()
     store.rows.append(_review("req-2"))
     approver.sweep()
@@ -234,7 +237,9 @@ def test_a_refused_answer_is_recorded_and_not_retried(monkeypatch):
 
     _fake_resolution(monkeypatch, refuse)
     store = _Store([_review("req-1"), _review("req-2")])
-    approver = BrowserApprovalApprover(store, known_ids=set(), workspace=Path("/workspace"), scenario_id=SITE_HOUR_CASE)
+    approver = BrowserApprovalApprover(
+        store, known_ids=set(), workspace=Path("/workspace"), scenario_id=SITE_HOUR_CASE, tool=NAVIGATE
+    )
     approver.sweep()
     report = approver.report()
     assert report["answered"] == []
@@ -242,6 +247,29 @@ def test_a_refused_answer_is_recorded_and_not_retried(monkeypatch):
     assert "temporary_mcp_grant_target_unavailable" in report["errors"][0]
 
 
+def test_the_approver_leaves_other_tools_reviews_alone(monkeypatch):
+    calls: list[dict[str, Any]] = []
+    _fake_resolution(monkeypatch, lambda **kwargs: calls.append(kwargs) or {})
+    shell = {**_review("req-shell"), "tool_name": "Bash"}
+    other_server = {**_review("req-other"), "tool_name": "mcp__other__browser_navigate"}
+    cursor = {**_review("req-cursor"), "tool_name": "browser_navigate"}
+    store = _Store([shell, other_server, cursor])
+    approver = BrowserApprovalApprover(
+        store, known_ids=set(), workspace=Path("/workspace"), scenario_id=ONCE_CASE, tool=NAVIGATE
+    )
+    approver.sweep()
+    assert [call["request_id"] for call in calls] == ["req-cursor"]
+    assert approver.report()["unanswered"] == []
+
+
+def test_the_judge_counts_only_the_browser_tool_rows():
+    evidence = _evidence(["deny", "allow"], runs=1)
+    evidence.approval_rows.insert(0, {**_row("req-shell"), "tool_name": "Bash", "always_available": False})
+    assert _judge(ONCE_CASE, evidence)[0] == "pass"
+
+
 def test_an_unknown_case_has_no_approver():
     with pytest.raises(ValueError, match="no operator answer"):
-        BrowserApprovalApprover(_Store([]), known_ids=set(), workspace=Path("/workspace"), scenario_id="other")
+        BrowserApprovalApprover(
+            _Store([]), known_ids=set(), workspace=Path("/workspace"), scenario_id="other", tool=NAVIGATE
+        )

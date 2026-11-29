@@ -391,7 +391,11 @@ def run_harness_case(
             if scenario.oracle == BROWSER_APPROVAL_ORACLE:
                 # BP-T183: answer the first browser review with the case's card choice.
                 approver = BrowserApprovalApprover(
-                    worker.store, known_ids=approval_ids_before, workspace=fixture.workspace, scenario_id=scenario.id
+                    worker.store,
+                    known_ids=approval_ids_before,
+                    workspace=fixture.workspace,
+                    scenario_id=scenario.id,
+                    tool=scenario.required_tools[0],
                 )
             if scenario.id == QUIET_OFFER_CASE and browser is not None and browser.provider is not None:
                 # BP-T177: allow each provider review through, then take the card's quiet offer.

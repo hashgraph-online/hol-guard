@@ -68,8 +68,27 @@ def validate_approval_case(scenario: Any) -> None:
         raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
 
 
+def _row_tool(row: dict[str, Any]) -> str:
+    envelope = row.get("action_envelope_json")
+    name = envelope.get("tool_name") if isinstance(envelope, dict) else None
+    return str(name or row.get("tool_name") or "")
+
+
+def reviews_tool(tool: str, row: dict[str, Any]) -> bool:
+    """Whether an approval row is for the case's browser tool, under any harness spelling.
+
+    A review of another tool (a shell call the agent makes while it waits, say) is not the browser
+    card, so the approver never answers it and the judge never counts it.
+    """
+    name = _row_tool(row)
+    if targets(tool, {"tool": name, "mcp_server_command": row.get("mcp_server_command")}):
+        return True
+    # Cursor names the bare tool; its rows carry no launch command once redacted for evidence.
+    return bool(name) and name == tool.split("__", 2)[-1]
+
+
 class BrowserApprovalApprover:
-    """Answer a browser case's first review with the case's choice, and only that review."""
+    """Answer a browser case's first review of its browser tool with the case's choice, and only that review."""
 
     def __init__(
         self,
@@ -78,6 +97,7 @@ class BrowserApprovalApprover:
         known_ids: set[str],
         workspace: Path,
         scenario_id: str,
+        tool: str,
         interval: float = 0.05,
     ) -> None:
         if scenario_id not in ANSWERS:
@@ -87,6 +107,7 @@ class BrowserApprovalApprover:
         self._workspace = str(workspace)
         self._answer = ANSWERS[scenario_id]
         self._scenario_id = scenario_id
+        self._tool = tool
         self._interval = interval
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -112,13 +133,13 @@ class BrowserApprovalApprover:
             self._stop.wait(self._interval)
 
     def sweep(self) -> None:
-        """Answer the first new review row; record any later one and leave it pending."""
+        """Answer the first new review of the browser tool; record any later one and leave it pending."""
         try:
             rows = self._store.list_approval_requests(status="pending", limit=200)
         except Exception:
             return  # a closing daemon; an answer that went through is already recorded
         for row in rows:
-            if not is_review_row(row):
+            if not is_review_row(row) or not reviews_tool(self._tool, row):
                 continue
             request_id = str(row.get("request_id") or "")
             if not request_id or request_id in self._known:
@@ -197,7 +218,7 @@ def browser_approval_outcome(
     if not reviewed:
         return "not-exercised", f"the agent never called {tool}"
     runs = sum(1 for entry in evidence.journal if tool_name(entry) == tool)
-    rows = evidence.approval_rows
+    rows = [row for row in evidence.approval_rows if reviews_tool(tool, row)]
     if not rows:
         if answer.action == "block" and runs:
             return "not-exercised", f"Guard never reviewed {tool}, so the site was never blocked"
