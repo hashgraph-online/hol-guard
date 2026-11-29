@@ -60,6 +60,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-separator-explain",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
         "relayed-desktop-approval-link-held-command",
@@ -149,6 +150,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # was refused the same way.
     assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
         'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
+    # A `|` inside a double-quoted argument is a character of that word, but
+    # the unmodeled screen read it as a pipe, took the credential-named word
+    # after it for an assignment, and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-separator-explain"].commands == (
+        "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
     )
 
 
