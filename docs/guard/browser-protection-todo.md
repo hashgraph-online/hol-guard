@@ -894,8 +894,11 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
-- [ ] **BP-T143** Update the sponsor statement in `README.md` and
+- [x] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
+  - Done. Both say sponsorship never changes a Guard decision, a sponsored listing never enables or
+    connects anything, and a connected integration adds evidence under the same rules for every
+    provider.
 - [x] **BP-T144** Write `docs/guard/provider-integrations.md` and
   `docs/guard/extensions/provider-integration-contributing.md`. Add a provider integration
   pull-request template section and a "Provider integration contributions" section to `AGENTS.md`.
