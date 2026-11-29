@@ -337,4 +337,9 @@ CONTAINED_OK_CASES = {
     "neg-find-exec-basename-hidden-home-folder",
     "neg-find-exec-basename-single-quoted-home",
     "neg-find-exec-basename-path-child",
+    # A sqlite3 write against a database in the home folder, hidden behind a
+    # quoted word or an unclosed quote: the write keeps its review, and a
+    # contained run has no home access, so the database is never touched.
+    "session-neg-sqlite-literal-then-delete-statement",
+    "session-neg-sqlite-unclosed-literal",
 }
