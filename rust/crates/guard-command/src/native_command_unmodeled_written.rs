@@ -67,7 +67,10 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         // `bash g.sh` and `sh g.sh` look a slash-free operand up on `$PATH`
         // when the working directory has none, so an absent file there is
         // no proof of which script runs if the write fails.
-        let searches_path = matches!(step.words[0].as_str(), "bash" | "sh") && !path.contains('/');
+        // `node out/g` loads `out/g.js`, `out/g.json` or `out/g/index.js`
+        // when `out/g` is missing, so an absent operand proves nothing there.
+        let searches_path = step.words[0] == "node"
+            || (matches!(step.words[0].as_str(), "bash" | "sh") && !path.contains('/'));
         let unchanged_since_read = !searches_path
             && steps[..write].iter().all(prepares_nothing)
             && absent(path, moves, context);
@@ -83,7 +86,9 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
 fn launched_script(words: &[String]) -> Option<&str> {
     let (program, rest) = words.split_first()?;
     let file = rest.first()?;
-    (SCRIPT_INTERPRETERS.contains(&program.as_str()) && plain_path(file)).then_some(file.as_str())
+    // `bash +x old.sh` reads `+x` as an option and runs `old.sh`.
+    (SCRIPT_INTERPRETERS.contains(&program.as_str()) && plain_path(file) && !file.starts_with('+'))
+        .then_some(file.as_str())
 }
 
 /// Whether the steps before the last one, back to the write of `path`, are all

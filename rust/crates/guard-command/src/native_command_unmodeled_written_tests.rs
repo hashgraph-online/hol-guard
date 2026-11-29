@@ -243,3 +243,25 @@ fn a_prepared_step_or_launch_that_hides_another_file_keeps_the_failure() {
         assert!(runs_only_scripts_it_wrote(text, context), "{text:?}");
     }
 }
+
+#[test]
+fn a_launch_that_may_load_another_file_than_its_operand_keeps_the_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    for text in [
+        // Node falls back to `out/g.js` and friends when `out/g` is missing.
+        "cat > out/g <<'JS'\nconsole.log(1)\nJS\nnode out/g",
+        "cat > out/g.js <<'JS'; node out/g.js\nconsole.log(1)\nJS",
+        // `bash +x old.sh` runs `old.sh`, not the file named `+x`.
+        "cat > +x <<'SH' && bash +x old.sh\necho ok\nSH",
+    ] {
+        assert!(!runs_only_scripts_it_wrote(text, context), "{text:?}");
+    }
+    for text in [
+        // After `&&` the write succeeded, so Node loads the written file.
+        "cat > out/g.js <<'JS' && node out/g.js\nconsole.log(1)\nJS",
+        "cat > ./+x <<'SH'\necho ok\nSH\nbash ./+x",
+    ] {
+        assert!(runs_only_scripts_it_wrote(text, context), "{text:?}");
+    }
+}
