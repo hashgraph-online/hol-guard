@@ -435,6 +435,7 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         "docs/review-notes.md",
         "scripts",
         *STRING_TEMPLATE_SOURCES,
+        *SCAN_REPORT_SOURCES,
     )
 
 
