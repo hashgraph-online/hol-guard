@@ -126,8 +126,9 @@ def parse_temporary_mcp_grant_selection(
         raise ValueError(refusal)
     selection = payload.get("selection")
     values = [selection.get(key) for key in _SELECTION_FIELDS] if isinstance(selection, dict) else []
-    # The resident decides which picks expire; a null expiry is its durable answer.
-    required = [value for index, value in enumerate(values) if not (index == 2 and value is None)]
+    # Only the durable "always" pick may come back with a null expiry; every other pick expires.
+    durable = len(values) == len(_SELECTION_FIELDS) and values[1] == "always"
+    required = [value for index, value in enumerate(values) if not (durable and index == 2 and value is None)]
     if len(values) != len(_SELECTION_FIELDS) or not all(isinstance(value, str) and value for value in required):
         raise NativeRunnerAuthorityError("native_temporary_mcp_grant_invalid")
     target_text, duration_text, expires_at, server_name, server_identity_hash, category, picked_id = values
