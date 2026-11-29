@@ -114,6 +114,7 @@ mod browser_hold_text;
 mod browser_open;
 mod browser_page_scope;
 mod browser_report_prompt_command;
+mod browser_routes;
 mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_grant;

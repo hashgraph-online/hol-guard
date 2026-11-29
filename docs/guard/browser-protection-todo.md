@@ -546,6 +546,12 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T073** Daemon routes `/v1/browser/sessions`, `/v1/browser/sites`, `/v1/browser/grants` in
   `daemon_route_paths.rs` and `daemon_edge_route_calls.rs`, with preview plus one-use proof on every
   mutation.
+  - Done: `browser_routes.rs` answers `GET /v1/browser/sessions`, `GET /v1/browser/grants` and the
+    grant revoke (`/v1/browser/grants/revoke/preview` issues a one-use proof bound to the row; the
+    revoke spends it and clears the row through the resident store). `daemon_edge_browser.rs` serves
+    them on the edge with the header token or a local dashboard session.
+  - Open: `/v1/browser/sites` (list, block, forget), after the deny-site and durable site allow
+    items land.
 - [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
