@@ -154,6 +154,8 @@ fn options_go_anywhere_and_take_inline_values() {
     ]);
     assert_eq!(parsed.guard_home.as_deref(), Some("/synthetic/home"));
     assert!(parsed.yes);
+    let first = command(&["--guard-home", "/synthetic/home", "--json", "list"]);
+    assert!(first.json && first.guard_home.is_some());
     assert_eq!(
         parsed.action,
         Action::Connect {

@@ -150,10 +150,28 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
     if argv.iter().any(|word| word == "-h" || word == "--help") {
         return Ok(Parsed::Help(HELP.to_owned()));
     }
-    let Some((command, rest)) = argv.split_first() else {
+    // Options may come before the command word: the forwarder puts `--guard-home` first.
+    let mut leading: Vec<String> = Vec::new();
+    let mut index = 0;
+    while let Some(word) = argv.get(index) {
+        if !(word.starts_with('-') && word.len() > 1) {
+            break;
+        }
+        leading.push(word.clone());
+        index += 1;
+        if word == "--guard-home" {
+            if let Some(value) = argv.get(index) {
+                leading.push(value.clone());
+                index += 1;
+            }
+        }
+    }
+    let Some(command) = argv.get(index) else {
         return Err("the following arguments are required: command".to_owned());
     };
     let command = command.as_str();
+    leading.extend(argv[index + 1..].iter().cloned());
+    let rest = leading.as_slice();
     if !matches!(
         command,
         "list" | "status" | "connect" | "disconnect" | "test" | "settings"
