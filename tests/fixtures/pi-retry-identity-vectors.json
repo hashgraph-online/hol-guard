@@ -70,6 +70,26 @@
     "after": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "ls -l"}}
   },
   {
+    "name": "claude-code bash retry with a reworded description", "harness": "claude-code", "same_identity": true,
+    "before": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "List files"}},
+    "after": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "ls -la", "description": "Show the directory"}}
+  },
+  {
+    "name": "claude-code bash description without a session", "harness": "claude-code", "same_identity": false,
+    "before": {"tool_name": "Bash", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "List files"}},
+    "after": {"tool_name": "Bash", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "Show the directory"}}
+  },
+  {
+    "name": "claude-code other tool description is input", "harness": "claude-code", "same_identity": false,
+    "before": {"tool_name": "Task", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"prompt": "ls -la", "description": "List files"}},
+    "after": {"tool_name": "Task", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"prompt": "ls -la", "description": "Show the directory"}}
+  },
+  {
+    "name": "codex bash description is input", "harness": "codex", "same_identity": false,
+    "before": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "ls -la", "description": "List files"}},
+    "after": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "retry", "tool_input": {"command": "ls -la", "description": "Show the directory"}}
+  },
+  {
     "name": "claude-code nested tool use id is input", "harness": "claude-code", "same_identity": false,
     "before": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "ls -la", "tool_use_id": "a"}},
     "after": {"tool_name": "Bash", "session_id": "session-a", "tool_use_id": "first", "tool_input": {"command": "ls -la", "tool_use_id": "b"}}
