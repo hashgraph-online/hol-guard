@@ -26,12 +26,16 @@ fn only_quoted_parameters_that_are_path_segments_pass() {
 }
 
 #[test]
-fn only_plain_lowercase_shell_variables_are_set_aside() {
+fn only_plain_shell_variables_are_set_aside() {
     for word in [
         "nodepath=/x",
         "dir=\"$HOME/x\"",
         "widgets_dir=a",
         "artifact_path=\"$HOME/Downloads/w/$file\"",
+        // An uppercase name holding a value that expands nothing.
+        "ROOT=/x",
+        "D=/tmp/run",
+        "OUT=\"/tmp/run logs\"",
     ] {
         assert!(binds_a_shell_variable(word), "{word}");
     }
@@ -43,7 +47,14 @@ fn only_plain_lowercase_shell_variables_are_set_aside() {
         "node_options=--require=x",
         "http_proxy=http://x",
         "api_token=x",
-        "ROOT=/x",
+        "GIT_DIR=/x",
+        "TMPDIR=/x",
+        "API_TOKEN=x",
+        // An uppercase name may not take a parameter or a substitution, even
+        // as the quoted root of a path.
+        "ROOT=\"$HOME/x\"",
+        "ROOT=$SECRET",
+        "ROOT=`cat id`",
     ] {
         assert!(!binds_a_shell_variable(word), "{word}");
     }
