@@ -14,7 +14,7 @@ argument value or command text is read from the runtime's reply or printed.
 
 Usage:
 
-    cp ~/.hol-guard/guard.db /tmp/guard-copy.db
+    sqlite3 ~/.hol-guard/guard.db ".backup /tmp/guard-copy.db"
     python scripts/mine_browser_prompts.py /tmp/guard-copy.db --runtime "$(command -v hol-guard-runtime)"
 
 Add ``--json`` for machine-readable output. The per-site counts from ``browser_prompt_stats``
