@@ -154,7 +154,10 @@ def test_site_block_with_yes_presents_the_proof(
     client = _install(monkeypatch, answers, io.StringIO())
     assert cli.main(["guard", "browser", "sites", "block", ORIGIN, "--yes", "--json"]) == 0
     assert client.sent[-1] == ("POST", "/v1/browser/sites/block", {"site": ORIGIN, "proof": "fixture-proof"})
-    assert json.loads(capsys.readouterr().out)["decision_id"] == 8
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["decision_id"] == 8
+    # --yes skips the question, not the preview, which goes to standard error.
+    assert f"Blocking {ORIGIN}" in captured.err
 
 
 def test_a_site_already_blocked_asks_for_nothing(

@@ -193,9 +193,9 @@ class _Session:
         return self._emit(answer, _print_forgotten)
 
     def _show_preview(self) -> bool:
-        # A JSON caller that passes --yes reads the answer only; one that will be asked sees the
-        # preview first, on standard error.
-        return not (self.as_json and self.args.yes)
+        # Every change shows its scope first. --yes skips only the question; with --json the
+        # preview goes to standard error so standard output carries only the final answer.
+        return True
 
     def _preview_stream(self) -> TextIO:
         return self.errors if self.as_json else self.output
