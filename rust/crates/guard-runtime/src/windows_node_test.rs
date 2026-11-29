@@ -8,19 +8,23 @@
 //! stays in the copy and is discarded with it, so the live workspace is never
 //! written.
 //!
-//! Only the direct runner spellings are planned here, and a `tsx --test` run
-//! starts tsx's own launcher on the paths it names. Bun handed an installed
-//! runner entry is planned as Node on that entry. Any other Bun run and a
-//! package script keep the review prompt on Windows, as does a pnpm store or a
-//! linked package, which the snapshot cannot stage.
-use crate::windows_node_build::{dependencies, node_executable, runtime_option, staged_entry};
+//! Only the direct runner spellings are planned here, Bun's own `bun test`,
+//! and a `tsx --test` run, which starts tsx's own launcher on the paths it
+//! names. Bun handed an installed runner entry is planned as Node on that
+//! entry. Any other Bun run and a package script keep the review prompt on
+//! Windows, as does a pnpm store or a linked package, which the snapshot
+//! cannot stage.
+use crate::windows_node_build::{
+    dependencies, node_executable, runtime_option, staged_entry, MINIMUM_RUNTIME_BYTES,
+};
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::contained_argv::{
-    bun_runs_runner_entry, contained_runner_invocation, node_runtime_args, runner_package_entries,
-    tsx_test_call,
+    bun_runs_runner_entry, bun_test_invocation, bun_test_script_invocation,
+    contained_runner_invocation, node_runtime_args, runner_package_entries, tsx_test_call,
 };
 use guard_command::restricted_command::{normalized_command, RestrictedPytestError};
 use serde_json::{json, Value};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub(crate) const PROFILE: &str = "vitest-readonly-v1";
@@ -212,9 +216,28 @@ pub(crate) fn prepare_vitest(input: &Value) -> Value {
     answer(plan(input))
 }
 
-/// Node's built-in runner: `node --test` under the first `node.exe` on the
-/// caller's `PATH`, staged and discarded exactly like a local runner. A Bun
-/// test shares the profile elsewhere and keeps the review prompt here.
+/// A `bun.exe` image from outside the workspace. The runner copies it, so it
+/// has to be one self-contained native image; a workspace could supply a
+/// `bun.exe` of its own on a `PATH` entry, which is never approved.
+fn bun_executable(path: &Path, workspace: &Path) -> Option<PathBuf> {
+    let executable = canonical(path).filter(|path| path.is_file())?;
+    let named = executable
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("bun.exe"));
+    let mut magic = [0u8; 2];
+    let image = std::fs::File::open(&executable)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok()
+        && magic == *b"MZ";
+    let size = std::fs::metadata(&executable).ok()?.len();
+    (named && image && size >= MINIMUM_RUNTIME_BYTES && !executable.starts_with(workspace))
+        .then_some(executable)
+}
+
+/// Node's built-in runner, `node --test`, under the first `node.exe` on the
+/// caller's `PATH`, and Bun's own `bun test` (or one spelled test file) under
+/// the first `bun.exe` there. Both are staged and discarded exactly like a
+/// local runner.
 fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
     let invalid = || {
         error(
@@ -231,15 +254,22 @@ fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
         .collect::<Option<_>>()
         .ok_or_else(invalid)?;
     let argv = normalized_command(&command)?;
-    let runtime = node_runtime_args(&argv)?;
+    let chained = argv
+        .iter()
+        .any(|word| matches!(word.as_str(), ";" | "&&" | "||" | "|" | "|&" | "&"));
+    let bun = bun_test_invocation(&argv) || bun_test_script_invocation(&argv);
+    let runtime = if bun {
+        Vec::new()
+    } else {
+        node_runtime_args(&argv)?
+    };
     let index = 1 + runtime.len();
-    if !matches!(program(&argv[0]).as_str(), "node" | "nodejs")
-        || argv.get(index).map(String::as_str) != Some("--test")
+    if chained
         || runtime.len() > 1
         || !runtime.iter().all(|argument| runtime_option(argument))
-        || argv
-            .iter()
-            .any(|word| matches!(word.as_str(), ";" | "&&" | "||" | "|" | "|&" | "&"))
+        || (!bun
+            && (!matches!(program(&argv[0]).as_str(), "node" | "nodejs")
+                || argv.get(index).map(String::as_str) != Some("--test")))
     {
         return Err(invalid());
     }
@@ -252,9 +282,15 @@ fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
         .get("search_path")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let node = first_on_path(&["node.exe".to_owned()], search_path)
-        .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
-    let node = node_executable(&node)?;
+    let node = if bun {
+        first_on_path(&["bun.exe".to_owned()], search_path)
+            .and_then(|found| bun_executable(&found, &workspace))
+            .ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
+    } else {
+        let found = first_on_path(&["node.exe".to_owned()], search_path)
+            .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
+        node_executable(&found)?
+    };
     // The snapshot has to hold whatever the tests import; an install it
     // cannot stage keeps the review prompt.
     dependencies(&workspace, &cwd)?;
@@ -264,7 +300,7 @@ fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(|| error(UNAVAILABLE, "The Guard runtime path is unavailable."))?;
     let mut planned = vec![node.to_string_lossy().into_owned()];
     planned.extend(runtime);
-    planned.extend_from_slice(&argv[index..]);
+    planned.extend_from_slice(&argv[if bun { 1 } else { index }..]);
     Ok(json!({
         "profile_version": NODE_TEST_PROFILE,
         "backend": BACKEND,

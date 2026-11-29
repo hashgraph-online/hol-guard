@@ -75,6 +75,10 @@ pub(crate) enum ToolCallVerdict {
     /// `elicitation/create` params, then decide the same call again with the
     /// answer. The relay owns the request id, so the authority never sees it.
     Elicit(Value),
+    /// BP-T062: send the driver's page probe, a `tools/call` with these
+    /// params, then decide the same call again with the page it reports. The
+    /// relay owns the probe's id, so the authority never sees it.
+    ConfirmPage(Value),
 }
 
 /// Decides `tools/call` requests; the relay never decides one itself.
@@ -104,6 +108,11 @@ pub(crate) trait RelayAuthority {
     /// the same call routes. `None` is a prompt that went unanswered, which
     /// the proxy answers itself with a cancel.
     fn elicited(&mut self, _answer: Option<&Value>) {}
+
+    /// The answer to the page probe the relay sent, which the next decide of
+    /// the same call reads the page from. `None` is a probe that was not
+    /// sent or not answered in time, which leaves the page unknown.
+    fn page_probed(&mut self, _response: Option<&Value>) {}
 
     /// The catalog changed between the decision and the write.
     fn boundary_changed(&mut self, ticket: ForwardTicket) -> Value;

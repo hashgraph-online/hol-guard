@@ -276,10 +276,13 @@ place to put its cases.
 - [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
-- [ ] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
+- [x] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
   Code, Codex and Cursor from the exact-source wheels, read every lane's `false-positives.json`
   ranked by `policy_action`, and put the browser budget table and the list of lanes run and not run
   in the release report. A new browser class since the previous tag is fixed first.
+  - `docs/guard/release-checklist.md` has a "Browser protection gate" section with these steps. The
+    `browser` and `approval-retry` profiles write `summary.json`; only discover-mode full-task lanes
+    write `false-positives.json`, so the step reads both.
 
 ## Phase 1: classification at every entry point
 
@@ -482,9 +485,15 @@ transcript in the pull request (after BP-T052).
     - The shipped Playwright and DevTools profiles declare a `pageProbe`, the read-only call that
       reports the current page (`browser_driver_compile_probe.rs`). Only a first-party profile may
       declare one.
-    - Still open: the relay sending that probe before a site grant covers a call with no URL, so a
-      navigation that lands after the last report is seen, and the "left the granted site" marker
-      on the card.
+    - A site grant allows a call with no URL only on a confirmed page
+      (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
+      relay to send the driver's probe and decides again on the page it reports
+      (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
+      reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
+      probe is Guard's own call: the host never sees it and it spends no approval.
+    - Still open: the "left the granted site" marker on the card, the receipt recording that the
+      page came from Guard's probe, and marking the session when a covered call reports another
+      origin.
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -604,12 +613,15 @@ transcript in the pull request (after BP-T052).
     signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
     site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
     derives it, and a site already blocked answers `already_blocked`.
-- [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
+- [x] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
+  Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
+  forgotten from the page; a new site allow is made from the approval card or the CLI.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
-  `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship in
-  `browser_state_command.py` over the BP-T073 routes; `sites allow` waits on its daemon route.
+  `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
+  native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
+  only forwards the arguments. `sites allow` waits on its daemon route.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.
@@ -832,9 +844,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T131** CLI `hol-guard integrations list|status|connect|disconnect|test|settings`. The key is
   read from a prompt or stdin, never an argument, never echoed. Python is glue only, modeled on
   `cli/approval_pulse_commands.py` and `cli/approval_pulse_parser.py`.
-  - [x] `cli/integrations_providers_command.py` calls the daemon routes. Connect, disconnect and
+  - [x] The native `integrations-providers` command (`integrations_providers_cli.rs`) calls the
+    daemon routes; `cli/integrations_command.py` only hands it every word. Connect, disconnect and
     settings show the daemon preview and ask (or need `--yes`) before spending its proof; the key is
-    read with `getpass` or one line of `--key-stdin` and sent only in the connect body.
+    read with echo off or as one line of `--key-stdin` and sent only in the connect body.
 - [x] **BP-T132** Integrations page `/extensions/integrations` and provider detail
   `/extensions/provider.<slug>`: capability text, "What leaves this device" rendered from `shares`,
   privacy and terms links, publisher verification state, Connect.

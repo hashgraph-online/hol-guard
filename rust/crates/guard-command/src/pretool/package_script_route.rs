@@ -24,9 +24,10 @@ use crate::CanonicalCommandV1;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-use super::super::contained_wrapper::{contained_core, package_dir};
 #[cfg(unix)]
-use super::super::contained_wrapper::{contained_core_in, project_root, ProjectRoots};
+use super::super::contained_wrapper::contained_core_in;
+use super::super::contained_wrapper::{contained_core, package_dir};
+use super::super::contained_wrapper::{project_root, ProjectRoots};
 #[cfg(unix)]
 use super::super::executable_basename;
 use super::super::PathContext;
@@ -225,12 +226,35 @@ fn staged_runner(
         context
             .cwd
             .and_then(|path| std::fs::canonicalize(path).ok()),
-        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.as_ref()
+            .and_then(|path| std::fs::canonicalize(path).ok()),
     ) else {
         return false;
     };
+    let Some(session) = staged_session(session, &directory, cwd.as_deref(), context) else {
+        return false;
+    };
     let (_, entries) = crate::contained_argv::runner_package_entries(tool);
-    directory.starts_with(&session) && staged_install(&directory, &session, entries)
+    staged_install(&directory, &session, entries)
+}
+
+/// The root a staged run copies: the session directory, or the sibling
+/// repository a `cd` stepped into. The sink rebases its approved root to that
+/// repository (`sibling_project_root`), so a run there is staged from the
+/// checkout itself, exactly as from a session started inside it.
+#[cfg(not(unix))]
+fn staged_session(
+    session: PathBuf,
+    directory: &Path,
+    spelled: Option<&Path>,
+    context: PathContext<'_>,
+) -> Option<PathBuf> {
+    if directory.starts_with(&session) {
+        return Some(session);
+    }
+    let root = project_root(spelled?, context.home_dir?, ProjectRoots::Repository)?;
+    let root = std::fs::canonicalize(root).ok()?;
+    directory.starts_with(&root).then_some(root)
 }
 
 /// The entrypoints a read-only tool run stages, for the invocation forms the

@@ -144,6 +144,13 @@ pub(crate) struct DaemonIdentity {
     auth_token: String,
 }
 
+impl DaemonIdentity {
+    /// The loopback daemon URL and the bearer token, for a runtime command that calls the daemon.
+    pub(crate) fn into_parts(self) -> (String, String) {
+        (format!("http://127.0.0.1:{}", self.port), self.auth_token)
+    }
+}
+
 impl ResidentPolicyAuthority {
     /// Construct a resident authority bound to `guard_home`. The caller
     /// (resident package-policy override) wires this in; kept as the

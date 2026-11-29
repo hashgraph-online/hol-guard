@@ -5,6 +5,7 @@
 //! | -------------------------------------- | ------ | ----------------------------------- |
 //! | `/v1/browser/sessions`                 | GET    | live sessions and their posture     |
 //! | `/v1/browser/grants`                   | GET    | live browser grants, time remaining |
+//! | `/v1/browser/drivers`                  | GET    | installed driver profiles           |
 //! | `/v1/browser/grants/revoke/preview`    | POST   | the grant and a one-use challenge   |
 //! | `/v1/browser/grants/revoke`            | POST   | revokes it when the proof matches   |
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
@@ -30,6 +31,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::browser_drivers_route as drivers;
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
 use crate::browser_site_block_routes as block;
@@ -60,7 +62,7 @@ pub const INVALID_REQUEST: &str = "invalid_request";
 pub fn owns(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("GET", SESSIONS | GRANTS) | ("POST", REVOKE_PREVIEW | REVOKE)
+        ("GET", SESSIONS | GRANTS | drivers::DRIVERS) | ("POST", REVOKE_PREVIEW | REVOKE)
     ) || sites::owns(method, path)
         || block::owns(method, path)
 }
@@ -137,6 +139,7 @@ pub fn answer(
     Some(match path {
         SESSIONS => done(sessions(context)),
         GRANTS => done(grants(context)),
+        drivers::DRIVERS => Step::Done(drivers::drivers()),
         REVOKE_PREVIEW => done(revoke_preview(ledger, context, body)),
         _ => match revoke(ledger, context, body) {
             Ok(grant) => Step::Revoke(grant),

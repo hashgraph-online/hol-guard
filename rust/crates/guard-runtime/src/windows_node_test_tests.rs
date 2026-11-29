@@ -24,7 +24,11 @@ fn project(entries: &[&str]) -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 fn fake_node(directory: &Path) -> PathBuf {
-    let node = directory.join("node.exe");
+    fake_image(directory, "node.exe")
+}
+
+fn fake_image(directory: &Path, name: &str) -> PathBuf {
+    let node = directory.join(name);
     fs::write(&node, b"MZ fixture").unwrap();
     fs::OpenOptions::new()
         .write(true)
@@ -326,6 +330,65 @@ fn node_test_plans_under_the_node_test_profile() {
 }
 
 #[test]
+fn bun_test_plans_the_bun_image_under_the_node_test_profile() {
+    let (directory, workspace, app) = project(&[]);
+    let tools = tempfile::tempdir().unwrap();
+    let bun = fake_image(tools.path(), "bun.exe");
+    for (call, tail) in [
+        (&["bun", "test"][..], &["test"][..]),
+        (&["bun.exe", "test", "--bail"][..], &["test", "--bail"][..]),
+        (&["bun", "src/app.test.ts"][..], &["src/app.test.ts"][..]),
+    ] {
+        let response = node_plan_for(&workspace, &app, tools.path(), call);
+        let plan = &response["value"];
+        assert_eq!(
+            plan["profile_version"], NODE_TEST_PROFILE,
+            "{call:?} {response}"
+        );
+        let command: Vec<String> = serde_json::from_value(plan["command"].clone()).unwrap();
+        let bun = canonical(&bun).unwrap().to_string_lossy().into_owned();
+        assert_eq!(command[0], bun, "{call:?}");
+        assert_eq!(&command[1..], tail, "{call:?}");
+        assert_eq!(plan["allowed_executables"], json!([bun]));
+    }
+    drop(directory);
+}
+
+#[test]
+fn bun_test_keeps_review_without_an_outside_native_image() {
+    let (directory, workspace, app) = project(&[]);
+    // No `bun.exe` on the search path.
+    fake_node(directory.path());
+    let response = node_plan_for(&workspace, &app, directory.path(), &["bun", "test"]);
+    assert!(response.get("value").is_none(), "{response}");
+    // A workspace-supplied image is never approved.
+    let planted = fake_image(&app, "bun.exe");
+    let response = node_plan_for(
+        &workspace,
+        &app,
+        planted.parent().unwrap(),
+        &["bun", "test"],
+    );
+    assert!(response.get("value").is_none(), "{response}");
+    // A launcher too small to be Bun itself.
+    let tools = tempfile::tempdir().unwrap();
+    fs::write(tools.path().join("bun.exe"), b"MZ tiny").unwrap();
+    let response = node_plan_for(&workspace, &app, tools.path(), &["bun", "test"]);
+    assert!(response.get("value").is_none(), "{response}");
+    // Flags that load code or watch stay out, even with a real image.
+    let tools = tempfile::tempdir().unwrap();
+    fake_image(tools.path(), "bun.exe");
+    for call in [
+        &["bun", "test", "--watch"][..],
+        &["bun", "test", "--preload", "./x.ts"],
+        &["bun", "test", "&&", "rm", "x"],
+    ] {
+        let response = node_plan_for(&workspace, &app, tools.path(), call);
+        assert!(response.get("value").is_none(), "{call:?} {response}");
+    }
+}
+
+#[test]
 fn node_test_keeps_review_for_other_shapes() {
     let (directory, workspace, app) = project(&[]);
     fake_node(directory.path());
@@ -333,7 +396,6 @@ fn node_test_keeps_review_for_other_shapes() {
         &["node", "test.js"][..],
         &["node", "--inspect", "--test"],
         &["node", "--require", "./x.js", "--test"],
-        &["bun", "test"],
         &["npx", "node", "--test"],
         &["node", "--test", "&&", "rm", "x"],
     ] {
