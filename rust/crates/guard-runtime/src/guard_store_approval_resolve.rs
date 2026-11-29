@@ -56,6 +56,7 @@ pub(crate) fn set_resolution(
     } else {
         ""
     };
+    crate::browser_prompt_stats::record_answer(connection, request_id, &resolution[0]);
     let mut params = resolution.to_vec();
     params.push(Value::from(request_id));
     exec(

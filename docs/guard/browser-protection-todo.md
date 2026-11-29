@@ -135,7 +135,8 @@ place to put its cases.
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
-  flow.
+  flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
+  a site grant files; the Browser area count and the suggestion follow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
