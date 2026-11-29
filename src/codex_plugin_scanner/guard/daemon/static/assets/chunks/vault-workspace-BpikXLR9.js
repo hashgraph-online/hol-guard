@@ -1,4 +1,4 @@
-import { j as jsxRuntimeExports, cD as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, as as Badge, K as HiMiniLockClosed, S as SectionLabel, ad as HiMiniShieldCheck, an as HiMiniCloud } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, as as Badge, K as HiMiniLockClosed, S as SectionLabel, ad as HiMiniShieldCheck, an as HiMiniCloud } from "../guard-dashboard.js";
 function VaultWorkspace({ onNavigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-8 pb-12", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
