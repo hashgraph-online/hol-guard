@@ -240,24 +240,96 @@ def test_supported_cli_pretool_unavailability_does_not_use_source_ref_fallback(
     assert emitted[0]["reason_code"] == "native_hook_worker_unavailable"
 
 
-def test_supported_cli_pretool_worker_exception_is_fail_safe(
+def test_cli_hook_authority_calls_native_edge_without_hook_worker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class BrokenWorker:
-        def __init__(self, *, store: object, **_kwargs: object) -> None:
-            del store
-            del _kwargs
+    calls: list[dict[str, object]] = []
 
-        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
-            raise RuntimeError("worker fixture failure")
+    class ForbiddenWorker:
+        def __init__(self, **_kwargs: object) -> None:
+            raise AssertionError("CLI hook authority must not construct HookWorker")
 
-        def _apply_structured_unavailable_overlay(
-            self, response: dict[str, object], **_kwargs: object
-        ) -> dict[str, object]:
-            return response
+    def review(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {
+            "harness_response": {"hookSpecificOutput": {"permissionDecision": "allow"}},
+            "transition_hook_observation": {"observation": {"kind": "fixture"}},
+        }
 
-    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
+    guard_home = tmp_path / "guard-home"
+    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", ForbiddenWorker)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "acked_snapshot_binding_for_store",
+        lambda _store: {"generation": 7, "mode": "enforce", "policy_digest": "d" * 64},
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(commands_hook_native_authority, "review_raw_hook_native", review)
+
+    response = commands_hook_native_authority.try_native_hook_authority(
+        payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},
+        harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=guard_home,
+        workspace=tmp_path / "workspace",
+        store=GuardStore(guard_home),
+        event_name="PreToolUse",
+    )
+
+    assert response["hookSpecificOutput"] == {"permissionDecision": "allow"}
+    assert response["guard_transition_observation"] == {"kind": "fixture"}
+    assert len(calls) == 1
+    assert calls[0]["policy_snapshot"] == {"generation": 7, "mode": "enforce", "policy_digest": "d" * 64}
+    assert calls[0]["event"] == "PreToolUse"
+
+
+def test_cli_hook_authority_fails_closed_when_native_edge_is_unavailable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ForbiddenWorker:
+        def __init__(self, **_kwargs: object) -> None:
+            raise AssertionError("CLI hook authority must not construct HookWorker")
+
+    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", ForbiddenWorker)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "acked_snapshot_binding_for_store",
+        lambda _store: {"generation": 7, "mode": "enforce"},
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(commands_hook_native_authority, "review_raw_hook_native", lambda **_kwargs: None)
+
+    response = commands_hook_native_authority.try_native_hook_authority(
+        payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},
+        harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=tmp_path / "guard-home",
+        workspace=tmp_path / "workspace",
+        store=GuardStore(tmp_path / "guard-home"),
+        event_name="PreToolUse",
+    )
+
+    assert response["reason_code"] == "native_hook_worker_unavailable"
+    assert response["policy_action"] == "block"
+
+
+def test_supported_cli_pretool_edge_exception_is_fail_safe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "acked_snapshot_binding_for_store",
+        lambda _store: {"generation": 7, "mode": "enforce"},
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "review_raw_hook_native",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("edge fixture failure")),
+    )
     response = commands_hook_native_authority.try_native_hook_authority(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},
         harness="codex",
@@ -274,24 +346,21 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
     assert output["permissionDecision"] == "deny"
 
 
-def test_supported_cli_pretool_worker_exception_is_recorded_in_the_guard_log(
+def test_supported_cli_pretool_edge_exception_is_recorded_in_the_guard_log(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class BrokenWorker:
-        def __init__(self, *, store: object, **_kwargs: object) -> None:
-            del store
-            del _kwargs
-
-        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
-            raise RuntimeError("worker fixture failure")
-
-        def _apply_structured_unavailable_overlay(
-            self, response: dict[str, object], **_kwargs: object
-        ) -> dict[str, object]:
-            return response
-
-    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "acked_snapshot_binding_for_store",
+        lambda _store: {"generation": 7, "mode": "enforce"},
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "review_raw_hook_native",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("edge fixture failure")),
+    )
     guard_home = tmp_path / "guard-home"
     response = commands_hook_native_authority.try_native_hook_authority(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},
@@ -309,12 +378,12 @@ def test_supported_cli_pretool_worker_exception_is_recorded_in_the_guard_log(
     assert record["detail"] == "harness=codex event=PreToolUse"
     assert record["exception"] == "RuntimeError"
     # Neither surface carries the failure's own words: the wire response says
-    # only that the worker failed, and the log names the class that raised.
-    assert "worker fixture failure" not in json.dumps(response)
-    assert "worker fixture failure" not in json.dumps(record)
+    # only that the edge failed, and the log names the class that raised.
+    assert "edge fixture failure" not in json.dumps(response)
+    assert "edge fixture failure" not in json.dumps(record)
 
 
-def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
+def test_supported_cli_pretool_edge_exception_points_stderr_at_the_guard_log(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -326,20 +395,17 @@ def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
     harness, so the exception message and traceback stay out of it.
     """
 
-    class BrokenWorker:
-        def __init__(self, *, store: object, **_kwargs: object) -> None:
-            del store
-            del _kwargs
-
-        def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
-            raise RuntimeError("worker fixture failure")
-
-        def _apply_structured_unavailable_overlay(
-            self, response: dict[str, object], **_kwargs: object
-        ) -> dict[str, object]:
-            return response
-
-    monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "acked_snapshot_binding_for_store",
+        lambda _store: {"generation": 7, "mode": "enforce"},
+    )
+    monkeypatch.setattr(commands_hook_native_authority, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        commands_hook_native_authority,
+        "review_raw_hook_native",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("edge fixture failure")),
+    )
     with caplog.at_level(logging.WARNING, logger=commands_hook_native_authority.__name__):
         commands_hook_native_authority.try_native_hook_authority(
             payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}},
@@ -355,7 +421,7 @@ def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
     assert "RuntimeError" in message
     assert "claude-code" in message
     assert "Guard daemon log" in message
-    assert "worker fixture failure" not in message
+    assert "edge fixture failure" not in message
     assert records[0].exc_info is None
 
 

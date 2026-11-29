@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import time
 from contextlib import suppress
@@ -15,18 +16,21 @@ from ..harness_context import HarnessContext
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
 from ..hook_review.hook_fail_closed import fail_closed_response
-from ..hook_review.hook_worker import HookWorker
+from ..hook_review.hook_worker import HookWorker  # noqa: F401  # compatibility for route-bound test seams
 from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
     hook_event_pauses_when_unavailable,
 )
+from ..native_hook_edge import review_raw_hook_native
 from ..native_hook_render import (
     native_cli_hook_emit,
+    native_recording_only_for_binding,
 )
 from ..native_payload_facts import native_cli_hook_admission
-from ..resident_evidence_client import ResidentEvidenceClient
+from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store
+from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
 from .commands_support_runtime_resolution import _canonical_harness_name
@@ -188,29 +192,78 @@ def try_native_hook_authority(
     deadline: float | None = None,
     event_name: str | None = None,
 ) -> dict[str, Any]:
-    """Review one hook with the same fail-closed worker the daemon uses.
+    """Review one hook through the Rust edge with the resident-ACKed policy.
 
     Any failure answers with the harness's fail-safe availability response.
     """
-    worker: HookWorker | None = None
     try:
-        # Short-lived CLI hooks publish and await the resident-ACKed policy
-        # snapshot themselves; with no Python fallback, a missing snapshot must
-        # not silently downgrade a hook to a fail-safe allow.
-        worker = HookWorker(
-            store=store,
-            activity_writer=ResidentEvidenceClient(store=store),
-        )
-        return worker.review_http_payload(
+        payload = dict(payload)
+        payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
+        event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
+        if not isinstance(event_name, str) or not event_name:
+            return _unavailable_cli_response(
+                harness,
+                "PreToolUse",
+                "native_hook_worker_unavailable",
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        policy_snapshot = acked_snapshot_binding_for_store(store)
+        if policy_snapshot is None:
+            return _unavailable_cli_response(
+                harness,
+                event_name,
+                "native_hook_worker_unavailable",
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        canonical_harness = harness.strip().lower().replace("_", "-")
+        local_cli_rules: dict[str, object] | None = None
+        store_path = getattr(store, "path", None)
+        if isinstance(store_path, Path):
+            local_cli_rules = {
+                "store_path": str(store_path),
+                "user_home": str(Path.home()),
+                "env": dict(os.environ),
+                "exact_action_control_digest": current_extension_control_binding_digest(),
+            }
+        edge = review_raw_hook_native(
             payload=payload,
-            params={},
-            default_harness=harness,
-            home_dir=home_dir,
+            harness=harness,
+            event=event_name,
             guard_home=guard_home,
-            workspace=workspace,
+            home_dir=home_dir,
+            cwd=workspace,
+            source_ref_external_allowed=canonical_harness in {"pi", "omp"},
+            observe_mode=native_recording_only_for_binding(
+                policy_snapshot,
+                harness,
+                guard_home=guard_home,
+                deadline=deadline,
+            ),
             deadline=deadline,
-            event_name=event_name,
+            policy_snapshot=policy_snapshot,
+            local_cli_rules=local_cli_rules,
+            observe_local_cli=True,
+            record_receipt=True,
+            containment_sink=True,
         )
+        if not isinstance(edge, dict):
+            return _unavailable_cli_response(
+                harness,
+                event_name,
+                "native_hook_worker_unavailable",
+                guard_home=guard_home,
+                deadline=deadline,
+            )
+        rendered = edge.get("harness_response")
+        if not isinstance(rendered, dict):
+            raise ValueError("native_hook_edge_invalid_response")
+        response = {str(key): value for key, value in rendered.items()}
+        transition = edge.get("transition_hook_observation")
+        if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
+            response["guard_transition_observation"] = dict(transition["observation"])
+        return response
     except Exception as error:
         _record_native_hook_exception(
             guard_home,
@@ -223,30 +276,11 @@ def try_native_hook_authority(
             harness,
             event_name,
             "native_hook_worker_exception",
-            worker_available=worker is not None,
+            worker_available=False,
             guard_home=guard_home,
             deadline=deadline,
         )
-        if worker is None:
-            return response
-        # The worker withholds a managed structured destination on its own
-        # unavailable answers; an answer it never returned stays withheld too.
-        return worker._apply_structured_unavailable_overlay(
-            response,
-            harness=harness,
-            event_name=event_name,
-            guard_home=guard_home,
-            workspace=workspace,
-        )
-    finally:
-        if worker is not None:
-            close = getattr(worker, "close", None)
-            if callable(close):
-                close()
-        # The writer belongs to the resident, not to this process, so a
-        # one-shot hook never stops it: the records it handed over are
-        # persisted after this process exits, and stopping the writer here
-        # would drain and drop one the next hook would have to rebuild.
+        return response
 
 
 def _log_worker_exception(error: BaseException, *, harness: str) -> None:
