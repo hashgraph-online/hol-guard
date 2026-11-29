@@ -33,7 +33,8 @@ pub(crate) fn nearest_package_directory(directory: &Path, workspace: &Path) -> P
         return workspace.to_path_buf();
     }
     let mut directory = directory.to_path_buf();
-    while directory != workspace && std::fs::symlink_metadata(directory.join("package.json")).is_err()
+    while directory != workspace
+        && std::fs::symlink_metadata(directory.join("package.json")).is_err()
     {
         directory.pop();
     }
@@ -100,8 +101,7 @@ fn script_body(task: &str, request: &Request) -> Result<Vec<String>, RestrictedP
     else {
         return Err(invalid("The requested local script is unavailable."));
     };
-    split_with(PLAIN_LEXER, script)
-        .map_err(|_| invalid("The local script could not be parsed."))
+    split_with(PLAIN_LEXER, script).map_err(|_| invalid("The local script could not be parsed."))
 }
 
 /// The tool route for a command, with a named package script read into the
@@ -135,7 +135,8 @@ fn node_tool_route_resolved(input: &Value) -> Result<Value, RestrictedPytestErro
 fn package_test_command(input: &Value) -> Result<Value, RestrictedPytestError> {
     let request = request(input)?;
     let scripts = nearest_scripts(&request.cwd, &request.workspace);
-    crate::contained_package_test::resolve(&request.command, scripts.as_ref()).map(|words| json!(words))
+    crate::contained_package_test::resolve(&request.command, scripts.as_ref())
+        .map(|words| json!(words))
 }
 
 /// The operations the Windows sinks ask for. Unix answers both through the

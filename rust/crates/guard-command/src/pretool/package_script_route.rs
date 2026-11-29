@@ -210,15 +210,18 @@ fn staged_package_test(
     let Some(scripts) = crate::windows_script_ops::nearest_scripts(&directory, &session) else {
         return false;
     };
-    let Ok(tokens) = crate::contained_package_test::script_tokens(manager, arguments, Some(&scripts))
+    let Ok(tokens) =
+        crate::contained_package_test::script_tokens(manager, arguments, Some(&scripts))
     else {
         return false;
     };
     let Some((runner, rest)) = tokens.split_first() else {
         return false;
     };
-    if matches!(crate::contained_argv::program_name(runner), "node" | "nodejs")
-        && rest.first().is_some_and(|flag| flag == "--test")
+    if matches!(
+        crate::contained_argv::program_name(runner),
+        "node" | "nodejs"
+    ) && rest.first().is_some_and(|flag| flag == "--test")
     {
         return true;
     }

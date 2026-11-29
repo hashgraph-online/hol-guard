@@ -168,7 +168,12 @@ fn a_package_script_that_rewrites_its_input_keeps_the_review_prompt() {
         .to_string(),
     )
     .unwrap();
-    for command in ["npm run lint", "npm run chained", "npm run other", "npm run missing"] {
+    for command in [
+        "npm run lint",
+        "npm run chained",
+        "npm run other",
+        "npm run missing",
+    ] {
         let (action, reason) = weighed(&project, &home, "claude-code", command);
         assert_ne!(reason, NODE_TOOL, "{command}");
         assert_ne!(action, "allow", "{command}");
@@ -209,10 +214,7 @@ fn a_quiet_package_test_is_contained_when_the_script_names_a_staged_runner() {
         for command in ["npm test --silent", "npm test", "npm run test"] {
             assert_eq!(
                 weighed(&project, &home, "omp", command),
-                (
-                    "sandbox-required".to_string(),
-                    PACKAGE_TEST.to_string()
-                ),
+                ("sandbox-required".to_string(), PACKAGE_TEST.to_string()),
                 "{script}: {command}"
             );
         }
