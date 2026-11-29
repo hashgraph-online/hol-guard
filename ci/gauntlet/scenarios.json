@@ -1292,6 +1292,19 @@
       ]
     },
     {
+      "id": "omp-native-git-grep-name-glob-pathspecs",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Find the source and deploy-script lines that export or import code: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output.",
+      "commands": [
+        "git grep -n \"export\" -- 'scripts/*deploy*'",
+        "git grep -n \"export\\|import\" -- 'src/*.ts' 'scripts/*deploy*' | head -5; git grep -n \"export\" -- '*.ts' | head -5"
+      ]
+    },
+    {
       "id": "omp-native-substitution-grep-alternation-search",
       "expectation": "allow",
       "oracle": "native-tools",
