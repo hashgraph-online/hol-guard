@@ -11,6 +11,8 @@ use super::{safe_reads, search};
 
 #[path = "listing_words.rs"]
 mod words;
+#[path = "listing_glob_matches.rs"]
+mod glob_matches;
 pub(super) use words::literal_words;
 pub(super) use words::quoted_words;
 
@@ -117,6 +119,8 @@ pub(super) fn safe_listing_segment(
             Operand::Glob => {
                 search::safe_unmatched_listing_glob_operand(argument, context, recursive)
                     || (!recursive && leaf_glob_operand(argument, context))
+                    || (!recursive
+                        && glob_matches::lists_like_its_matches(argument, arguments, context))
                     || (!recursive
                         && search::safe_literal_bracket_listing_target(argument, context))
             }
