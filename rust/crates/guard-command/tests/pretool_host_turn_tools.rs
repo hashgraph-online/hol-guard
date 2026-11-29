@@ -155,6 +155,63 @@ fn other_host_tools_and_lookalike_names_keep_the_review() {
     }
 }
 
+fn evaluate_from_server(
+    tool: &str,
+    server: Value,
+    input: Value,
+) -> guard_contracts::PreToolResultV1 {
+    evaluate_pre_tool_envelope(
+        "claude-code",
+        "PreToolUse",
+        &json!({
+            "hook_event_name":"PreToolUse", "session_id":"session", "cwd":"/project",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":tool, "tool_input":input, "tool_use_id":"call",
+            "mcp_server":server
+        }),
+    )
+}
+
+#[test]
+fn the_apps_own_turn_server_record_is_host_context() {
+    // The desktop app names the in-process server it runs these tools on.
+    let app = json!({"name":"ccd_turn", "source":"sdk"});
+    for (tool, input) in [
+        (
+            PLAN,
+            json!({"items":[{"content":"Step", "status":"in_progress"}], "scope":"continuation"}),
+        ),
+        (PLAN, json!({"advance":true})),
+        (WRAP_UP, json!({"recap":"Done"})),
+    ] {
+        let result = evaluate_from_server(tool, app.clone(), input.clone());
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("allow", "native_agent_task_metadata"),
+            "{tool} {input}: {}",
+            result.reason
+        );
+    }
+    // A server someone configured reports another source or name.
+    for server in [
+        json!({"name":"ccd_turn", "source":"stdio"}),
+        json!({"name":"ccd_turn", "source":"user"}),
+        json!({"name":"ccd_session", "source":"sdk"}),
+        json!({"name":"ccd_turn", "source":"sdk", "command":"node server.js"}),
+        json!("ccd_turn"),
+    ] {
+        let result = evaluate_from_server(WRAP_UP, server.clone(), json!({"recap":"Done"}));
+        assert_ne!(result.minimum_action, "allow", "{server}");
+    }
+    // The record is not a pass for the other task-list tools.
+    let result = evaluate_from_server(
+        "TodoWrite",
+        app,
+        json!({"todos":[{"content":"Step", "status":"pending"}]}),
+    );
+    assert_ne!(result.reason_code, "native_agent_task_metadata");
+}
+
 #[test]
 fn turn_tool_output_reuses_the_input_proof() {
     let post = |tool: &str, input: Value| {
@@ -181,4 +238,9 @@ fn turn_tool_output_reuses_the_input_proof() {
         &post(WRAP_UP, json!({"recap":"Done", "path":".env"})),
         "claude-code"
     ));
+    let mut from_app = post(PLAN, json!({"advance":true}));
+    from_app["mcp_server"] = json!({"name":"ccd_turn", "source":"sdk"});
+    assert!(bounded_task_metadata_output(&from_app, "claude-code"));
+    from_app["mcp_server"] = json!({"name":"ccd_turn", "source":"stdio"});
+    assert!(!bounded_task_metadata_output(&from_app, "claude-code"));
 }
