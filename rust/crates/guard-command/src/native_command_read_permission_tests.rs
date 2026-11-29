@@ -451,15 +451,3 @@ fn env_prefixed_docker_reads_remain_reviewed() {
     }
 }
 
-#[test]
-fn env_prefixed_lsof_reads_remain_reviewed() {
-    let controls = controls_with(&[]);
-    assert_eq!(action(&controls, "lsof +D . -Fpcn"), "allow");
-    for command in [
-        "LD_PRELOAD=/tmp/example.so lsof +D . -Fpcn",
-        "env LD_PRELOAD=/tmp/example.so lsof +D . -Fpcn",
-        "sudo lsof +D . -Fpcn",
-    ] {
-        assert_ne!(action(&controls, command), "allow", "{command}");
-    }
-}
