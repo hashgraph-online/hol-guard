@@ -324,7 +324,16 @@ def resolve_skill_security_context(plugin_dir: Path, options: ScanOptions | None
     scan_options = options or ScanOptions()
     manifest = load_manifest(plugin_dir)
     if manifest is None:
-        if (plugin_dir / "SKILL.md").is_file():
+        standalone_skill = plugin_dir / "SKILL.md"
+        try:
+            standalone_safe = (
+                standalone_skill.is_file()
+                and not standalone_skill.is_symlink()
+                and resolves_within_root(plugin_dir.resolve(), standalone_skill, require_exists=True)
+            )
+        except (OSError, RuntimeError):
+            standalone_safe = False
+        if standalone_safe:
             return SkillSecurityContext(
                 skills_dir=plugin_dir,
                 summary=run_cisco_skill_scan(

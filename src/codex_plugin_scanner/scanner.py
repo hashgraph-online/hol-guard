@@ -39,6 +39,12 @@ from .scanner_support import (
     build_integration_results as _build_integration_results,
 )
 from .scanner_support import (
+    build_mcp_integration_results as _build_mcp_integration_results,
+)
+from .scanner_support import (
+    build_skill_integration_results as _build_skill_integration_results,
+)
+from .scanner_support import (
     scan_generic_target as _scan_generic_target,
 )
 from .scanner_support import (
@@ -558,13 +564,10 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
             )
             processed_packages.append(package)
-            integrations.extend(
-                _build_integration_results(
-                    skill_context,
-                    mcp_context,
-                    package_label=f"{package.ecosystem.value}:{package_root.name}",
-                )
-            )
+            if package.ecosystem is Ecosystem.MCP:
+                integrations.extend(_build_mcp_integration_results(mcp_context, f"mcp:{package_root.name}"))
+            else:
+                integrations.extend(_build_skill_integration_results(skill_context, f"skill:{package_root.name}"))
 
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = _score_categories(tuple(categories))
