@@ -277,6 +277,8 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
     if value.starts_with('~') {
         super::read_paths::expand_home_read_path(value, context.home_dir)
             .map(std::path::PathBuf::from)
+    } else if let Some(mapped) = git_bash_temporary_path(value, context) {
+        Some(mapped)
     } else if std::path::Path::new(value).is_absolute() {
         Some(std::path::PathBuf::from(value))
     } else {
@@ -286,6 +288,52 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
         })?;
         Some(std::path::Path::new(&cwd).join(value))
     }
+}
+
+/// Git Bash mounts the user's temporary folder as `/tmp`, so on Windows a
+/// path spelled `/tmp/...` names a place below `<home>\AppData\Local\Temp`.
+/// Without that mapping the path reads as drive-relative (`C:\tmp\...`), a
+/// folder no shell uses. The mapping holds only while the user's own `TEMP`
+/// or `TMP` is that folder, so a shell whose `/tmp` is somewhere else keeps
+/// its review. Elsewhere `/tmp` is already a real path.
+#[cfg(windows)]
+fn git_bash_temporary_path(
+    value: &str,
+    context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    let rest = value.strip_prefix("/tmp")?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let root = std::path::Path::new(context.home_dir?)
+        .join("AppData")
+        .join("Local")
+        .join("Temp");
+    let canonical_root = std::fs::canonicalize(&root).ok()?;
+    let mounted = ["TEMP", "TMP"].iter().all(|name| {
+        std::env::var_os(name).is_some_and(|spelled| {
+            std::fs::canonicalize(spelled).is_ok_and(|temporary| temporary == canonical_root)
+        })
+    });
+    if !mounted {
+        return None;
+    }
+    let mut mapped = root;
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
+        if matches!(part, "." | "..") {
+            return None;
+        }
+        mapped.push(part);
+    }
+    Some(mapped)
+}
+
+#[cfg(not(windows))]
+fn git_bash_temporary_path(
+    _value: &str,
+    _context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    None
 }
 
 /// Upper bound on the entries a leaf glob's directory may hold.
@@ -523,3 +571,7 @@ pub(super) fn follows_links(argument: &str) -> bool {
 #[cfg(test)]
 #[path = "listing_reads_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "listing_reads_windows_tests.rs"]
+mod windows_tests;

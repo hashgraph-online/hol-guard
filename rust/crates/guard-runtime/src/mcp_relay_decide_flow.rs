@@ -80,12 +80,34 @@ fn decide_once(
         policy_store,
         &mut audit,
     );
+    // BP-T062: a grant allow on a page the relay has not confirmed is decided
+    // again without the page, on the same snapshot, to see whether the page
+    // decided it. Its lookups are the first pass's again, so they are not
+    // audited twice.
+    let unpaged = match &resolved {
+        Ok((first, None)) if page::needs_confirming(request, &first.decision) => Some(resolve(
+            &page::unpaged(request),
+            &admitted,
+            connection.as_deref(),
+            None,
+            policy_store,
+            &mut Vec::new(),
+        )),
+        _ => None,
+    };
     drop(snapshot);
     // The proxy's lookups write these before the call is answered, and keep
     // them when a later step fails, so a deferred call records them too.
     let written = store::write_audit(&request.guard_home, &audit);
     let (mut resolved, legged) = resolved?;
     written?;
+    if let Some(unpaged) = unpaged {
+        match page::check(request, unpaged?.0) {
+            page::Checked::Keep => {}
+            page::Checked::Probe(answer) => return Ok(answer),
+            page::Checked::Unpaged(unpaged) => resolved = *unpaged,
+        }
+    }
     let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs

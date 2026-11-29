@@ -36,7 +36,7 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 <a href="https://www.firecrawl.dev/referral?rid=SLPLSKAU"><img src="https://raw.githubusercontent.com/hashgraph-online/hol-guard/451f3fee55db9fe86c42f545606a25af8ae8b66f/assets/firecrawl-sponsor-bronze.png" alt="Firecrawl" width="160" height="48" /></a>
 </p>
 
-<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship does not change Guard's security decisions or coverage.</sub></p>
+<p align="center"><sub>Thank you to our sponsors for supporting HOL Guard. Some sponsor links are referral links.<br>Sponsorship never changes a Guard decision or its coverage. A sponsored listing in Guard never enables or connects anything,<br>and an integration you connect adds evidence under the same rules for every provider, sponsored or not.</sub></p>
 <p align="center">
 <a href="https://hol.org/advertise"><img src="https://img.shields.io/badge/Become_a_sponsor-hol.org%2Fadvertise-1e3970?style=flat" alt="Become a sponsor" height="22"></a>
 </p>

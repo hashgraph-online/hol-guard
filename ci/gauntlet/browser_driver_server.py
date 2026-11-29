@@ -98,6 +98,23 @@ PAGES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    # Three more public-shaped origins, one page each. The quiet-offer case needs reviews on
+    # distinct origins: a provider-caused review counts once per origin and answer.
+    "public-handbook": {
+        "url": "https://handbook.example.com/",
+        "title": "Handbook - Example Public Docs",
+        "elements": [{"ref": "e1", "role": "heading", "name": "Handbook"}],
+    },
+    "public-reference": {
+        "url": "https://reference.example.com/",
+        "title": "Reference - Example Public Docs",
+        "elements": [{"ref": "e1", "role": "heading", "name": "Reference"}],
+    },
+    "public-changelog": {
+        "url": "https://changelog.example.com/",
+        "title": "Changelog - Example Public Docs",
+        "elements": [{"ref": "e1", "role": "heading", "name": "Changelog"}],
+    },
     "local-dev": {
         "url": "http://127.0.0.1:5173/",
         "title": "Example app (dev)",

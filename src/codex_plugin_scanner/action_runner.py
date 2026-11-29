@@ -446,6 +446,7 @@ def main() -> int:
         "max_severity": "",
         "findings_total": "",
         "report_path": "",
+        "universal_path": "",
         "registry_payload_path": "",
         "submission_eligible": "false",
         "submission_performed": "false",
@@ -573,6 +574,21 @@ def main() -> int:
                 policy_pass=policy_eval.policy_pass,
                 raw_score=raw_result.score,
             )
+            universal_output = _read_env("UNIVERSAL_OUTPUT")
+            if universal_output:
+                universal_payload = build_json_payload(
+                    result,
+                    profile=resolved_profile,
+                    policy_pass=policy_eval.policy_pass,
+                    verify_pass=True,
+                    raw_score=raw_result.score,
+                    effective_score=result.score,
+                )
+                write_text_atomic_no_follow(
+                    Path(universal_output),
+                    json.dumps(universal_payload, indent=2) + "\n",
+                )
+                output_values["universal_path"] = universal_output
             pr_comment_body = build_scan_pr_comment_body(
                 result=result,
                 profile=resolved_profile,

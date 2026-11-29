@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { fetchBrowserProtectionApi } from "../guard-api";
+import {
+  applyBrowserChange,
+  BrowserProtectionApiError,
+  normalizeDrivers,
+  normalizeGrants,
+  normalizeSessions,
+  normalizeSites,
+} from "./browser-area-api";
+import { isBrowserAreaPath, previewQuestion, remainingLabel, siteSections, targetLabel } from "./browser-area-model";
+import { DriversSection, GrantsSection, ProvidersSection, SessionsSection, SitesSection } from "./browser-area-sections";
+
+const DIGEST = "a".repeat(64);
+const sessions = normalizeSessions({
+  sessions: [
+    {
+      session_digest: "s1",
+      harness: "codex",
+      driver_identity_hash: DIGEST,
+      profile_mode: "shared",
+      shared_profile: true,
+      current_origin: "https://shop.example.test",
+      debugging_ports: [9222, "x"],
+      first_seen_unix: 1_700_000_000,
+      last_seen_unix: 1_700_000_060,
+    },
+    {
+      session_digest: "s2",
+      harness: "claude-code",
+      profile_mode: "isolated",
+      current_origin: "https://docs.example.test",
+      first_seen_unix: 1_700_000_000,
+      last_seen_unix: 1_700_000_000,
+    },
+    { session_digest: "broken" },
+  ],
+});
+const grants = normalizeGrants({
+  grants: [
+    { decision_id: 7, harness: "codex", target: "site", site: "https://docs.example.test", remaining_seconds: 3720 },
+    { decision_id: "8", harness: "codex", target: "site" },
+  ],
+});
+const sites = normalizeSites({
+  sites: [
+    { decision_id: 1, harness: "*", target: "site-verb", decision: "allow", site: "https://docs.example.test", verb: "navigate" },
+    { decision_id: 2, harness: "*", target: "site", decision: "allow", site: "https://bank.example.test" },
+    { decision_id: 3, harness: "*", target: "deny-site", decision: "block", site: "https://bank.example.test" },
+    { decision_id: 4, harness: "*", target: "site", decision: "maybe", site: "https://x.example.test" },
+  ],
+});
+const drivers = normalizeDrivers({
+  drivers: [
+    { id: "browser.example", name: "Example Driver", publisher_name: "Example", publisher_verified: true, trust_class: "first-party", profile_mode_default: "isolated", tool_count: 1, profile_digest: DIGEST },
+    { name: "missing id" },
+  ],
+});
+
+// Malformed rows are dropped one by one; a missing list is an invalid answer.
+assert.equal(sessions.length, 2);
+assert.deepEqual(sessions[0].debuggingPorts, [9222]);
+assert.equal(sessions[1].sharedProfile, false);
+assert.equal(grants.length, 1);
+assert.equal(sites.length, 3);
+assert.equal(drivers.length, 1);
+assert.throws(() => normalizeSessions({}), (error: unknown) => error instanceof BrowserProtectionApiError && error.code === "browser_answer_invalid");
+
+// A block wins: a blocked site never shows as allowed, and session origins with no choice ask.
+const sections = siteSections({ sites, sessions, grants });
+assert.deepEqual(sections.blocked.map((entry) => entry.site), ["https://bank.example.test"]);
+assert.deepEqual(sections.allowed.map((entry) => entry.site), ["https://docs.example.test"]);
+assert.deepEqual(sections.ask, ["https://shop.example.test"]);
+
+// An origin under a live grant or a blocked site group does not ask.
+const shopGrant = normalizeGrants({
+  grants: [{ decision_id: 9, harness: "codex", target: "session-site", site: "https://shop.example.test", remaining_seconds: 600 }],
+});
+assert.deepEqual(siteSections({ sites, sessions, grants: shopGrant }).ask, []);
+const groupBlock = normalizeSites({
+  sites: [{ decision_id: 5, harness: "*", target: "deny-site-group", decision: "block", site_group: "example.test" }],
+});
+const grouped = siteSections({ sites: groupBlock, sessions, grants: [] });
+assert.deepEqual(grouped.ask, []);
+assert.deepEqual(grouped.blocked.map((entry) => entry.site), ["example.test"]);
+const otherGroup = normalizeSites({
+  sites: [{ decision_id: 6, harness: "*", target: "deny-site-group", decision: "block", site_group: "ample.test" }],
+});
+assert.deepEqual(siteSections({ sites: otherGroup, sessions, grants: [] }).ask, ["https://docs.example.test", "https://shop.example.test"]);
+
+// Remembered rows for a site no session has open have no name, but the page still counts them.
+const unnamed = normalizeSites({
+  sites: [
+    { decision_id: 7, harness: "*", target: "site", decision: "allow" },
+    { decision_id: 8, harness: "*", target: "site", decision: "allow" },
+    { decision_id: 10, harness: "*", target: "deny-site", decision: "block" },
+  ],
+});
+const hidden = siteSections({ sites: unnamed, sessions: [], grants: [] });
+assert.deepEqual([hidden.allowed, hidden.blocked, hidden.hiddenAllowed, hidden.hiddenBlocked], [[], [], 2, 1]);
+assert.equal(sections.hiddenAllowed + sections.hiddenBlocked, 0);
+const hiddenMarkup = renderToStaticMarkup(createElement(SitesSection, { sections: hidden, density: "simple", busy: false, onChange: () => undefined }));
+assert.match(hiddenMarkup, /2 remembered allows are for a site no session has open/);
+assert.match(hiddenMarkup, /1 remembered block is for a site no session has open/);
+assert.doesNotMatch(hiddenMarkup, /No site has a remembered allow|No site is blocked/);
+
+// Plain labels.
+assert.equal(remainingLabel(null), "Until you remove it");
+assert.equal(remainingLabel(30), "Less than a minute left");
+assert.equal(remainingLabel(3720), "1 h 2 min left");
+assert.equal(targetLabel("site-verb"), "One action on one site");
+assert.equal(targetLabel("future-target"), "future-target");
+assert.match(previewQuestion({ kind: "forget", subject: "https://bank.example.test", settled: false, rowCount: 2, challenge: "c", body: {} }), /2 remembered choices/);
+
+// Routes.
+assert.equal(isBrowserAreaPath("/extensions/browser"), true);
+assert.equal(isBrowserAreaPath("/extensions/browser/"), true);
+for (const other of ["/extensions", "/extensions/browser/x", "/extensions/browsers", "/extensions/integrations"]) {
+  assert.equal(isBrowserAreaPath(other), false, other);
+}
+
+// The fetch allowlist refuses any path outside the browser routes before a request is made.
+for (const path of ["/v1/browser/sessions?x=1", "/v1/browser/../settings", "/v1/browser/grants/revoke/apply", "/v1/browser/sites/allow"]) {
+  await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/, path);
+}
+
+// A settled preview or one without a proof never posts.
+await assert.rejects(
+  applyBrowserChange({ kind: "block", subject: "s", settled: true, rowCount: 1, challenge: "c", body: { site: "s" } }),
+  (error: unknown) => error instanceof BrowserProtectionApiError && error.code === "browser_nothing_to_change",
+);
+await assert.rejects(
+  applyBrowserChange({ kind: "revoke", subject: "s", settled: false, rowCount: 1, challenge: null, body: { decision_id: 7 } }),
+  (error: unknown) => error instanceof BrowserProtectionApiError && error.code === "browser_nothing_to_change",
+);
+
+// Density changes only what is shown.
+const noop = () => undefined;
+const simple = renderToStaticMarkup(createElement(SessionsSection, { sessions, density: "simple" }));
+const developer = renderToStaticMarkup(createElement(SessionsSection, { sessions, density: "developer" }));
+assert.match(simple, /Your everyday profile/);
+assert.doesNotMatch(simple, /Debugging ports/);
+assert.doesNotMatch(simple, new RegExp(DIGEST));
+assert.match(developer, /9222/);
+assert.match(developer, new RegExp(DIGEST));
+const advancedDrivers = renderToStaticMarkup(createElement(DriversSection, { drivers, density: "advanced" }));
+assert.match(advancedDrivers, /first-party/);
+assert.doesNotMatch(advancedDrivers, new RegExp(DIGEST));
+
+// Every row offers its action, and every action button meets the touch target.
+const sitesMarkup = renderToStaticMarkup(createElement(SitesSection, { sections, density: "simple", busy: false, onChange: () => undefined }));
+assert.match(sitesMarkup, /aria-label="Forget https:\/\/bank\.example\.test"/);
+assert.match(sitesMarkup, /aria-label="Block https:\/\/shop\.example\.test"/);
+assert.match(sitesMarkup, /aria-label="Forget https:\/\/docs\.example\.test"/);
+const grantsMarkup = renderToStaticMarkup(createElement(GrantsSection, { grants, density: "simple", busy: true, onChange: noop }));
+assert.match(grantsMarkup, /1 h 2 min left/);
+assert.match(grantsMarkup, /disabled=""/);
+for (const markup of [sitesMarkup, grantsMarkup]) {
+  for (const button of markup.match(/<button[^>]*>/g) ?? []) assert.match(button, /min-h-11/, button);
+}
+
+// Providers: connected ones link to their page; none links to Integrations; a failure says so.
+const connected = renderToStaticMarkup(
+  createElement(ProvidersSection, {
+    providers: [
+      { id: "provider.exampleshield", name: "ExampleShield", summary: "", verified: false, fixture: false, state: "connected", capabilities: [] },
+      { id: "provider.other", name: "Other", summary: "", verified: false, fixture: false, state: "not_connected", capabilities: [] },
+    ],
+  }),
+);
+assert.match(connected, /href="\/extensions\/provider\.exampleshield"/);
+assert.doesNotMatch(connected, /Other/);
+assert.match(renderToStaticMarkup(createElement(ProvidersSection, { providers: [] })), /href="\/extensions\/integrations"/);
+assert.match(renderToStaticMarkup(createElement(ProvidersSection, { providers: null })), /could not list providers/);
+
+console.log("browser-area tests passed");

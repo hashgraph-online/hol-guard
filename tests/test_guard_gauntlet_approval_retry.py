@@ -62,10 +62,17 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
         "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-backtick-in-substitution",
         "approved-retry-quoted-separator-explain",
+        "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "approved-retry-heredoc-written-script-run",
         "relayed-desktop-approval-link-held-command",
+        "browser-approval-allow-once",
+        "browser-approval-always-exact",
+        "browser-approval-site-hour",
+        "browser-approval-block-site",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -147,6 +154,15 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
         "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
     )
+    # A script written from a quoted heredoc and launched right after it was
+    # refused outright, because the file it runs did not exist yet when the
+    # command was read, while the write alone and the launch alone were each
+    # reviewed. The row it now queues is what the lane proves can be approved
+    # and retried.
+    assert by_id["approved-retry-heredoc-written-script-run"].commands == (
+        "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
+        "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
@@ -163,11 +179,24 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
         'git log --oneline -3 > "$HOME/recent-commits.txt"',
     )
+    # Quotes start fresh inside a substitution, so a backtick between single
+    # quotes there is a character. The unmodeled screen read it as one that runs
+    # a command and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-backtick-in-substitution"].commands == (
+        "test \"$(grep -c '^| `w' README.md)\" -eq 3",
+    )
     # A `|` inside a double-quoted argument is a character of that word, but
     # the unmodeled screen read it as a pipe, took the credential-named word
     # after it for an assignment, and blocked with no row to approve.
     assert by_id["approved-retry-quoted-separator-explain"].commands == (
         "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
+    )
+    # A file write beside a script whose output is piped through `grep` and a
+    # git settings read was refused outright: the pipe was counted as one a
+    # background job runs, though nothing ran in the background. The row it
+    # now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
+        "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
     )
 
 

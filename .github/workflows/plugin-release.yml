@@ -50,6 +50,9 @@ on:
       score:
         description: Scanner score
         value: ${{ jobs.release.outputs.score }}
+      weighted_score:
+        description: Weighted scanner score when universal scan evidence is available
+        value: ${{ jobs.release.outputs.weighted_score }}
       check_passed:
         description: Whether the Plugin Kit check passed
         value: ${{ jobs.release.outputs.check_passed }}
@@ -84,6 +87,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       score: ${{ steps.release.outputs.score }}
+      weighted_score: ${{ steps.release.outputs.weighted_score }}
       check_passed: ${{ steps.release.outputs.check_passed }}
       supported_runtimes: ${{ steps.release.outputs.supported_runtimes }}
       sbom_components: ${{ steps.release.outputs.sbom_components }}
@@ -98,7 +102,7 @@ jobs:
 
       - name: Scan, check, attest, and register
         id: release
-        uses: hashgraph-online/hol-guard/plugin-release@6b0c1bedfc13b3a17f7121ed0e71ad3e454f2aab
+        uses: hashgraph-online/hol-guard/plugin-release@3bdcb8302db3928ca8094b3bd3439ab002e2e1c4
         with:
           plugin_dir: ${{ inputs.plugin_dir }}
           profile: ${{ inputs.profile }}
@@ -118,5 +122,6 @@ jobs:
           path: |
             ${{ runner.temp }}/hol-plugin-release-evidence.json
             ${{ runner.temp }}/hol-plugin-release-sbom.cdx.json
+            ${{ runner.temp }}/hol-plugin-release-scan.json
           if-no-files-found: ignore
           retention-days: 90

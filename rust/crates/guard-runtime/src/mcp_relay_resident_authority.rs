@@ -38,7 +38,12 @@ impl RelayAuthority for ResidentRelayAuthority {
             "available": self.inline_available,
             "answer": self.inline_answer.take(),
         });
-        let page = self.page.current();
+        let page = self.page.for_decide();
+        // A call allowed on the page the probe just confirmed was allowed by
+        // a site grant: the probe is only asked for then.
+        let granted_page = page
+            .filter(|page| page.confirmed)
+            .map(|page| page.url.to_owned());
         let Some((message, request, expected)) =
             prepare(facts, message, order, catalog, &inline, page)
         else {
@@ -86,6 +91,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                 request,
             }),
             Some(Reply::Elicit { params }) => ToolCallVerdict::Elicit(params),
+            Some(Reply::ConfirmPage { params }) => ToolCallVerdict::ConfirmPage(params),
             Some(Reply::Block { message, data }) => ToolCallVerdict::Respond(blocked_response(
                 id,
                 &tool_name(params),
@@ -107,7 +113,10 @@ impl RelayAuthority for ResidentRelayAuthority {
         };
         match verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
-            ToolCallVerdict::Forward(_) => self.page.forwarding(),
+            ToolCallVerdict::Forward(_) => match granted_page {
+                Some(url) => self.page.forwarding_on_confirmed(&url),
+                None => self.page.forwarding(),
+            },
             _ => {}
         }
         verdict
@@ -163,7 +172,8 @@ impl RelayAuthority for ResidentRelayAuthority {
             // for one cannot be taken either.
             Some(Reply::Claim { .. })
             | Some(Reply::Elicit { .. })
-            | Some(Reply::Evaluate { .. }) => no_decision,
+            | Some(Reply::Evaluate { .. })
+            | Some(Reply::ConfirmPage { .. }) => no_decision,
             // A refused claim names its cause as a refused decision does, so
             // a version skew asks for a restart or repair the same way.
             None => ToolCallVerdict::Respond(refused_claim(&ticket.message, answered.as_deref())),
@@ -214,6 +224,10 @@ impl RelayAuthority for ResidentRelayAuthority {
         self.inline_answer = Some(answer.map_or(InlineReply::Fallthrough, InlineReply::classify));
     }
 
+    fn page_probed(&mut self, response: Option<&Value>) {
+        self.page.probed(response);
+    }
+
     fn catalog_complete(&mut self, tools: &[Value]) {
         self.report_server(tools);
     }
@@ -254,17 +268,28 @@ pub(super) fn prepare(
     order: Option<&[String]>,
     catalog: &RelayCatalog,
     inline: &Value,
-    page: Option<&str>,
+    page: Option<crate::mcp_relay_browser_page::SentPage<'_>>,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
     let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
     // BP-T062: only a known page is sent, so a call decided without one, and
     // every call of a relay that has seen no page, reads as it did before.
-    if let Some(url) = page {
+    // `confirmed` and `left_granted_site` are sent only when set, so their
+    // absence reads as it did before too.
+    if let Some(sent) = page {
+        let mut page = json!({"url": sent.url});
+        for (flag, set) in [
+            ("confirmed", sent.confirmed),
+            ("left_granted_site", sent.left_granted_site),
+        ] {
+            if set {
+                page[flag] = Value::Bool(true);
+            }
+        }
         request
             .as_object_mut()?
-            .insert("browser_page".to_owned(), json!({"url": url}));
+            .insert("browser_page".to_owned(), page);
     }
     Some((frame, request, expected))
 }
@@ -308,6 +333,11 @@ pub(super) enum Reply {
     Evaluate {
         ticket: Option<String>,
     },
+    /// Send the driver's page probe with these `tools/call` params, then
+    /// decide this call again with the page it reports.
+    ConfirmPage {
+        params: Value,
+    },
 }
 
 /// The answer to a claim the authority refused, named by its cause.
@@ -346,6 +376,15 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
             params: result
                 .get("params")
                 .filter(|params| params.is_object())?
+                .clone(),
+        }),
+        "confirm_page" => Some(Reply::ConfirmPage {
+            params: result
+                .get("params")
+                .filter(|params| {
+                    params.get("name").is_some_and(Value::is_string)
+                        && params.get("arguments").is_some_and(Value::is_object)
+                })?
                 .clone(),
         }),
         "block" => Some(Reply::Block {

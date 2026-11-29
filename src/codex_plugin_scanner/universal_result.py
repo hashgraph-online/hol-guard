@@ -11,7 +11,15 @@ from .models import ScanResult, Severity
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-SECURITY_SCORE_VERSION = "security-score.v1"
+SECURITY_SCORE_VERSION = "security-score.v2"
+SCORE_DIMENSION_WEIGHTS = {
+    "securityBehavior": 35,
+    "packageProtocolConformance": 20,
+    "sourceDependencyProvenance": 15,
+    "runtimeBehavior": 15,
+    "maintenanceReliability": 10,
+    "transparency": 5,
+}
 
 
 def _json_hash(value: object) -> str:
@@ -43,6 +51,48 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str]) -> dict[st
         "pointsAvailable": total_points,
         "coveragePercent": round(100 * covered_points / total_points) if total_points else 0,
     }
+
+
+def _score_dimensions(
+    *,
+    effective_score: int,
+    coverage: dict[str, int],
+    has_identity: bool,
+    runtime_verified: bool,
+    incomplete_integrations: list[str],
+    critical_findings: int,
+    high_findings: int,
+    policy_pass: bool,
+) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
+    values = {
+        "securityBehavior": max(0, min(100, effective_score)),
+        "packageProtocolConformance": coverage["coveragePercent"],
+        "sourceDependencyProvenance": 100 if has_identity else 0,
+        "runtimeBehavior": 100 if runtime_verified else 0,
+        "maintenanceReliability": 50 if incomplete_integrations else 100,
+        "transparency": 100 if has_identity else 50,
+    }
+    evidence = {
+        "securityBehavior": "static-findings",
+        "packageProtocolConformance": "coverage",
+        "sourceDependencyProvenance": "source-identity" if has_identity else "missing-identity",
+        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
+        "maintenanceReliability": "integration-status",
+        "transparency": "redacted-evidence",
+    }
+    weighted_score = round(sum(values[name] * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items()) / 100)
+    reason_codes: list[str] = []
+    if critical_findings or not policy_pass:
+        weighted_score = 0
+        reason_codes.append("score_capped_blocked")
+    elif high_findings:
+        weighted_score = min(weighted_score, 69)
+        reason_codes.append("score_capped_high_risk")
+    dimensions = {
+        name: {"score": values[name], "weight": weight, "evidence": evidence[name]}
+        for name, weight in SCORE_DIMENSION_WEIGHTS.items()
+    }
+    return dimensions, weighted_score, reason_codes
 
 
 def build_universal_result(
@@ -80,6 +130,16 @@ def build_universal_result(
         if has_identity
         else "low"
     )
+    score_dimensions, security_score, score_reason_codes = _score_dimensions(
+        effective_score=effective_score,
+        coverage=coverage,
+        has_identity=has_identity,
+        runtime_verified=runtime_verified,
+        incomplete_integrations=incomplete_integrations,
+        critical_findings=critical_findings,
+        high_findings=high_findings,
+        policy_pass=policy_pass,
+    )
 
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
@@ -87,7 +147,7 @@ def build_universal_result(
     elif high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
-    elif has_identity and runtime_verified and effective_score >= 90:
+    elif has_identity and runtime_verified and security_score >= 90:
         safety_gate = "pass"
         tier = "verified"
     else:
@@ -111,6 +171,7 @@ def build_universal_result(
         reason_codes.append("verification_failed")
     if runtime_verified:
         reason_codes.append("behavior_evidence_verified")
+    reason_codes.extend(score_reason_codes)
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")
     if not reason_codes:
@@ -189,8 +250,10 @@ def build_universal_result(
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
             "safetyGate": safety_gate,
             "securityScore": effective_score,
+            "weightedScore": security_score,
             "rawSecurityScore": raw_score,
             "scoreVersion": SECURITY_SCORE_VERSION,
+            "scoreDimensions": score_dimensions,
             "confidence": confidence,
             "tier": tier,
             "reasonCodes": reason_codes,

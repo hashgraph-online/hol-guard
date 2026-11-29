@@ -68,12 +68,16 @@ mod home;
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
+#[path = "native_command_unmodeled_quotes.rs"]
+mod quotes;
 #[path = "native_command_unmodeled_redirections.rs"]
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
 mod shapes;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_written.rs"]
+mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
 mod xargs;
 use case_labels::without_case_labels;
@@ -397,6 +401,11 @@ impl CompiledNativeCommandControls {
                 // and its own programs count toward the owners below.
                 None if crate::pretool::prefixed_launch(command, context) => {}
                 None if compound::redirected_launch(command, context) => {}
+                // A script the step right before wrote from a heredoc that
+                // expands nothing runs the body spelled in this text, whose
+                // words `named` already holds. The file was not there to read
+                // yet, which is all that made it look unopened.
+                None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => named.extend(
                     compound::listed_inline_sources(&bare, sourced_bounded, context)?
                         .iter()
@@ -769,8 +778,13 @@ fn reviewable_structure(
     // A bounded substitution prints arguments and nothing else, so the shape
     // around it is read with each one as the word it prints. Anything else
     // keeps the text as written, where `$(` still reads as moving data.
-    let substituted = bounded_substitutions(&command.normalized_text)
-        .or_else(|| reviewable_substitutions(&command.normalized_text));
+    //
+    // A backtick the shell keeps as a character, and an ANSI-C word, are read
+    // as the plain characters they spell first (see `quotes`), so a quoted
+    // backtick in a process substitution's `sed` script is not taken for one
+    // that runs a command.
+    let plain = substitution::without_escaped_backticks(&command.normalized_text);
+    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {
@@ -952,7 +966,7 @@ fn background_pipeline(text: &str) -> bool {
         return text.contains('|');
     };
     let chars: Vec<char> = text.chars().collect();
-    let last_job = segments
+    let found_job = segments
         .iter()
         .filter(|segment| {
             let mut rest = chars[segment.end..]
@@ -961,11 +975,50 @@ fn background_pipeline(text: &str) -> bool {
             rest.next() == Some(&'&') && rest.next() != Some(&'&')
         })
         .map(|segment| segment.end)
-        .max()
-        .unwrap_or(chars.len());
+        .max();
+    // With no `&` outside quotes other than `&&`, nothing runs in the
+    // background, so every pipe is a foreground one. Counting them all as
+    // backgrounded refused `node app.js | grep ok` beside a logged write
+    // outright, with no approval left to give it. A lone `&` the segments do
+    // not place still counts every pipe before the end.
+    let last_job = match found_job {
+        Some(end) => end,
+        None if !bare_ampersand(text) => return false,
+        None => chars.len(),
+    };
     segments
         .iter()
         .any(|segment| segment.pipeline_index > 0 && segment.start < last_job)
+}
+
+/// Whether an `&` outside quotes, not escaped and not part of `&&`, appears in
+/// the text. `grep "a&b"` and `grep a\\&b` pass `&` as an argument, so they
+/// background nothing. A heredoc or an unterminated quote keeps every `&`
+/// other than `&&` in view.
+fn bare_ampersand(text: &str) -> bool {
+    if text.contains("<<") {
+        return text.replace("&&", "").contains('&');
+    }
+    let mut chars = text.chars().peekable();
+    let (mut single, mut double, mut found) = (false, false, false);
+    while let Some(character) = chars.next() {
+        match character {
+            '\'' if !double => single = !single,
+            _ if single => {}
+            '\\' => {
+                if chars.next().is_none() {
+                    return text.replace("&&", "").contains('&');
+                }
+            }
+            '"' => double = !double,
+            '&' if !double => found |= chars.next_if_eq(&'&').is_none(),
+            _ => {}
+        }
+    }
+    if single || double {
+        return text.replace("&&", "").contains('&');
+    }
+    found
 }
 
 /// Whether shell text redirects, substitutes or sets the environment of a

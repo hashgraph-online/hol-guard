@@ -335,7 +335,7 @@ pub(super) fn destructive_prompt_intent(values: &[String]) -> bool {
     })
 }
 
-fn mask_destructive_prohibitions(value: &str) -> String {
+pub(super) fn mask_destructive_prohibitions(value: &str) -> String {
     static PROHIBITION: OnceLock<Regex> = OnceLock::new();
     static EXCEPTION: OnceLock<Regex> = OnceLock::new();
     let prohibition = PROHIBITION
