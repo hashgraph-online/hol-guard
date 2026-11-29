@@ -213,3 +213,107 @@ fn installed_node_runs_the_tests_without_writing_the_workspace() {
     assert!(!app.join("jest-report.txt").exists());
     assert!(!app.join("__snapshots__").exists());
 }
+
+fn node_plan_for(workspace: &Path, cwd: &Path, search_path: &Path, command: &[&str]) -> Value {
+    prepare_node(&json!({
+        "command": command,
+        "workspace": workspace,
+        "cwd": cwd,
+        "search_path": search_path,
+    }))
+}
+
+#[test]
+fn node_test_plans_under_the_node_test_profile() {
+    let (directory, workspace, app) = project(&[]);
+    let node = fake_node(directory.path());
+    let response = node_plan_for(
+        &workspace,
+        &app,
+        directory.path(),
+        &["node", "--test", "test/"],
+    );
+    let plan = &response["value"];
+    assert_eq!(plan["profile_version"], NODE_TEST_PROFILE, "{response}");
+    assert_eq!(plan["backend"], BACKEND);
+    let command: Vec<String> = serde_json::from_value(plan["command"].clone()).unwrap();
+    let node = canonical(&node).unwrap().to_string_lossy().into_owned();
+    assert_eq!(command, [node.as_str(), "--test", "test/"]);
+    assert_eq!(plan["allowed_executables"], json!([node]));
+    let sized = node_plan_for(
+        &workspace,
+        &app,
+        directory.path(),
+        &["node.exe", "--max-old-space-size=4096", "--test"],
+    );
+    assert_eq!(
+        sized["value"]["command"][1], "--max-old-space-size=4096",
+        "{sized}"
+    );
+}
+
+#[test]
+fn node_test_keeps_review_for_other_shapes() {
+    let (directory, workspace, app) = project(&[]);
+    fake_node(directory.path());
+    for command in [
+        &["node", "test.js"][..],
+        &["node", "--inspect", "--test"],
+        &["node", "--require", "./x.js", "--test"],
+        &["bun", "test"],
+        &["npx", "node", "--test"],
+        &["node", "--test", "&&", "rm", "x"],
+    ] {
+        let response = node_plan_for(&workspace, &app, directory.path(), command);
+        assert!(response.get("value").is_none(), "{command:?} {response}");
+    }
+}
+
+#[test]
+fn installed_node_test_runs_without_writing_the_workspace() {
+    let search_path = std::env::var("PATH").unwrap_or_default();
+    let Some(node) = first_on_path(&["node.exe".to_owned()], &search_path) else {
+        eprintln!("skipped: no node.exe on PATH");
+        return;
+    };
+    let (_directory, workspace, app) = project(&[]);
+    fs::create_dir_all(app.join("test")).unwrap();
+    fs::write(
+        app.join("test/sum.test.js"),
+        r#"const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+test("sum", () => {
+  fs.writeFileSync("node-test-report.txt", "ran");
+  assert.strictEqual(1 + 1, 2);
+});
+"#,
+    )
+    .unwrap();
+    let response = node_plan_for(
+        &workspace,
+        &app,
+        node.parent().unwrap(),
+        &["node", "--test"],
+    );
+    let command: Vec<String> =
+        serde_json::from_value(response["value"]["command"].clone()).expect("plan");
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let mut arguments: Vec<String> = vec![
+        COMMAND.to_owned(),
+        "--profile".to_owned(),
+        NODE_TEST_PROFILE.to_owned(),
+        "--workspace".to_owned(),
+        text(&workspace),
+        "--cwd".to_owned(),
+        text(&app),
+        "--timeout-seconds".to_owned(),
+        "60".to_owned(),
+        "--".to_owned(),
+    ];
+    arguments.extend(command);
+    // Node's runner starts a child Node for each test file; it has to run
+    // inside the same container and pass.
+    assert_eq!(crate::windows_readonly::main(&arguments), 0);
+    assert!(!app.join("node-test-report.txt").exists());
+}

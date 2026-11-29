@@ -21,7 +21,9 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 pub(crate) const PROFILE: &str = "vitest-readonly-v1";
+pub(crate) const NODE_TEST_PROFILE: &str = "node-test-readonly-v1";
 const INVALID: &str = "vitest_restricted_invalid_command";
+const NODE_TEST_INVALID: &str = "node_test_restricted_invalid_command";
 const MISSING: &str = "vitest_restricted_dependency_unavailable";
 const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 
@@ -173,7 +175,89 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
 
 /// Resident `prepare_vitest` on Windows.
 pub(crate) fn prepare_vitest(input: &Value) -> Value {
-    match plan(input) {
+    answer(plan(input))
+}
+
+/// Node's built-in runner: `node --test` under the first `node.exe` on the
+/// caller's `PATH`, staged and discarded exactly like a local runner. A Bun
+/// test shares the profile elsewhere and keeps the review prompt here.
+fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
+    let invalid = || {
+        error(
+            NODE_TEST_INVALID,
+            "Protected Node execution requires direct node --test argv.",
+        )
+    };
+    let command: Vec<String> = input
+        .get("command")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned))
+        .collect::<Option<_>>()
+        .ok_or_else(invalid)?;
+    let argv = normalized_command(&command)?;
+    let runtime = node_runtime_args(&argv)?;
+    let index = 1 + runtime.len();
+    if !matches!(program(&argv[0]).as_str(), "node" | "nodejs")
+        || argv.get(index).map(String::as_str) != Some("--test")
+        || runtime.len() > 1
+        || !runtime.iter().all(|argument| runtime_option(argument))
+        || argv
+            .iter()
+            .any(|word| matches!(word.as_str(), ";" | "&&" | "||" | "|" | "|&" | "&"))
+    {
+        return Err(invalid());
+    }
+    let path = |key: &str| input.get(key).and_then(Value::as_str).map(PathBuf::from);
+    let (workspace, cwd) = workspace_and_cwd(
+        &path("workspace").ok_or_else(invalid)?,
+        &path("cwd").ok_or_else(invalid)?,
+    )?;
+    let search_path = input
+        .get("search_path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let node = first_on_path(&["node.exe".to_owned()], search_path)
+        .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
+    let node = node_executable(&node)?;
+    // The snapshot has to hold whatever the tests import; an install it
+    // cannot stage keeps the review prompt.
+    dependencies(&workspace, &cwd)?;
+    let backend = std::env::current_exe()
+        .ok()
+        .and_then(|path| canonical(&path))
+        .ok_or_else(|| error(UNAVAILABLE, "The Guard runtime path is unavailable."))?;
+    let mut planned = vec![node.to_string_lossy().into_owned()];
+    planned.extend(runtime);
+    planned.extend_from_slice(&argv[index..]);
+    Ok(json!({
+        "profile_version": NODE_TEST_PROFILE,
+        "backend": BACKEND,
+        "backend_executable": backend,
+        "workspace": workspace,
+        "cwd": cwd,
+        "executable": node,
+        "command": planned,
+        "allowed_executables": [node],
+        "denied_capabilities": [
+            "host-home-read",
+            "host-secret-environment",
+            "network",
+            "workspace-write",
+            "workspace-credential-read",
+            "privileged-operation",
+        ],
+    }))
+}
+
+/// Resident `prepare_node` on Windows.
+pub(crate) fn prepare_node(input: &Value) -> Value {
+    answer(plan_node_test(input))
+}
+
+fn answer(plan: Result<Value, RestrictedPytestError>) -> Value {
+    match plan {
         Ok(plan) => json!({ "value": plan }),
         Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
     }

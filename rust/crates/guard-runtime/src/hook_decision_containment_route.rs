@@ -65,11 +65,12 @@ pub(crate) const LINUX_PROFILES: [&str; 10] = [
     "pytest-readonly-v2",
     "package-test-readonly-v1",
 ];
-const WINDOWS_PROFILES: [&str; 6] = [
+const WINDOWS_PROFILES: [&str; 7] = [
     "python-eval-readonly-v1",
     "node-eval-readonly-v1",
     "node-build-output-v1",
     "node-tool-readonly-v1",
+    "node-test-readonly-v1",
     "vitest-readonly-v1",
     "pytest-readonly-v2",
 ];

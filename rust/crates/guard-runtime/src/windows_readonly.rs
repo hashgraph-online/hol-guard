@@ -366,7 +366,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         // nothing: snapshots, coverage and caches stay in the private copy.
         Some(profile)
             if profile == crate::windows_node_build::TOOL_PROFILE
-                || profile == crate::windows_node_test::PROFILE =>
+                || profile == crate::windows_node_test::PROFILE
+                || profile == crate::windows_node_test::NODE_TEST_PROFILE =>
         {
             (true, true, false, false)
         }

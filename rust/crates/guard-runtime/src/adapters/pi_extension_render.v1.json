@@ -3327,6 +3327,7 @@
 "    const windowsSink = process.platform === \"win32\" &&",
 "      (profile === \"python-eval-readonly-v1\" || profile === \"node-eval-readonly-v1\" ||",
 "        profile === \"node-build-output-v1\" || profile === \"node-tool-readonly-v1\" ||",
+"        profile === \"node-test-readonly-v1\" ||",
 "        profile === \"vitest-readonly-v1\" || profile === \"pytest-readonly-v2\") &&",
 "      GUARD_CONTAINED_SINK_COMMAND.length > 0 && GUARD_CONTAINED_REQUEST_ROOT !== \"\";",
 "    // The runtime's bridge marks a resident's workspace sandbox that its own",
