@@ -9591,6 +9591,7 @@ class ProviderIntegrationApiError extends Error {
 const STATES$1 = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS$1 = ["observe", "tighten", "enforce"];
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -9619,6 +9620,9 @@ function safeHttpsUrl(value) {
 }
 function isProviderId(value) {
   return PROVIDER_ID.test(value);
+}
+function isReasonCode(value) {
+  return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
   if (!isRecord(value)) throw new Error("Invalid provider summary");
@@ -9683,8 +9687,19 @@ function normalizeProviderDetail(value) {
     enabledOptInFacts: strings(value.enabled_opt_in_facts),
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
-    noise: normalizeProviderNoise(value.noise)
+    noise: normalizeProviderNoise(value.noise),
+    quietedReasons: quietedReasons(value.settings)
   };
+}
+function quietedReasons(settings) {
+  const codes = /* @__PURE__ */ new Set();
+  for (const setting of settings) {
+    const listed = isRecord(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    for (const code of listed) {
+      if (typeof code === "string" && isReasonCode(code)) codes.add(code);
+    }
+  }
+  return [...codes].sort();
 }
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
@@ -9738,6 +9753,13 @@ async function connectProvider(providerId, request2) {
     enabled_opt_in_facts: request2.enabledOptInFacts
   });
   return normalizeProviderDetail(await readProviderJson(response));
+}
+async function undoProviderQuiet(providerId, reasonCode) {
+  if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
+  if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
+  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const payload = await readProviderJson(response);
+  return isRecord(payload) && payload.undone === true;
 }
 const INTEGRATIONS_HREF = "/extensions/integrations";
 function parseIntegrationsRoute(pathname) {
@@ -11042,6 +11064,46 @@ function ProviderNoiseSection(props) {
     ] })
   ] });
 }
+function ProviderQuietedSection(props) {
+  const [pending, setPending] = reactExports.useState(null);
+  const [failure, setFailure] = reactExports.useState(null);
+  if (props.reasons.length === 0) return null;
+  const restore = async (code) => {
+    setPending(code);
+    setFailure(null);
+    try {
+      await undoProviderQuiet(props.providerId, code);
+      props.onChanged();
+    } catch (error) {
+      setFailure(error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed");
+    } finally {
+      setPending(null);
+    }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "provider-quieted", className: EXTENSION_PANEL_CLASS, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "provider-quieted", className: "text-base font-semibold text-brand-dark", children: "Reasons you stopped being asked about" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/70", children: [
+      "Guard still records these from ",
+      props.providerName,
+      " as findings. Its own checks still ask. Undo to be asked again."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-2", children: props.reasons.map((code) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex min-h-11 flex-wrap items-center justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-sm text-brand-dark", children: code }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: pending !== null,
+          "aria-label": `Ask again about ${code}`,
+          onClick: () => void restore(code),
+          className: "min-h-11 rounded-xl border border-brand-dark/20 px-4 text-sm font-semibold text-brand-dark disabled:opacity-60",
+          children: pending === code ? "Undoing…" : "Undo"
+        }
+      )
+    ] }, code)) }),
+    failure ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-700", children: providerErrorMessage(failure) }) : null
+  ] });
+}
 function useLoad(read) {
   const [state, setState] = reactExports.useState({ kind: "loading" });
   const [attempt, setAttempt] = reactExports.useState(0);
@@ -11172,6 +11234,15 @@ function ProviderDetailView(props) {
       ] }, setting.capability)) })
     ] }),
     summary.state === "connected" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderNoiseSection, { noise: detail.noise }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ProviderQuietedSection,
+      {
+        providerId: summary.id,
+        providerName: summary.name,
+        reasons: detail.quietedReasons,
+        onChanged: props.onChanged ?? (() => void 0)
+      }
+    ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "provider-shares", className: EXTENSION_PANEL_CLASS, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "provider-shares", className: "text-base font-semibold text-brand-dark", children: "What leaves this device" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "Each lookup sends only these facts. Page contents and form data stay here. Your API key goes only to the provider's hosts, to authenticate each lookup." }),
@@ -11225,7 +11296,7 @@ function ProviderDetailPage(props) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => setConnecting(true) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => setConnecting(true), onChanged: retry }),
     connecting ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProviderConnectDialog,
       {

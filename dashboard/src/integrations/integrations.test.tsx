@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { fetchProviderIntegrationApi } from "../guard-api";
 import { followExtensionsLink, parseIntegrationsRoute } from "./integrations-route";
 import { ProviderDetailView, ProviderListView } from "./integrations-workspace";
-import { normalizeProviderDetail, normalizeProviderList, safeHttpsUrl } from "./provider-integrations-api";
+import { normalizeProviderDetail, normalizeProviderList, safeHttpsUrl, undoProviderQuiet } from "./provider-integrations-api";
 
 const SHIELD = "provider.exampleshield";
 const summary = {
@@ -141,5 +141,33 @@ assert.match(noisyPage, /Reviews held back by Observe<\/dt><dd[^>]*>4</);
 assert.match(noisyPage, /new_domain<\/span> · 5 times/);
 assert.match(noisyPage, /phishing<\/span> · 1 time</);
 assert.doesNotMatch(noisyPage, /bogus/, "a malformed count is dropped, not shown");
+
+// Quieted reasons (BP-T177): listed once each with Undo; nothing shows when none is quieted.
+assert.deepEqual(detail.quietedReasons, []);
+assert.doesNotMatch(connectedPage, /Reasons you stopped being asked about/);
+const quieted = normalizeProviderDetail({
+  ...rawDetail,
+  summary: { ...summary, state: "connected" },
+  settings: [
+    { capability: "browser.origin-reputation", effect: "tighten", require_fresh_check: false,
+      quieted_reason_codes: ["phishing", "new_domain", "Bad Code", 7] },
+    { capability: "browser.download-reputation", effect: "observe", require_fresh_check: false,
+      quieted_reason_codes: ["phishing"] },
+  ],
+});
+assert.deepEqual(quieted.quietedReasons, ["new_domain", "phishing"], "deduplicated, sorted, malformed codes dropped");
+const quietedPage = renderToStaticMarkup(createElement(ProviderDetailView, { detail: quieted, onConnect: () => undefined }));
+assert.match(quietedPage, /Reasons you stopped being asked about/);
+assert.match(quietedPage, /Guard still records these from ExampleShield as findings/);
+assert.equal(quietedPage.match(/>Undo</g)?.length, 2);
+assert.match(quietedPage, /aria-label="Ask again about new_domain"/);
+assert.doesNotMatch(quietedPage, /Bad Code/);
+await assert.rejects(undoProviderQuiet(SHIELD, "Bad Code"), /invalid_request/, "a malformed code never leaves the page");
+await assert.rejects(undoProviderQuiet("command.git", "phishing"), /provider_not_found/);
+await assert.rejects(
+  fetchProviderIntegrationApi(`/v1/integrations/providers/${SHIELD}/quiet`),
+  /Invalid provider integration API path/,
+  "only undo is reachable from this page; quieting goes through the card's proof",
+);
 
 console.log("integrations tests passed");

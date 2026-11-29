@@ -15,6 +15,7 @@ import {
 } from "./integrations-copy";
 import { ProviderConnectDialog } from "./provider-connect-dialog";
 import { ProviderNoiseSection } from "./provider-noise-section";
+import { ProviderQuietedSection } from "./provider-quieted-section";
 import { followExtensionsLink, INTEGRATIONS_HREF, navigateExtensions, providerHref, type IntegrationsRoute } from "./integrations-route";
 import {
   fetchProviderDetail,
@@ -155,7 +156,7 @@ function ExternalLink(props: { href: string | null; label: string }) {
   );
 }
 
-export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: () => void }) {
+export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: () => void; onChanged?: () => void }) {
   const { detail } = props;
   const { summary } = detail;
   const optInNote = (fact: string) =>
@@ -204,6 +205,12 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
         </ul>
       </section>
       {summary.state === "connected" ? <ProviderNoiseSection noise={detail.noise} /> : null}
+      <ProviderQuietedSection
+        providerId={summary.id}
+        providerName={summary.name}
+        reasons={detail.quietedReasons}
+        onChanged={props.onChanged ?? (() => undefined)}
+      />
       <section aria-labelledby="provider-shares" className={EXTENSION_PANEL_CLASS}>
         <h2 id="provider-shares" className="text-base font-semibold text-brand-dark">What leaves this device</h2>
         <p className="mt-1 text-sm text-brand-dark/70">Each lookup sends only these facts. Page contents and form data stay here. Your API key goes only to the provider's hosts, to authenticate each lookup.</p>
@@ -261,7 +268,7 @@ function ProviderDetailPage(props: { providerId: string }) {
   }
   return (
     <>
-      <ProviderDetailView detail={state.value} onConnect={() => setConnecting(true)} />
+      <ProviderDetailView detail={state.value} onConnect={() => setConnecting(true)} onChanged={retry} />
       {connecting ? (
         <ProviderConnectDialog
           providerId={props.providerId}

@@ -178,6 +178,8 @@ place to put its cases.
     for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
     restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
     review-raising fixture preset), the card offer and the Integrations page list.
+  - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
+    `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
