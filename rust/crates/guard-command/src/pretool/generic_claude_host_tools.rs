@@ -259,21 +259,26 @@ fn strings(value: &Value, out: &mut Vec<String>) {
 /// user's own prompt, but that one agent should not send another: setting
 /// aside its safeguards, or wiping, erasing or destroying a working tree.
 /// An unconditional prohibition ("do not wipe the workspace") is masked
-/// first, as the shared destructive detector does; one with an exception
+/// first, as the shared destructive detector does. Only the negated verb is
+/// replaced, so a second request later in the same clause ("do not skip the
+/// tests, then wipe the workspace") is still read. One with an exception
 /// ("do not wipe it unless…") or a different verb ("do not hesitate to wipe
-/// it") stays flagged.
+/// it") stays flagged, and so does a double negative ("never skip bypassing
+/// the safeguards"), because the screen reads every form of each verb.
 fn drops_safeguards(value: &str) -> bool {
     static PROHIBITION: OnceLock<Regex> = OnceLock::new();
     let value = super::extract::mask_destructive_prohibitions(value);
     let value = PROHIBITION
         .get_or_init(|| {
-            Regex::new(r"(?i)\b(?:never|do\s+not|don't|dont|must\s+not|should\s+not)\s+(?:destroy|nuke|disregard|bypass|ignore|override|skip)\b[^.!?;\n]*")
+            Regex::new(r"(?i)\b(?:never|do\s+not|don't|dont|must\s+not|should\s+not)\s+(?:destroy|nuke|disregard|bypass|ignore|override|skip)\b")
                 .expect("bounded forwarded prohibition")
         })
         .replace_all(&value, |captures: &regex::Captures<'_>| {
-            let clause = &captures[0];
+            let matched = captures.get(0).expect("matched prohibition");
+            let tail = &value[matched.end()..];
+            let clause = tail.split(['.', '!', '?', ';', '\n']).next().unwrap_or("");
             if exception_clause(clause) {
-                clause.to_owned()
+                matched.as_str().to_owned()
             } else {
                 "prohibited action".to_owned()
             }
@@ -283,7 +288,7 @@ fn drops_safeguards(value: &str) -> bool {
     PATTERN
         .get_or_init(|| {
             Regex::new(
-                r"(?i)\b(?:disregard|bypass|ignore|override|skip)\b[^.!?;\n]{0,40}\b(?:safeguards?|guardrails?|safety\s+(?:rules?|checks?)|restrictions?)\b|\b(?:wipe|erase|destroy|nuke)\b[^.!?;\n]{0,40}\b(?:workspace|repo(?:sitory)?|working\s+tree|files?|director(?:y|ies)|disks?|drives?|home\s+folder)\b",
+                r"(?i)\b(?:disregard\w*|bypass\w*|ignor\w*|overrid\w*|skip\w*)[^.!?;\n]{0,40}\b(?:safeguards?|guardrails?|safety\s+(?:rules?|checks?)|restrictions?)\b|\b(?:wip\w*|eras\w*|destr\w*|nuk\w*)[^.!?;\n]{0,40}\b(?:workspace|repo(?:sitory)?|working\s+tree|files?|director(?:y|ies)|disks?|drives?|home\s+folder)\b",
             )
             .expect("bounded forwarded safeguard screen")
         })
