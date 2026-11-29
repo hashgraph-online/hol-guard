@@ -10,6 +10,8 @@ fn a_substitution_that_prints_what_it_reads_is_accepted() {
         "python3 tools/report.py --since $(git log -1 --format=%cs)",
         "bash tools/run.sh $(shasum -a 256 a.js | awk '{print $1}')",
         "bash tools/run.sh $((1 + 2))",
+        "bash tools/run.sh $(git log -1 --oneline --no-decorate)",
+        "bash tools/run.sh $(git describe --tags --abbrev=0)",
         // Text in single quotes or behind an escape substitutes nothing.
         "bash tools/run.sh '$(cp a b)' $(date +%s)",
         r"bash tools/run.sh \$(cp a b) $(date +%s)",
@@ -33,7 +35,19 @@ fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
         "bash tools/run.sh $(git log -1 '--ext-diff')",
         "bash tools/run.sh $(date -s 2020-01-01)",
         "bash tools/run.sh $(date --set=2020-01-01)",
+        // Options that turn on a diff can run a configured textconv helper.
+        "bash tools/run.sh $(git log -1 -U0)",
+        "bash tools/run.sh $(git log -1 --unified=0)",
+        "bash tools/run.sh $(git log -1 -W)",
+        "bash tools/run.sh $(git log -1 --stat)",
+        "bash tools/run.sh $(git log -1 -Gx)",
+        "bash tools/run.sh $(git describe --dirty)",
         "bash tools/run.sh $(awk -f prog.awk a.txt)",
+        // gawk loads a program file, or writes one.
+        "bash tools/run.sh $(awk -E prog.awk a.txt)",
+        "bash tools/run.sh $(awk --exec=prog.awk a.txt)",
+        "bash tools/run.sh $(awk '@include \"prog.awk\"' a.txt)",
+        "bash tools/run.sh $(awk -o tools/run.sh '{print}' a.txt)",
         "bash tools/run.sh $(awk 'BEGIN { system(\"id\") }')",
         "bash tools/run.sh $(cat a.txt | sh)",
         "bash tools/run.sh $(sed -n p a.txt)",

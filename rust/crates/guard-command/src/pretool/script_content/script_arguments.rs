@@ -169,6 +169,7 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
     if arithmetic_test
         || EVALUATING.iter().any(|marker| line.contains(marker))
         || subscripted_expansion(line)
+        || braced_substitution(line)
         || words.any(|word| {
             HANDOFFS.contains(&word)
                 || word.contains('/')
@@ -238,7 +239,9 @@ fn command_runs_unnamed_program(command: &str) -> bool {
     let Some(program) = words.next() else {
         return false;
     };
-    if program.starts_with(['$', '"', '\'', '\\']) {
+    // An expansion or quote anywhere in the program word, as in `ba$1`, lets
+    // a value choose the program.
+    if program.contains(['$', '"', '\'', '\\']) {
         return true;
     }
     let rest: Vec<&str> = words.collect();
@@ -287,6 +290,17 @@ fn subscripted_expansion(line: &str) -> bool {
         let rest = &line[start + 2..];
         rest.find('}')
             .is_some_and(|close| rest[..close].contains('['))
+    })
+}
+
+/// Whether a `${...}` holds a command or process substitution, as a default
+/// (`${x:-$("$1")}`) does. The program check reads the line with each
+/// expansion masked, so a command inside one would go unread.
+fn braced_substitution(line: &str) -> bool {
+    line.match_indices("${").any(|(start, _)| {
+        let rest = &line[start + 2..];
+        let body = rest.find('}').map_or(rest, |close| &rest[..close]);
+        body.contains("$(") || body.contains("<(") || body.contains(">(") || body.contains('`')
     })
 }
 
@@ -352,6 +366,25 @@ const DYNAMIC_NAMES: &[&str] = &[
     "webbrowser",
     "__builtins__",
     "builtins",
+    // Standard modules that compile and run a code string, or import a
+    // module or file a value names.
+    "compile",
+    "codeop",
+    "timeit",
+    "cProfile",
+    "profile",
+    "pdb",
+    "trace",
+    "Trace",
+    "InteractiveConsole",
+    "InteractiveInterpreter",
+    "runsource",
+    "runcode",
+    "doctest",
+    "unittest",
+    "pytest",
+    "pkgutil",
+    "resolve_name",
     // Node.
     "Function",
     "child_process",

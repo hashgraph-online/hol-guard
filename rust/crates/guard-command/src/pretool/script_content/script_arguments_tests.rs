@@ -72,6 +72,13 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         // A pattern as the program runs whatever file it matches.
         "*.bin \"$1\"\n",
         "(echo a; *)\n",
+        // A command inside an expansion's default still runs.
+        "echo \"${X:-$(\"$1\")}\"\n",
+        "echo \"${X:-$(command \"$1\")}\"\n",
+        "echo \"${X:-`$1`}\"\n",
+        // An expansion inside the program word lets a value choose it.
+        "ba$1 -c id\n",
+        "x=1 ba\"$1\" -c id\n",
     ] {
         assert!(shell_script_runs_unnamed_programs(text), "{text}");
     }
@@ -107,6 +114,12 @@ fn a_program_that_could_run_its_argument_is_not_read() {
         "import(process.argv[2]);\n",
         "require('vm').runInThisContext(process.argv[2]);\n",
         "globalThis[process.argv[2]]();\n",
+        "import sys, timeit\ntimeit.timeit(sys.argv[1], number=1)\n",
+        "import sys, cProfile\ncProfile.run(sys.argv[1])\n",
+        "import sys, pdb\npdb.run(sys.argv[1])\n",
+        "import sys, code\ncode.InteractiveConsole().push(sys.argv[1])\n",
+        "import sys, trace\ntrace.Trace().run(sys.argv[1])\n",
+        "import sys\nfrom pkgutil import resolve_name\nresolve_name(sys.argv[1])\n",
     ] {
         assert!(read(text), "{text}");
     }

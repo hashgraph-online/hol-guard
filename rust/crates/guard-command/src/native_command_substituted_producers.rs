@@ -43,24 +43,93 @@ const READERS: &[&str] = &[
 /// Git verbs that only print what the repository holds.
 const GIT_READS: &[&str] = &["describe", "log", "merge-base", "rev-list", "rev-parse"];
 
+/// Git options that only choose which commits or names are printed and how.
+/// Every other option is refused: many turn on a diff (`-p`, `-U0`, `--stat`,
+/// `-G`), which can run a configured diff or textconv helper, and some write
+/// a file (`--output`) or refresh the index (`describe --dirty`).
+const GIT_PRINT_FLAGS: &[&str] = &[
+    "-n",
+    "-q",
+    "-s",
+    "--abbrev-commit",
+    "--abbrev-ref",
+    "--absolute-git-dir",
+    "--all",
+    "--always",
+    "--count",
+    "--date-order",
+    "--decorate",
+    "--exact-match",
+    "--first-parent",
+    "--git-common-dir",
+    "--git-dir",
+    "--is-bare-repository",
+    "--is-inside-git-dir",
+    "--is-inside-work-tree",
+    "--long",
+    "--merges",
+    "--no-color",
+    "--no-decorate",
+    "--no-merges",
+    "--no-patch",
+    "--oneline",
+    "--quiet",
+    "--reverse",
+    "--short",
+    "--show-cdup",
+    "--show-prefix",
+    "--show-toplevel",
+    "--symbolic-full-name",
+    "--tags",
+    "--topo-order",
+    "--verify",
+];
+
+/// Git options that carry a value and still only shape what is printed.
+const GIT_PRINT_VALUES: &[&str] = &[
+    "--abbrev=",
+    "--after=",
+    "--author=",
+    "--before=",
+    "--committer=",
+    "--date=",
+    "--format=",
+    "--grep=",
+    "--max-count=",
+    "--pretty=",
+    "--short=",
+    "--since=",
+    "--skip=",
+    "--until=",
+];
+
 /// Option prefixes that make a reader write a file, run a helper or set the
-/// clock: `git log --output=f`, `git log -p` (a configured diff helper),
-/// `date -s`, `awk -f prog.awk`.
+/// clock: `date -s`, `awk -f prog.awk`, gawk's `-E prog.awk`, which load a
+/// program this check never reads, and gawk's `-o`, `-p` and `-d`, which
+/// write a file.
 const WRITING_OPTIONS: &[(&str, &[&str])] = &[
+    ("date", &["-s", "--set"]),
     (
-        "git",
+        "awk",
         &[
-            "--output",
-            "--ext-diff",
-            "--textconv",
-            "-p",
-            "--patch",
-            "-u",
+            "-f",
+            "--file",
+            "-i",
+            "--include",
+            "-l",
+            "--load",
+            "-E",
             "--exec",
+            "-o",
+            "--pretty-print",
+            "-p",
+            "--profile",
+            "-d",
+            "--dump-variables",
+            "-D",
+            "--debug",
         ],
     ),
-    ("date", &["-s", "--set"]),
-    ("awk", &["-f", "--file", "-i", "--include", "-l", "--load"]),
 ];
 
 /// Whether each `$(...)` and `<(...)` in `text` is a pipeline of readers.
@@ -117,10 +186,12 @@ fn stage_only_reads(stage: &str) -> bool {
         return false;
     };
     let reads = match program {
-        "git" => arguments
-            .first()
-            .is_some_and(|verb| GIT_READS.contains(verb)),
-        "awk" => !stage.contains("system") && !stage.contains("getline"),
+        "git" => arguments.split_first().is_some_and(|(verb, options)| {
+            GIT_READS.contains(verb) && options.iter().all(|word| git_option_only_prints(word))
+        }),
+        // `@include "prog.awk"` and `@load` pull in program text this check
+        // never reads.
+        "awk" => !stage.contains("system") && !stage.contains("getline") && !stage.contains('@'),
         _ => READERS.contains(&program),
     };
     let writes = WRITING_OPTIONS
@@ -136,6 +207,22 @@ fn stage_only_reads(stage: &str) -> bool {
             })
         });
     reads && !writes
+}
+
+/// Whether a word after a git read verb is a revision or name, or an option
+/// that only shapes what is printed. A quote the shell drops still spells
+/// the option.
+fn git_option_only_prints(word: &str) -> bool {
+    let word = word.trim_start_matches(['\'', '"']);
+    if !word.starts_with('-') {
+        return true;
+    }
+    // `-1` limits the count.
+    (word.len() > 1 && word[1..].bytes().all(|byte| byte.is_ascii_digit()))
+        || GIT_PRINT_FLAGS.contains(&word.trim_end_matches(['\'', '"']))
+        || GIT_PRINT_VALUES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
 }
 
 #[cfg(test)]
