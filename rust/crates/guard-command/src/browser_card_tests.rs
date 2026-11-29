@@ -342,3 +342,43 @@ fn four_providers_show_three_rows_and_one_more_whatever_the_placement() {
         "a card with nothing folded carries no count"
     );
 }
+
+#[test]
+fn more_counts_hidden_providers_not_capability_rows() {
+    let fresh = ProviderSignalStateV1::Fresh;
+    let two_capabilities = |verdict: ProviderVerdictV1, id: &str| {
+        let mut row = finding(verdict, fresh, id);
+        row.capability = ProviderCapabilityV1::SitePolicy;
+        [finding(verdict, fresh, id), row]
+    };
+    let mut request = first_valid_request();
+    // Alpha's second row is folded, but alpha already has a row on the card.
+    let [alpha, alpha_site] = two_capabilities(ProviderVerdictV1::Danger, "provider.alpha");
+    let mut alpha_site = alpha_site;
+    alpha_site.verdict = ProviderVerdictV1::Unknown;
+    request.provider_findings = vec![
+        alpha,
+        alpha_site,
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.charlie"),
+    ];
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.provider_findings.len(), 3);
+    assert_eq!(card.more_provider_findings, 0);
+    // Delta and echo are folded with two rows each: two providers, not four rows.
+    request.provider_findings.truncate(1);
+    request.provider_findings.extend([
+        finding(ProviderVerdictV1::Caution, fresh, "provider.bravo"),
+        finding(ProviderVerdictV1::Ok, fresh, "provider.charlie"),
+    ]);
+    request.provider_findings.extend(two_capabilities(
+        ProviderVerdictV1::Unknown,
+        "provider.delta",
+    ));
+    request.provider_findings.extend(two_capabilities(
+        ProviderVerdictV1::Unknown,
+        "provider.echo",
+    ));
+    let card = browser_card(&request).expect("card");
+    assert_eq!(card.more_provider_findings, 2);
+}

@@ -162,8 +162,9 @@ fn row_strength(row: &BrowserCardProviderFindingV1) -> u8 {
 /// Rows sort by verdict, strongest first, then verified publishers, then provider id, the order
 /// `guard_provider_integrations::compose` defines. A stale or missing answer counts as `unknown`.
 /// Placement never orders: neither a paid listing nor the order answers arrived in moves a row.
-/// The first [`PROVIDER_CARD_MAX_ROWS`] are shown. A row with a malformed provider id is dropped
-/// and extra reason labels are cut.
+/// The first [`PROVIDER_CARD_MAX_ROWS`] are shown. A provider can answer more than one capability,
+/// so the count is the providers whose every row was folded, not the folded rows. A row with a
+/// malformed provider id is dropped and extra reason labels are cut.
 pub fn ordered_findings(
     findings: &[BrowserCardProviderFindingV1],
 ) -> (Vec<BrowserCardProviderFindingV1>, usize) {
@@ -184,8 +185,15 @@ pub fn ordered_findings(
             .then_with(|| right.state.is_fresh().cmp(&left.state.is_fresh()))
             .then_with(|| right.verdict.strength().cmp(&left.verdict.strength()))
     });
-    let more = rows.len().saturating_sub(PROVIDER_CARD_MAX_ROWS);
-    rows.truncate(PROVIDER_CARD_MAX_ROWS);
+    let folded = rows.split_off(rows.len().min(PROVIDER_CARD_MAX_ROWS));
+    let mut hidden: Vec<&str> = folded
+        .iter()
+        .map(|row| row.provider_id.as_str())
+        .filter(|id| !rows.iter().any(|shown| shown.provider_id == *id))
+        .collect();
+    hidden.sort_unstable();
+    hidden.dedup();
+    let more = hidden.len();
     (rows, more)
 }
 
