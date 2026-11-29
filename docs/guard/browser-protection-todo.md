@@ -875,7 +875,7 @@ transcript in the pull request (after BP-T052).
 
 ### Sponsors and discovery
 
-- [ ] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
+- [x] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
   placement id is outside `command.` and `mcp.` (`is_extension_id` in
   `rust/crates/guard-runtime/src/discovery_placement_op.rs`), so the v1 read must never carry a new
   namespace. Add the `v2` path family in `daemon_edge_discovery.rs` and snapshot schema
@@ -884,6 +884,11 @@ transcript in the pull request (after BP-T052).
   placements, 30 s lease, 64 KiB, 2 s deadline, opt-out, rollback switch, fixture origin). Tests: v2
   accepts the new namespaces, v2 drops an unknown one and keeps the rest, v1 vectors unchanged. Ship
   the runtime change before the hosted service serves any v2 placement.
+  - Done. The projector reads `guard-discovery-project-request.v2` against
+    `discovery_placement_contract.rs`; a dropped placement is still validated in full, counts toward
+    the 19-placement bound and the duplicate check, and does not shorten the lease. The daemon serves
+    `/v1/discovery/extensions/v2/{placements,renders,events}` from the hosted `v2` paths with its own
+    snapshot cache. The dashboard still reads the v1 route until BP-T141.
 - [ ] **BP-T141** Render `provider.` placements in the spotlight shelf
   (`dashboard/src/protection-center/extensions-spotlight-model.ts`, `extensions-spotlight.tsx`,
   `extensions-discover-model.ts`) and on the Integrations page with the existing sponsored label. A

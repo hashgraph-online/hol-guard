@@ -3,7 +3,7 @@
 //! The daemon's I/O-only adapter fetches a fixed-origin snapshot from Guard
 //! Cloud and hands the raw bytes here. This module is the only place a
 //! placement becomes renderable: it validates the untrusted payload against
-//! the `guard.extensions.discovery.v1` contract (structure, bounds, safe
+//! the `guard.extensions.discovery.v1` or `.v2` contract (structure, bounds, safe
 //! plain text, temporal invariants), projects a conservative remaining lease,
 //! and re-serializes a data-only projection. It never fetches, never writes
 //! catalog/policy/trust state, and never executes anything derived from the
@@ -11,6 +11,11 @@
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+
+#[path = "discovery_placement_contract.rs"]
+mod contract;
+use contract::*;
+pub use contract::{DISCOVERY_PROJECT_REQUEST_SCHEMA_V2, DISCOVERY_SNAPSHOT_SCHEMA_V2};
 
 pub const DISCOVERY_PLACEMENT_FEATURE: &str = "discovery-placement-projection-v1";
 pub const DISCOVERY_PROJECT_REQUEST_SCHEMA: &str = "guard-discovery-project-request.v1";
@@ -76,156 +81,6 @@ fn error_frame(error: DiscoveryError) -> Value {
     })
 }
 
-/// Strict UTC ISO-8601 parser for the Cloud wire format
-/// (`YYYY-MM-DDTHH:MM:SS[.fff]Z`). Returns epoch milliseconds.
-fn parse_utc_iso_ms(value: &str) -> Option<i64> {
-    let bytes = value.as_bytes();
-    if bytes.len() != 20 && bytes.len() != 24 {
-        return None;
-    }
-    if bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || bytes[10] != b'T'
-        || bytes[13] != b':'
-        || bytes[16] != b':'
-        || bytes[bytes.len() - 1] != b'Z'
-    {
-        return None;
-    }
-    let digits_at = |range: std::ops::Range<usize>| -> Option<[u8; 4]> {
-        let mut out = [0u8; 4];
-        for (index, position) in range.enumerate() {
-            let byte = bytes.get(position).copied()?;
-            if !byte.is_ascii_digit() {
-                return None;
-            }
-            out[index] = byte;
-        }
-        Some(out)
-    };
-    let year = digits_at(0..4)?;
-    let month = digits_at(5..7)?;
-    let day = digits_at(8..10)?;
-    let hour = digits_at(11..13)?;
-    let minute = digits_at(14..16)?;
-    let second = digits_at(17..19)?;
-    let millis = if bytes.len() == 24 {
-        if bytes[19] != b'.' {
-            return None;
-        }
-        digits_at(20..23)?
-    } else {
-        [b'0'; 4]
-    };
-    let number = |group: [u8; 4], len: usize| -> i64 {
-        let mut value: i64 = 0;
-        for byte in group.iter().take(len.max(1)) {
-            value = value * 10 + i64::from(byte - b'0');
-        }
-        value
-    };
-    let year = number(year, 4);
-    let month = number(month, 2);
-    let day = number(day, 2);
-    let hour = number(hour, 2);
-    let minute = number(minute, 2);
-    let second = number(second, 2);
-    let millisecond = if bytes.len() == 24 {
-        number(millis, 3)
-    } else {
-        0
-    };
-    let valid_month = (1..=12).contains(&month);
-    let valid_day = (1..=31).contains(&day);
-    if !valid_month || !valid_day || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-    // Days-from-civil (Howard Hinnant's algorithm), valid for the supported
-    // Gregorian range; leap-day validity is checked against the month.
-    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let days_in_month = [
-        31,
-        if is_leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    let month_index = usize::try_from(month - 1).ok()?;
-    if day > days_in_month[month_index] {
-        return None;
-    }
-    let years = if month <= 2 { year - 1 } else { year };
-    let era = if years >= 0 { years } else { years - 399 } / 400;
-    let year_of_era = years - era * 400;
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(((days * 24 + hour) * 60 * 60 + minute * 60 + second) * 1000 + millisecond)
-}
-
-fn json_depth(value: &Value) -> usize {
-    match value {
-        Value::Object(map) => 1 + map.values().map(json_depth).max().unwrap_or(0),
-        Value::Array(items) => 1 + items.iter().map(json_depth).max().unwrap_or(0),
-        _ => 1,
-    }
-}
-
-fn is_uuid_like(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && bytes.iter().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => *byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
-}
-
-fn is_extension_id(value: &str) -> bool {
-    let (namespace, rest) = match value.split_once('.') {
-        Some(parts) => parts,
-        None => return false,
-    };
-    if !matches!(namespace, "command" | "mcp") {
-        return false;
-    }
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some(first) if first.is_ascii_lowercase() || first.is_ascii_digit() => {}
-        _ => return false,
-    }
-    let allowed =
-        |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-');
-    rest.len() >= 3 && rest.len() <= 132 && rest.chars().all(allowed)
-}
-
-/// Plain-text bound shared by creative fields and creative versions: no
-/// C0/C1 controls, no bidi/format marks, no line/paragraph separators, and
-/// no markup-significant code points. Mirrors the Cloud contract's stricter
-/// creative class (see cloud portal discovery contracts).
-fn is_safe_text(value: &str) -> bool {
-    value.chars().all(|c| {
-        !matches!(c,
-            '\u{0000}'..='\u{001f}'
-                | '\u{007f}'..='\u{009f}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-                | '<'
-                | '>')
-    })
-}
-
-fn field_str<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
-    object.get(key).and_then(Value::as_str)
-}
-
 fn validate_creative(object: &Map<String, Value>) -> Result<(), DiscoveryError> {
     let creative = object
         .get("creative")
@@ -243,11 +98,13 @@ fn validate_creative(object: &Map<String, Value>) -> Result<(), DiscoveryError> 
     Ok(())
 }
 
+/// The placement's end and whether the contract renders it.
 fn validate_placement(
     object: &Map<String, Value>,
     generated_ms: i64,
     seen_ids: &mut Vec<String>,
-) -> Result<i64, DiscoveryError> {
+    contract: Contract,
+) -> Result<(i64, bool), DiscoveryError> {
     const PLACEMENT_FIELDS: [&str; 9] = [
         "publicPlacementId",
         "extensionId",
@@ -270,9 +127,9 @@ fn validate_placement(
     }
     seen_ids.push(public_id.to_owned());
     let extension_id = field_str(object, "extensionId").ok_or(DiscoveryError::Snapshot)?;
-    if !is_extension_id(extension_id) {
-        return Err(DiscoveryError::Snapshot);
-    }
+    let renderable = contract
+        .admits(extension_id)
+        .ok_or(DiscoveryError::Snapshot)?;
     let product = field_str(object, "product").ok_or(DiscoveryError::Snapshot)?;
     if !matches!(product, "always" | "time_slot" | "sponsored") {
         return Err(DiscoveryError::Snapshot);
@@ -330,7 +187,7 @@ fn validate_placement(
         return Err(DiscoveryError::Snapshot);
     }
     validate_creative(object)?;
-    Ok(ends)
+    Ok((ends, renderable))
 }
 
 fn validate_offer(object: &Map<String, Value>) -> Result<(), DiscoveryError> {
@@ -420,6 +277,7 @@ fn validate_offer(object: &Map<String, Value>) -> Result<(), DiscoveryError> {
 fn validate_snapshot(
     snapshot: &Map<String, Value>,
     request: &DiscoveryPlacementProjectRequest,
+    contract: Contract,
 ) -> Result<i64, DiscoveryError> {
     const SNAPSHOT_FIELDS: [&str; 9] = [
         "schemaVersion",
@@ -439,7 +297,7 @@ fn validate_snapshot(
     {
         return Err(DiscoveryError::Snapshot);
     }
-    if field_str(snapshot, "schemaVersion") != Some(DISCOVERY_SNAPSHOT_SCHEMA) {
+    if field_str(snapshot, "schemaVersion") != Some(contract.snapshot_schema) {
         return Err(DiscoveryError::Snapshot);
     }
     if !is_uuid_like(field_str(snapshot, "snapshotId").unwrap_or_default()) {
@@ -509,7 +367,12 @@ fn validate_snapshot(
     let mut seen_ids = Vec::new();
     for placement in placements {
         let object = placement.as_object().ok_or(DiscoveryError::Snapshot)?;
-        let ends = validate_placement(object, generated, &mut seen_ids)?;
+        let (ends, renderable) = validate_placement(object, generated, &mut seen_ids, contract)?;
+        if !renderable {
+            // Counted against the bounds above, but never shown, so it
+            // cannot shorten the lease either.
+            continue;
+        }
         earliest_item_end = Some(match earliest_item_end {
             Some(current) => current.min(ends),
             None => ends,
@@ -565,9 +428,7 @@ pub fn evaluate_discovery_placement_project(
 fn evaluate_discovery_placement_frame(
     request: &DiscoveryPlacementProjectRequest,
 ) -> Result<Value, DiscoveryError> {
-    if request.schema != DISCOVERY_PROJECT_REQUEST_SCHEMA {
-        return Err(DiscoveryError::Request);
-    }
+    let contract = contract_for(&request.schema).ok_or(DiscoveryError::Request)?;
     if request.body.len() > 131_072 || request.now_wall_ms <= 0 {
         return Err(DiscoveryError::Request);
     }
@@ -582,7 +443,7 @@ fn evaluate_discovery_placement_frame(
         Some(object) => object,
         None => return Err(DiscoveryError::Body),
     };
-    let authority_end = validate_snapshot(snapshot, request)?;
+    let authority_end = validate_snapshot(snapshot, request, contract)?;
 
     // The projection removes items that ended while the snapshot was cached;
     // it can never extend the upstream lease.
@@ -601,11 +462,13 @@ fn evaluate_discovery_placement_frame(
         let kept: Vec<Value> = placements
             .iter()
             .filter(|placement| {
-                placement
-                    .as_object()
-                    .and_then(|object| field_str(object, "endsAt"))
+                let Some(object) = placement.as_object() else {
+                    return false;
+                };
+                let live = field_str(object, "endsAt")
                     .and_then(parse_utc_iso_ms)
-                    .is_some_and(|ends| ends > request.now_wall_ms)
+                    .is_some_and(|ends| ends > request.now_wall_ms);
+                live && field_str(object, "extensionId").is_some_and(|id| contract.renders(id))
             })
             .cloned()
             .collect();
@@ -630,3 +493,7 @@ fn evaluate_discovery_placement_frame(
 #[cfg(test)]
 #[path = "discovery_placement_op_tests.rs"]
 mod discovery_placement_op_tests;
+
+#[cfg(test)]
+#[path = "discovery_placement_v2_tests.rs"]
+mod discovery_placement_v2_tests;
