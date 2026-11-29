@@ -659,7 +659,7 @@ def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
     decoder = json.JSONDecoder()
     cursor = 0
     frames_seen = 0
-    max_frames = len(MCP_BEHAVIOR_METHODS) + 2
+    max_frames = (len(MCP_BEHAVIOR_METHODS) + 2) * 8
     parse_budget = max(1, len(stdout) * 2)
     while cursor < len(stdout):
         parse_budget -= 1
