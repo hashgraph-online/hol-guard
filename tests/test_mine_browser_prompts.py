@@ -49,7 +49,7 @@ REPLIES: dict[str, dict[str, object]] = {
     "r-03": {"ok": True, "skeleton": _skeleton("submit", ["browser_submit_unlisted_site"])},
     "r-04": {"ok": True, "skeleton": _skeleton("submit", ["browser_submit_unlisted_site"])},
     "r-05": {"ok": True, "skeleton": _skeleton(None, ["browser_unknown_tool"], unclassified="tool_not_listed")},
-    "r-06": {"ok": False, "code": "not_browser"},
+    "r-06": {"ok": False, "error": {"code": "not_a_browser_call", "message": "Not a browser call."}},
 }
 
 
@@ -140,3 +140,23 @@ def test_a_store_without_approval_rows_mines_nothing(tmp_path: Path) -> None:
     sqlite3.connect(store).close()
     assert miner.mine(store, _classify([]), live=[]) == []
     assert "No browser approval rows" in miner.render([])
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        {"ok": False, "error": {"code": "store_unavailable", "message": "No store."}},
+        {"ok": False},
+        {"ok": True},
+    ],
+)
+def test_a_runtime_failure_stops_the_run_instead_of_reading_as_no_rows(tmp_path: Path, reply) -> None:
+    with pytest.raises(miner.MiningError):
+        miner.mine(_store(tmp_path), lambda _home, _request_id: reply, live=[])
+
+
+def test_a_missing_runtime_binary_is_a_mining_error(tmp_path: Path) -> None:
+    classify = miner.native_classifier(tmp_path / "missing-runtime")
+    with pytest.raises(miner.MiningError):
+        classify(tmp_path, "r-01")

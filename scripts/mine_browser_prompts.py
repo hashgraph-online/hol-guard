@@ -42,6 +42,7 @@ _TOOL = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,95}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _NATIVE_TIMEOUT_SECONDS = 20
 _REDACTED = "<redacted>"
+NOT_A_BROWSER_CALL = "not_a_browser_call"
 
 Classify = Callable[[Path, str], "dict[str, object] | None"]
 
@@ -125,14 +126,19 @@ def approval_rows(store: Path) -> list[tuple[str, str, str]]:
 def native_classifier(runtime: Path) -> Classify:
     def classify(guard_home: Path, request_id: str) -> dict[str, object] | None:
         request = json.dumps({"guard_home": str(guard_home), "request_id": request_id})
-        completed = subprocess.run(
-            [str(runtime), "browser-report-prompt", "--stdin"],
-            input=request,
-            capture_output=True,
-            text=True,
-            timeout=_NATIVE_TIMEOUT_SECONDS,
-            check=False,
-        )
+        try:
+            completed = subprocess.run(
+                [str(runtime), "browser-report-prompt", "--stdin"],
+                input=request,
+                capture_output=True,
+                text=True,
+                timeout=_NATIVE_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise MiningError("The runtime timed out classifying an approval row.") from error
+        except OSError as error:
+            raise MiningError("The runtime binary could not be started.") from error
         try:
             reply = json.loads(completed.stdout or "")
         except json.JSONDecodeError:
@@ -167,6 +173,25 @@ def _outcome(status: str, action: str) -> str:
     return "allowed" if action.lower().startswith("allow") else "denied"
 
 
+def _skeleton(reply: dict[str, object] | None) -> dict[str, object] | None:
+    """The skeleton of a browser row, None for a row that is not a browser call.
+
+    Any other refusal or a malformed reply stops the run: a wrong runtime or an unreadable copy
+    would otherwise look like a store with no browser rows.
+    """
+    if reply is None:
+        raise MiningError("The runtime did not answer with JSON.")
+    if reply.get("ok") is not True:
+        error = reply.get("error")
+        if isinstance(error, dict) and error.get("code") == NOT_A_BROWSER_CALL:
+            return None
+        raise MiningError("The runtime could not classify an approval row.")
+    skeleton = reply.get("skeleton")
+    if not isinstance(skeleton, dict):
+        raise MiningError("The runtime reply had no skeleton.")
+    return skeleton
+
+
 def mine(store: Path, classify: Classify, *, live: Iterable[Path] | None = None) -> list[BrowserClass]:
     """Group the browser rows in a store copy. ``classify`` answers like the native command."""
     refuse_live_store(store, live_store_paths() if live is None else live)
@@ -179,10 +204,10 @@ def mine(store: Path, classify: Classify, *, live: Iterable[Path] | None = None)
         os.chmod(guard_home, 0o700)
         shutil.copyfile(store, guard_home / STORE_FILE_NAME)
         for request_id, status, action in rows:
-            reply = classify(guard_home, request_id)
-            if not reply or reply.get("ok") is not True or not isinstance(reply.get("skeleton"), dict):
+            skeleton = _skeleton(classify(guard_home, request_id))
+            if skeleton is None:
                 continue
-            key = _class_key(reply["skeleton"])
+            key = _class_key(skeleton)
             entry = classes.setdefault(key, BrowserClass(*key))
             entry.rows += 1
             outcome = _outcome(status, action)
