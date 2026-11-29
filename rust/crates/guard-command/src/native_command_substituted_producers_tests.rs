@@ -69,6 +69,9 @@ fn a_substitution_that_could_write_or_run_a_helper_is_refused() {
         "bash s.sh $(date --se=2020-01-01)",
         "bash tools/run.sh $(awk 'BEGIN { system(\"id\") }')",
         "bash tools/run.sh $(cat a.txt | sh)",
+        // awk's own output pipe runs its target through the shell.
+        "bash tools/run.sh $(awk 'BEGIN{print \"x\" | cat \"cp p.sh tools/run.sh\"}')",
+        "bash tools/run.sh $(awk \"BEGIN{print 1 | \\\"sh\\\"}\")",
         "bash tools/run.sh $(sed -n p a.txt)",
         "bash tools/run.sh $(LC_ALL=C date)",
         "bash tools/run.sh $(/bin/date)",

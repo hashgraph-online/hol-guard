@@ -118,8 +118,10 @@ static NODE_RELATIVE: LazyLock<Regex> = LazyLock::new(|| {
 // (`if True: import helper`) or a `;` that ends a statement before it.
 static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     // A parenthesized name list may span lines, and a backslash continues
-    // either list onto the next line, so both stay in the capture.
-    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|(?:[\w, \t*]|\\\r?\n)+)|import[ \t]+((?:[\w., \t]|\\\r?\n)+))")
+    // either list onto the next line, so both stay in the capture. A comment
+    // inside the parentheses runs to its line end, so a `)` in it does not
+    // close the list early.
+    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\((?:[^)#]|#[^\n]*)*\)|(?:[\w, \t*]|\\\r?\n)+)|import[ \t]+((?:[\w., \t]|\\\r?\n)+))")
         .unwrap()
 });
 

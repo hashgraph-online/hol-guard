@@ -145,10 +145,27 @@ pub(super) fn substitutions_only_read(text: &str) -> bool {
 
 fn body_only_reads(body: &str) -> bool {
     let quieted = super::redirections::without_discarded_output(body);
-    if quieted.contains(['>', ';', '&', '\n', '`', '(', ')']) {
+    if quieted.contains(['>', ';', '&', '\n', '`', '(', ')']) || quoted_pipe(&quieted) {
         return false;
     }
     quieted.split('|').all(stage_only_reads)
+}
+
+/// Whether a `|` sits inside quotes. Splitting on every `|` would cut such a
+/// word in two, and in an awk program `print "x" | "cmd"` is awk's own output
+/// pipe: it runs `cmd` through the shell, while the half after the cut can
+/// read as a stage that only reads.
+fn quoted_pipe(body: &str) -> bool {
+    let mut quote = None;
+    for character in body.chars() {
+        match (quote, character) {
+            (None, '\'' | '"') => quote = Some(character),
+            (Some(open), _) if character == open => quote = None,
+            (Some(_), '|') => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn stage_only_reads(stage: &str) -> bool {

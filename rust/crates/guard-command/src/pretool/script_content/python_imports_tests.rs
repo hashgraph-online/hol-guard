@@ -37,6 +37,7 @@ fn a_multiline_import_names_each_module() {
     for source in [
         "from pkg import (\n    helper,\n)\n",
         "from pkg import (\n    run,  # first\n    helper,\n)\n",
+        "from pkg import (\n    run,  # wraps run() helper\n    helper,\n)\n",
         "from pkg import run, \\\n    helper\n",
     ] {
         let found = python_imports(source, root.path(), root.path());
