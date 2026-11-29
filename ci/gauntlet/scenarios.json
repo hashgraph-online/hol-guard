@@ -1266,6 +1266,19 @@
       ]
     },
     {
+      "id": "omp-native-git-grep-exclusion-glob-search",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Find the code lines that import or export something, leaving out Markdown and JSON files: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output.",
+      "commands": [
+        "git grep -n \"import\" -- . ':!*.md'",
+        "git grep -n \"export\" -- . ':(exclude)*.json'"
+      ]
+    },
+    {
       "id": "omp-native-substitution-grep-alternation-search",
       "expectation": "allow",
       "oracle": "native-tools",

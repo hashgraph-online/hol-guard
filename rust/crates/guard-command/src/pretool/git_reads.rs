@@ -72,13 +72,17 @@ fn tracked_target(value: &str, leading: &[String], context: super::PathContext<'
 /// and a value before `--`, where Git may read it as an index object name,
 /// keep the review.
 fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
-    let value = arguments[index].as_str();
+    arguments[..index].iter().any(|argument| argument == "--") && exclusion_magic(&arguments[index])
+}
+
+/// The spelling of a plain exclusion pathspec, wherever it stands. Only a
+/// word after `--` is certain to be read as one.
+pub(super) fn exclusion_magic(value: &str) -> bool {
     let path = value
         .strip_prefix(":!")
         .or_else(|| value.strip_prefix(":^"))
         .or_else(|| value.strip_prefix(":(exclude)"));
-    arguments[..index].iter().any(|argument| argument == "--")
-        && path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
+    path.is_some_and(|path| !path.is_empty() && !path.starts_with([':', '/', '!', '^', '(']))
 }
 
 /// A pathspec after `--` that names a sign-in or token feature directory
