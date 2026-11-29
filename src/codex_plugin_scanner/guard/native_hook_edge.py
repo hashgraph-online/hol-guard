@@ -67,6 +67,17 @@ def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
     return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
 
 
+def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
+    """Return the safe response identity named by a Rust-owned probe."""
+
+    probe = payload.get("guard_transition_probe")
+    if not isinstance(probe, Mapping) or probe.get("schema") != _RUST_REQUEST_ID_PROBE_SCHEMA:
+        return None
+    request_id = probe.get("request_id")
+    return (
+        request_id if isinstance(request_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) else ""
+    )
+
 def _capture_deadline(deadline: float | None) -> tuple[float, int]:
     now = time.monotonic()
     effective_deadline = deadline if deadline is not None else now + 0.75
@@ -443,9 +454,12 @@ def review_raw_hook_native(
         decoded = _decode_edge(response_payload)
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
+    expected_request_id = bound_request_id if bound_request_id is not None else rust_probe_request_id
     if decoded is None or (
-        bound_request_id is not None
-        and (decoded.get("request_id") != bound_request_id or decoded["receipt"]["request_id"] != bound_request_id)
+        expected_request_id is not None
+        and (
+            decoded.get("request_id") != expected_request_id or decoded["receipt"]["request_id"] != expected_request_id
+        )
     ):
         native_record_resident_failure(
             status.identity.sha256,
