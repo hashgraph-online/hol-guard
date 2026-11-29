@@ -37,6 +37,7 @@ fn an_ansi_c_word_reads_as_the_word_it_spells() {
         ("x=$'a'; echo \"$x\"", "x='a'; echo \"$x\""),
         ("$'\\x72m' -rf build", "'rm' -rf build"),
         ("echo \"$(echo $'a`b')\"", "echo \"$(echo 'axb')\""),
+        ("echo $'\\x5b'", "echo '['"),
         // Inside double quotes `$'` is two plain characters.
         ("echo \"$'a\"", "echo \"$'a\""),
     ] {
@@ -84,6 +85,11 @@ fn a_live_backtick_or_unfollowable_quoting_is_not_read() {
         "test -v $'a[\\x60id\\x60]'",
         "echo $['a[`echo X`]']",
         "echo $[1]",
+        // An ANSI-C escape can spell the `[` the raw text lacks.
+        "x=$'a\\x5b`\"$CMD\"`\\x5d'; printf '%s\\n' \"$((x))\"",
+        "x=$'a\\x5b\\x60id\\x60\\x5d'; echo $((x))",
+        "x=$'a\\x5b''`id`'$'\\x5d'; echo $((x))",
+        "x='`id`'$'\\x5b'; echo $((x))",
     ] {
         assert_eq!(read_quotes(text), None, "{text}");
     }

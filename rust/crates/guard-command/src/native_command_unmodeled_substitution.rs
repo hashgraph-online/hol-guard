@@ -113,7 +113,7 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
     }
     // A declined arithmetic context can evaluate quoted text as code. The
     // shallow reader cannot distinguish those quotes from inert shell quotes.
-    if text.contains("((") && text.contains('`') {
+    if text.contains('`') && super::quotes::may_evaluate_quotes(text) {
         return text.to_owned();
     }
     let mut out = String::with_capacity(text.len());
@@ -165,6 +165,11 @@ fn declined_arithmetic_keeps_backticks_in_the_fallback() {
     for text in [
         "printf 1; (( '`printf 1`' ))",
         "printf '%s' \"$(printf 1)\"; (( '`printf 1`' ))",
+        "let 'a[`id`]'",
+        "x='a[`id`]'; [[ $x -eq 1 ]]",
+        "declare -i n='`id`'",
+        "echo $[ '`id`' ]",
+        "echo ${n:'`id`'}",
     ] {
         assert_eq!(without_escaped_backticks(text), text);
     }

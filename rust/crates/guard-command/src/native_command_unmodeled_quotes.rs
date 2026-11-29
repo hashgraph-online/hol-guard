@@ -60,6 +60,9 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
     // The contexts the reader is nested in; the last is the current one.
     let mut stack = vec![Context::Shell(0)];
     let mut index = 0;
+    // An ANSI-C word can spell `[` or a backtick with an escape such as
+    // `\x5b`, which the checks on the raw text above cannot see.
+    let (mut bracket, mut backtick) = (subscript, text.contains('`'));
     while index < chars.len() {
         let character = chars[index];
         let context = *stack.last()?;
@@ -103,10 +106,12 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
             }
             '$' if chars.get(index + 1) == Some(&'\'') && context != Context::Double => {
                 let (word, close) = crate::parser_segments::ansi_c_word(&chars, index)?;
-                if word.contains('\'')
-                    || word.chars().any(char::is_control)
-                    || subscript && word.contains('`')
-                {
+                if word.contains('\'') || word.chars().any(char::is_control) {
+                    return None;
+                }
+                bracket |= word.contains('[');
+                backtick |= word.contains('`');
+                if bracket && backtick {
                     return None;
                 }
                 out.push('\'');
@@ -149,7 +154,14 @@ pub(super) fn read_quotes(text: &str) -> Option<String> {
         }
         index += 1;
     }
-    (stack.len() == 1 && stack[0] == Context::Shell(0)).then_some(out)
+    (stack.len() == 1 && stack[0] == Context::Shell(0) && !(bracket && backtick)).then_some(out)
+}
+
+/// Whether text the reader declined may evaluate a quoted word as
+/// arithmetic, where a backtick inside it still runs: `((`, a subscript,
+/// `$[`, a parameter expansion, or a word such as `let` or `declare`.
+pub(super) fn may_evaluate_quotes(text: &str) -> bool {
+    text.contains("((") || text.contains('[') || text.contains("${") || has_unfollowable_word(text)
 }
 
 /// Whether the character at `index` begins a word, where a `#` starts a
