@@ -47,6 +47,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-reworded-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-substitution-latest-run-log",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
@@ -105,6 +106,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # `gh run view` handed the id a `gh run list` substitution prints was
+    # refused outright, while the same view with the id typed out ran. The row
+    # it now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-gh-substitution-latest-run-log"].commands == (
+        "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed",
+    )
     # A loop that keeps each folder's branch and drops git's error with
     # `2>/dev/null` was refused outright, while the same loop without the
     # discarded error was reviewed. The row it now queues is what the lane

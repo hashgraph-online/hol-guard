@@ -74,7 +74,10 @@ pub(super) struct BoundedSubstitutions {
     pub(super) programs: BTreeSet<String>,
     /// The commands a substitution's output reaches: the program it is an
     /// argument of, and every command that expands a value one keeps. Their
-    /// arguments are words this text does not hold.
+    /// arguments are words this text does not hold, which the owner's floor
+    /// covers because it reads no argument. Only the scan's tests read this
+    /// set.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) receivers: BTreeSet<String>,
 }
 
@@ -92,8 +95,8 @@ pub(super) fn bounded_substitutions(text: &str) -> Option<BoundedSubstitutions> 
 /// receives that output here, so the rewrite read stops and the command
 /// reached an evaluation failure: a block with no approval row, where the same
 /// pipeline written as an argument got a review card. The commands that expand
-/// the name are its receivers and join the owners, so a contributed extension
-/// that owns one still judges arguments this text does not hold.
+/// the name are its receivers and join the owners, so the floor of a
+/// contributed extension that owns one still applies.
 pub(super) fn reviewable_substitutions(text: &str) -> Option<BoundedSubstitutions> {
     scan(text, ValueFlow::Assignments)
 }
@@ -462,8 +465,8 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 ///
 /// A value an assignment keeps reaches the commands that expand the name, so
 /// those are its receivers: `TARGET=$(cat id); gh pr view $TARGET` hands the
-/// output to `gh` exactly as `gh pr view "$(cat id)"` does, and the owner that
-/// judges `gh` arguments still refuses text it cannot read.
+/// output to `gh` exactly as `gh pr view "$(cat id)"` does, and the floor of
+/// the owner of `gh` applies to it.
 ///
 /// A statement that reads the value without naming the program it reaches is
 /// `None`: an owner this reader cannot name is exactly the evaluation failure
