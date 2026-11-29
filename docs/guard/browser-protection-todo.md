@@ -659,16 +659,21 @@ transcript in the pull request (after BP-T052).
     `MAX_PROVIDER_DECIDE_P95_MS` (2 ms), mirrored by `provider_decide_gate` in the SLO contract.
   - [ ] Feed a decide p95 from the installed SLO benchmark into `provider_decide_gate` once decide
     is wired into the hook and relay paths.
-- [ ] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
+- [x] **BP-T125** Settings "Enforce provider blocks" and "Require a fresh check", per provider and
   capability, off by default, protected mutation, settable by managed policy
   (`managed_policy_floor.rs`), never settable by a provider.
-  - Managed policy half done: `provider_integration_managed.rs` reads
-    `settings.provider_integrations` (provider, capability, `effect`, `require_fresh_check`). An
-    unlocked entry is a floor; with `provider_integrations` in `lockedSettings` it replaces the
-    fields it names. A malformed value is an error. `decide` applies the composed setting. Open:
-    the protected local mutation (preview plus one-use proof) lands with the BP-T130 settings
-    route. The policy pass loads `ManagedProviderSettings` from managed policy when it applies
-    `decide`.
+  - Managed policy: `provider_integration_managed.rs` reads `settings.provider_integrations`
+    (provider, capability, `effect`, `require_fresh_check`). An unlocked entry is a floor; with
+    `provider_integrations` in `lockedSettings` it replaces the fields it names. A malformed value
+    is an error. `decide` applies the composed setting, and the MCP policy pass
+    (`mcp_tool_policy_provider.rs`) loads the managed settings each time it applies `decide`.
+  - Defaults: a capability with no settings row is `tighten` with no fresh check
+    (`CapabilitySetting::default`), so blocks are never enforced and no fresh check is required
+    until someone turns them on.
+  - Local mutation: the BP-T130 settings route takes a preview and then a one-use proof, applies
+    exactly what was previewed, and refuses a setting the manifest or managed policy does not
+    allow (`provider_integration_routes_settings.rs`). Manifests carry no setting fields, so a
+    provider cannot set either one.
 - [x] **BP-T126** Saved approval interaction: a `danger` signal reviews again and shows the saved
   approval as paused; it does not delete it. With enforcement on, the block wins. Tests for both.
   - The approval invariant (`docs/guard/approval-invariant.md`) settles the first half: a saved
