@@ -67,7 +67,11 @@ def build_universal_result(
     high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
-    has_behavior_evidence = isinstance(verification, Mapping) and isinstance(verification.get("traces"), list)
+    trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
+    has_behavior_evidence = isinstance(trace_entries, list) and any(
+        isinstance(trace, Mapping) and trace.get("timed_out") is not True and bool(trace.get("evidenceHash"))
+        for trace in trace_entries
+    )
     runtime_verified = has_behavior_evidence and verify_pass
     confidence = (
         "high"

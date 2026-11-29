@@ -181,3 +181,22 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
     assert "private/maintainer-host" not in json.dumps(universal)
+
+
+def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=()),
+    )["universal"]
+    assert universal["decision"]["tier"] == "reviewed"
+    assert universal["decision"]["confidence"] == "medium"
