@@ -117,7 +117,9 @@ static NODE_RELATIVE: LazyLock<Regex> = LazyLock::new(|| {
 // An import starts a line or follows a `:` of an inline suite
 // (`if True: import helper`) or a `;` that ends a statement before it.
 static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([\w, \t()*]+)|import[ \t]+([\w., \t]+))")
+    // A parenthesized name list may span lines, and a backslash continues
+    // either list onto the next line, so both stay in the capture.
+    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|(?:[\w, \t*]|\\\r?\n)+)|import[ \t]+((?:[\w., \t]|\\\r?\n)+))")
         .unwrap()
 });
 
@@ -1174,10 +1176,13 @@ fn package_main(directory: &Path) -> Option<String> {
 /// importing module's package, one parent up for each dot past the first.
 fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
     let listed = |names: &str| -> Vec<String> {
+        // A comment may follow each line of a multi-line list.
         names
-            .split(',')
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .flat_map(|line| line.split(','))
             .filter_map(|name| {
-                name.trim_matches(['(', ')', ' ', '\t'])
+                name.trim_matches(['(', ')', ' ', '\t', '\\', '\r'])
                     .split_whitespace()
                     .next()
             })

@@ -330,7 +330,10 @@ const HELPER_SHORT_OPTIONS: &[(&str, &str)] = &[
 ];
 
 fn selects_a_helper(program: &str, word: &str) -> bool {
-    let word = word.trim_start_matches(['\'', '"']);
+    // The shell drops every quote, so `"--pre"` and `--"pre"=x` spell the
+    // option as `--pre` does.
+    let word = word.replace(['\'', '"'], "");
+    let word = word.as_str();
     HELPER_OPTIONS.iter().any(|option| {
         word == *option
             || word

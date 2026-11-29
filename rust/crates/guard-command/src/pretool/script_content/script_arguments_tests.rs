@@ -98,6 +98,10 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         // An option that names a helper the tool starts itself.
         "rg --pre \"$1\" needle notes.txt\n",
         "rg --pre=\"$1\" needle notes.txt\n",
+        "rg \"--pre\" \"$1\" needle notes.txt\n",
+        "rg '--pre' \"$1\" needle notes.txt\n",
+        "rg --\"pre\"=\"$1\" needle notes.txt\n",
+        "tar \"-I\" \"$1\" -xf a.tar\n",
         "tar -I \"$1\" -xf a.tar\n",
         "tar --use-compress-program=\"$1\" -xf a.tar\n",
         "rsync -e \"$1\" a b:\n",

@@ -103,35 +103,6 @@ const GIT_PRINT_VALUES: &[&str] = &[
     "--until=",
 ];
 
-/// Option prefixes that make a reader write a file, run a helper or set the
-/// clock: `date -s`, `awk -f prog.awk`, gawk's `-E prog.awk`, which load a
-/// program this check never reads, and gawk's `-o`, `-p` and `-d`, which
-/// write a file.
-const WRITING_OPTIONS: &[(&str, &[&str])] = &[
-    ("date", &["-s", "--set"]),
-    (
-        "awk",
-        &[
-            "-f",
-            "--file",
-            "-i",
-            "--include",
-            "-l",
-            "--load",
-            "-E",
-            "--exec",
-            "-o",
-            "--pretty-print",
-            "-p",
-            "--profile",
-            "-d",
-            "--dump-variables",
-            "-D",
-            "--debug",
-        ],
-    ),
-];
-
 /// Whether each `$(...)` and `<(...)` in `text` is a pipeline of readers.
 /// Arithmetic `$((...))` prints a number and runs nothing.
 pub(super) fn substitutions_only_read(text: &str) -> bool {
@@ -194,19 +165,62 @@ fn stage_only_reads(stage: &str) -> bool {
         "awk" => !stage.contains("system") && !stage.contains("getline") && !stage.contains('@'),
         _ => READERS.contains(&program),
     };
-    let writes = WRITING_OPTIONS
-        .iter()
-        .filter(|(name, _)| *name == program)
-        .flat_map(|(_, options)| options.iter())
-        .any(|option| {
-            arguments.iter().any(|word| {
-                // A quote the shell drops still spells the option, and a
-                // short option may carry its value glued on (`-sNOW`).
-                let word = word.trim_start_matches(['\'', '"']);
-                word.starts_with(option) && (option.starts_with("--") || !word.starts_with("--"))
-            })
-        });
+    let writes = match program {
+        "awk" => !awk_options_only_shape(arguments),
+        "date" => arguments.iter().any(|word| date_sets_clock(word)),
+        _ => false,
+    };
     reads && !writes
+}
+
+/// Whether every awk option only shapes how the program reads: `-F` sets the
+/// field separator and `-v` a variable, each with its value glued on or in
+/// the next word. Any other option may load a program this check never
+/// reads (`-f`, `-E`, `-i`, `-l`) or write a file (`-o`, `-p`, `-d`), and
+/// getopt lets it hide in a cluster (`-bi`) or an abbreviated long name
+/// (`--inc`), so only the two shaping options pass. A quote the shell drops
+/// still spells the option.
+fn awk_options_only_shape(arguments: &[&str]) -> bool {
+    let mut value_next = false;
+    for word in arguments {
+        let word = word.trim_start_matches(['\'', '"']);
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if word == "--" {
+            return true;
+        }
+        if word == "-" || !word.starts_with('-') {
+            continue;
+        }
+        match word.get(..2) {
+            Some("-F" | "-v") => value_next = word.len() == 2,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Whether a `date` word sets the clock: `-s` alone or inside a cluster
+/// before an option that takes the rest of the word as its value, or any
+/// abbreviation of `--set`. A quote the shell drops still spells the option.
+fn date_sets_clock(word: &str) -> bool {
+    let word = word.trim_start_matches(['\'', '"']);
+    if let Some(long) = word.strip_prefix("--") {
+        let name = long.split('=').next().unwrap_or("");
+        return !name.is_empty() && "set".starts_with(name);
+    }
+    let Some(cluster) = word.strip_prefix('-') else {
+        return false;
+    };
+    for option in cluster.chars() {
+        match option {
+            's' => return true,
+            'd' | 'f' | 'I' | 'r' => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether a word after a git read verb is a revision or name, or an option
