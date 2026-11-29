@@ -40657,9 +40657,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "sqlite3 inventory.db \"select 'delete'; delete from items\""
+        "command": "sqlite3 ~/inventory.db \"select 'delete'; delete from items\""
       },
       "cwd": "org_app",
+      "contained_ok": true,
       "expect": "not_allow"
     },
     {
@@ -40674,9 +40675,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "sqlite3 inventory.db \"select id from items where name = 'open; drop table items\""
+        "command": "sqlite3 ~/inventory.db \"select id from items where name = 'open; drop table items\""
       },
       "cwd": "org_app",
+      "contained_ok": true,
       "expect": "not_allow"
     },
     {
