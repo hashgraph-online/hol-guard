@@ -86,8 +86,15 @@ def cargo_home_default(home: str | None, cargo_home: str | None) -> bool:
     """
     if not cargo_home or not home:
         return False
-    home = home.rstrip("/")
-    return bool(home) and cargo_home.rstrip("/") == f"{home}/.cargo"
+    home, cargo_home = (_spelled(home), _spelled(cargo_home))
+    return bool(home) and cargo_home == f"{home}/.cargo"
+
+
+def _spelled(path: str) -> str:
+    """Windows spells a directory with either separator and any letter case."""
+    if os.name == "nt":
+        return path.replace("\\", "/").rstrip("/").lower()
+    return path.rstrip("/")
 
 
 _INERT_GIT_CONFIG_KEYS = frozenset({"core.quotepath"})

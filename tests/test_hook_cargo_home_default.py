@@ -96,3 +96,29 @@ def test_pi_sender_marks_only_a_default_cargo_home(tmp_path: Path) -> None:
         assert ("cargo_home_default" in context) is expected, (home, cargo_home)
         if expected:
             assert context["cargo_home_default"] is True
+
+
+@pytest.mark.parametrize(
+    ("home", "cargo_home", "expected"),
+    [
+        ("C:\\fixture\\home", "C:\\fixture\\home\\.cargo", True),
+        ("C:\\fixture\\home\\", "c:/fixture/home/.CARGO", True),
+        ("C:\\fixture\\home", "C:\\fixture\\other\\.cargo", False),
+        ("C:\\fixture\\home", "C:\\fixture\\home\\.cargo\\vendor", False),
+    ],
+)
+def test_a_windows_spelling_of_the_default_cargo_home_is_marked(
+    monkeypatch: pytest.MonkeyPatch, home: str, cargo_home: str, expected: bool
+) -> None:
+    """Windows names one directory with either separator and any letter case."""
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import hook_execution_environment
+
+    monkeypatch.setattr(hook_execution_environment, "os", SimpleNamespace(name="nt", environ=os.environ))
+
+    assert hook_execution_environment.cargo_home_default(home, cargo_home) is expected
+
+
+def test_a_backslash_path_is_never_a_default_cargo_home_off_windows() -> None:
+    assert cargo_home_default("C:\\fixture\\home", "C:\\fixture\\home\\.cargo") is (os.name == "nt")
