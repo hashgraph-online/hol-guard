@@ -173,9 +173,11 @@ place to put its cases.
   - Store done: `provider_integration_quiet` keeps each quieted reason natively and rebuilds the
     ledger from it, counting the provider-caused reviews the user allowed through (BP-T182). It
     computes the offers, refuses an unoffered accept, and restarts the count on undo. Disconnect and
-    the purge drop the rows, and the provider detail lists the quieted reasons. Still open: the
-    accept and undo routes, the decision wiring with its Gauntlet case, the card offer and the
-    Integrations page list.
+    the purge drop the rows, and the provider detail lists the quieted reasons.
+  - Routes done: the detail lists `quiet_offers`. `quiet/preview` issues a one-use challenge only
+    for a reason on offer, `quiet` spends it and accepts through the store, and `quiet/undo`
+    restores without a proof. Still open: the decision wiring with its Gauntlet case (needs a
+    review-raising fixture preset), the card offer and the Integrations page list.
 - [ ] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
@@ -475,9 +477,12 @@ transcript in the pull request (after BP-T052).
     profile, at the routine tier with a clean surface. It is tried through the same site-grant
     lookup and store sweep as the other site targets, so the scope contract stays unchanged and the
     grant rides beside the exact-action choices.
-- [ ] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
+- [x] **BP-T064** Deny memory: `mcp_grant_target` values `deny-site` and `deny-site-group` with
   durations `session` and `always`. Checked after R-SELF and before any grant. Agent sees a block with
-  a clear reason. Removal is a protected settings mutation.
+  a clear reason. Removal is a protected settings mutation. Shipped in `browser_site_deny.rs` and
+  `mcp_tool_policy_site_deny.rs`: the deny is a block filed by the approval gate under a
+  `browser-deny:v1` selector for the origin or its registrable domain, so removing it goes through the
+  existing saved-decision removal. The "Block on this site" button is the BP-T067 remainder.
 - [x] **BP-T065** Evaluation order per PRD 5.5 in `mcp_tool_policy_flow.rs`. Update the list in
   `docs/guard/mcp-server-contributions.md`. Add an ordering test with every tier present.
   - Done in `browser_grant_scope.rs`. The policy flow asks for the call's driver identity hash as a
@@ -490,7 +495,7 @@ transcript in the pull request (after BP-T052).
     resolves nothing for a grant filed under a retired driver identity.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
-    - R-SELF and deny memory come first in the order (BP-T064).
+  - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
   covered rows and leaves uncovered rows pending. Queue grouping in `dashboard/src/queue-state.ts` and
@@ -737,6 +742,13 @@ transcript in the pull request (after BP-T052).
     answering.
   - [ ] The MCP pass has no session noise ledger yet, so a verified `caution` reviews on every call
     rather than once per subject per signal version. Wire a session ledger into the floor.
+    - Done: the floor restores every provider-caused review of the subject the user allowed
+      through from the noise record, so the same answer does not ask again for that subject. A
+      new answer, another subject, another provider and `danger` still ask, and Guard's own review
+      stays.
+    - Open: the per-provider session cap. The MCP decide request carries no session identity, so
+      the floor cannot count reviews per session; the callers must pass one first. The
+      `browser-task-caution-storm` case waits on it.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and

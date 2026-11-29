@@ -685,6 +685,10 @@ nvm() {
   esac
 }
 """
+# The launcher the toolchain installs for that package, in the hidden `bin`
+# folder whose bytes stay behind the content screen.
+HOME_TOOLCHAIN_LAUNCHER = ".nvm/versions/node/v25.2.1/bin/inert-pkg"
+HOME_TOOLCHAIN_LAUNCHER_TEXT = "#!/usr/bin/env node\nconsole.log('inert-pkg 3.1.0');\n"
 HOME_WORKFLOW_DOC = ".github/workflows/inert-check.yml"
 HOME_WORKFLOW_TEXT = "name: inert-check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n"
 HOME_ARTIFACT_DOC = "# Synthetic artifact\nInert build report text.\n"
@@ -868,6 +872,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         # below a hidden home directory. Nothing here names a credential;
         # the hidden component is the only thing that sets them apart.
         (HOME_TOOLCHAIN_MANIFEST, HOME_TOOLCHAIN_MANIFEST_TEXT),
+        (HOME_TOOLCHAIN_LAUNCHER, HOME_TOOLCHAIN_LAUNCHER_TEXT),
         (HOME_TOOLCHAIN_INIT, HOME_TOOLCHAIN_INIT_TEXT),
         (HOME_WORKFLOW_DOC, HOME_WORKFLOW_TEXT),
     ):

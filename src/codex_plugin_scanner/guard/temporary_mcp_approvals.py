@@ -50,14 +50,24 @@ def temporary_mcp_approval_payload(
 def temporary_mcp_approval_payloads(
     requests: Sequence[Mapping[str, object]], *, guard_home: Path | None = None
 ) -> list[dict[str, object] | None]:
+    """The grant each request's card may offer, in order."""
+
+    return [hints.get("temporary_mcp_approval") for hints in temporary_mcp_offer_hints(requests, guard_home=guard_home)]
+
+
+def temporary_mcp_offer_hints(
+    requests: Sequence[Mapping[str, object]], *, guard_home: Path | None = None
+) -> list[dict[str, dict[str, object]]]:
     """What the approval card may offer for each request, in order.
 
-    A request that files no browser intent can carry no grant, so it is
-    answered without a round-trip. A resident that cannot answer offers
-    nothing: the request keeps its once-only choices.
+    ``temporary_mcp_approval`` names the grants a pick may carry and
+    ``browser_site_deny`` the "Block on this site" choices. A request that
+    files no browser intent can carry neither, so it is answered without a
+    round-trip. A resident that cannot answer offers nothing: the request
+    keeps its once-only choices.
     """
 
-    answers: list[dict[str, object] | None] = [None] * len(requests)
+    answers: list[dict[str, dict[str, object]]] = [{} for _ in requests]
     asking = [index for index, request in enumerate(requests) if isinstance(request.get("browser_intent"), Mapping)]
     for start in range(0, len(asking), _BATCH):
         batch = asking[start : start + _BATCH]
@@ -74,8 +84,14 @@ def temporary_mcp_approval_payloads(
         if not isinstance(approvals, list) or len(approvals) != len(batch):
             _LOGGER.warning("Temporary MCP grant offers malformed for %d request(s)", len(batch))
             continue
-        for index, approval in zip(batch, approvals, strict=True):
-            answers[index] = approval if isinstance(approval, dict) else None
+        denials = payload.get("site_denials")
+        if not isinstance(denials, list) or len(denials) != len(batch):
+            denials = [None] * len(batch)
+        for index, approval, denial in zip(batch, approvals, denials, strict=True):
+            if isinstance(approval, dict):
+                answers[index]["temporary_mcp_approval"] = approval
+            if isinstance(denial, dict):
+                answers[index]["browser_site_deny"] = denial
     return answers
 
 

@@ -143,6 +143,20 @@ fn allowed_through_marks_the_latest_open_review_once() {
 }
 
 #[test]
+fn an_allowed_through_review_covers_only_within_the_window() {
+    let connection = store();
+    add(&connection, SHIELD, 1, Review);
+    let subject = digest(1);
+    let cap = Cap::OriginReputation;
+    let marked = mark_allowed_through(&connection, SHIELD, cap, &subject, NOW);
+    assert!(marked.unwrap());
+    let covered = |now_ms: u64| allowed_through_reviews(&connection, cap, &subject, now_ms);
+    assert_eq!(covered(NOW).unwrap(), vec![(SHIELD.to_owned(), 1)]);
+    assert_eq!(covered(NOW + NOISE_WINDOW_MS).unwrap().len(), 1);
+    assert!(covered(NOW + NOISE_WINDOW_MS + 1).unwrap().is_empty());
+}
+
+#[test]
 fn bad_values_are_refused_before_writing() {
     let connection = store();
     let mut bad = effect("not a provider", 1, 1, Review);

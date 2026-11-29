@@ -14,6 +14,8 @@ use crate::provider_integration_store::{capability_settings, ensure_provider_int
 mod levels;
 #[path = "provider_integration_routes_noise_tests.rs"]
 mod noise;
+#[path = "provider_integration_routes_quiet_tests.rs"]
+mod quiet_routes;
 
 pub(crate) const SHIELD: &str = "provider.exampleshield";
 const NOW: u64 = 50_000_000;

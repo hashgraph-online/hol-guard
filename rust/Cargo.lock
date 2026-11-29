@@ -1615,6 +1615,7 @@ dependencies = [
  "tree-sitter-language",
  "tree-sitter-python",
  "unicode-normalization",
+ "url",
  "windows-permissions",
  "zbus",
  "zeroize",

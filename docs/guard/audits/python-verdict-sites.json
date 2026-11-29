@@ -39,6 +39,16 @@
       "note": "Applies the resident's resolution plan; allow only when the plan the resident built says allow."
     },
     {
+      "file": "src/codex_plugin_scanner/guard/browser_site_deny.py",
+      "func": "record_browser_site_deny",
+      "root": "mcp",
+      "reading": "records-approval",
+      "actions": [
+        "block"
+      ],
+      "note": "Files the block for a \"Block on this site\" pick the user made at the approval gate; the resident names its selector and expiry."
+    },
+    {
       "file": "src/codex_plugin_scanner/guard/cli/commands_dispatch_desktop.py",
       "func": "_receipt_decision",
       "root": "direct-cli",

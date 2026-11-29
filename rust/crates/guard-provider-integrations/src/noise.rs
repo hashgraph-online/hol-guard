@@ -9,6 +9,8 @@
 //! - `caution` from a verified provider raises at most one review per subject per signal version,
 //!   and at most [`PROVIDER_CAUTION_REVIEWS_PER_SESSION`] per provider per session. Past the session
 //!   cap it is a finding, and the first capped signal asks for one Browser-area notice.
+//!   A review of the same subject and signal version the user already allowed through
+//!   ([`NoiseLedger::restore_allowed_through`]) covers it the same way, outside the session count.
 //! - `danger` is never capped: it is reviewed under `tighten` and blocks under `enforce`.
 //! - When Guard reviews the action anyway the provider row rides on that review and costs nothing.
 //!
@@ -96,11 +98,30 @@ pub fn apply(baseline: BaselineDecision, effect: ProviderEffect) -> BaselineDeci
 pub struct NoiseLedger {
     reviewed: BTreeMap<String, BTreeMap<(String, u64), u32>>,
     capped: BTreeSet<String>,
+    /// Reviews the user already allowed through, as (provider, subject, signal version). Each
+    /// covers its subject and version like a review raised here, without counting against the
+    /// session cap.
+    allowed: BTreeSet<(String, String, u64)>,
 }
 
 impl NoiseLedger {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Notes a provider-caused review of `subject_digest` at `signal_version` that the user
+    /// allowed through. The same answer then does not ask again for that subject.
+    pub fn restore_allowed_through(
+        &mut self,
+        provider_id: &str,
+        subject_digest: &str,
+        signal_version: u64,
+    ) {
+        self.allowed.insert((
+            provider_id.to_owned(),
+            subject_digest.to_owned(),
+            signal_version,
+        ));
     }
 
     /// Provider-caused `caution` reviews raised for `provider_id` this session.
@@ -182,13 +203,20 @@ impl NoiseLedger {
     }
 
     fn reviews_for(&self, signal: &NoiseSignal<'_>) -> u32 {
-        self.reviewed
+        let raised = self
+            .reviewed
             .get(signal.provider_id)
             .and_then(|subjects| {
                 subjects.get(&(signal.subject_digest.to_owned(), signal.signal_version))
             })
             .copied()
-            .unwrap_or(0)
+            .unwrap_or(0);
+        let allowed = self.allowed.contains(&(
+            signal.provider_id.to_owned(),
+            signal.subject_digest.to_owned(),
+            signal.signal_version,
+        ));
+        raised + u32::from(allowed)
     }
 
     /// What [`NoiseLedger::admit`] would return for `signal`, without recording it.

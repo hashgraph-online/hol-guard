@@ -208,6 +208,38 @@ pub fn mark_allowed_through(
     )? == 1)
 }
 
+/// The provider-caused reviews of `subject_digest` the user allowed through within
+/// [`NOISE_WINDOW_MS`] of `now_ms`, as (provider, signal revision). An older row covers nothing,
+/// so the next call asks once and records a fresh review the user can allow through again. A
+/// store without the noise table has none.
+pub fn allowed_through_reviews(
+    connection: &Connection,
+    capability: ProviderCapabilityV1,
+    subject_digest: &str,
+    now_ms: u64,
+) -> ProviderStoreResult<Vec<(String, u64)>> {
+    if !table_exists(connection)? {
+        return Ok(Vec::new());
+    }
+    let cutoff = ms(now_ms.saturating_sub(NOISE_WINDOW_MS))?;
+    let mut statement = connection.prepare(
+        "select provider_id, revision from recent_provider_effects where capability = ?1 \
+         and subject_digest = ?2 and effect = 'review' and allowed_at_ms is not null \
+         and at_ms >= ?3",
+    )?;
+    let mut rows = statement.query(params![capability.as_str(), subject_digest, cutoff])?;
+    let mut allowed = Vec::new();
+    while let Some(row) = rows.next()? {
+        let provider_id: String = row.get(0)?;
+        let revision: i64 = row.get(1)?;
+        let Ok(revision) = u64::try_from(revision) else {
+            return Err(ProviderStoreError::Invalid("revision"));
+        };
+        allowed.push((provider_id, revision));
+    }
+    Ok(allowed)
+}
+
 /// The noise view for one provider over the last seven days.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProviderNoiseSummary {
