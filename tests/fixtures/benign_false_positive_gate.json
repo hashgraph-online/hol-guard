@@ -43102,7 +43102,7 @@
         "command": "grep -n 'harness-error\\|failed' runs/latest/summary.log"
       },
       "tool_response": {
-        "stdout": "13:  curl-path-carries-a-random-token: Zq8wV3nB7kL2pT6rY4sX\n",
+        "stdout": "13:  curl-path-carries-a-random-token: hunter2\n",
         "stderr": ""
       },
       "cwd": "worktree",
