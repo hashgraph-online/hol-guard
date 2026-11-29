@@ -179,6 +179,7 @@ class HookWorkerNativeMixin:
             policy_snapshot=policy_snapshot,
         )
 
+    # Rust owns transition request identity validation before this edge runs.
     def _review_native_edge_with_snapshot(
         self: _HookWorkerNativeHost,
         *,
