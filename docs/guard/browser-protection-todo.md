@@ -266,6 +266,8 @@ place to put its cases.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
+  The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
+  headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
 - [ ] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
 - [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
