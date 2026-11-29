@@ -86,12 +86,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TITLE: Browser driver tool drift
         run: |
-          if [ ! -s browser-tool-drift.md ]; then
-            echo "No first-party browser driver lists a new tool."
-            exit 0
-          fi
           number="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
             --jq "map(select(.title == env.TITLE)) | .[0].number // empty")"
+          if [ ! -s browser-tool-drift.md ]; then
+            # Once the profiles list every upstream tool, an open issue would read as current while
+            # it shows tools already mapped, so close it.
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "No first-party browser driver lists a new tool."
+            fi
+            exit 0
+          fi
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file browser-tool-drift.md
           else
