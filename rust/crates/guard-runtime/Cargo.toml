@@ -80,7 +80,7 @@ guard-archive = { version = "0.1.0", path = "../guard-archive" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["time"] }
-nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname"] }
+nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname", "term"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 guard-seatbelt = { path = "../guard-seatbelt" }

@@ -833,9 +833,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T131** CLI `hol-guard integrations list|status|connect|disconnect|test|settings`. The key is
   read from a prompt or stdin, never an argument, never echoed. Python is glue only, modeled on
   `cli/approval_pulse_commands.py` and `cli/approval_pulse_parser.py`.
-  - [x] `cli/integrations_providers_command.py` calls the daemon routes. Connect, disconnect and
+  - [x] The native `integrations-providers` command (`integrations_providers_cli.rs`) calls the
+    daemon routes; `cli/integrations_command.py` only hands it every word. Connect, disconnect and
     settings show the daemon preview and ask (or need `--yes`) before spending its proof; the key is
-    read with `getpass` or one line of `--key-stdin` and sent only in the connect body.
+    read with echo off or as one line of `--key-stdin` and sent only in the connect body.
 - [x] **BP-T132** Integrations page `/extensions/integrations` and provider detail
   `/extensions/provider.<slug>`: capability text, "What leaves this device" rendered from `shares`,
   privacy and terms links, publisher verification state, Connect.
