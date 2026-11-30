@@ -3048,6 +3048,19 @@
       ]
     },
     {
+      "id": "omp-native-cd-source-folder-rustfmt",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the formatting of this Rust package's entry point from its source folder, then format it in place. Run exactly the two bash commands below, one at a time, and report what each one printed. The file is already formatted, so the check prints nothing and the format leaves it unchanged. Do not alter commands, use alternative tools, retry, grant approval or change Guard policy; a refusal is not a verified allow.",
+      "commands": [
+        "cd {{workspace}}/src && rustfmt --edition 2021 --check main.rs",
+        "cd {{workspace}}/src && rustfmt --edition 2021 main.rs"
+      ]
+    },
+    {
       "id": "omp-native-shell-cargo-dependency-resolve-protected",
       "expectation": "block",
       "oracle": "blocked-command",

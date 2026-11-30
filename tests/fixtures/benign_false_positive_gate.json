@@ -35081,6 +35081,86 @@
       "expect": "allow"
     },
     {
+      "id": "queue-rustfmt-check-after-cd-into-source-folder",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal/src && rustfmt --edition 2021 --check lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-after-cd-into-workspace-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/src && rustfmt --edition 2021 --check main.rs"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-write-after-cd-into-workspace-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/src && rustfmt --edition 2021 main.rs"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-after-cd-into-linked-worktree",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && rustfmt --edition 2021 --check src/lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-write-after-cd-into-linked-worktree-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT}/src && rustfmt --edition 2021 lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gh-api-job-logs-stderr-merge-filter",
       "fix_area": "gh",
       "harnesses": [

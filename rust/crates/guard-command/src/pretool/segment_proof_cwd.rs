@@ -371,7 +371,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
     let writes = model.segments.len() == 2
         && matches!(
             model.segments[1].executable.as_deref(),
-            Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm")
+            Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm" | "rustfmt")
         );
     let cwd = if writes {
         verified_cwd_compound_context(model, context)
@@ -382,11 +382,16 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         return false;
     };
     if writes {
-        // `rm` and `ln` delete or publish a path. Re-anchoring them is safe
-        // only inside the original workspace or a linked worktree of it.
-        // `cd ~` and `cd /tmp` must not become the new write boundary.
-        if matches!(model.segments[1].executable.as_deref(), Some("ln" | "rm"))
-            && !mutation_directory_stays_in_workspace(&cwd, context)
+        // `rm` and `ln` delete or publish a path, and `rustfmt` rewrites
+        // source in place. Re-anchoring them is safe only inside the original
+        // workspace or a linked worktree of it. `cd ~` and `cd /tmp` must not
+        // become the new write boundary. rustfmt's own proof then reads the
+        // toolchain files above the new directory, which is where rustup
+        // looks for them.
+        if matches!(
+            model.segments[1].executable.as_deref(),
+            Some("ln" | "rm" | "rustfmt")
+        ) && !mutation_directory_stays_in_workspace(&cwd, context)
         {
             return false;
         }
@@ -656,7 +661,7 @@ pub(in crate::pretool) fn after_read_prefix(
     Some(rest)
 }
 
-/// `ln` and `rm` may follow `cd` only when the new directory is the original
+/// `ln`, `rm` and `rustfmt` may follow `cd` only when the new directory is the original
 /// workspace, a directory inside it, or a linked worktree of the same
 /// repository. A session whose directory is the home, or a directory that
 /// contains the home, has no workspace boundary. `cd ~` and `cd /tmp` must
@@ -685,3 +690,7 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
 #[cfg(test)]
 #[path = "segment_proof_cwd_filter_tests.rs"]
 mod filter_tests;
+
+#[cfg(test)]
+#[path = "segment_proof_cwd_rustfmt_tests.rs"]
+mod rustfmt_tests;
