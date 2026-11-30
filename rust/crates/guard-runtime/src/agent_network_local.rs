@@ -225,7 +225,11 @@ pub(super) fn capability(home: &Path) -> (u16, Value) {
     if capability.validate().is_err() {
         return (503, json!({"error":"alpha_capability_invalid"}));
     }
-    (200, serde_json::to_value(capability).unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})))
+    (
+        200,
+        serde_json::to_value(capability)
+            .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
+    )
 }
 pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
@@ -256,7 +260,10 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     }
     let mut fingerprint = Sha256::new();
     fingerprint.update(state.device_key_id.as_bytes());
-    let invite_id = format!("invite-{}", hex::encode(crate::encrypted_secret_store::random_bytes(8)));
+    let invite_id = format!(
+        "invite-{}",
+        hex::encode(crate::encrypted_secret_store::random_bytes(8))
+    );
     let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let signature = invite_signature(&id, name, &invite_id, &expires_at);
@@ -330,7 +337,12 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     )
 }
 
-fn invite_signature(network_id: &str, display_name: &str, invite_id: &str, expires_at: &str) -> String {
+fn invite_signature(
+    network_id: &str,
+    display_name: &str,
+    invite_id: &str,
+    expires_at: &str,
+) -> String {
     let mut digest = Sha256::new();
     digest.update(b"hol-agent-network-invite|v1|");
     digest.update(network_id.as_bytes());

@@ -55,9 +55,10 @@ impl AgentNetworkAlphaCapabilityV1 {
             return Err("invalid_capability_signature");
         }
         if !(43..=44).contains(&self.runtime_public_key.len())
-            || !self.runtime_public_key.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'=')
-            })
+            || !self
+                .runtime_public_key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'='))
         {
             return Err("invalid_runtime_public_key");
         }

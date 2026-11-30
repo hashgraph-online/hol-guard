@@ -51,9 +51,9 @@ fn bounded_timestamp(value: &str) -> bool {
         && value.is_ascii()
         && value.contains('T')
         && value.ends_with('Z')
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b':' | b'.' | b'+' | b'T' | b'Z'))
+        && value.bytes().all(|byte| {
+            byte.is_ascii_digit() || matches!(byte, b'-' | b':' | b'.' | b'+' | b'T' | b'Z')
+        })
 }
 
 fn bounded_base64url(value: &str, max: usize) -> bool {
