@@ -457,6 +457,8 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
+#[path = "context_assistance_prompt_files_drafts.rs"]
+mod drafts;
 #[path = "context_assistance_prompt_files_finish.rs"]
 mod finish;
 #[path = "context_assistance_prompt_files_read.rs"]
