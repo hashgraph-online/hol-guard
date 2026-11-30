@@ -296,3 +296,44 @@ fn a_tracked_file_with_a_second_hard_link_keeps_review() {
         );
     }
 }
+
+#[test]
+fn tracked_build_output_keeps_review() {
+    let home = root("tracked-build-output").join("home");
+    checkout(
+        &home,
+        CACHE_CHECKOUT,
+        &[
+            ("dist/bundle.js", "ordinary output\n"),
+            ("build/output.txt", "ordinary output\n"),
+            ("nested/out/report.txt", "ordinary output\n"),
+            ("src/lib.rs", "pub fn run() {}\n"),
+        ],
+        &[],
+    );
+    let home = std::fs::canonicalize(home).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for target in ["dist/bundle.js", "build/output.txt", "nested/out/report.txt"] {
+            let command = format!("cat ~/{CACHE_CHECKOUT}/{target}");
+            assert_ne!(
+                action(&home, harness, &command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+        assert_eq!(
+            action(
+                &home,
+                harness,
+                &format!("cat ~/{CACHE_CHECKOUT}/src/lib.rs")
+            ),
+            "allow",
+            "{harness}"
+        );
+    }
+    for target in ["dist/bundle.js", "build/output.txt", "nested/out/report.txt"] {
+        let path = format!("{CACHE_CHECKOUT}/{target}");
+        assert_ne!(native_action(&home, "claude-code", "Read", &path), "allow");
+        assert_ne!(native_action(&home, "omp", "read", &path), "allow");
+    }
+}

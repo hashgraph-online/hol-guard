@@ -19,7 +19,7 @@
 //!   directory the tracked-file proof refuses (`.config`, `.npm`, `.ssh`);
 //! - a hidden name anywhere below the checkout, its `.git` tree included, and
 //!   whatever a `.git` pointer names as the administrative directory;
-//! - a file the index does not list: untracked, ignored or built output;
+//! - a file the index does not list, or a file under a build-output directory;
 //! - a name the sensitive-path or credential-name screens flag;
 //! - a file with a second hard link, which could alias a key file;
 //! - any file the secret detector, reading the whole file, does not find
@@ -82,7 +82,22 @@ pub(super) fn committed_file(canonical: &Path, lowered: &[String], home_dir: Opt
         Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
         _ => false,
     });
+    // Tracked build artifacts are not covered by the checkout exception.
+    // Inspect only directories below the checkout root, not its own name
+    // or the file's basename.
+    let build_output = inside.parent().is_some_and(|parent| {
+        parent.components().any(|component| match component {
+            Component::Normal(name) => {
+                let name = name.to_string_lossy();
+                ["dist", "build", "out"]
+                    .iter()
+                    .any(|directory| name.eq_ignore_ascii_case(directory))
+            }
+            _ => false,
+        })
+    });
     if !plain
+        || build_output
         || guard_secure_fs::sensitive_path_family(canonical).is_some()
         || guard_secure_fs::credential_named_path(canonical)
     {
