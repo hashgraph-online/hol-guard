@@ -28,7 +28,9 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 #[path = "command_sequences_cd_walk.rs"]
 mod cd_walk;
 
-const MAX_SEGMENTS: usize = 12;
+// Each step is proved where it runs, so only the parser bounds the length;
+// an unrolled `for` loop easily passes a dozen steps.
+const MAX_SEGMENTS: usize = crate::MAX_COMMAND_SEGMENTS;
 
 fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
     model

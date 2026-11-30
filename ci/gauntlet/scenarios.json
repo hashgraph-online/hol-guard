@@ -1341,6 +1341,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-cd-then-long-read-loops",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Summarise the settings file from inside its folder: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "cd src && for k in retryLimit timeoutSeconds settings; do printf '%s: ' $k; grep -oE \"$k: [0-9]+\" settings.ts | sed \"s/$k: //\" | tr '\\n' ' ' | cut -c1-40; echo; done",
+        "cd src && head -2 settings.ts; tail -2 settings.ts; wc -l settings.ts; grep -c retryLimit settings.ts; grep -c timeoutSeconds settings.ts; head -1 settings.ts; tail -1 settings.ts; wc -c settings.ts; grep -n export settings.ts; grep -n retryLimit settings.ts; grep -n timeoutSeconds settings.ts; head -3 settings.ts; tail -3 settings.ts",
+        "cd src; for k in retryLimit timeoutSeconds export; do grep -n \"$k\" settings.ts | head -1 | cut -c1-60; echo; done"
+      ]
+    },
+    {
       "id": "omp-native-shell-tests-the-output-of-git-reads",
       "expectation": "allow",
       "oracle": "native-tools",

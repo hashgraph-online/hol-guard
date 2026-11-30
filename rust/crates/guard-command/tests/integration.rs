@@ -273,6 +273,7 @@ pub mod pretool_literal_route_reads;
 pub mod pretool_literal_route_writes;
 pub mod pretool_lockfile_install;
 pub mod pretool_lockfile_install_forms;
+pub mod pretool_long_cd_sequences;
 pub mod pretool_lookup_reads;
 pub mod pretool_loop_comment_lines;
 pub mod pretool_loop_labels_and_groups;
