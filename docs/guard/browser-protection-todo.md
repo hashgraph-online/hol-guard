@@ -294,9 +294,13 @@ place to put its cases.
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
   text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
   `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
-- [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
+- [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
+  - `docs/guard/browser-false-positive-ledger.json` holds the rows. `scripts/browser_fp_ledger.py`
+    checks that every gate row, live case and driver it names exists, and prints the tracking-issue
+    table with open classes first. A test runs the check on the shipped ledger.
+  - Step 7 of the release checklist's browser gate runs the mining tool and updates the ledger.
 - [x] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
   Code, Codex and Cursor from the exact-source wheels, read every lane's `false-positives.json`
   ranked by `policy_action`, and put the browser budget table and the list of lanes run and not run

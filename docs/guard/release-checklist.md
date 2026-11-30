@@ -61,6 +61,14 @@ every release candidate:
 5. List the lanes that ran and the lanes that did not, with the reason for each lane that did not.
 6. A browser false-positive class that is new since the previous tag is fixed before the release,
    with its gate row and live case, never waived in the report.
+7. Run the mining tool (`scripts/mine_browser_prompts.py`) on a copy of a Guard database, never the
+   live file, and add every new candidate class to `docs/guard/browser-false-positive-ledger.json`
+   with its reason code, driver, fix pull request, gate row id and live case id, or a `by_design`
+   sentence when the review stays on purpose. Rebuild each class with synthetic names.
+   `python -m scripts.browser_fp_ledger --check` fails on a gate row, live case or driver that does
+   not exist. `python -m scripts.browser_fp_ledger` prints the table for the tracking issue; a class
+   without all three ids is open, and an open class older than the previous tag goes in the release
+   report as a known defect. Do the same after each new reference driver.
 
 ## Release channels
 
