@@ -35,6 +35,13 @@ The audit found these concrete boundaries.
 - The focused Rust test command could not compile because this checkout used Rust 1.88 while the workspace packages require Rust 1.89. This is unavailable evidence, not a passing check.
 - Guard development-test preflight for Oh My Pi, Codex, and Claude Code stopped before inference because an exact compatible native runtime was not available in the source checkout. No live secret workflow is qualified by that attempt.
 
+### Implementation checkpoint
+
+The Vault workspace now presents the native store boundary, an opt-in external-provider surface, and a route to
+the existing Integrations catalog. The dashboard contract test and production dashboard build pass. This does not
+change the unchecked resident materialization, browser input, provider resolve, device-encryption, or live-inference
+requirements above.
+
 ## 3. Goals
 
 1. Make a native reference usable by a local child process only after a resident-issued approval binding.
