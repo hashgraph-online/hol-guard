@@ -331,6 +331,28 @@ fn a_layout_the_runner_cannot_stage_keeps_the_review_prompt() {
 }
 
 #[test]
+fn a_test_script_with_cmd_expansion_keeps_the_review_prompt() {
+    // cmd.exe expands `%TEST_FILE%` and keeps apostrophes literally, so the
+    // words the runner would get differ from the words the script shows.
+    for script in [
+        "node --test \"%TEST_FILE%\"",
+        "node --test test/a'b'.test.js",
+        "node --test test/unit.test.js^&echo",
+    ] {
+        let (project, home) = project(None);
+        std::fs::write(
+            project.join("package.json"),
+            json!({"name": "app", "scripts": {"test": script}}).to_string(),
+        )
+        .unwrap();
+        let (action, reason) = weighed(&project, &home, "omp", "npm test --silent");
+        assert_ne!(reason, PACKAGE_TEST, "{script}");
+        assert_ne!(action, "allow", "{script}");
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
+    }
+}
+
+#[test]
 fn a_tool_entry_that_resolves_outside_the_install_keeps_the_review_prompt() {
     // The sink canonicalizes the tool entry and refuses one outside the
     // install, so a package folder linked elsewhere is not sent to it.
@@ -364,6 +386,7 @@ fn a_script_with_an_attached_shell_operator_keeps_the_review_prompt() {
         "eslint src>out.txt",
         "eslint \"%LINT_TARGET%\"",
         "eslint src^&echo",
+        "eslint src/a'b'c.js",
     ] {
         let (project, home) = project(None);
         std::fs::write(
