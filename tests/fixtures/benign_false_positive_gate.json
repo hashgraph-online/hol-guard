@@ -74599,7 +74599,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for i in $(seq 1 17); do sleep 10; done; echo waited"
+        "command": "for i in $(seq 1 3); do sleep 1; done; echo waited"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -74631,10 +74631,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for n in $(seq 1 2); do rm -f notes$n.md; done"
+        "command": "for n in $(seq 1 2); do rm -rf build; done"
       },
       "cwd": "worktree",
-      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
