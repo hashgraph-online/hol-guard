@@ -6,7 +6,13 @@ import { orderProviders, ProviderListView } from "../integrations/integrations-w
 import type { ProviderSummary } from "../integrations/provider-integrations-api";
 import { discoveryFamily, discoveryMeasurementPath, fetchDiscoveryPlacements } from "./discovery-family";
 import type { DiscoveryPlacement } from "./extensions-discover-model";
-import { isProviderPlacement, joinProviderPlacements, shelfCells, sponsoredProviderIds } from "./provider-placements";
+import {
+  isProviderPlacement,
+  joinProviderPlacements,
+  livePlacementProviderIds,
+  shelfCells,
+  sponsoredProviderIds,
+} from "./provider-placements";
 import { ProviderSpotlightCard } from "./provider-spotlight-card";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -139,4 +145,21 @@ async function familyChecks() {
 }
 
 await familyChecks();
+
+// BP-T142: a browser card labels a provider "Sponsor" only while it holds a live provider placement.
+assert.deepEqual(
+  [
+    ...livePlacementProviderIds(
+      [
+        placement("provider.exampleshield", "sponsored"),
+        placement("provider.examplelens", "always", EARLIER),
+        placement("provider.examplebad", "sponsored", "not a date"),
+        placement("command.example", "sponsored"),
+      ],
+      NOW,
+    ),
+  ],
+  ["provider.exampleshield"],
+);
+assert.equal(livePlacementProviderIds([], NOW).size, 0);
 console.log("provider placements: ok");

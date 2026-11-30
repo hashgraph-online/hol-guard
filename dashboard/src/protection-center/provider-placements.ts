@@ -55,6 +55,20 @@ export function sponsoredProviderIds(cards: readonly ProviderPlacementCard[]): R
 }
 
 /**
+ * Provider ids with a live placement, for the Sponsor label on a browser card's finding rows
+ * (BP-T142). Those rows already name only providers this device has connected, so the join needs
+ * no provider list: a placement that has ended, or one for anything but a provider, labels nothing.
+ */
+export function livePlacementProviderIds(placements: readonly DiscoveryPlacement[], nowMs: number): ReadonlySet<string> {
+  const live = new Set<string>();
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs) live.add(placement.extensionId);
+  }
+  return live;
+}
+
+/**
  * Orders the shelf: paid extension cards keep the cells they bought, provider placements follow,
  * and organic cards fill what is left. Never more than `cellCount` cells.
  */

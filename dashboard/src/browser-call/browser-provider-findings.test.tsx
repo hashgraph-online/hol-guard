@@ -42,7 +42,8 @@ assert.equal(checkedAgo(1_000, 41_000), "checked 40 s ago");
 assert.equal(checkedAgo(1_000, 1_000 + 5 * 60_000), "checked 5 min ago");
 assert.equal(checkedAgo(10_000, 1_000), "checked just now", "a clock behind the answer is not negative");
 
-const html = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000 }));
+const sponsoredIds = new Set(["provider.second"]);
+const html = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000, sponsoredIds }));
 assert.match(html, /Provider findings/);
 assert.match(html, /ExampleShield/);
 assert.match(html, /Site reputation/);
@@ -50,8 +51,18 @@ assert.match(html, /data-provider-verdict="danger"[^>]*>Flagged as dangerous</);
 assert.match(html, /Reported for phishing/);
 assert.doesNotMatch(html, /Serves malware/);
 assert.match(html, /checked 40 s ago/);
-assert.match(html, /provider\.second[\s\S]*>Sponsor</);
+assert.match(html, /provider\.second[\s\S]*data-provider-sponsor[^>]*>Sponsor</);
+assert.equal(html.match(/data-provider-sponsor/g)?.length, 1, "only the provider with a live placement");
 assert.match(html, /No problems found/);
+
+// BP-T142: the label comes only from a live discovery placement. A row's own `sponsored` flag
+// labels nothing, and with no placements (discovery off, offline or not ready) nothing is labeled.
+const unplaced = renderToStaticMarkup(
+  createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000, sponsoredIds: new Set<string>() }),
+);
+assert.doesNotMatch(unplaced, /Sponsor/);
+const feedOnly = renderToStaticMarkup(createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000 }));
+assert.doesNotMatch(feedOnly, /Sponsor/, "the feed has not loaded on first render");
 
 // A row without a fresh answer names its state and never shows a verdict or reasons.
 const stale = parseProviderFindings([{ ...row, state: "rate_limited" }]);
