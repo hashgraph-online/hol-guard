@@ -29,6 +29,8 @@ def _edge(
             "blocked": local_cli_rule_blocked,
             "harness_response": {"policy_action": "blocked-by-extension"},
         }
+        if requires_approval and local_cli_rule_blocked:
+            edge["harness_response"] = {"policy_action": "blocked-by-extension"}
     return edge
 
 
@@ -126,6 +128,24 @@ def test_rust_custom_rule_classification_selects_the_block_response(tmp_path: Pa
         native_module,
         "native_or_daemon_edge",
         lambda *_args, **_kwargs: (_edge(requires_approval=False, local_cli_rule_blocked=True), False),
+    )
+    monkeypatch.setattr(
+        native_module,
+        "pause_native_pre_tool_for_approval",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("custom block entered approval")),
+    )
+    try:
+        assert _review(worker, tmp_path / "guard") == {"policy_action": "blocked-by-extension"}
+    finally:
+        worker.close()
+
+
+def test_rust_custom_block_response_bypasses_python_approval_selection(tmp_path: Path, monkeypatch: Any) -> None:
+    worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
+    monkeypatch.setattr(
+        native_module,
+        "native_or_daemon_edge",
+        lambda *_args, **_kwargs: (_edge(requires_approval=True, local_cli_rule_blocked=True), False),
     )
     monkeypatch.setattr(
         native_module,
