@@ -32,6 +32,7 @@ pub(crate) fn xargs_signals_processes(executable: Option<&str>, arguments: &[Str
         return false;
     }
     let mut replacement: Option<&str> = None;
+    let mut counted = false;
     let mut index = 0;
     while let Some(word) = arguments.get(index) {
         let word = word.as_str();
@@ -56,6 +57,7 @@ pub(crate) fn xargs_signals_processes(executable: Option<&str>, arguments: &[Str
             if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
                 return false;
             }
+            counted = true;
             index += 1;
             continue;
         }
@@ -81,6 +83,21 @@ pub(crate) fn xargs_signals_processes(executable: Option<&str>, arguments: &[Str
     let Some((program, rest)) = arguments.get(index..).and_then(<[String]>::split_first) else {
         return false;
     };
+    if let Some(value) = replacement {
+        // A count option cancels `-I` in GNU xargs, so the placeholder would
+        // stay a literal operand. `-I` also replaces the string inside every
+        // word, the program name included: `-I kill kill kill` runs whatever
+        // the input names and `-I 9 kill -9 9` rewrites the signal. Only a
+        // placeholder that stands alone as a whole operand is read.
+        if counted
+            || program.contains(value)
+            || rest
+                .iter()
+                .any(|word| word != value && word.contains(value))
+        {
+            return false;
+        }
+    }
     program == "kill" && kill_signal_only(rest, replacement)
 }
 

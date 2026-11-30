@@ -60,6 +60,18 @@ fn any_other_program_option_or_operand_keeps_the_refusal() {
         "-I {} kill -9",
         "-I {} kill {} 1",
         "-I -9 kill -9",
+        // `-I` replaces the string inside every word, the program included,
+        // so input could name the program or rewrite the signal.
+        "-I kill kill kill",
+        "-I ill kill ill",
+        "-I i kill i",
+        "-I 9 kill -9 9",
+        "-I T kill -TERM T",
+        "-I {} kill -s {}x {}",
+        // A count option cancels `-I`, leaving the placeholder a fixed PID.
+        "-I1 -n2 kill -9 1",
+        "-n2 -I1 kill 1",
+        "-I {} -L 1 kill {}",
         "-E stop kill",
         "env kill",
         "sudo kill",
