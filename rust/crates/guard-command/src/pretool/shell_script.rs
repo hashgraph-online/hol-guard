@@ -16,17 +16,11 @@ pub(super) fn contains_credential_post(
         return false;
     }
     model.segments.iter().enumerate().any(|(index, segment)| {
-        if !crate::parser_wrappers::is_file_shell_invocation(
+        let Some(script) = crate::parser_wrappers::file_shell_script(
             segment.executable.as_deref(),
             &segment.arguments,
-        ) {
+        ) else {
             return false;
-        }
-        let arguments = segment.arguments.as_slice();
-        let script = if arguments.first().is_some_and(|arg| arg == "--") {
-            &arguments[1]
-        } else {
-            &arguments[0]
         };
         // Only earlier cwd changes make a relative target uncertain. Absolute
         // targets retain their identity regardless of sibling cwd changes.
