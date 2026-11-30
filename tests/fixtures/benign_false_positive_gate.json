@@ -54445,6 +54445,118 @@
       "expect": "allow"
     },
     {
+      "id": "clock-wait-until-escaped-string-compare",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ \"$(date +%Y%m%d)\" \\> \"20200101\" ]; do sleep 5; done; echo quiet-window-done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-wait-until-escaped-compare-time-of-day",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ \"$(date +%H%M%S)\" \\> \"145135\" ]; do sleep 5; done; echo quiet-window-done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-poll-while-true-if-break",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while true; do t=$(date +%Y%m%d); if [ \"$t\" \\> \"20200101\" ]; then echo done; break; fi; sleep 10; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-poll-while-true-time-of-day",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while true; do t=$(date +%H%M%S); if [ \"$t\" \\> \"145135\" ]; then echo done; break; fi; sleep 10; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-poll-while-colon-epoch-then-report",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while :; do t=$(date +%s); if [ \"$t\" -ge 1600000000 ]; then break; fi; sleep 5; done; echo ready"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-wait-while-double-bracket-compare",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while [[ \"$(date +%Y%m%d)\" < \"20200101\" ]]; do sleep 5; done; echo quiet-window-done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "clock-poll-if-double-bracket-compare",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while true; do t=$(date +%Y%m%d); if [[ \"$t\" > \"20200101\" ]]; then echo done; break; fi; sleep 10; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "wait-loop-chain-newline-joined-then-report",
       "fix_area": "shell",
       "harnesses": [

@@ -1209,7 +1209,16 @@ fn unquoted_literal(text: &str) -> String {
             }
         } else if escaped {
             escaped = false;
-            literal.push(character);
+            // Outside double quotes `\>` and `\<` are the characters
+            // themselves, the way `test` and `[` compare strings, and never a
+            // redirect. Text a later program evaluates again, such as `eval`
+            // or `ssh`, names that program and is floored by it.
+            if !double && matches!(character, '<' | '>') {
+                literal.pop();
+                literal.push('_');
+            } else {
+                literal.push(character);
+            }
         } else if character == '\'' && !double {
             single = true;
         } else {
@@ -1221,7 +1230,7 @@ fn unquoted_literal(text: &str) -> String {
     if single {
         return text.to_owned();
     }
-    literal
+    crate::shell_conditional::comparisons_as_words(&literal)
 }
 
 /// The text the shell runs as commands. An accepted input heredoc contributes

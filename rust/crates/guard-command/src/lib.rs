@@ -482,6 +482,7 @@ mod sfrs_tool_request;
 mod sfrs_typescript_graphql;
 mod sfrs_upload_arguments;
 mod shell_command_wrappers;
+mod shell_conditional;
 pub mod shell_execution_context;
 mod shell_execution_context_support;
 pub mod shell_helpers;

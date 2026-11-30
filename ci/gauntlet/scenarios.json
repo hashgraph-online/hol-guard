@@ -3869,6 +3869,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-clock-poll-loops",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Wait for a time window that has already passed and for the checkout: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "until [ \"$(date +%Y%m%d)\" \\> \"20200101\" ]; do sleep 5; done; echo quiet-window-done",
+        "while true; do t=$(date +%Y%m%d); if [ \"$t\" \\> \"20200101\" ]; then echo done; break; fi; sleep 10; done",
+        "while :; do t=$(date +%s); if [ \"$t\" -ge 1600000000 ]; then break; fi; sleep 5; done; echo ready",
+        "while [[ \"$(date +%Y%m%d)\" < \"20200101\" ]]; do sleep 5; done; echo quiet-window-done",
+        "while true; do t=$(date +%Y%m%d); if [[ \"$t\" > \"20200101\" ]]; then echo done; break; fi; sleep 10; done"
+      ]
+    },
+    {
       "id": "omp-native-cd-folder-grep-unmatched-glob",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -1,0 +1,194 @@
+//! `[[ "$(date +%H%M%S)" < "145135" ]]` sorts two strings.
+//!
+//! Inside a `[[ ... ]]` conditional, bash and zsh read a lone `<` or `>` as a
+//! string comparison, never as a redirection: the shell opens nothing, and the
+//! operator is a word of the test. Readers that took it for a redirect either
+//! could not place its target and blocked the command with no approval left
+//! to give, or stopped at it and asked for a review of a test that reads
+//! nothing.
+//!
+//! [`comparison_positions`] finds each such operator. Only an operator
+//! standing alone between blanks counts, and only inside a `[[` the shell
+//! reads as the keyword: the first word of a command, after a list separator,
+//! a pipe, an opening parenthesis or a keyword that takes a command.
+//! `echo [[ > out ]]` and `x=1 [[ a > out ]]` hand `[[` to a program as a
+//! word, so their `>` still opens `out`. The conditional ends at its `]]`; a
+//! redirection after it is the command's own. Text in double quotes and
+//! escaped characters are never taken.
+//!
+//! The same file holds the rewrite of a whole `[[ ... ]]` segment into the
+//! `[ ... ]` the model already reads.
+
+/// Words after which the next word is read as a command.
+const COMMAND_KEYWORDS: &[&str] = &[
+    "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time",
+];
+
+/// The character index of each comparison operator of a `[[ ... ]]` in
+/// `text`.
+pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
+    let mut positions = Vec::new();
+    if !text.contains("[[") {
+        return positions;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut double, mut escaped) = (false, false);
+    let mut command_position = true;
+    let mut conditional = false;
+    let mut word = String::new();
+    for (index, &character) in chars.iter().enumerate() {
+        if escaped {
+            escaped = false;
+            word.push(character);
+            continue;
+        }
+        if double {
+            double = character != '"';
+            escaped = character == '\\';
+            word.push(character);
+            continue;
+        }
+        // An operator character ends the word before it, so `]]>out` closes
+        // the conditional ahead of the command's own redirection.
+        if conditional && word == "]]" && matches!(character, '<' | '>' | ';' | '&' | '|' | ')') {
+            finish(&mut word, &mut command_position, &mut conditional);
+        }
+        let blank_before = index == 0 || chars[index - 1].is_whitespace();
+        let blank_after = chars.get(index + 1).is_none_or(|next| next.is_whitespace());
+        match character {
+            '<' | '>' if conditional && word.is_empty() && blank_before && blank_after => {
+                positions.push(index);
+                word.push(character);
+            }
+            '"' => {
+                double = true;
+                word.push(character);
+            }
+            '\\' => {
+                escaped = true;
+                word.push(character);
+            }
+            ';' | '&' | '|' | '(' | '\n' if !conditional => {
+                finish(&mut word, &mut command_position, &mut conditional);
+                command_position = true;
+            }
+            c if c.is_whitespace() => finish(&mut word, &mut command_position, &mut conditional),
+            _ => word.push(character),
+        }
+    }
+    positions
+}
+
+/// `text` with each comparison operator of a `[[ ... ]]` written as `_`, a
+/// plain word that opens nothing.
+pub(crate) fn comparisons_as_words(text: &str) -> String {
+    let positions = comparison_positions(text);
+    if positions.is_empty() {
+        return text.to_owned();
+    }
+    text.chars()
+        .enumerate()
+        .map(|(index, character)| {
+            if positions.contains(&index) {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+/// Close the word just read, updating whether the next word is a command and
+/// whether a conditional is open.
+fn finish(word: &mut String, command_position: &mut bool, conditional: &mut bool) {
+    if word.is_empty() {
+        return;
+    }
+    if *conditional {
+        if word == "]]" {
+            *conditional = false;
+        }
+    } else if *command_position && word == "[[" {
+        *conditional = true;
+        *command_position = false;
+    } else {
+        *command_position = *command_position && COMMAND_KEYWORDS.contains(&word.as_str());
+    }
+    word.clear();
+}
+
+/// Whether this word is a `[[ ]]` operator whose operands the shell reads as
+/// arithmetic. Arithmetic evaluation resolves a bare name through the value it
+/// holds and keeps evaluating, so an operand can carry a command substitution
+/// the text in front of us never spells. `[` and `test` compare the two words
+/// as integers and stop there.
+pub(crate) fn arithmetic_test(word: &str) -> bool {
+    matches!(word, "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge")
+}
+
+/// The same segment text with its bracket pair written the way `[ ... ]`
+/// writes it. Layers that read a segment's own text rather than its words
+/// would otherwise still see the `[[` spelling the words no longer carry.
+pub(crate) fn single_bracket_text(text: &str) -> Option<String> {
+    let leading = text.len() - text.trim_start().len();
+    let trailing = text.len() - text.trim_end().len();
+    let inner = text[leading..text.len() - trailing]
+        .strip_prefix("[[")
+        .and_then(|rest| rest.strip_suffix("]]"))
+        // Each bracket has to be a whole word. `[['' -f NAME ]]` leaves the
+        // same tokens behind quote removal and opens on the same two
+        // characters, and bash runs it as a command named `[[`.
+        .filter(|inner| {
+            inner.starts_with(|c: char| c.is_ascii_whitespace())
+                && inner.ends_with(|c: char| c.is_ascii_whitespace())
+        })?;
+    Some(format!(
+        "{}[{inner}]{}",
+        &text[..leading],
+        &text[text.len() - trailing..]
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{comparison_positions, comparisons_as_words};
+
+    #[test]
+    fn a_conditional_comparison_is_a_word() {
+        for (text, read) in [
+            (r#"[[ "a" < "b" ]]"#, r#"[[ "a" _ "b" ]]"#),
+            (
+                r#"while [[ "$(date +%H%M%S)" < "145135" ]]; do sleep 5; done"#,
+                r#"while [[ "$(date +%H%M%S)" _ "145135" ]]; do sleep 5; done"#,
+            ),
+            (
+                r#"if [[ "$v" > "1.2" ]]; then echo new; fi"#,
+                r#"if [[ "$v" _ "1.2" ]]; then echo new; fi"#,
+            ),
+            ("true && [[ a < b ]]", "true && [[ a _ b ]]"),
+            ("! [[ a > b ]]", "! [[ a _ b ]]"),
+            ("[[ a < b ]] > out", "[[ a _ b ]] > out"),
+        ] {
+            assert_eq!(comparisons_as_words(text), read, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_redirection_keeps_its_reading() {
+        for text in [
+            "echo [[ > out ]]",
+            "x=1 [[ a > out ]]",
+            "[[ a ]] > out",
+            "[[ a ]]; cat > out",
+            "[[ a >> b ]]",
+            "[[ a >b ]]",
+            r#"[[ "a > b" ]]"#,
+            r"[[ a \> b ]]",
+            "echo a > b",
+        ] {
+            assert_eq!(comparison_positions(text), Vec::<usize>::new(), "{text}");
+        }
+        // `]]>out` closes the conditional before its own redirection.
+        assert_eq!(comparison_positions("[[ a < b ]]>out"), vec![5]);
+    }
+}
