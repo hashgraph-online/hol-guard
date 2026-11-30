@@ -57,6 +57,11 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "[[ -v a[$1] ]] && echo set\n",
         "[ -v \"a[$1]\" ] && echo set\n",
         "test -R \"$1\" && echo ref\n",
+        ":;[ -v \"a[$1]\" ] && echo set\n",
+        "true&&test -v \"a[$1]\"\n",
+        "(test -v \"a[$1]\")\n",
+        "[ \"-v\" \"a[$1]\" ] && echo set\n",
+        "test \"-R\" \"$1\" && echo ref\n",
         // A `#` line inside a heredoc or a multi-line string still expands.
         "cat <<EOF\n# $($1)\nEOF\n",
         "cat <<EOF\n# `$1`\nEOF\n",

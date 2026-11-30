@@ -117,12 +117,12 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
         && line
             .split_whitespace()
             .any(|word| ARITHMETIC_TESTS.contains(&word));
-    let name_test = line
-        .split_whitespace()
-        .any(|word| matches!(word, "[[" | "[" | "test"))
-        && line
-            .split_whitespace()
-            .any(|word| NAME_TESTS.contains(&word));
+    // `;[ -v "a[$1]" ]` and `(test "-v" x)` test a name too.
+    let test_words = line
+        .split(|c: char| c.is_whitespace() || ";&|()`".contains(c))
+        .map(|word| word.trim_matches(['"', '\'']));
+    let name_test = test_words.clone().any(|w| matches!(w, "[[" | "[" | "test"))
+        && test_words.clone().any(|w| NAME_TESTS.contains(&w));
     if arithmetic_test
         || name_test
         || EVALUATING.iter().any(|marker| line.contains(marker))
