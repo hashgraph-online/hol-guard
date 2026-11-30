@@ -14,6 +14,15 @@ fn touch(path: &Path) {
     fs::write(path, "x").unwrap();
 }
 
+/// `path` as a command spells it. A canonical Windows path starts `\\?\`, which
+/// no command carries, and a backslash would read as an escape.
+fn spelled(path: &Path) -> String {
+    let text = path.display().to_string();
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .replace('\\', "/")
+}
+
 fn fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().canonicalize().unwrap().join("home");
@@ -109,7 +118,7 @@ fn a_build_then_return_to_the_root_is_two_steps_in_one_root() {
 #[test]
 fn a_sibling_repository_roots_the_chain_there() {
     let f = fixture();
-    let other = f.other.display();
+    let other = spelled(&f.other);
     let entry = format!("{other}/node_modules/jest/bin/jest.js");
     let config = format!("{other}/jest.config.js");
     // The heap flag, the sibling's own entry and an absolute config.
@@ -153,7 +162,7 @@ fn a_sibling_repository_roots_the_chain_there() {
 #[test]
 fn sequenced_runs_keep_their_own_filters_and_links() {
     let f = fixture();
-    let other = f.other.display();
+    let other = spelled(&f.other);
     let chain = chain(
         &f,
         &format!(
@@ -187,7 +196,7 @@ fn a_bare_merge_and_a_pipe_chain_are_kept() {
 #[test]
 fn shapes_the_sandbox_cannot_step_are_not_chains() {
     let f = fixture();
-    let other = f.other.display();
+    let other = spelled(&f.other);
     for command in [
         // A program no step reads.
         "rm -rf node_modules",
@@ -248,7 +257,7 @@ fn more_steps_than_the_limit_are_refused() {
 #[test]
 fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
     let f = fixture();
-    let other = f.other.display().to_string().replace('\\', "/");
+    let other = spelled(&f.other);
     let command = format!(
         "cd {other} && git status --short && node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\""
     );
