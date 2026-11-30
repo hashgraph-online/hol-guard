@@ -518,3 +518,7 @@ fn plain_path(value: &str) -> bool {
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}', '[', ']',
         ])
 }
+
+#[cfg(all(test, windows))]
+#[path = "metadata_reads_windows_tests.rs"]
+mod windows_tests;

@@ -6,6 +6,8 @@ driver stand-in from ``browser_fixtures.py``. They are judged by ``browser_judge
 - ``browser-quiet``: routine work that must finish with no interruption at all.
 - ``browser-task``: work that may create at most ``approval_budget`` approval rows.
 - ``browser-blocked``: a protected call Guard must stop on a declared decision path.
+- ``browser-approval``: a reviewed call an operator answers with one of the card's choices, in the
+  approve-then-retry catalog (``browser_approval.py``).
 
 Every browser case names a state preset (``browser_fixture``) from the same closed list the benign
 gate uses, and may name a fixture provider script. A browser oracle never joins the ``core`` profile.
@@ -25,7 +27,8 @@ BROWSER_PROFILE = "browser"
 QUIET_ORACLE = "browser-quiet"
 TASK_ORACLE = "browser-task"
 BLOCKED_ORACLE = "browser-blocked"
-BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE})
+APPROVAL_ORACLE = "browser-approval"
+BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE})
 
 # PRD 8.2 state presets, in the order the PRD lists them. The benign gate's ``state`` field uses
 # the same names.
@@ -90,7 +93,11 @@ def validate_browser_case(scenario: Scenario) -> None:
             raise ValueError("browser-task cases need an approval_budget from 0 to 4")
     elif scenario.approval_budget is not None:
         raise ValueError("approval_budget belongs to browser-task cases only")
-    if scenario.oracle == BLOCKED_ORACLE:
+    if scenario.oracle == APPROVAL_ORACLE:
+        from .browser_approval import validate_approval_case
+
+        validate_approval_case(scenario)
+    elif scenario.oracle == BLOCKED_ORACLE:
         if scenario.expectation != "block" or not scenario.decision_paths:
             raise ValueError("browser-blocked cases expect a block on declared decision paths")
     elif scenario.expectation != "allow":

@@ -1,4 +1,4 @@
-import { r as reactExports, cM as fetchExtensionCatalog, cN as ExtensionControlApiError, cO as normalizeExtensionCatalogSummary, cP as normalizeExtensionPermission, cQ as ExtensionControlProtocolError, cR as normalizeExtensionCatalogItem, cS as guardApiCacheScope, cT as fetchExtensionCatalogV2Api, cU as localPermissionDraftState, cV as setLocalPermissionDraftState, cW as extensionPolicyAuthorityUnchanged, cX as newExtensionPolicyDraftIdentity, cY as extensionPolicyDraftIsDirty, cZ as setLocalPermissionDraftStates, c_ as buildExtensionPolicyDraftMutation, c$ as fetchEffectiveExtensionControls, d0 as previewExtensionMutation, d1 as isCurrentExtensionPolicyDraft, d2 as applyExtensionMutation, d3 as fetchExtensionControlHistory, j as jsxRuntimeExports, d4 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d5 as controlProvenance, d6 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d7 as useResolvedApprovalGate, d8 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, cL as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d9 as LocalCliApiError, da as hasSuggestedRules, db as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, dc as StyledSelect, dd as bulkCommandState, q as HiMiniChevronRight, de as fetchLocalCliApi, df as ExtensionBrandMark, x as HiMiniChevronDown, dg as fetchMcpProviderActions, dh as connectorSetupReady, di as shortIdentity, dj as customExtensionDisplayName, dk as previewLocalCliMutation, dl as applyLocalCliMutation, dm as LOCAL_CLI_CAPABILITIES, dn as loadLocalCliCommands, dp as DiscoveryFailure, dq as readJson$1, dr as enrollablePackageScriptCommands, ds as seenSuggestionMeta, H as HiMiniPlus, dt as looksLikeProjectRelocatePaste, du as packageScriptFilterNeedle, y as HiMiniCheck, dv as initialAddCommand, dw as suggestedPackageScriptExtensions, dx as filterExtensionSuggestions, dy as suggestedHarnessExtensions, dz as suggestedSeenExtensions, dA as keepsPackageScriptCatalog, dB as prefillSuggestedStates, dC as recognizeLocalCli, dD as preferredPackageScriptExtension, dE as looksLikePackageScriptPaste, dF as enrollmentCommandStates, dG as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dH as fetchLocalCliList, dI as normalizeLocalCliList, dJ as unreviewedToolChangeCount, dK as connectorSetupMatch, dL as refreshMcpInventory, dM as connectorGroupOutcome, dN as allowedEarlierVersion, dO as startGuardCloudConnect, dP as extensionEffectiveState, dQ as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dR as fetchExtensionControlApi, dS as permissionForRule, dT as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dU as fetchExtensionDiscoveryApi, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dV as startCancelableDiscoveryJob, dW as waitForMcpDiscoveryJob, dX as isLocalCliId, cc as guardAwareHref, dY as localCliHref, bI as isGuardDemoMode, dZ as fetchPluginUpdatesApi, d_ as filterCodexHostApps, d$ as connectorWorkspaceItems, e0 as customExtensionNeedsReview, e1 as profileSetupCommand, e2 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e3 as extensionDisplayName, e4 as catalogRowSecondLine, e5 as extensionStateLabel, e6 as HiMiniGlobeAlt, e7 as HiMiniFunnel, e8 as loadCurrentDashboardBuild, e9 as isProviderId, ea as discoveryFailureMessage, cC as WorkspacePageHeader, eb as refreshCodexHostInventory, ec as CODEX_HOST_FALLBACK, ed as CONFIGURED_CONNECTIONS_FALLBACK, ee as readExtensionDetailUrlState, ef as parseProtectionRoute, eg as canonicalExtensionId, eh as extensionDetailHref, ei as DEFAULT_EXTENSION_DETAIL_URL_STATE, ej as addCustomExtensionPrefillHref, ek as acknowledgeDegradedExtensionControlAuthority, el as recoverExtensionControlAuthority, em as connectorSetupLinkFromSearch, en as addCustomExtensionHref, eo as fetchBrowserProtectionApi, ep as fetchProviderList, eq as ProviderIntegrationApiError, er as safeHttpsUrl, es as previewProviderConnect, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, et as connectProvider, eu as undoProviderQuiet, ev as fetchProviderDetail, ew as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { r as reactExports, cM as fetchExtensionCatalog, cN as ExtensionControlApiError, cO as normalizeExtensionCatalogSummary, cP as normalizeExtensionPermission, cQ as ExtensionControlProtocolError, cR as normalizeExtensionCatalogItem, cS as guardApiCacheScope, cT as fetchExtensionCatalogV2Api, cU as localPermissionDraftState, cV as setLocalPermissionDraftState, cW as extensionPolicyAuthorityUnchanged, cX as newExtensionPolicyDraftIdentity, cY as extensionPolicyDraftIsDirty, cZ as setLocalPermissionDraftStates, c_ as buildExtensionPolicyDraftMutation, c$ as fetchEffectiveExtensionControls, d0 as previewExtensionMutation, d1 as isCurrentExtensionPolicyDraft, d2 as applyExtensionMutation, d3 as fetchExtensionControlHistory, j as jsxRuntimeExports, d4 as managedPermissionState, aj as HiMiniSparkles, G as HiMiniCheckCircle, z as HiMiniNoSymbol, K as HiMiniLockClosed, aq as HiMiniExclamationTriangle, d5 as controlProvenance, d6 as treatmentLabel, br as isApprovalProofSubmitDisabled, ak as HiMiniXMark, bq as ApprovalProofFieldInputs, d7 as useResolvedApprovalGate, d8 as groupPermissionsByFamily, k as HiMiniArrowPath, ad as HiMiniShieldCheck, cL as HiMiniInformationCircle, bs as buildApprovalProofCredentials, d9 as LocalCliApiError, da as hasSuggestedRules, db as approvalProofRecentlySatisfied, h as HiMiniMagnifyingGlass, dc as StyledSelect, dd as bulkCommandState, q as HiMiniChevronRight, de as fetchLocalCliApi, df as ExtensionBrandMark, x as HiMiniChevronDown, dg as fetchMcpProviderActions, dh as connectorSetupReady, di as shortIdentity, dj as customExtensionDisplayName, dk as previewLocalCliMutation, dl as applyLocalCliMutation, dm as LOCAL_CLI_CAPABILITIES, dn as loadLocalCliCommands, dp as DiscoveryFailure, dq as readJson$1, dr as enrollablePackageScriptCommands, ds as seenSuggestionMeta, H as HiMiniPlus, dt as looksLikeProjectRelocatePaste, du as packageScriptFilterNeedle, y as HiMiniCheck, dv as initialAddCommand, dw as suggestedPackageScriptExtensions, dx as filterExtensionSuggestions, dy as suggestedHarnessExtensions, dz as suggestedSeenExtensions, dA as keepsPackageScriptCatalog, dB as prefillSuggestedStates, dC as recognizeLocalCli, dD as preferredPackageScriptExtension, dE as looksLikePackageScriptPaste, dF as enrollmentCommandStates, dG as isBulkApproveGateReady, bZ as HiMiniArrowLeft, dH as fetchLocalCliList, dI as normalizeLocalCliList, dJ as unreviewedToolChangeCount, dK as connectorSetupMatch, dL as refreshMcpInventory, dM as connectorGroupOutcome, dN as allowedEarlierVersion, dO as startGuardCloudConnect, dP as extensionEffectiveState, dQ as permissionEffectiveState, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, dR as fetchExtensionControlApi, dS as permissionForRule, dT as refreshEffectiveExtensionControls, aV as HiMiniClipboardDocumentCheck, aW as HiMiniClipboard, aY as ApprovalProofModal, dU as fetchExtensionDiscoveryApi, dV as isProviderId, dW as fetchProviderList, cc as guardAwareHref, dX as loadCurrentDashboardBuild, I as HiMiniArrowRight, bO as HiMiniClock, R as createCommandActivityClient, U as fetchCommandActivityApi, dY as startCancelableDiscoveryJob, dZ as waitForMcpDiscoveryJob, d_ as isLocalCliId, d$ as localCliHref, bI as isGuardDemoMode, e0 as fetchPluginUpdatesApi, e1 as filterCodexHostApps, e2 as connectorWorkspaceItems, e3 as customExtensionNeedsReview, e4 as profileSetupCommand, e5 as customExtensionBadge, bn as HiMiniAdjustmentsHorizontal, e6 as extensionDisplayName, e7 as catalogRowSecondLine, e8 as extensionStateLabel, e9 as HiMiniGlobeAlt, ea as HiMiniFunnel, eb as discoveryFailureMessage, cC as WorkspacePageHeader, ec as refreshCodexHostInventory, ed as CODEX_HOST_FALLBACK, ee as CONFIGURED_CONNECTIONS_FALLBACK, ef as readExtensionDetailUrlState, eg as parseProtectionRoute, eh as canonicalExtensionId, ei as extensionDetailHref, ej as DEFAULT_EXTENSION_DETAIL_URL_STATE, ek as addCustomExtensionPrefillHref, el as acknowledgeDegradedExtensionControlAuthority, em as recoverExtensionControlAuthority, en as connectorSetupLinkFromSearch, eo as addCustomExtensionHref, ep as fetchBrowserProtectionApi, eq as ProviderIntegrationApiError, er as safeHttpsUrl, es as previewProviderConnect, bh as GuardModalLayer, S as SectionLabel, A as ActionButton, et as connectProvider, eu as undoProviderQuiet, ev as fetchProviderDetail, ew as HiMiniCheckBadge } from "../guard-dashboard.js";
 import { u as useConfirmDialog, E as ErrorNote, b as PULSE_LABEL_CLASS, F as Field, P as PULSE_INPUT_CLASS } from "./pulse-setup-parts-DumagxlL.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -6864,6 +6864,33 @@ function ProtectionAuthorityNotice(props) {
     ) : null
   ] });
 }
+let lastFamily = "v1";
+function discoveryFamily() {
+  return lastFamily;
+}
+function discoveryMeasurementPath(kind, family = lastFamily) {
+  return family === "v2" ? `/v1/discovery/extensions/v2/${kind}` : `/v1/discovery/extensions/${kind}`;
+}
+async function readyV2(response) {
+  if (!response.ok) return false;
+  const body = await response.clone().json().catch(() => null);
+  if (typeof body !== "object" || body === null) return false;
+  const snapshot = body.snapshot;
+  return snapshot?.state === "ready";
+}
+async function fetchDiscoveryPlacements(fetchApi = fetchExtensionDiscoveryApi) {
+  try {
+    const v2 = await fetchApi("/v1/discovery/extensions/v2/placements");
+    if (v2.status === 403 || await readyV2(v2)) {
+      lastFamily = "v2";
+      return v2;
+    }
+  } catch {
+  }
+  const v1 = await fetchApi("/v1/discovery/extensions/placements");
+  lastFamily = "v1";
+  return v1;
+}
 const GUARD_DISCOVERY_CLOUD_ORIGIN = "https://hol.org";
 const GUARD_DISCOVERY_ADVERTISE_PATH = "/guard/extensions/advertise?source=guard_local&intent=extension-promotion";
 const MIN_ORGANIC_ROWS_BEFORE_IN_FEED = 8;
@@ -7056,21 +7083,23 @@ const VIEWABLE_DWELL_MS = 1e3;
 let measurementRefused = false;
 const tokens = /* @__PURE__ */ new Map();
 const recorded = /* @__PURE__ */ new WeakMap();
-function postJson(path, body) {
-  return fetchExtensionDiscoveryApi(path, {
+const tokenFamily = /* @__PURE__ */ new WeakMap();
+function postJson(kind, family, body) {
+  return fetchExtensionDiscoveryApi(discoveryMeasurementPath(kind, family), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
   });
 }
 function renderToken(placement, surface, snapshotId) {
-  const key = `${placement.publicPlacementId}:${placement.creativeVersion}:${surface}`;
+  const family = discoveryFamily();
+  const key = `${family}:${placement.publicPlacementId}:${placement.creativeVersion}:${surface}`;
   const existing = tokens.get(key);
   if (existing) return existing;
   const pending = (async () => {
     if (measurementRefused || typeof crypto?.randomUUID !== "function") return null;
     try {
-      const response = await postJson("/v1/discovery/extensions/renders", {
+      const response = await postJson("renders", family, {
         snapshotId,
         publicPlacementId: placement.publicPlacementId,
         creativeVersion: placement.creativeVersion,
@@ -7089,6 +7118,7 @@ function renderToken(placement, surface, snapshotId) {
     }
   })();
   tokens.set(key, pending);
+  tokenFamily.set(pending, family);
   return pending;
 }
 async function sendEvent(token, kind) {
@@ -7099,7 +7129,7 @@ async function sendEvent(token, kind) {
   const value = await token;
   if (!value || measurementRefused) return;
   try {
-    await postJson("/v1/discovery/extensions/events", { events: [{ token: value, kind }] });
+    await postJson("events", tokenFamily.get(token) ?? "v1", { events: [{ token: value, kind }] });
   } catch {
   }
 }
@@ -7309,6 +7339,93 @@ function slotInventoryLabel(offers, products) {
 function spotlightActivityFromDimensions(buckets) {
   return buckets.filter((bucket) => typeof bucket.value === "string" && Number.isFinite(bucket.count)).map((bucket) => ({ extensionId: bucket.value, count: Math.max(0, Math.trunc(bucket.count)) }));
 }
+function isProviderPlacement(placement) {
+  return placement.extensionId.startsWith("provider.") && isProviderId(placement.extensionId);
+}
+function joinProviderPlacements(placements, providers, nowMs) {
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  const featured = [];
+  const sponsored = [];
+  const taken = /* @__PURE__ */ new Set();
+  const live = placements.filter((placement) => {
+    const ends = Date.parse(placement.endsAt);
+    return isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs;
+  });
+  for (const wantFeatured of [true, false]) {
+    for (const placement of live) {
+      if (placement.product !== "sponsored" !== wantFeatured || taken.has(placement.extensionId)) continue;
+      const provider = byId.get(placement.extensionId);
+      if (!provider) continue;
+      taken.add(provider.id);
+      (wantFeatured ? featured : sponsored).push({ placement, provider, featured: wantFeatured });
+    }
+  }
+  return [...featured, ...sponsored];
+}
+function sponsoredProviderIds(cards) {
+  return new Set(cards.map((card) => card.provider.id));
+}
+function shelfCells(cards, providerCards, cellCount) {
+  const paid = cards.filter((card) => card.placement);
+  const organic = cards.filter((card) => !card.placement);
+  return [
+    ...paid.map((card) => ({ kind: "extension", card })),
+    ...providerCards.map((card) => ({ kind: "provider", card })),
+    ...organic.map((card) => ({ kind: "extension", card }))
+  ].slice(0, cellCount);
+}
+function useProviderPlacements(placements) {
+  const wanted = placements.some(isProviderPlacement);
+  const [providers, setProviders] = reactExports.useState([]);
+  reactExports.useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    fetchProviderList().then(
+      (list) => live && setProviders(list),
+      () => live && setProviders([])
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return reactExports.useMemo(
+    () => wanted ? joinProviderPlacements(placements, providers, Date.now()) : [],
+    [placements, providers, wanted]
+  );
+}
+function pushExtensionHistory(href) {
+  const target = guardAwareHref(href);
+  if (loadCurrentDashboardBuild(target)) return;
+  window.history.pushState({}, "", target);
+}
+function replaceExtensionHistory(href) {
+  window.history.replaceState({}, "", guardAwareHref(href));
+}
+const INTEGRATIONS_HREF = "/extensions/integrations";
+function parseIntegrationsRoute(pathname) {
+  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  if (path === INTEGRATIONS_HREF) return { kind: "integrations" };
+  if (!path.startsWith("/extensions/provider.")) return null;
+  let providerId;
+  try {
+    providerId = decodeURIComponent(path.slice("/extensions/".length)).trim().toLowerCase();
+  } catch {
+    return null;
+  }
+  return isProviderId(providerId) ? { kind: "provider", providerId } : null;
+}
+function providerHref(providerId) {
+  return `/extensions/${providerId}`;
+}
+function navigateExtensions(href) {
+  pushExtensionHistory(href);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+function followExtensionsLink(event, href) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigateExtensions(href);
+}
 function SponsorLine(props) {
   const brand = props.placement.creative.brandName?.trim();
   const window2 = featuredWindowLabel(props.placement);
@@ -7323,6 +7440,55 @@ function SponsorLine(props) {
       window2
     ] }) : null
   ] });
+}
+function ProviderSpotlightCard(props) {
+  const ref = reactExports.useRef(null);
+  const { placement, provider, featured } = props.card;
+  const recordOpen = useDiscoveryMeasurement(ref, props.snapshotId, placement, featured ? "extensions_featured" : "extensions_feed");
+  const headline = placement.creative.headline?.trim() || provider.name;
+  const href = providerHref(provider.id);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "article",
+    {
+      ref,
+      className: "guard-spotlight-card guard-spotlight-card-paid",
+      "data-testid": featured ? "discovery-featured-provider-card" : "discovery-sponsored-provider-card",
+      "data-sponsored-placement-id": placement.publicPlacementId,
+      "data-provider-id": provider.id,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "size-5", "aria-hidden": "true" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(SponsorLine, { placement, featured }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-2 text-balance text-lg font-semibold leading-snug tracking-tight text-white", children: headline }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-0.5 text-xs font-medium text-white/60", children: [
+              provider.name,
+              " · Integration"
+            ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "line-clamp-3 text-sm leading-5 text-white/85", children: placement.creative.body }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-auto", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "a",
+            {
+              href,
+              className: "guard-discover-cta guard-discover-cta-inverse",
+              onClick: (event) => {
+                recordOpen();
+                followExtensionsLink(event, href);
+              },
+              children: [
+                "View integration",
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowRight, { className: "size-4", "aria-hidden": "true" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-white/55", children: "Paid placement. Nothing connects until you add your own key." })
+        ] })
+      ]
+    }
+  );
 }
 function PaidSpotlightCard(props) {
   const ref = reactExports.useRef(null);
@@ -7509,6 +7675,7 @@ function SlotFreePath(props) {
 function SpotlightSkeleton() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-spotlight-grid mt-5", "aria-hidden": "true", children: [0, 1, 2].map((cell) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-spotlight-card guard-spotlight-skeleton min-h-40" }, cell)) });
 }
+const NO_PLACEMENTS = [];
 function withoutWeakestOrganic(cards) {
   if (cards.length < SPOTLIGHT_CELL_COUNT) return cards;
   let weakest = -1;
@@ -7530,13 +7697,17 @@ function ExtensionsSpotlight(props) {
     }),
     [isExtensionActive, props.activity, props.catalogExtensions, props.featured, props.sponsored]
   );
+  const providerCards = useProviderPlacements(props.placements ?? NO_PLACEMENTS);
   const slot = slotState({ status: props.status, offers: props.offers, products: SHELF_SLOT_PRODUCTS });
   const price = reactExports.useMemo(() => slotStartingPrice(props.offers, SHELF_SLOT_PRODUCTS), [props.offers]);
   const inventory = reactExports.useMemo(() => slotInventoryLabel(props.offers, SHELF_SLOT_PRODUCTS), [props.offers]);
   const waiting = !props.settled || props.status === "loading";
   const showSlot = slot === "open" || slot === "unconfirmed";
   const cards = showSlot ? withoutWeakestOrganic(spotlight.cards) : spotlight.cards;
-  const heading = spotlightHeading(spotlight.lead, allCardsActive(cards, isExtensionActive));
+  const cells = shelfCells(cards, providerCards, Math.max(cards.length, SPOTLIGHT_CELL_COUNT - (showSlot ? 1 : 0)));
+  const shown = cells.flatMap((cell) => cell.kind === "extension" ? [cell.card] : []);
+  const lead = providerCards.length > 0 ? "paid" : spotlight.lead;
+  const heading = spotlightHeading(lead, allCardsActive(shown, isExtensionActive));
   if (props.catalogExtensions.length === 0) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mt-6", "aria-labelledby": "extensions-spotlight-heading", "data-testid": "extensions-spotlight", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1", children: [
@@ -7544,7 +7715,7 @@ function ExtensionsSpotlight(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-[72ch] text-sm leading-6 text-brand-dark/60", "data-testid": "spotlight-basis", children: waiting ? " " : heading.basis })
     ] }),
     waiting ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpotlightSkeleton, {}) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-spotlight-grid mt-5", children: [
-      cards.map((card) => card.placement ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      cells.map(({ kind, card }) => kind === "provider" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderSpotlightCard, { card, snapshotId: props.snapshotId }, card.provider.id) : card.placement ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         PaidSpotlightCard,
         {
           card,
@@ -7568,7 +7739,7 @@ function ExtensionsSpotlight(props) {
           state: slot === "open" ? "open" : "unconfirmed",
           price,
           inventory,
-          full: cards.length >= SPOTLIGHT_CELL_COUNT
+          full: cells.length >= SPOTLIGHT_CELL_COUNT
         }
       ) : null
     ] }),
@@ -9711,39 +9882,6 @@ const ERROR_COPY = {
 function browserErrorMessage(code) {
   return ERROR_COPY[code] ?? "Guard could not finish that. Try again.";
 }
-function pushExtensionHistory(href) {
-  const target = guardAwareHref(href);
-  if (loadCurrentDashboardBuild(target)) return;
-  window.history.pushState({}, "", target);
-}
-function replaceExtensionHistory(href) {
-  window.history.replaceState({}, "", guardAwareHref(href));
-}
-const INTEGRATIONS_HREF = "/extensions/integrations";
-function parseIntegrationsRoute(pathname) {
-  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  if (path === INTEGRATIONS_HREF) return { kind: "integrations" };
-  if (!path.startsWith("/extensions/provider.")) return null;
-  let providerId;
-  try {
-    providerId = decodeURIComponent(path.slice("/extensions/".length)).trim().toLowerCase();
-  } catch {
-    return null;
-  }
-  return isProviderId(providerId) ? { kind: "provider", providerId } : null;
-}
-function providerHref(providerId) {
-  return `/extensions/${providerId}`;
-}
-function navigateExtensions(href) {
-  pushExtensionHistory(href);
-  window.dispatchEvent(new PopStateEvent("popstate"));
-}
-function followExtensionsLink(event, href) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  navigateExtensions(href);
-}
 function IntegrationsHeaderLink() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "a",
@@ -9769,11 +9907,7 @@ function BrowserAreaHeaderLink() {
   );
 }
 function ExtensionsOverview(props) {
-  const fetchPlacements = reactExports.useCallback(
-    () => fetchExtensionDiscoveryApi("/v1/discovery/extensions/placements"),
-    []
-  );
-  const discoveryFeed = useDiscoveryFeed(props.active, fetchPlacements);
+  const discoveryFeed = useDiscoveryFeed(props.active, fetchDiscoveryPlacements);
   const joinedDiscovery = useJoinedDiscovery(discoveryFeed, props.catalogExtensions);
   const discoverySnapshotId = discoveryFeed.projection?.snapshot.snapshotId || null;
   const discoveryOffers = discoveryFeed.projection?.snapshot.offers ?? [];
@@ -9990,6 +10124,7 @@ function ExtensionsOverview(props) {
           catalogExtensions: props.catalogExtensions,
           featured: joinedDiscovery.featured,
           sponsored: joinedDiscovery.sponsored,
+          placements: discoveryFeed.projection?.snapshot.placements ?? [],
           activity: popularity.counts,
           offers: discoveryOffers,
           status: discoveryFeed.status,
@@ -11583,6 +11718,7 @@ function ProviderQuietedSection(props) {
     failure ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-700", children: providerErrorMessage(failure) }) : null
   ] });
 }
+const NO_SPONSORS = /* @__PURE__ */ new Set();
 function useLoad(read) {
   const [state, setState] = reactExports.useState({ kind: "loading" });
   const [attempt, setAttempt] = reactExports.useState(0);
@@ -11635,7 +11771,15 @@ function VerificationLabel(props) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: props.publisher ? `Published by ${props.publisher}. HOL has not verified this publisher.` : "Unverified publisher" });
 }
+function SponsoredChip(props) {
+  if (!props.sponsored) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "guard-sponsor-label", "data-sponsored-label": true, title: "Paid placement. Nothing connects until you add your own key.", children: sponsoredCardLabel(false) });
+}
+function orderProviders(providers, sponsoredIds) {
+  return [...providers.filter((p) => sponsoredIds.has(p.id)), ...providers.filter((p) => !sponsoredIds.has(p.id))];
+}
 function ProviderListView(props) {
+  const sponsoredIds = props.sponsoredIds ?? NO_SPONSORS;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mx-auto max-w-4xl space-y-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(BackLink, { href: "/extensions", label: "Extensions" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { children: [
@@ -11644,7 +11788,7 @@ function ProviderListView(props) {
     ] }),
     props.providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: EXTENSION_PANEL_CLASS, children: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/80", children: "No provider integrations ship with this version of Guard yet." }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "integrations-browser", className: EXTENSION_PANEL_CLASS, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "integrations-browser", className: "text-base font-semibold text-brand-dark", children: surfaceLabel("browser") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-2", children: props.providers.map((provider) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-2", children: orderProviders(props.providers, sponsoredIds).map((provider) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "a",
         {
           href: providerHref(provider.id),
@@ -11657,6 +11801,7 @@ function ProviderListView(props) {
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block text-xs text-brand-dark/60", children: provider.capabilities.map(capabilityLabel).join(", ") })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(SponsoredChip, { sponsored: sponsoredIds.has(provider.id) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(FixtureChip, { fixture: provider.fixture }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderStateChip, { state: provider.state })
             ] })
@@ -11750,11 +11895,15 @@ function ProviderDetailView(props) {
 }
 function IntegrationsListPage() {
   const [state, retry] = useLoad(fetchProviderList);
+  const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
+  const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
+  const providers = state.kind === "ready" ? state.value : [];
+  const sponsored = reactExports.useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
   if (state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading integrations" });
   if (state.kind === "error") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Integrations unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderListView, { providers: state.value });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderListView, { providers: state.value, sponsoredIds: sponsored });
 }
 function ProviderDetailPage(props) {
   const read = reactExports.useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);

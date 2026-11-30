@@ -229,11 +229,53 @@ fn asks_the_same_question_each_pass(test: &[(String, &'static str)]) -> bool {
 /// stderr, and only in front of text that spells no other redirection or
 /// escape outside a closed quote, so what is taken off is the whole of what
 /// the probe opens.
+///
+/// A probe that is a pipeline is read one stage at a time. `gh pr checks 12
+/// 2>&1 | grep -q pending` silences the first stage's stderr into the pipe it
+/// already writes, so each stage opens nothing, and the pipe itself carries
+/// the same text on every pass. Each stage must stand on its own: a stage
+/// that writes or reads a file keeps the review exactly as a lone probe does.
 fn opens_no_file(probe: &str) -> bool {
     if !probe.contains(['<', '>']) {
         return true;
     }
-    let mut chars: Vec<char> = probe.trim_end().chars().collect();
+    pipeline_stages(probe)
+        .is_some_and(|stages| stages.iter().all(|stage| stage_opens_no_file(stage)))
+}
+
+/// The stages of `probe` split on each `|` outside quotes, or `None` when a
+/// backslash or an open quote leaves the split uncertain.
+fn pipeline_stages(probe: &str) -> Option<Vec<String>> {
+    let mut stages = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for value in probe.chars() {
+        if value == '\\' {
+            return None;
+        }
+        match quote {
+            Some(open) if value == open => quote = None,
+            Some(_) => {}
+            None if matches!(value, '\'' | '"') => quote = Some(value),
+            None if value == '|' => {
+                stages.push(std::mem::take(&mut current));
+                continue;
+            }
+            None => {}
+        }
+        current.push(value);
+    }
+    if quote.is_some() {
+        return None;
+    }
+    stages.push(current);
+    Some(stages)
+}
+
+/// Whether one pipeline stage opens nothing once its trailing null-device
+/// sinks and descriptor copies are taken off.
+fn stage_opens_no_file(stage: &str) -> bool {
+    let mut chars: Vec<char> = stage.trim_end().chars().collect();
     while let Some(start) = trailing_inert_redirect(&chars) {
         chars.truncate(start);
         while chars

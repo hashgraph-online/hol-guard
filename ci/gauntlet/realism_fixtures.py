@@ -38,6 +38,7 @@ from .extension_catalog_fixtures import CONTRIBUTIONS
 from .extension_catalog_fixtures import SOURCES as CATALOG_SOURCES
 from .feature_directory_fixtures import CONSOLE
 from .feature_directory_fixtures import SOURCES as FEATURE_SOURCES
+from .fixture_token_fixtures import SOURCES as FIXTURE_TOKEN_SOURCES
 from .format_string_fixtures import SOURCES as FORMAT_STRING_SOURCES
 from .publish_workflow_fixtures import SOURCES as PUBLISH_SOURCES
 from .run_log_fixtures import SOURCES as RUN_LOG_SOURCES
@@ -402,6 +403,8 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         _write(main / relative, text)
     for relative, text in RUN_LOG_SOURCES.items():
         _write(main / relative, text)
+    for relative, text in FIXTURE_TOKEN_SOURCES.items():
+        _write(main / relative, text)
     for relative, text in FORMAT_STRING_SOURCES.items():
         _write(main / relative, text)
     _write(main / "scripts/check.sh", CHECK_SCRIPT, 0o755)
@@ -420,6 +423,12 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``scan_report_fixtures``.
+    from .scan_report_fixtures import SOURCES as SCAN_REPORT_SOURCES
+
+    for relative, text in SCAN_REPORT_SOURCES.items():
+        _write(main / relative, text)
     return (
         ".gitignore",
         CONSOLE,
@@ -429,6 +438,7 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
         "docs/review-notes.md",
         "scripts",
         *STRING_TEMPLATE_SOURCES,
+        *SCAN_REPORT_SOURCES,
     )
 
 

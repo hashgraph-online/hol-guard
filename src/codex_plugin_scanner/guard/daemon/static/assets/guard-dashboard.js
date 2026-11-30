@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C1si5AhI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-Cx665xK9.js","assets/chunks/home-protection-module-phzIx3YY.js","assets/chunks/supply-chain-protection-stats-B9mxsS1U.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-BL2GKfna.js","assets/chunks/harness-version-label-CNWUU5lV.js","assets/chunks/connect-guard-cloud-button-BFTzGUJh.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-CrxVcYrY.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-ChOoDCi0.js","assets/chunks/app-detail-workspace-aaEpPBDV.js","assets/chunks/harness-action-errors-B2pBgfoz.js","assets/chunks/supply-chain-hub-workspace-E8pDiS1-.js","assets/chunks/policy-workspace-page-CRhaexT4.js","assets/chunks/about-workspace-CUlv939z.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C1si5AhI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-Cx665xK9.js","assets/chunks/home-protection-module-phzIx3YY.js","assets/chunks/supply-chain-protection-stats-B9mxsS1U.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-BL2GKfna.js","assets/chunks/harness-version-label-CNWUU5lV.js","assets/chunks/connect-guard-cloud-button-BFTzGUJh.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-CrxVcYrY.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-CP5NLu6w.js","assets/chunks/app-detail-workspace-aaEpPBDV.js","assets/chunks/harness-action-errors-B2pBgfoz.js","assets/chunks/supply-chain-hub-workspace-NbqFoPNw.js","assets/chunks/policy-workspace-page-dAkqd7pg.js","assets/chunks/about-workspace-CUlv939z.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -20648,7 +20648,7 @@ async function fetchLocalCliApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchExtensionDiscoveryApi(input, init) {
-  const approvedPath = typeof input === "string" && /^\/v1\/discovery\/extensions\/(?:placements|renders|events|settings)$/.test(input);
+  const approvedPath = typeof input === "string" && /^\/v1\/discovery\/extensions\/(?:(?:v2\/)?(?:placements|renders|events)|settings)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension discovery API path");
   }
@@ -44255,17 +44255,17 @@ const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreloa
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DY9XSV94.js"), true ? [] : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-ChOoDCi0.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-CP5NLu6w.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-aaEpPBDV.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-E8pDiS1-.js").then((n) => n.d), true ? __vite__mapDeps([19,18]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-NbqFoPNw.js").then((n) => n.d), true ? __vite__mapDeps([19,18]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-CRhaexT4.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-dAkqd7pg.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
@@ -44277,7 +44277,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-Bj5Rz9vX.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-J-cy0SRO.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -45447,7 +45447,7 @@ export {
   repairApprovalCenter as cy,
   exportSettings as cz,
   HiMiniCircleStack as d,
-  connectorWorkspaceItems as d$,
+  localCliHref as d$,
   previewExtensionMutation as d0,
   isCurrentExtensionPolicyDraft as d1,
   applyExtensionMutation as d2,
@@ -45479,12 +45479,12 @@ export {
   permissionForRule as dS,
   refreshEffectiveExtensionControls as dT,
   fetchExtensionDiscoveryApi as dU,
-  startCancelableDiscoveryJob as dV,
-  waitForMcpDiscoveryJob as dW,
-  isLocalCliId as dX,
-  localCliHref as dY,
-  fetchPluginUpdatesApi as dZ,
-  filterCodexHostApps as d_,
+  isProviderId as dV,
+  fetchProviderList as dW,
+  loadCurrentDashboardBuild as dX,
+  startCancelableDiscoveryJob as dY,
+  waitForMcpDiscoveryJob as dZ,
+  isLocalCliId as d_,
   hasSuggestedRules as da,
   approvalProofRecentlySatisfied as db,
   StyledSelect as dc,
@@ -45512,16 +45512,16 @@ export {
   suggestedSeenExtensions as dz,
   HiMiniSquares2X2 as e,
   fetchSupplyChainBundle as e$,
-  customExtensionNeedsReview as e0,
-  profileSetupCommand as e1,
-  customExtensionBadge as e2,
-  extensionDisplayName as e3,
-  catalogRowSecondLine as e4,
-  extensionStateLabel as e5,
-  HiMiniGlobeAlt as e6,
-  HiMiniFunnel as e7,
-  loadCurrentDashboardBuild as e8,
-  isProviderId as e9,
+  fetchPluginUpdatesApi as e0,
+  filterCodexHostApps as e1,
+  connectorWorkspaceItems as e2,
+  customExtensionNeedsReview as e3,
+  profileSetupCommand as e4,
+  customExtensionBadge as e5,
+  extensionDisplayName as e6,
+  catalogRowSecondLine as e7,
+  extensionStateLabel as e8,
+  HiMiniGlobeAlt as e9,
   fetchGuardApi as eA,
   formatHarnessCommand as eB,
   appModes as eC,
@@ -45549,22 +45549,22 @@ export {
   HiMiniBugAnt as eY,
   ActivationSummary as eZ,
   ActionResultPanel as e_,
-  discoveryFailureMessage as ea,
-  refreshCodexHostInventory as eb,
-  CODEX_HOST_FALLBACK as ec,
-  CONFIGURED_CONNECTIONS_FALLBACK as ed,
-  readExtensionDetailUrlState as ee,
-  parseProtectionRoute as ef,
-  canonicalExtensionId as eg,
-  extensionDetailHref as eh,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as ei,
-  addCustomExtensionPrefillHref as ej,
-  acknowledgeDegradedExtensionControlAuthority as ek,
-  recoverExtensionControlAuthority as el,
-  connectorSetupLinkFromSearch as em,
-  addCustomExtensionHref as en,
-  fetchBrowserProtectionApi as eo,
-  fetchProviderList as ep,
+  HiMiniFunnel as ea,
+  discoveryFailureMessage as eb,
+  refreshCodexHostInventory as ec,
+  CODEX_HOST_FALLBACK as ed,
+  CONFIGURED_CONNECTIONS_FALLBACK as ee,
+  readExtensionDetailUrlState as ef,
+  parseProtectionRoute as eg,
+  canonicalExtensionId as eh,
+  extensionDetailHref as ei,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as ej,
+  addCustomExtensionPrefillHref as ek,
+  acknowledgeDegradedExtensionControlAuthority as el,
+  recoverExtensionControlAuthority as em,
+  connectorSetupLinkFromSearch as en,
+  addCustomExtensionHref as eo,
+  fetchBrowserProtectionApi as ep,
   ProviderIntegrationApiError as eq,
   safeHttpsUrl as er,
   previewProviderConnect as es,
