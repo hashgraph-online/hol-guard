@@ -53615,6 +53615,38 @@
       "expect": "allow"
     },
     {
+      "id": "wait-loop-piped-probe-silences-first-stage",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until cat README.md 2>&1 | grep -q 'Retry limit'; do sleep 5; done; echo \"settings documented\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-wait-loop-piped-probe-body-deletes",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until cat README.md 2>&1 | grep -q 'Retry limit'; do rm -rf build; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "wait-loop-chain-second-loop-deletes-keeps-review",
       "fix_area": "shell",
       "harnesses": [

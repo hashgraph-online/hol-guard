@@ -395,6 +395,20 @@ fn a_wait_flattens_to_the_question_it_asks() {
             "until grep -q \"listening on\" server.log >/dev/null 2>&1; do sleep 5; done",
             "grep -q \"listening on\" server.log >/dev/null 2>&1; sleep 5",
         ),
+        // A test that is a pipeline is read one stage at a time: each stage
+        // copying stderr into the pipe or silencing it opens nothing.
+        (
+            "while gh pr checks 12 2>&1 | grep -q pending; do sleep 30; done; echo settled",
+            "gh pr checks 12 2>&1 | grep -q pending; sleep 30; echo settled",
+        ),
+        (
+            "until cat status.txt 2>/dev/null | grep -q ready; do sleep 1; done",
+            "cat status.txt 2>/dev/null | grep -q ready; sleep 1",
+        ),
+        (
+            "until grep -h 'a|b' server.log 2>&1 | grep -q ready >/dev/null 2>&1; do sleep 1; done",
+            "grep -h 'a|b' server.log 2>&1 | grep -q ready >/dev/null 2>&1; sleep 1",
+        ),
         // A list written after `done` runs once, when the wait is over.
         (
             "while kill -0 4821 2>/dev/null; do sleep 15; done; echo \"build finished\"; date -u +%H:%M:%SZ",
@@ -489,6 +503,16 @@ fn a_wait_that_builds_up_across_passes_keeps_its_review() {
         "until grep -q \"ready\" < server.log 2>/dev/null; do sleep 1; done",
         "until grep -q 'ready' server\\ log 2>/dev/null; do sleep 1; done",
         "until grep -q \"ready' server.log 2>/dev/null; do sleep 1; done",
+        // Every stage of a piped test opens nothing of its own: a stage
+        // that writes or reads a file, a `|&`, or a stage left empty keeps
+        // the review.
+        "until gh pr checks 12 2>wait.log | grep -q pending; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | grep -q pending > wait.log; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | tee wait.log >/dev/null 2>&1 | grep -q x 2> b.log; do sleep 1; done",
+        "until grep -q ready < server.log 2>&1 | cat; do sleep 1; done",
+        "until gh pr checks 12 |& grep -q pending; do sleep 1; done",
+        "until gh pr checks 12 2>&1 |; do sleep 1; done",
+        "until gh pr checks 12 2>&1 | 'grep -q x; do sleep 1; done",
         // A redirection after `done` is opened once and written through on
         // every pass, and an input device need never end.
         "until nc -z localhost 5432; do sleep 1; done > wait.log",
