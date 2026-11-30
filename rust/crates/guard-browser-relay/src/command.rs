@@ -18,6 +18,16 @@ const MAX_REASON_CHARS: usize = 120;
 const URL_BEARING: [&str; 2] = ["Page.navigate", "Target.createTarget"];
 /// Commands that start a navigation without naming a URL.
 const NAVIGATING: [&str; 2] = ["Page.reload", "Page.navigateToHistoryEntry"];
+/// Parameters that pick a frame, context, object or node the tracker cannot place. The object
+/// or node may live in a cross-origin frame, so a command naming one has no site.
+const UNPLACED_SELECTORS: [&str; 6] = [
+    "uniqueContextId",
+    "objectId",
+    "nodeId",
+    "nodeIds",
+    "backendNodeId",
+    "backendNodeIds",
+];
 
 /// One command from the driver.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +119,11 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
             .get("url")
             .and_then(Value::as_str)
             .and_then(origin)
+    } else if UNPLACED_SELECTORS
+        .iter()
+        .any(|field| command.params.contains_key(*field))
+    {
+        None
     } else {
         tracker.origin(Scope {
             session_id: command.session_id.as_deref(),
