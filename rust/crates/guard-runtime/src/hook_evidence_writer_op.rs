@@ -64,7 +64,9 @@ mod registry;
 #[cfg(test)]
 pub(crate) use registry::while_slot_busy;
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
-pub(crate) use registry::{drained_fatal, record_direct, record_drained, record_edge_receipt};
+pub(crate) use registry::{
+    drained_fatal, record_direct, record_drained, record_edge_activity, record_edge_receipt,
+};
 
 pub(crate) const HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA: &str =
     "guard-hook-evidence-writer-request.v1";

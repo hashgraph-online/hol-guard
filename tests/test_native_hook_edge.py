@@ -96,6 +96,26 @@ def test_execution_lookup_context_is_feature_gated_and_omits_environment_values(
     assert "execution_environment" not in unavailable["source"]
 
 
+def test_post_tool_activity_can_be_requested_without_a_receipt():
+    from codex_plugin_scanner.guard.native_hook_edge import _encode_hook_envelope
+
+    encoded = _encode_hook_envelope(
+        payload={"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}},
+        harness="codex",
+        event="PostToolUse",
+        guard_home=Path("/guard"),
+        home_dir=Path("/home/test"),
+        cwd=Path("/workspace"),
+        source_ref_external_allowed=False,
+        deadline_budget_ms=500,
+        snapshot={"generation": 1},
+        record_activity=True,
+    )
+    envelope = json.loads(encoded)
+    assert envelope["record_activity"] is True
+    assert "record_receipt" not in envelope
+
+
 def _edge_result() -> dict[str, object]:
     edge = {
         "schema": "guard-hook-edge-result.v2",
