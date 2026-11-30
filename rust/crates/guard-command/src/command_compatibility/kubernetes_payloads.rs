@@ -1,0 +1,120 @@
+//! `kubectl` and `oc` operations whose output cannot carry a Secret's data.
+//!
+//! The Secret-read capability marks every cluster command it cannot settle as
+//! a possible Secret read. A tunnel, a rollout, a scale, a node change or a
+//! delete prints a status line, never the objects it touches, so naming one
+//! of them settles the question. Anything that could print an object body
+//! keeps the uncertainty: an output format, a template, a raw API path, or a
+//! verbosity level that logs response bodies.
+
+/// Global options that pick the cluster or namespace and nothing else.
+const GLOBAL_VALUE_OPTIONS: &[&str] = &[
+    "--cluster",
+    "--context",
+    "--namespace",
+    "--request-timeout",
+    "-n",
+];
+
+/// `kubectl rollout` actions that report progress or history, or act on a
+/// workload, without printing a Secret.
+const ROLLOUT_ACTIONS: &[&str] = &["history", "pause", "restart", "resume", "status", "undo"];
+
+/// Whether `arguments` (after `kubectl`) name an operation that cannot print
+/// a Secret's data.
+pub(crate) fn prints_no_secret(arguments: &[String]) -> bool {
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
+        if !argument.starts_with('-') {
+            break;
+        }
+        let (name, attached) = match argument.split_once('=') {
+            Some((name, _)) => (name, true),
+            None => (argument.as_str(), false),
+        };
+        if !GLOBAL_VALUE_OPTIONS.contains(&name) {
+            return false;
+        }
+        index += if attached { 1 } else { 2 };
+    }
+    let Some(verb) = arguments.get(index) else {
+        return false;
+    };
+    let rest = &arguments[index + 1..];
+    let payload_free = match verb.as_str() {
+        "cordon" | "delete" | "drain" | "port-forward" | "scale" | "taint" | "top" | "uncordon" => {
+            true
+        }
+        "rollout" => rest
+            .first()
+            .is_some_and(|action| ROLLOUT_ACTIONS.contains(&action.as_str())),
+        _ => false,
+    };
+    payload_free && !rest.iter().any(|argument| may_print_an_object(argument))
+}
+
+/// An option that can make the command print an object body: an output
+/// format or template, a raw API path, or a verbosity that logs responses.
+fn may_print_an_object(argument: &str) -> bool {
+    let name = argument.split_once('=').map_or(argument, |(name, _)| name);
+    matches!(
+        name,
+        "--output" | "--raw" | "--template" | "--v" | "--show-managed-fields"
+    ) || (!argument.starts_with("--") && (argument.starts_with("-o") || argument.starts_with("-v")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prints_no_secret;
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn status_only_operations_print_no_secret() {
+        for text in [
+            "port-forward svc/web 8080:80",
+            "--context demo port-forward svc/web 8080:80",
+            "--context=demo -n demo port-forward --address 127.0.0.1 pod/web-0 8080",
+            "--namespace demo rollout restart deploy/web",
+            "rollout status deploy/web --timeout=120s",
+            "scale deploy/web --replicas=2",
+            "delete pod web-0",
+            "delete -f deploy.yaml",
+            "drain node-1 --ignore-daemonsets",
+            "cordon node-1",
+            "taint nodes node-1 dedicated=web:NoSchedule-",
+            "top pods",
+        ] {
+            assert!(prints_no_secret(&words(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn forms_that_can_print_an_object_stay_uncertain() {
+        for text in [
+            "get secret app-token -o yaml",
+            "--context demo get secret app-token",
+            "delete --raw /api/v1/namespaces/demo/secrets/app-token",
+            "delete secret app-token -o yaml",
+            "scale deploy/web --replicas=2 -oyaml",
+            "rollout history deploy/web --revision=2 --output=yaml",
+            "rollout history deploy/web --template={{.metadata}}",
+            "-v=9 delete pod web-0",
+            "delete pod web-0 -v=9",
+            "delete pod web-0 --v=9",
+            "--kubeconfig ./config port-forward svc/web 8080:80",
+            "--as admin port-forward svc/web 8080:80",
+            "rollout -n demo restart deploy/web",
+            "rollout",
+            "exec web-0 -- env",
+            "cp web-0:/tmp/a ./a",
+            "label secret app-token team=web",
+            "proxy --port=8001",
+            "",
+        ] {
+            assert!(!prints_no_secret(&words(text)), "{text}");
+        }
+    }
+}
