@@ -156,6 +156,19 @@ fn a_wait_loop_over_seq_is_allowed() {
     }
 }
 
+/// Match the constant-body negative control in the native gate, where the
+/// loop variable is unused and the unroller collapses repeated passes.
+#[test]
+fn a_seq_header_keeps_the_constant_delete_verdict() {
+    let looped = "for n in $(seq 1 2); do rm -rf build; done";
+    let written = "for n in 1 2; do rm -rf build; done";
+    assert_eq!(decide(looped), decide(written), "{looped}");
+    for command in [looped, written] {
+        let (action, reason) = decide(command);
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
 #[test]
 fn a_seq_header_keeps_the_body_verdict() {
     for (looped, written) in [
