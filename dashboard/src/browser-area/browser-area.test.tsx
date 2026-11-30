@@ -8,6 +8,7 @@ import {
   BrowserProtectionApiError,
   normalizeDrivers,
   normalizeGrants,
+  normalizePromptCounts,
   normalizeSessions,
   normalizeSites,
 } from "./browser-area-api";
@@ -161,6 +162,37 @@ assert.match(grantsMarkup, /disabled=""/);
 for (const markup of [sitesMarkup, grantsMarkup]) {
   for (const button of markup.match(/<button[^>]*>/g) ?? []) assert.match(button, /min-h-11/, button);
 }
+
+// BP-T171: a site that asks shows how often Guard asked, and the covering grant only as advice.
+assert.deepEqual(normalizePromptCounts({ sites: [] }), [], "an older Core without counts lists none");
+const promptCounts = normalizePromptCounts({
+  sites: [],
+  prompt_counts: [
+    { site: "https://shop.example.test", raised: 4, allowed: 4, denied: 0, suggest_site_grant: true },
+    { site: "https://docs.example.test", raised: 0, allowed: 0, denied: 0, suggest_site_grant: true },
+    { raised: 2 },
+  ],
+});
+assert.equal(promptCounts.length, 1, "a row with no ask or no site is dropped");
+const countedMarkup = renderToStaticMarkup(
+  createElement(SitesSection, { sections, promptCounts, density: "simple", busy: false, onChange: () => undefined }),
+);
+assert.match(countedMarkup, /data-prompt-count="4"/);
+assert.match(countedMarkup, /Guard asked 4 times on this site\. You allowed 4 and denied 0\./);
+assert.match(countedMarkup, /data-site-grant-suggestion/);
+assert.equal(
+  (countedMarkup.match(/<button[^>]*>/g) ?? []).length,
+  (sitesMarkup.match(/<button[^>]*>/g) ?? []).length,
+  "the suggestion adds no button that could file a grant",
+);
+const unsuggested = normalizePromptCounts({
+  prompt_counts: [{ site: "https://shop.example.test", raised: 1, allowed: 0, denied: 1, suggest_site_grant: false }],
+});
+const unsuggestedMarkup = renderToStaticMarkup(
+  createElement(SitesSection, { sections, promptCounts: unsuggested, density: "simple", busy: false, onChange: () => undefined }),
+);
+assert.match(unsuggestedMarkup, /Guard asked once on this site/);
+assert.doesNotMatch(unsuggestedMarkup, /data-site-grant-suggestion/);
 
 // Providers: connected ones link to their page; none links to Integrations; a failure says so.
 const connected = renderToStaticMarkup(

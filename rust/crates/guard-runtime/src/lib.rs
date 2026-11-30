@@ -116,6 +116,7 @@ mod browser_grant_shape;
 mod browser_hold_text;
 mod browser_open;
 mod browser_page_scope;
+mod browser_prompt_counts;
 mod browser_prompt_stats;
 mod browser_report_prompt_command;
 mod browser_routes;

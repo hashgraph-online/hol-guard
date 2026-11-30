@@ -158,6 +158,7 @@ pub mod pretool_git_allow_cd_fork;
 pub mod pretool_git_branch_listing;
 pub mod pretool_git_branch_rename;
 pub mod pretool_git_cd_reads;
+pub mod pretool_git_cd_temp_saves;
 pub mod pretool_git_check_ignore_globs;
 pub mod pretool_git_context_boundaries;
 pub mod pretool_git_developer_checkout;
@@ -373,6 +374,7 @@ pub mod pretool_sed_stream_edits;
 pub mod pretool_sed_substitution_filters;
 pub mod pretool_shell_comments;
 pub mod pretool_shell_limit_readback;
+pub mod pretool_shell_syntax_check;
 pub mod pretool_sibling_absent_reads;
 pub mod pretool_sibling_glob_reads;
 pub mod pretool_sibling_glob_search;
@@ -391,6 +393,7 @@ pub mod pretool_tee_merged_stderr;
 pub mod pretool_temp_checkout_search;
 pub mod pretool_temporary_writes;
 pub mod pretool_temporary_writes_windows;
+pub mod pretool_test_run_name_filters;
 pub mod pretool_test_symlink_predicate;
 pub mod pretool_unmatched_read_globs;
 pub mod pretool_version_manager_bin_listing;
@@ -454,3 +457,4 @@ fn every_test_file_is_compiled() {
     );
 }
 pub mod pretool_for_loop_arithmetic;
+pub mod pretool_xargs_kill;

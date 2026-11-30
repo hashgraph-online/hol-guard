@@ -62,6 +62,7 @@ const OWNERS: &[&str] = &[
     "provider_integration_fixture.rs",
     "provider_integration_fixture_tests.rs",
     "provider_integration_hot_path_tests.rs",
+    "provider_integration_key_leak_tests.rs",
     "provider_integration_lookup.rs",
     "provider_integration_lookup_tests.rs",
     "provider_integration_privacy_tests.rs",

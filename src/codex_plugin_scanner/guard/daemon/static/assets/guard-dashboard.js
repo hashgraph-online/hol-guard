@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C1si5AhI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-Cx665xK9.js","assets/chunks/home-protection-module-phzIx3YY.js","assets/chunks/supply-chain-protection-stats-B9mxsS1U.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-BL2GKfna.js","assets/chunks/harness-version-label-CNWUU5lV.js","assets/chunks/connect-guard-cloud-button-BFTzGUJh.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-CrxVcYrY.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/extensions-workspace-CP5NLu6w.js","assets/chunks/app-detail-workspace-aaEpPBDV.js","assets/chunks/harness-action-errors-B2pBgfoz.js","assets/chunks/supply-chain-hub-workspace-NbqFoPNw.js","assets/chunks/policy-workspace-page-dAkqd7pg.js","assets/chunks/about-workspace-CUlv939z.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C1si5AhI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-1cseGDeI.js","assets/chunks/home-protection-module-BEg0IxI5.js","assets/chunks/supply-chain-protection-stats-Cp8n7D73.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-Drezjer1.js","assets/chunks/harness-version-label-BBUvVuSL.js","assets/chunks/connect-guard-cloud-button-B7R3ewct.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DjZKidPQ.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-5acjnaZ6.js","assets/chunks/extensions-workspace-DKVpjEms.js","assets/chunks/app-detail-workspace-B4qm_hec.js","assets/chunks/harness-action-errors-MlDOIRPN.js","assets/chunks/supply-chain-hub-workspace-B4_f1iEG.js","assets/chunks/policy-workspace-page-QlJJqt6D.js","assets/chunks/about-workspace-C3Zx-99l.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -36064,8 +36064,13 @@ function McpCallFooter({
   ] });
 }
 const BROWSER_BURST_WINDOW_MS = 2 * 60 * 1e3;
+function unknownTool(item) {
+  const tool = item.unknown_tool_name;
+  return item.browser_card == null && typeof tool === "string" && tool.length > 0 ? tool : null;
+}
 function burstKey(item) {
-  if (item.status !== "pending" || item.browser_card == null) return null;
+  if (item.status !== "pending") return null;
+  if (item.browser_card == null && unknownTool(item) === null) return null;
   const key = item.browser_burst_key;
   return typeof key === "string" && key.length > 0 ? key : null;
 }
@@ -36074,7 +36079,7 @@ function arrivedAt(item) {
   return Number.isFinite(at) ? at : Number.NaN;
 }
 function stepText(item) {
-  return item.browser_card?.headline || item.queue_preview || item.artifact_name;
+  return item.browser_card?.headline || unknownTool(item) || item.queue_preview || item.artifact_name;
 }
 function runsOf(rows) {
   const ordered = rows.filter((row) => Number.isFinite(arrivedAt(row))).sort((a, b) => arrivedAt(a) - arrivedAt(b) || a.request_id.localeCompare(b.request_id));
@@ -36103,6 +36108,7 @@ function coalesceBrowserBursts(items) {
       const first = run[0];
       bursts.set(first.request_id, {
         count: run.length,
+        kind: first.browser_card == null ? "tools" : "site",
         steps: run.map((row) => ({ requestId: row.request_id, text: stepText(row) }))
       });
       for (const row of run) lead.set(row.request_id, first);
@@ -36123,17 +36129,24 @@ const BrowserBurstContext = reactExports.createContext(/* @__PURE__ */ new Map()
 function useBrowserBurst(requestId) {
   return reactExports.useContext(BrowserBurstContext).get(requestId) ?? null;
 }
+function burstCountText(burst) {
+  return burst.kind === "tools" ? `${burst.count} waiting calls to this MCP server` : `${burst.count} steps on this site`;
+}
 function BrowserBurstSteps({ requestId }) {
   const burst = useBrowserBurst(requestId);
   if (burst === null) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-burst": burst.count, className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-medium text-brand-dark", children: [
-      burst.count,
-      " steps on this site"
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-browser-burst": burst.count,
+      className: burst.kind === "tools" ? "mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm" : "border-t border-slate-100 px-4 py-2.5 sm:px-5",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: burstCountText(burst) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: burst.kind === "tools" ? "Your choice answers the first call. Each other call stays waiting for its own answer." : "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
+      ]
+    }
+  );
 }
 function approvalSetupHref() {
   const href = "/settings?section=approval";
@@ -36492,7 +36505,10 @@ function PrimaryActionCard({
     return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallCard, { item, card: browserCard, explanation: mcpCall, approvalGate });
   }
   if (mcpCall !== null) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall });
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id })
+    ] });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(LoggedActionCard, { item });
 }
@@ -39961,7 +39977,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
   const preview = queueItemPreview(item);
   const isRead = readState.isRead(item.request_id);
   const watchOnlyObservation = isWatchOnlyObservation(item);
-  const burstSteps = useBrowserBurst(item.request_id)?.count ?? 0;
+  const burst = useBrowserBurst(item.request_id);
   const showCheckbox = selectionMode;
   const canSelect = selectionMode && selectable;
   const handleClick = reactExports.useCallback(() => {
@@ -40041,7 +40057,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
                   " · ",
                   formatQueueRequestDate(item),
                   watchOnlyObservation ? " · Would have stopped" : "",
-                  burstSteps > 1 ? ` · ${burstSteps} steps on this site` : ""
+                  burst !== null && burst.count > 1 ? ` · ${burstCountText(burst)}` : ""
                 ] })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -43505,7 +43521,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-DQikaShB.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-C3UJxfAS.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -44249,35 +44265,35 @@ function PulseApprovalOverlay() {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-C1si5AhI.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Cx665xK9.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-BL2GKfna.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CrxVcYrY.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DY9XSV94.js"), true ? [] : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-1cseGDeI.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-Drezjer1.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DjZKidPQ.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-5acjnaZ6.js"), true ? __vite__mapDeps([16,7]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-CP5NLu6w.js"), true ? __vite__mapDeps([16,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-DKVpjEms.js"), true ? __vite__mapDeps([17,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-aaEpPBDV.js"), true ? __vite__mapDeps([17,18,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-B4qm_hec.js"), true ? __vite__mapDeps([18,19,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-NbqFoPNw.js").then((n) => n.d), true ? __vite__mapDeps([19,18]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-B4_f1iEG.js").then((n) => n.d), true ? __vite__mapDeps([20,19]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-dAkqd7pg.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-QlJJqt6D.js"), true ? __vite__mapDeps([21,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-CUlv939z.js"), true ? __vite__mapDeps([21,7,8,22]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-C3Zx-99l.js"), true ? __vite__mapDeps([22,7,8,23]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-BPpcFdcO.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-CPfloaeN.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-J-cy0SRO.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-Bo08cLAM.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -45382,7 +45398,7 @@ export {
   listContextAgentSessions as by,
   HiMiniLink as bz,
   HiMiniFolder as c,
-  fetchEffectiveExtensionControls as c$,
+  buildExtensionPolicyDraftMutation as c$,
   parseContextAssistanceStatus as c0,
   fetchContextInstallations as c1,
   turnOnJob as c2,
@@ -45403,23 +45419,23 @@ export {
   deriveProtectionPosture as cH,
   normalizeHarnessPostures as cI,
   approvalGateCooldownLabel as cJ,
-  HiMiniTrash as cK,
-  HiMiniInformationCircle as cL,
-  fetchExtensionCatalog as cM,
-  ExtensionControlApiError as cN,
-  normalizeExtensionCatalogSummary as cO,
-  normalizeExtensionPermission as cP,
-  ExtensionControlProtocolError as cQ,
-  normalizeExtensionCatalogItem as cR,
-  guardApiCacheScope as cS,
-  fetchExtensionCatalogV2Api as cT,
-  localPermissionDraftState as cU,
-  setLocalPermissionDraftState as cV,
-  extensionPolicyAuthorityUnchanged as cW,
-  newExtensionPolicyDraftIdentity as cX,
-  extensionPolicyDraftIsDirty as cY,
-  setLocalPermissionDraftStates as cZ,
-  buildExtensionPolicyDraftMutation as c_,
+  HiMiniKey as cK,
+  HiMiniTrash as cL,
+  HiMiniInformationCircle as cM,
+  fetchExtensionCatalog as cN,
+  ExtensionControlApiError as cO,
+  normalizeExtensionCatalogSummary as cP,
+  normalizeExtensionPermission as cQ,
+  ExtensionControlProtocolError as cR,
+  normalizeExtensionCatalogItem as cS,
+  guardApiCacheScope as cT,
+  fetchExtensionCatalogV2Api as cU,
+  localPermissionDraftState as cV,
+  setLocalPermissionDraftState as cW,
+  extensionPolicyAuthorityUnchanged as cX,
+  newExtensionPolicyDraftIdentity as cY,
+  extensionPolicyDraftIsDirty as cZ,
+  setLocalPermissionDraftStates as c_,
   downloadBlob as ca,
   savedEvidenceCopy as cb,
   guardAwareHref as cc,
@@ -45447,154 +45463,154 @@ export {
   repairApprovalCenter as cy,
   exportSettings as cz,
   HiMiniCircleStack as d,
-  localCliHref as d$,
-  previewExtensionMutation as d0,
-  isCurrentExtensionPolicyDraft as d1,
-  applyExtensionMutation as d2,
-  fetchExtensionControlHistory as d3,
-  managedPermissionState as d4,
-  controlProvenance as d5,
-  treatmentLabel as d6,
-  useResolvedApprovalGate as d7,
-  groupPermissionsByFamily as d8,
-  LocalCliApiError as d9,
-  keepsPackageScriptCatalog as dA,
-  prefillSuggestedStates as dB,
-  recognizeLocalCli as dC,
-  preferredPackageScriptExtension as dD,
-  looksLikePackageScriptPaste as dE,
-  enrollmentCommandStates as dF,
-  isBulkApproveGateReady as dG,
-  fetchLocalCliList as dH,
-  normalizeLocalCliList as dI,
-  unreviewedToolChangeCount as dJ,
-  connectorSetupMatch as dK,
-  refreshMcpInventory as dL,
-  connectorGroupOutcome as dM,
-  allowedEarlierVersion as dN,
-  startGuardCloudConnect as dO,
-  extensionEffectiveState as dP,
-  permissionEffectiveState as dQ,
-  fetchExtensionControlApi as dR,
-  permissionForRule as dS,
-  refreshEffectiveExtensionControls as dT,
-  fetchExtensionDiscoveryApi as dU,
-  isProviderId as dV,
-  fetchProviderList as dW,
-  loadCurrentDashboardBuild as dX,
-  startCancelableDiscoveryJob as dY,
-  waitForMcpDiscoveryJob as dZ,
-  isLocalCliId as d_,
-  hasSuggestedRules as da,
-  approvalProofRecentlySatisfied as db,
-  StyledSelect as dc,
-  bulkCommandState as dd,
-  fetchLocalCliApi as de,
-  ExtensionBrandMark as df,
-  fetchMcpProviderActions as dg,
-  connectorSetupReady as dh,
-  shortIdentity as di,
-  customExtensionDisplayName as dj,
-  previewLocalCliMutation as dk,
-  applyLocalCliMutation as dl,
-  LOCAL_CLI_CAPABILITIES as dm,
-  loadLocalCliCommands as dn,
-  DiscoveryFailure as dp,
-  readJson as dq,
-  enrollablePackageScriptCommands as dr,
-  seenSuggestionMeta as ds,
-  looksLikeProjectRelocatePaste as dt,
-  packageScriptFilterNeedle as du,
-  initialAddCommand as dv,
-  suggestedPackageScriptExtensions as dw,
-  filterExtensionSuggestions as dx,
-  suggestedHarnessExtensions as dy,
-  suggestedSeenExtensions as dz,
+  isLocalCliId as d$,
+  fetchEffectiveExtensionControls as d0,
+  previewExtensionMutation as d1,
+  isCurrentExtensionPolicyDraft as d2,
+  applyExtensionMutation as d3,
+  fetchExtensionControlHistory as d4,
+  managedPermissionState as d5,
+  controlProvenance as d6,
+  treatmentLabel as d7,
+  useResolvedApprovalGate as d8,
+  groupPermissionsByFamily as d9,
+  suggestedSeenExtensions as dA,
+  keepsPackageScriptCatalog as dB,
+  prefillSuggestedStates as dC,
+  recognizeLocalCli as dD,
+  preferredPackageScriptExtension as dE,
+  looksLikePackageScriptPaste as dF,
+  enrollmentCommandStates as dG,
+  isBulkApproveGateReady as dH,
+  fetchLocalCliList as dI,
+  normalizeLocalCliList as dJ,
+  unreviewedToolChangeCount as dK,
+  connectorSetupMatch as dL,
+  refreshMcpInventory as dM,
+  connectorGroupOutcome as dN,
+  allowedEarlierVersion as dO,
+  startGuardCloudConnect as dP,
+  extensionEffectiveState as dQ,
+  permissionEffectiveState as dR,
+  fetchExtensionControlApi as dS,
+  permissionForRule as dT,
+  refreshEffectiveExtensionControls as dU,
+  fetchExtensionDiscoveryApi as dV,
+  isProviderId as dW,
+  fetchProviderList as dX,
+  loadCurrentDashboardBuild as dY,
+  startCancelableDiscoveryJob as dZ,
+  waitForMcpDiscoveryJob as d_,
+  LocalCliApiError as da,
+  hasSuggestedRules as db,
+  approvalProofRecentlySatisfied as dc,
+  StyledSelect as dd,
+  bulkCommandState as de,
+  fetchLocalCliApi as df,
+  ExtensionBrandMark as dg,
+  fetchMcpProviderActions as dh,
+  connectorSetupReady as di,
+  shortIdentity as dj,
+  customExtensionDisplayName as dk,
+  previewLocalCliMutation as dl,
+  applyLocalCliMutation as dm,
+  LOCAL_CLI_CAPABILITIES as dn,
+  loadLocalCliCommands as dp,
+  DiscoveryFailure as dq,
+  readJson as dr,
+  enrollablePackageScriptCommands as ds,
+  seenSuggestionMeta as dt,
+  looksLikeProjectRelocatePaste as du,
+  packageScriptFilterNeedle as dv,
+  initialAddCommand as dw,
+  suggestedPackageScriptExtensions as dx,
+  filterExtensionSuggestions as dy,
+  suggestedHarnessExtensions as dz,
   HiMiniSquares2X2 as e,
-  fetchSupplyChainBundle as e$,
-  fetchPluginUpdatesApi as e0,
-  filterCodexHostApps as e1,
-  connectorWorkspaceItems as e2,
-  customExtensionNeedsReview as e3,
-  profileSetupCommand as e4,
-  customExtensionBadge as e5,
-  extensionDisplayName as e6,
-  catalogRowSecondLine as e7,
-  extensionStateLabel as e8,
-  HiMiniGlobeAlt as e9,
-  fetchGuardApi as eA,
-  formatHarnessCommand as eB,
-  appModes as eC,
-  fetchApprovalPage as eD,
-  fetchPolicy as eE,
-  appSetupTarget as eF,
-  guardActionPresentation as eG,
-  DEFAULT_FILTER_STATE as eH,
-  filterEvidence as eI,
-  sortEvidence as eJ,
-  computeMetrics as eK,
-  CommandActivityWorkspace as eL,
-  EvidenceFilterBar as eM,
-  EvidenceInsightStrip as eN,
-  EvidenceActionList as eO,
-  EvidenceActionDetail as eP,
-  policyIdentityKey as eQ,
-  clearLabelForScope as eR,
-  HiMiniChartBar as eS,
-  isSupplyChainAuditIncomplete as eT,
-  isSupplyChainAuditEvidence as eU,
-  readString$1 as eV,
-  IconActionButton as eW,
-  HiMiniBeaker as eX,
-  HiMiniBugAnt as eY,
-  ActivationSummary as eZ,
-  ActionResultPanel as e_,
-  HiMiniFunnel as ea,
-  discoveryFailureMessage as eb,
-  refreshCodexHostInventory as ec,
-  CODEX_HOST_FALLBACK as ed,
-  CONFIGURED_CONNECTIONS_FALLBACK as ee,
-  readExtensionDetailUrlState as ef,
-  parseProtectionRoute as eg,
-  canonicalExtensionId as eh,
-  extensionDetailHref as ei,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as ej,
-  addCustomExtensionPrefillHref as ek,
-  acknowledgeDegradedExtensionControlAuthority as el,
-  recoverExtensionControlAuthority as em,
-  connectorSetupLinkFromSearch as en,
-  addCustomExtensionHref as eo,
-  fetchBrowserProtectionApi as ep,
-  ProviderIntegrationApiError as eq,
-  safeHttpsUrl as er,
-  previewProviderConnect as es,
-  connectProvider as et,
-  undoProviderQuiet as eu,
-  fetchProviderDetail as ev,
-  HiMiniCheckBadge as ew,
-  runHarnessAction as ex,
-  GuardHarnessActionError as ey,
-  HiMiniRocketLaunch as ez,
+  ActionResultPanel as e$,
+  localCliHref as e0,
+  fetchPluginUpdatesApi as e1,
+  filterCodexHostApps as e2,
+  connectorWorkspaceItems as e3,
+  customExtensionNeedsReview as e4,
+  profileSetupCommand as e5,
+  customExtensionBadge as e6,
+  extensionDisplayName as e7,
+  catalogRowSecondLine as e8,
+  extensionStateLabel as e9,
+  HiMiniRocketLaunch as eA,
+  fetchGuardApi as eB,
+  formatHarnessCommand as eC,
+  appModes as eD,
+  fetchApprovalPage as eE,
+  fetchPolicy as eF,
+  appSetupTarget as eG,
+  guardActionPresentation as eH,
+  DEFAULT_FILTER_STATE as eI,
+  filterEvidence as eJ,
+  sortEvidence as eK,
+  computeMetrics as eL,
+  CommandActivityWorkspace as eM,
+  EvidenceFilterBar as eN,
+  EvidenceInsightStrip as eO,
+  EvidenceActionList as eP,
+  EvidenceActionDetail as eQ,
+  policyIdentityKey as eR,
+  clearLabelForScope as eS,
+  HiMiniChartBar as eT,
+  isSupplyChainAuditIncomplete as eU,
+  isSupplyChainAuditEvidence as eV,
+  readString$1 as eW,
+  IconActionButton as eX,
+  HiMiniBeaker as eY,
+  HiMiniBugAnt as eZ,
+  ActivationSummary as e_,
+  HiMiniGlobeAlt as ea,
+  HiMiniFunnel as eb,
+  discoveryFailureMessage as ec,
+  refreshCodexHostInventory as ed,
+  CODEX_HOST_FALLBACK as ee,
+  CONFIGURED_CONNECTIONS_FALLBACK as ef,
+  readExtensionDetailUrlState as eg,
+  parseProtectionRoute as eh,
+  canonicalExtensionId as ei,
+  extensionDetailHref as ej,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as ek,
+  addCustomExtensionPrefillHref as el,
+  acknowledgeDegradedExtensionControlAuthority as em,
+  recoverExtensionControlAuthority as en,
+  connectorSetupLinkFromSearch as eo,
+  addCustomExtensionHref as ep,
+  fetchBrowserProtectionApi as eq,
+  ProviderIntegrationApiError as er,
+  safeHttpsUrl as es,
+  previewProviderConnect as et,
+  connectProvider as eu,
+  undoProviderQuiet as ev,
+  fetchProviderDetail as ew,
+  HiMiniCheckBadge as ex,
+  runHarnessAction as ey,
+  GuardHarnessActionError as ez,
   fetchWithGuardAuth as f,
-  closeOnEscape as f0,
-  ConnectFlowCard as f1,
-  ApprovalProofInline as f2,
-  HiMiniCloudArrowDown as f3,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as f4,
-  fetchPackageFirewallStatus as f5,
-  runPackageAudit as f6,
-  resolveSupplyChainAuditFailure as f7,
-  runPackageSync as f8,
-  GuardOperationTimeoutError as f9,
-  HiMiniMinus as fA,
-  HiMiniWrench as fB,
-  HiMiniArrowLongRight as fC,
-  HiMiniArrowUpCircle as fD,
-  fetchReleaseFeedApi as fE,
-  fetchMcpPolicyRequest as fF,
-  resolveMcpPolicyRequest as fG,
-  HiMiniDocumentPlus as fH,
-  HiMiniKey as fI,
+  fetchSupplyChainBundle as f0,
+  closeOnEscape as f1,
+  ConnectFlowCard as f2,
+  ApprovalProofInline as f3,
+  HiMiniCloudArrowDown as f4,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as f5,
+  fetchPackageFirewallStatus as f6,
+  runPackageAudit as f7,
+  resolveSupplyChainAuditFailure as f8,
+  runPackageSync as f9,
+  HiMiniEllipsisHorizontal as fA,
+  HiMiniMinus as fB,
+  HiMiniWrench as fC,
+  HiMiniArrowLongRight as fD,
+  HiMiniArrowUpCircle as fE,
+  fetchReleaseFeedApi as fF,
+  fetchMcpPolicyRequest as fG,
+  resolveMcpPolicyRequest as fH,
+  HiMiniDocumentPlus as fI,
   HiMiniArrowUpRight as fJ,
   HiMiniArrowUp as fK,
   HiMiniChevronLeft as fL,
@@ -45603,32 +45619,32 @@ export {
   isBlockedGuardAction as fO,
   isSupplyChainScannerEvidence as fP,
   HiMiniSignal as fQ,
-  startPackageFirewallConnect as fa,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fb,
-  repairSupplyChainProtection as fc,
-  runPackageFirewallAction as fd,
-  parseInterceptProofSnapshot as fe,
-  activatePackageFirewallRuntime as ff,
-  EntitlementNotice as fg,
-  chooseSupplyChainAuditFolder as fh,
-  fetchReceipts as fi,
-  lazyWorkspace as fj,
-  scopeLabel as fk,
-  HiMiniCloudArrowUp as fl,
-  HiMiniCodeBracket as fm,
-  HiMiniUsers as fn,
-  HiMiniIdentification as fo,
-  policyActionLabel as fp,
-  createCloudExceptionRequest as fq,
-  HiMiniPuzzlePiece as fr,
-  fetchCloudExceptions as fs,
-  fetchCloudExceptionRequests as ft,
-  PaginationControls as fu,
-  PolicyStatField as fv,
-  HiMiniInbox as fw,
-  HiMiniQueueList as fx,
-  Surface as fy,
-  HiMiniEllipsisHorizontal as fz,
+  GuardOperationTimeoutError as fa,
+  startPackageFirewallConnect as fb,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fc,
+  repairSupplyChainProtection as fd,
+  runPackageFirewallAction as fe,
+  parseInterceptProofSnapshot as ff,
+  activatePackageFirewallRuntime as fg,
+  EntitlementNotice as fh,
+  chooseSupplyChainAuditFolder as fi,
+  fetchReceipts as fj,
+  lazyWorkspace as fk,
+  scopeLabel as fl,
+  HiMiniCloudArrowUp as fm,
+  HiMiniCodeBracket as fn,
+  HiMiniUsers as fo,
+  HiMiniIdentification as fp,
+  policyActionLabel as fq,
+  createCloudExceptionRequest as fr,
+  HiMiniPuzzlePiece as fs,
+  fetchCloudExceptions as ft,
+  fetchCloudExceptionRequests as fu,
+  PaginationControls as fv,
+  PolicyStatField as fw,
+  HiMiniInbox as fx,
+  HiMiniQueueList as fy,
+  Surface as fz,
   HiMiniComputerDesktop as g,
   HiMiniMagnifyingGlass as h,
   HiMiniListBullet as i,

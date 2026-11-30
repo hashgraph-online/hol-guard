@@ -104,7 +104,7 @@ class _Resident:
 
     def __call__(self, operation: str, fields: dict[str, object], _expected: object) -> object:
         self.calls.append((operation, dict(fields)))
-        if operation == "node_tool_route":
+        if operation == "node_tool_route_resolved":
             if isinstance(self.route, RestrictedPytestError):
                 raise self.route
             return self.route
@@ -126,7 +126,7 @@ class _Resident:
     def staged(self) -> dict[str, object]:
         """The fields the one staging call carried, after the one route read."""
         operations = [operation for operation, _ in self.calls]
-        assert operations[:2] == ["node_tool_route", "prepare_node_build"]
+        assert operations[:2] == ["node_tool_route_resolved", "prepare_node_build"]
         assert operations[2:] in ([], ["node_build_output_root"])
         return self.calls[1][1]
 
@@ -239,7 +239,7 @@ def test_windows_stages_nothing_a_refused_route_names(windows, tmp_path):
             [r"C:\Program Files\nodejs\npm.exe", "run", "build"], workspace=tmp_path, cwd=app
         )
     assert caught.value.reason_code == "node_tool_invalid_command"
-    assert [operation for operation, _ in resident.calls] == ["node_tool_route"]
+    assert [operation for operation, _ in resident.calls] == ["node_tool_route_resolved"]
 
 
 def test_windows_reporting_tools_run_without_publishing_an_output(windows, monkeypatch, tmp_path):

@@ -13,8 +13,9 @@ fixture providers the installed Guard serves when ``HOL_GUARD_PROVIDER_FIXTURE_O
 The judge then checks the journal against the declared share set: every lookup the stub saw must
 carry the literal fixture key and share nothing but ``target.origin``.
 
-The presets one fixture provider at its default effect level can seed are wired here. A second
-connected provider and an enforced effect level need more of the lane than it stages yet.
+The presets the fixture providers at their default effect level can seed are wired here, including
+``two-providers``, which connects both. An enforced effect level needs more of the lane than it
+stages yet.
 """
 
 from __future__ import annotations
@@ -52,17 +53,26 @@ SCRIPTS: dict[str, dict[str, Any]] = {
     "timeout": {"default": {"verdict": "clean", "delay_ms": TIMEOUT_DELAY_MS}},
     "unverified-caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
     "caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
+    # Both providers flag every origin. The stub answers the sentinel from the same entry.
+    "two-providers-caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
+    "danger": {"default": {"verdict": "malicious", "reasons": ["phishing"]}},
 }
 
-# The fixture provider each script connects. ``caution`` is the same answer as
-# ``unverified-caution`` from the verified provider, so Guard reviews it.
-SCRIPT_PROVIDERS: dict[str, str] = {
-    "ok": PROVIDER_FIXTURE_ID,
-    "unknown": PROVIDER_FIXTURE_ID,
-    "timeout": PROVIDER_FIXTURE_ID,
-    "unverified-caution": PROVIDER_FIXTURE_ID,
-    "caution": VERIFIED_FIXTURE_ID,
+# The fixture providers each script connects. ``caution`` is the same answer as
+# ``unverified-caution`` from the verified provider, so Guard reviews it. ``two-providers-caution``
+# connects both: the verified provider's review is the only one, and the other's finding rides on it.
+SCRIPT_PROVIDERS: dict[str, tuple[str, ...]] = {
+    "ok": (PROVIDER_FIXTURE_ID,),
+    "unknown": (PROVIDER_FIXTURE_ID,),
+    "timeout": (PROVIDER_FIXTURE_ID,),
+    "unverified-caution": (PROVIDER_FIXTURE_ID,),
+    "caution": (VERIFIED_FIXTURE_ID,),
+    "two-providers-caution": (PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID),
+    "danger": (PROVIDER_FIXTURE_ID,),
 }
+
+# The lookup path each fixture provider asks on, so a judge can tell which providers were consulted.
+PROVIDER_LOOKUP_PATHS: dict[str, str] = {PROVIDER_FIXTURE_ID: ORIGIN_PATH, VERIFIED_FIXTURE_ID: SENTINEL_ORIGIN_PATH}
 
 # The wired provider presets and the script each runs when the case names none.
 PRESET_SCRIPTS: dict[str, str] = {
@@ -71,7 +81,21 @@ PRESET_SCRIPTS: dict[str, str] = {
     "provider-down": "timeout",
     "provider-caution": "unverified-caution",
     "provider-caution-verified": "caution",
+    "two-providers": "two-providers-caution",
+    "provider-danger": "danger",
+    "provider-danger-enforced": "danger",
 }
+
+# Presets whose operator raises the provider's origin reputation to ``enforce`` once it connects.
+ENFORCED_PRESETS = frozenset({"provider-danger-enforced"})
+ENFORCED_SETTINGS = [
+    {
+        "capability": "browser.origin-reputation",
+        "effect": "enforce",
+        "require_fresh_check": False,
+        "quieted_reason_codes": [],
+    }
+]
 
 ROUTES = "/v1/integrations/providers"
 
@@ -97,17 +121,25 @@ class CaseProvider:
 
     stub: ProviderStub
     script: str
+    enforce: bool = False
 
     def environment(self) -> dict[str, str]:
         return self.stub.environment()
 
     @property
-    def provider_id(self) -> str:
+    def provider_ids(self) -> tuple[str, ...]:
         return SCRIPT_PROVIDERS[self.script]
 
-    def connect(self, port: int, token: str) -> dict[str, Any]:
-        """Connect the script's fixture provider through the daemon's routes. Returns the evidence row."""
-        provider_id = self.provider_id
+    @property
+    def provider_id(self) -> str:
+        """The first provider the script connects; the only one for every script but two-providers."""
+        return self.provider_ids[0]
+
+    def connect(self, port: int, token: str) -> list[dict[str, Any]]:
+        """Connect each of the script's fixture providers through the daemon's routes. Returns the evidence rows."""
+        return [self._connect_one(provider_id, port, token) for provider_id in self.provider_ids]
+
+    def _connect_one(self, provider_id: str, port: int, token: str) -> dict[str, Any]:
         base = f"http://127.0.0.1:{port}{ROUTES}/{provider_id}"
         preview = _post(f"{base}/connect/preview", token, {})
         shares = sorted(str(fact) for fact in preview.get("shares") or [])
@@ -121,7 +153,10 @@ class CaseProvider:
         state = summary.get("state") if isinstance(summary, dict) else None
         if state != "connected":
             raise RuntimeError(f"the fixture provider {provider_id} did not connect (state {state!r})")
-        return {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        row = {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        if self.enforce:
+            row["effect"] = _enforce(base, token)
+        return row
 
     def stop(self) -> None:
         self.stub.stop()
@@ -135,7 +170,18 @@ def start_case_provider(scenario: Scenario, output: Path) -> CaseProvider | None
             raise ValueError("a provider script needs a provider-* state preset")
         return None
     script = provider_script(scenario)
-    return CaseProvider(stub=start_provider_stub(output / "provider", SCRIPTS[script]), script=script)
+    stub = start_provider_stub(output / "provider", SCRIPTS[script])
+    return CaseProvider(stub=stub, script=script, enforce=preset in ENFORCED_PRESETS)
+
+
+def _enforce(base: str, token: str) -> str:
+    """Set the provider's origin reputation to ``enforce`` the way the settings page does: preview, then apply."""
+    change = {"settings": ENFORCED_SETTINGS, "enabled_opt_in_facts": []}
+    preview = _post(f"{base}/settings/preview", token, change)
+    applied = _post(f"{base}/settings", token, {**change, "proof": str(preview.get("challenge") or "")})
+    if applied.get("applied") is not True:
+        raise RuntimeError("the fixture provider's enforce setting did not apply")
+    return "enforce"
 
 
 def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -145,7 +191,7 @@ def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         method="POST",
         headers={"X-Guard-Token": token, "content-type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 - loopback daemon
+    with urllib.request.urlopen(request, timeout=15) as response:
         document = json.loads(response.read().decode("utf-8"))
     if not isinstance(document, dict):
         raise RuntimeError("the provider route answered with something other than an object")
@@ -155,6 +201,21 @@ def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
 def lookups(journal: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Journal entries for origin lookups, the requests that carry browsing facts."""
     return [entry for entry in journal if entry.get("method") == "POST" and entry.get("path") in LOOKUP_PATHS]
+
+
+def unconsulted_providers(scenario: Scenario, journal: list[dict[str, Any]]) -> list[str]:
+    """For a case that connects more than one fixture provider, those the stub never saw a lookup from.
+
+    A one-provider case is covered by the plain "never looked up" check.
+    """
+    try:
+        providers = SCRIPT_PROVIDERS[provider_script(scenario)]
+    except (KeyError, ValueError):
+        return []
+    if len(providers) < 2:
+        return []
+    asked = {entry.get("path") for entry in lookups(journal)}
+    return [provider for provider in providers if PROVIDER_LOOKUP_PATHS[provider] not in asked]
 
 
 def share_set_findings(journal: list[dict[str, Any]]) -> list[str]:

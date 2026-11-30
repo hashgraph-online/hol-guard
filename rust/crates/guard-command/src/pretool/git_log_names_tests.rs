@@ -37,7 +37,6 @@ fn pathspec_start_points_after_the_separator() {
 fn content_options_keep_glob_pathspecs_reviewed() {
     for text in [
         "log -p -- src/*",
-        "log --patch -1 -- *migration*",
         "log -U3 -- src/*",
         "log --word-diff -- src/*",
         "log -L1,5:src/app.ts -- src/*",

@@ -53,11 +53,15 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
+        "approved-retry-script-revision-argument",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
+        "approved-retry-loop-saving-exit-status",
+        "approved-retry-xargs-kill-of-listed-processes",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
@@ -71,8 +75,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
         "browser-approval-site-hour",
         "browser-approval-block-site",
+        "browser-relayed-approval-link",
+        "browser-approval-session-site-shared",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -122,13 +129,18 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # A project script handed a revision that a substitution prints was refused
+    # outright, while the same script with the revision typed out was reviewed.
+    # The row it now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-script-revision-argument"].commands == (
+        "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
+    )
     # A loop that keeps each folder's branch and drops git's error with
     # `2>/dev/null` was refused outright, while the same loop without the
     # discarded error was reviewed. The row it now queues is what the lane
     # proves can be approved and retried.
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
-        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
-        'echo "$d $b"; done',
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
     )
     # A loop that reads through a folder named in an uppercase variable set
     # before it was refused outright, while the same loop with a lowercase
@@ -153,6 +165,18 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # proves can be approved and retried.
     assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
         "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
+    # A retry loop that saves the exit status for its own test refused outright,
+    # with no row to approve, while the same loop without `rc=$?` was reviewed.
+    assert by_id["approved-retry-loop-saving-exit-status"].commands == (
+        "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
+        "echo rc=$rc",
+    )
+    # Signalling the processes another command lists through `xargs kill` was
+    # refused outright, with no row to approve, while `kill $(pgrep ...)` was
+    # reviewed. `pgrep -x` matches a process name, never the agent's own shell.
+    assert by_id["approved-retry-xargs-kill-of-listed-processes"].commands == (
+        "pgrep -x stale-preview | xargs -r kill -TERM",
     )
     # A script written from a quoted heredoc and launched right after it was
     # refused outright, because the file it runs did not exist yet when the

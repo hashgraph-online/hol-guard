@@ -87,7 +87,13 @@ export function BrowserAreaWorkspace() {
       ) : (
         <>
           <SessionsSection sessions={load.data.sessions} density={density} />
-          <SitesSection sections={siteSections(load.data)} density={density} busy={change.busy} onChange={onChange} />
+          <SitesSection
+            sections={siteSections(load.data)}
+            promptCounts={load.data.promptCounts}
+            density={density}
+            busy={change.busy}
+            onChange={onChange}
+          />
           <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
           <DriversSection drivers={load.data.drivers} density={density} />
           <ProvidersSection providers={load.providers} />

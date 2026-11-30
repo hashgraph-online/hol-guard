@@ -114,6 +114,16 @@ def _wait_nudging_publisher(
         if getattr(publisher, "closed", False) is True:
             return
         last_error = getattr(publisher, "last_error", None)
+        native_wait = _native_wait_for_ack(
+            publisher,
+            last_error,
+            _resident_streak(publisher),
+            deadline,
+        )
+        if native_wait is False:
+            return
+        if native_wait is True:
+            continue
         if last_error in POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS:
             return
         if is_resident_class_error(last_error) and _resident_streak(publisher) >= RESIDENT_FAIL_FAST_STREAK:

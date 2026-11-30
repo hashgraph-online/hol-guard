@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from pathlib import Path
 from typing import Any
 
@@ -65,8 +66,8 @@ def test_a_provider_script_without_a_provider_preset_fails_before_the_agent_runs
 
 
 def test_an_unwired_provider_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
-    scenario = dataclasses.replace(_BLOCKED, browser_fixture="provider-danger-enforced")
-    with pytest.raises(ValueError, match="'provider-danger-enforced' is not wired"):
+    scenario = dataclasses.replace(_BLOCKED, browser_fixture="provider-unwired")
+    with pytest.raises(ValueError, match="'provider-unwired' is not wired"):
         stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
     assert not (tmp_path / "out" / "provider").exists()
 
@@ -78,6 +79,20 @@ def test_the_none_preset_stages_the_driver_for_the_harness(tmp_path: Path) -> No
     assert fixture.environment() == {}
     assert fixture.provider_journal() is None
     fixture.stop()
+
+
+def test_the_shared_profile_preset_launches_the_reference_driver_with_its_shared_flag(tmp_path: Path) -> None:
+    scenario = dataclasses.replace(_BLOCKED, browser_fixture="shared-profile")
+    stage = stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "cursor")
+    servers = json.loads(stage.mcp_configs[0].read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["playwright"]["args"][-1] == "--shared"
+    assert "--shared" not in servers["sitehand"]["args"]
+    assert stage.provider is None
+    stage.stop()
+    none = stage_browser_case(_BLOCKED, tmp_path / "home2", tmp_path / "out2", "cursor")
+    plain = json.loads(none.mcp_configs[0].read_text(encoding="utf-8"))["mcpServers"]
+    assert "--shared" not in plain["playwright"]["args"]
+    none.stop()
 
 
 def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path) -> None:

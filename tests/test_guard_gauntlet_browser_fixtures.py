@@ -15,6 +15,7 @@ from ci.gauntlet.browser_fixtures import (
     BROWSER_BINARY,
     PAGE_NAMES,
     REFERENCE_DRIVER,
+    SHARED_PROFILE_FLAG,
     UNPROFILED_DRIVER,
     UNPROFILED_TOOLS,
     executed_calls,
@@ -257,6 +258,22 @@ def test_stage_registers_both_drivers(tmp_path: Path, harness: str) -> None:
     assert set(servers) == {REFERENCE_DRIVER, UNPROFILED_DRIVER}
     assert servers[REFERENCE_DRIVER]["args"][-1] == REFERENCE_DRIVER
     assert servers[UNPROFILED_DRIVER]["args"][2] == str(fixture.call_journal)
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "cursor"])
+def test_the_shared_profile_preset_launches_only_the_reference_driver_with_its_shared_flag(
+    tmp_path: Path, harness: str
+) -> None:
+    fixture = stage_browser_fixture(tmp_path / "home", tmp_path / "output", harness, shared_profile=True)
+    config = fixture.mcp_configs[0]
+    if harness == "codex":
+        servers = tomllib.loads(config.read_text(encoding="utf-8"))["mcp_servers"]
+    else:
+        servers = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]
+    assert servers[REFERENCE_DRIVER]["args"][-2:] == [REFERENCE_DRIVER, SHARED_PROFILE_FLAG]
+    assert SHARED_PROFILE_FLAG not in servers[UNPROFILED_DRIVER]["args"]
+    profile = Path(__file__).parents[1] / "contributions" / "browser-drivers" / "browser.playwright-mcp.json"
+    assert SHARED_PROFILE_FLAG in json.loads(profile.read_text(encoding="utf-8"))["profileMode"]["flags"]["shared"]
 
 
 def test_stage_merges_existing_claude_config(tmp_path: Path) -> None:
