@@ -743,7 +743,7 @@ transcript in the pull request (after BP-T052).
     forget-device. Tests cover `Debug`, error text and every file under the Guard home.
   - [ ] Route, log and receipt checks land with the routes (BP-T130) and the worker (BP-T122), which
     are the first code that handles a key outside this module.
-- [ ] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
+- [x] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
   table keyed by `(provider_id, capability, subject_digest)`, through the native `ensure_schema`
   chain. Subjects are stored as digests.
   - [x] Store module: `provider_connections`, `provider_capability_settings` and `provider_signals`,
@@ -752,8 +752,13 @@ transcript in the pull request (after BP-T052).
     store error rather than a missing signal. The store numbers each change of verdict or reason
     codes per subject (`revision`), which is the signal version BP-T176 counts. The cache is bounded
     per provider, and expired rows are pruned after an hour.
-  - [ ] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
+  - [x] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
     reads them, and the routes (BP-T130) own connections and settings.
+    - Landed: `provider_integration_lookup.rs` writes each answer with `put_signal`, and
+      `provider_integration_worker.rs` sets connection state (`key_invalid` stops calls).
+      `provider_integration_decide.rs`, the MCP tool policy's provider floor and the browser
+      approval rows read with `signals_for_subject`. `provider_integration_routes_connect.rs` and
+      `provider_integration_routes_settings.rs` own `put_connection` and `put_capability_setting`.
 - [x] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
   negative cache (60 s), jittered refresh, circuit breaker (five failures, 5 minutes), `401` and `403`
   to `key_invalid` with calls stopped.
