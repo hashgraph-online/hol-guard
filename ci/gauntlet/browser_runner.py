@@ -58,8 +58,8 @@ class BrowserStage:
         """What the daemon and the agent's hooks must start with."""
         return self.provider.environment() if self.provider is not None else {}
 
-    def connect(self, port: int, token: str) -> dict[str, Any] | None:
-        """Connect the case's provider once the daemon is up."""
+    def connect(self, port: int, token: str) -> list[dict[str, Any]] | None:
+        """Connect the case's providers once the daemon is up."""
         return self.provider.connect(port, token) if self.provider is not None else None
 
     def provider_journal(self) -> list[dict[str, Any]] | None:

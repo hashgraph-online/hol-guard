@@ -3815,6 +3815,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-seq-count-loops",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Count off a few passes and wait briefly between them: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "for i in $(seq 1 3); do echo \"pass $i\"; done",
+        "for i in $(seq 1 3); do sleep 1; done; echo waited"
+      ]
+    },
+    {
       "id": "omp-native-shell-grouped-wait-loops",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -34,6 +34,7 @@ BACKFILLED_CASES = (
     "omp-native-find-files-newer-than-date",
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
+    "omp-native-shell-seq-count-loops",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",

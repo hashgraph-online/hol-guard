@@ -379,6 +379,9 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[cfg(windows)]
+#[path = "../../guard-command/src/windows_script_ops.rs"]
+pub mod windows_script_ops;
 #[path = "../../guard-command/src/workspace_inventory.rs"]
 pub mod workspace_inventory;
 #[cfg(unix)]
