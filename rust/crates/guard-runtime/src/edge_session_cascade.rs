@@ -378,14 +378,25 @@ pub(crate) fn apply(
         allowed: let_through(&result),
     };
     let now = Instant::now();
-    direct::note(
-        &tracker,
-        store.as_ref(),
-        &session,
-        &envelope.source.guard_home,
-        now,
-    );
-    match tracker.observe_saved(store.as_ref(), &call, now) {
+    let stop = tracker.observe_saved(store.as_ref(), &call, now);
+    // A request seen before adds nothing, so there is nothing to take back.
+    // Memory still holds this call's exact instant here.
+    if let Some(counts) = tracker.sessions.get(&session).filter(|counts| {
+        counts
+            .calls
+            .iter()
+            .any(|counted| counted.at == now && counted.digest == digest)
+    }) {
+        let spawned = counts.spawns.iter().filter(|at| **at == now).count();
+        direct::counted(
+            (&session, &envelope.source.guard_home),
+            digest,
+            now,
+            spawned,
+            call.request,
+        );
+    }
+    match stop {
         Some(stop) => stopped(result, &stop),
         None => result,
     }

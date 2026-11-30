@@ -29,6 +29,15 @@ fn allowed() -> guard_contracts::PreToolResultV1 {
 /// settled and no request id; the daemon names the folder as the hook spelled
 /// it and the request it answers.
 fn envelope(folder: &Path, guard_home: &Path, request: Option<String>) -> GuardHookEnvelopeV2 {
+    envelope_running(folder, guard_home, request, COMMAND)
+}
+
+fn envelope_running(
+    folder: &Path,
+    guard_home: &Path,
+    request: Option<String>,
+    command: &str,
+) -> GuardHookEnvelopeV2 {
     GuardHookEnvelopeV2 {
         schema: GUARD_HOOK_ENVELOPE_V2_SCHEMA.to_owned(),
         request_id: request,
@@ -37,7 +46,7 @@ fn envelope(folder: &Path, guard_home: &Path, request: Option<String>) -> GuardH
         raw_payload: json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": COMMAND},
+            "tool_input": {"command": command},
             "session_id": "loop-session",
         }),
         deadline_budget_ms: Some(1_000),
@@ -135,6 +144,40 @@ fn an_answered_direct_call_keeps_its_count() {
     let mut expected = vec![false; LOOP_PRIORS];
     expected.push(true);
     assert_eq!(stops, expected);
+}
+
+#[test]
+fn a_deferral_keeps_calls_another_hook_counted_meanwhile() {
+    let space = workspace();
+    for step in 1..LOOP_PRIORS {
+        let daemon = envelope(
+            &space.spelled,
+            &space.guard_home,
+            Some(format!("request-{step}")),
+        );
+        assert!(!stopped(&daemon));
+    }
+    let attempt = DirectAttempt::begin();
+    assert!(!stopped(&envelope(&space.settled, &space.guard_home, None)));
+    // Another worker answers a different command while this attempt runs.
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let other = envelope_running(
+                &space.spelled,
+                &space.guard_home,
+                Some("request-other".to_owned()),
+                "pwd",
+            );
+            assert!(!stopped(&other));
+        });
+    });
+    attempt.deferred();
+    // The daemon counts the deferred call after `pwd`, which broke the
+    // streak, so neither it nor the next run of the command is a loop.
+    for step in ["request-deferred", "request-next"] {
+        let daemon = envelope(&space.spelled, &space.guard_home, Some(step.to_owned()));
+        assert!(!stopped(&daemon));
+    }
 }
 
 #[test]
