@@ -269,3 +269,24 @@ def test_static_only_result_uses_static_expiry_without_behavior_evidence() -> No
     assert universal["decision"]["freshness"] == "fresh"
     assert universal["evidence"][0]["expiresAt"] is not None
     assert len(universal["evidence"]) == 1
+
+
+def test_invalid_collection_timestamp_keeps_freshness_unknown() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="invalid-timestamp",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        now=TEST_NOW,
+    )["universal"]
+
+    assert universal["decision"]["freshness"] == "unknown"
+    assert universal["evidence"][0]["expiresAt"] is None
