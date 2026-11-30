@@ -8891,7 +8891,7 @@
       "expect": "review"
     },
     {
-      "id": "shell-compared-substitution-ansi-c-reviewed",
+      "id": "shell-compared-substitution-ansi-c-allowed",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -8904,7 +8904,7 @@
         "command": "test \"$(git show HEAD:README.md)\" = $'a'"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow"
     },
     {
       "id": "shell-ansi-c-assignment-allowed",
@@ -38924,6 +38924,58 @@
       },
       "cwd": "org",
       "expect": "not_allow"
+    },
+    {
+      "id": "shell-test-substitution-against-ansi-c-word",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "[ \"$(uname)\" = $'Darwin' ] && echo mac || echo other"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-echo-substitution-beside-ansi-c-word",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"branch: $(git rev-parse --abbrev-ref HEAD)\" $'done'"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-shell-substitution-beside-escaped-ansi-c-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "[ \"$(uname)\" = Darwin ] && $'\\x72m' -rf src"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "heredoc-written-script-then-run",

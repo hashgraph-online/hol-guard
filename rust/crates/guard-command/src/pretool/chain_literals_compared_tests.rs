@@ -108,7 +108,7 @@ fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
         "while [ -n \"$(git status --porcelain)\" ]; do sleep 1; done",
         // Quoting and comments this scan does not read.
         "[ -n \"$(git status --porcelain)\" ] # dirty?",
-        "[ -n \"$(git status --porcelain)\" ] && echo $'a'",
+        "[ -n \"$(git status --porcelain)\" ] && echo $'\\x61'",
         // A body that expands or nests.
         "[ -n \"$(cat $HOME/.ssh/id_rsa)\" ] && echo key",
         "[ -n \"$(git log $(git rev-parse HEAD))\" ] && echo x",

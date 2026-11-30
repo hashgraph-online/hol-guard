@@ -963,6 +963,7 @@
       "src/shell_execution_context_support.rs",
       "src/shell_interpreter_options.rs",
       "src/shell_model_limits.rs",
+      "src/shell_plain_ansi_c.rs",
       "src/shell_secret_read_glob.rs",
       "src/shell_secret_read_stdin_search.rs",
       "src/shell_secret_read_support.rs",
