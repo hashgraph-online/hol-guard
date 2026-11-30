@@ -1,0 +1,27 @@
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { NetworkWorkspace } from "./network-workspace";
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+const stable = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={false} enabled={false} onNavigate={() => undefined} />,
+);
+assert(stable.includes("Networks are unavailable in this build"), "stable builds show the unavailable state");
+assert(!stable.includes("Start setup"), "stable builds do not expose setup actions");
+
+const disabled = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={true} enabled={false} onNavigate={() => undefined} />,
+);
+assert(disabled.includes("Enable Agent Networks in Settings"), "eligible builds explain the disabled toggle state");
+assert(disabled.includes("Open Experimental features"), "eligible disabled builds link to Experimental features");
+
+const enabled = renderToStaticMarkup(
+  <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
+);
+assert(enabled.includes("Build a trusted space for agents."), "enabled alpha builds show the Network workspace");
+assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
+
+console.log("network-workspace.test.tsx: all assertions passed");

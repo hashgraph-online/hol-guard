@@ -85,6 +85,71 @@ pub(super) fn respond(
     reads: &NativeReads,
 ) -> Option<(u16, Value, Option<String>, bool)> {
     if request.method == "POST"
+        && (matches!(
+            request.path,
+            "/v1/agent-network/networks"
+                | "/v1/agent-network/envelopes"
+                | "/v1/agent-network/context/proposals"
+                | "/v1/agent-network/hooks/effect"
+                | "/v1/agent-network/work"
+        ) || request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+            .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/work/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/hooks/effect/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2))
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let payload = Value::Object(payload);
+        let answer = if request.path.ends_with("/networks") {
+            crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path.ends_with("/context/proposals") {
+            crate::agent_network_local::propose_context(config.guard_home(), &payload)
+        } else if request.path.ends_with("/hooks/effect") {
+            crate::agent_network_local::hook_effect(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/hooks/effect/") {
+            let mut segments = suffix.split('/');
+            let effect_digest = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::hook_effect_action(
+                config.guard_home(),
+                effect_digest,
+                action,
+            )
+        } else if request.path.ends_with("/work") {
+            crate::agent_network_local::work_request(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/work/") {
+            let mut segments = suffix.split('/');
+            let work_id = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::work_action(config.guard_home(), work_id, action, &payload)
+        } else if let Some(suffix) = request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+        {
+            let mut segments = suffix.split('/');
+            let package_id = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::context_action(
+                config.guard_home(),
+                package_id,
+                action,
+                &payload,
+            )
+        } else {
+            crate::agent_network_local::admit(config.guard_home(), &payload)
+        };
+        return Some((answer.0, answer.1, caller.cors_origin, true));
+    }
+    if request.method == "POST"
         && matches!(
             request.path,
             "/v1/connect/requests" | "/v1/connect/complete" | "/v1/connect/result"

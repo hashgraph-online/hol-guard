@@ -68,6 +68,10 @@ pub(super) fn respond(
     if request.path == "/v1/network/status" {
         return network::status().map(|(status, body)| (status, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/agent-network/status" {
+        let (status, body) = crate::agent_network_local::status(config.guard_home());
+        return Some((status, body, caller.cors_origin, true));
+    }
     if composed::routed(request.path) {
         let dashboard_session =
             super::session_allows(request, &config.token, caller.cors_origin.as_deref());
@@ -172,6 +176,18 @@ pub(super) fn route(
         "/v1/receipts/analytics" => records::receipt_analytics(query, config, reads),
         "/v1/settings" => settings::settings(config),
         "/v1/settings/export" => settings::export(config),
+        "/v1/agent-network/envelopes" => {
+            let (status, body) = crate::agent_network_local::list(config.guard_home());
+            Some((status, body))
+        }
+        "/v1/agent-network/context/proposals" => {
+            let (status, body) = crate::agent_network_local::list_context(config.guard_home());
+            Some((status, body))
+        }
+        "/v1/agent-network/work" => {
+            let (status, body) = crate::agent_network_local::list_work(config.guard_home());
+            Some((status, body))
+        }
         _ => {
             if let Some(session_id) = single_segment(path, "/v1/sessions/", "/resume") {
                 return records::session_resume(session_id, config, reads);

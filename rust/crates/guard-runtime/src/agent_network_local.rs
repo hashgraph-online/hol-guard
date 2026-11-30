@@ -1,0 +1,757 @@
+use guard_contracts::{
+    AgentNetworkCiphertextEnvelopeV1, AgentNetworkContextPackageV1,
+    AGENT_NETWORK_ENVELOPE_SCHEMA_V1,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use zeroize::Zeroizing;
+
+const SECRET_ID: &str = "agent_network/local_state_v1";
+const SCHEMA: &str = "guard-agent-network-local-state/v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    schema_version: String,
+    device_key_id: String,
+    device_secret: String,
+    networks: Vec<Network>,
+    pending: Vec<AgentNetworkCiphertextEnvelopeV1>,
+    #[serde(default)]
+    context_proposals: Vec<ContextProposal>,
+    #[serde(default)]
+    replay: Vec<ReplayRecord>,
+    #[serde(default)]
+    epochs: Vec<NetworkEpoch>,
+    #[serde(default)]
+    hook_effects: Vec<HookEffectReceipt>,
+    #[serde(default)]
+    work: Vec<WorkRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextProposal {
+    package: AgentNetworkContextPackageV1,
+    state: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Network {
+    network_id: String,
+    display_name: String,
+    created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayRecord {
+    network_id: String,
+    message_id: String,
+    idempotency_key: String,
+    epoch: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetworkEpoch {
+    network_id: String,
+    epoch: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HookEffectReceipt {
+    effect_digest: String,
+    state: String,
+    created_at: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkRecord {
+    request: guard_contracts::AgentNetworkWorkRequestV1,
+    state: String,
+    approval_digest: Option<String>,
+    handoff_digest: Option<String>,
+    result_digest: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+fn fresh() -> State {
+    let secret = hex::encode(crate::encrypted_secret_store::random_bytes(32));
+    State {
+        schema_version: SCHEMA.into(),
+        device_key_id: format!("device-{}", &secret[..16]),
+        device_secret: secret,
+        networks: Vec::new(),
+        pending: Vec::new(),
+        context_proposals: Vec::new(),
+        replay: Vec::new(),
+        epochs: Vec::new(),
+        hook_effects: Vec::new(),
+        work: Vec::new(),
+    }
+}
+fn load(home: &Path) -> State {
+    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
+    let Some(value) = store.get_secret(SECRET_ID) else {
+        return fresh();
+    };
+    let value = Zeroizing::new(value);
+    serde_json::from_str(value.as_str())
+        .ok()
+        .filter(|state: &State| {
+            state.schema_version == SCHEMA
+                && state.networks.len() <= 64
+                && state.pending.len() <= 1000
+                && state.context_proposals.len() <= 1000
+                && state.replay.len() <= 4096
+                && state.epochs.len() <= 64
+                && state.hook_effects.len() <= 4096
+                && state.work.len() <= 1000
+        })
+        .unwrap_or_else(fresh)
+}
+fn save(home: &Path, state: &State) -> Result<(), &'static str> {
+    let encoded = serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?;
+    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
+    store
+        .set_secret(SECRET_ID, &encoded)
+        .map_err(|_| "network_state_write_failed")
+}
+fn gate(home: &Path) -> Result<(), (u16, Value)> {
+    if !crate::guard_config_load::network_alpha_eligible() {
+        return Err((404, json!({"error":"not_found"})));
+    }
+    if !crate::guard_config_load::agent_networks_enabled(home) {
+        return Err((403, json!({"error":"feature_disabled"})));
+    }
+    Ok(())
+}
+
+pub(super) fn status(home: &Path) -> (u16, Value) {
+    if !crate::guard_config_load::network_alpha_eligible() {
+        return (404, json!({"error":"not_found"}));
+    }
+    let enabled = crate::guard_config_load::agent_networks_enabled(home);
+    if !enabled {
+        return (
+            200,
+            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"work":0,"hook_effects":0,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+        );
+    }
+    let state = load(home);
+    (
+        200,
+        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"pending_envelopes":state.pending.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+    )
+}
+pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let Some(name) = body
+        .get("display_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+    else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    if name.is_empty() || name.len() > 120 || !name.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let mut state = load(home);
+    let id = format!(
+        "network-{}",
+        hex::encode(crate::encrypted_secret_store::random_bytes(16))
+    );
+    state.networks.push(Network {
+        network_id: id.clone(),
+        display_name: name.into(),
+        created_at: now(),
+    });
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        201,
+        json!({"network_id":id,"device_key_id":state.device_key_id}),
+    )
+}
+pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let envelope: AgentNetworkCiphertextEnvelopeV1 = match serde_json::from_value(body.clone()) {
+        Ok(value) => value,
+        Err(_) => return (400, json!({"error":"validation_failed"})),
+    };
+    if envelope.validate().is_err() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let mut state = load(home);
+    if !state
+        .networks
+        .iter()
+        .any(|network| network.network_id == envelope.network_id)
+    {
+        return (403, json!({"error":"network_membership_required"}));
+    }
+    let (status, body, changed) = record_envelope(&mut state, envelope);
+    if !changed {
+        return (status, body);
+    }
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (status, body)
+}
+
+fn record_envelope(
+    state: &mut State,
+    envelope: AgentNetworkCiphertextEnvelopeV1,
+) -> (u16, Value, bool) {
+    let current_epoch = state
+        .epochs
+        .iter()
+        .find(|item| item.network_id == envelope.network_id)
+        .map(|item| item.epoch);
+    if current_epoch.is_some_and(|epoch| envelope.epoch < epoch) {
+        return (409, json!({"error":"stale_epoch"}), false);
+    }
+    if let Some(existing) = state
+        .replay
+        .iter()
+        .find(|item| item.idempotency_key == envelope.idempotency_key)
+    {
+        if existing.message_id == envelope.message_id {
+            return (
+                202,
+                json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
+                false,
+            );
+        }
+        return (409, json!({"error":"idempotency_conflict"}), false);
+    }
+    if let Some(existing) = state
+        .replay
+        .iter()
+        .find(|item| item.message_id == envelope.message_id)
+    {
+        return if existing.idempotency_key == envelope.idempotency_key {
+            (
+                202,
+                json!({"message_id":existing.message_id,"deduplicated":true,"state":"accepted"}),
+                false,
+            )
+        } else {
+            (409, json!({"error":"message_replay_conflict"}), false)
+        };
+    }
+    if let Some(epoch) = state
+        .epochs
+        .iter_mut()
+        .find(|item| item.network_id == envelope.network_id)
+    {
+        epoch.epoch = envelope.epoch;
+    } else {
+        state.epochs.push(NetworkEpoch {
+            network_id: envelope.network_id.clone(),
+            epoch: envelope.epoch,
+        });
+    }
+    let id = envelope.message_id.clone();
+    state.replay.push(ReplayRecord {
+        network_id: envelope.network_id.clone(),
+        message_id: envelope.message_id.clone(),
+        idempotency_key: envelope.idempotency_key.clone(),
+        epoch: envelope.epoch,
+    });
+    state.pending.push(envelope);
+    (
+        202,
+        json!({"message_id":id,"deduplicated":false,"state":"accepted"}),
+        true,
+    )
+}
+pub(super) fn list(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    (200, json!({"items":load(home).pending,"plaintext":false}))
+}
+
+pub(super) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let package: AgentNetworkContextPackageV1 = match serde_json::from_value(body.clone()) {
+        Ok(value) => value,
+        Err(_) => return (400, json!({"error":"validation_failed"})),
+    };
+    if package.validate().is_err() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let mut state = load(home);
+    if state
+        .context_proposals
+        .iter()
+        .any(|item| item.package.package_id == package.package_id)
+    {
+        return (
+            202,
+            json!({"package_id":package.package_id,"state":"quarantined","deduplicated":true}),
+        );
+    }
+    let package_id = package.package_id.clone();
+    state.context_proposals.push(ContextProposal {
+        package,
+        state: "quarantined".into(),
+    });
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        202,
+        json!({"package_id":package_id,"state":"quarantined","deduplicated":false}),
+    )
+}
+
+pub(super) fn list_context(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    (
+        200,
+        json!({"items":load(home).context_proposals,"plaintext":false}),
+    )
+}
+
+pub(super) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let effect: guard_contracts::AgentNetworkHookEffectV1 =
+        match serde_json::from_value(body.clone()) {
+            Ok(effect) => effect,
+            Err(_) => return (400, json!({"error":"validation_failed"})),
+        };
+    let response = guard_hook_core::review_agent_network_effect(&effect);
+    let status = if response.decision == "allow" {
+        200
+    } else {
+        403
+    };
+    let effect_digest = effect_digest(&effect);
+    if response.decision == "allow" {
+        let mut state = load(home);
+        if !state
+            .hook_effects
+            .iter()
+            .any(|receipt| receipt.effect_digest == effect_digest)
+        {
+            state.hook_effects.push(HookEffectReceipt {
+                effect_digest: effect_digest.clone(),
+                state: "prepared".into(),
+                created_at: now(),
+            });
+            state.hook_effects.truncate(4096);
+            if let Err(error) = save(home, &state) {
+                return (500, json!({"error":error}));
+            }
+        }
+    }
+    (
+        status,
+        json!({"schema_version":guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,"effect":effect,"effect_digest":effect_digest,"review":response}),
+    )
+}
+
+fn effect_digest(effect: &guard_contracts::AgentNetworkHookEffectV1) -> String {
+    let bytes = serde_json::to_vec(effect).unwrap_or_default();
+    let mut digest = Sha256::new();
+    digest.update(b"hol-agent-network-hook-effect|v1|");
+    digest.update(bytes);
+    hex::encode(digest.finalize())
+}
+
+pub(super) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if !is_digest(effect_digest) {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let next_state = match action {
+        "submit" => "submitted",
+        "receive" => "received",
+        _ => return (404, json!({"error":"not_found"})),
+    };
+    let mut state = load(home);
+    let Some(receipt) = state
+        .hook_effects
+        .iter_mut()
+        .find(|receipt| receipt.effect_digest == effect_digest)
+    else {
+        return (404, json!({"error":"not_found"}));
+    };
+    if !matches!(receipt.state.as_str(), "prepared" | "submitted")
+        || (next_state == "submitted" && receipt.state != "prepared")
+    {
+        return (409, json!({"error":"hook_effect_state_conflict"}));
+    }
+    receipt.state = next_state.into();
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"effect_digest":effect_digest,"state":next_state,"plaintext":false}),
+    )
+}
+
+pub(super) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let request: guard_contracts::AgentNetworkWorkRequestV1 =
+        match serde_json::from_value(body.clone()) {
+            Ok(request) => request,
+            Err(_) => return (400, json!({"error":"validation_failed"})),
+        };
+    if request.validate().is_err() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let mut state = load(home);
+    if let Some(existing) = state
+        .work
+        .iter()
+        .find(|item| item.request.work_id == request.work_id)
+    {
+        return (
+            202,
+            json!({
+                "work_id": existing.request.work_id,
+                "mode": existing.request.mode,
+                "state": existing.state,
+                "result_digest": existing.result_digest,
+                "deduplicated": true,
+                "execution": "ordinary_guard_approval_required",
+                "plaintext": false,
+            }),
+        );
+    }
+    if state.work.len() >= 1000 {
+        return (429, json!({"error":"work_quota"}));
+    }
+    let timestamp = now();
+    state.work.push(WorkRecord {
+        request: request.clone(),
+        state: "awaiting_approval".into(),
+        approval_digest: None,
+        handoff_digest: None,
+        result_digest: None,
+        created_at: timestamp.clone(),
+        updated_at: timestamp,
+    });
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        202,
+        json!({
+            "work_id": request.work_id,
+            "mode": request.mode,
+            "state": "awaiting_approval",
+            "deduplicated": false,
+            "execution": "ordinary_guard_approval_required",
+            "plaintext": false,
+        }),
+    )
+}
+
+pub(super) fn list_work(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let state = load(home);
+    (
+        200,
+        json!({"items": state.work.iter().map(|item| json!({
+            "work_id": item.request.work_id,
+            "mode": item.request.mode,
+            "state": item.state,
+            "budget_units": item.request.budget_units,
+            "deadline_at": item.request.deadline_at,
+            "result_digest": item.result_digest,
+            "created_at": item.created_at,
+            "updated_at": item.updated_at,
+        })).collect::<Vec<_>>(), "plaintext": false}),
+    )
+}
+
+pub(super) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if work_id.is_empty() || work_id.len() > 256 || !work_id.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let mut state = load(home);
+    let Some(index) = state
+        .work
+        .iter()
+        .position(|item| item.request.work_id == work_id)
+    else {
+        return (404, json!({"error":"not_found"}));
+    };
+    let (next, result_digest) = {
+        let work = &mut state.work[index];
+        let next = match action {
+            "start" => {
+                if work.state != "awaiting_approval" {
+                    return (409, json!({"error":"work_state_conflict"}));
+                }
+                let approval = body
+                    .get("approval_digest")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let handoff = body
+                    .get("handoff_digest")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !is_digest(approval) || !is_digest(handoff) {
+                    return (400, json!({"error":"validation_failed"}));
+                }
+                work.approval_digest = Some(approval.into());
+                work.handoff_digest = Some(handoff.into());
+                "running"
+            }
+            "pause" if work.state == "running" => "paused",
+            "stop" if matches!(work.state.as_str(), "running" | "paused") => "stopped",
+            "cancel" if matches!(work.state.as_str(), "awaiting_approval" | "paused") => "canceled",
+            "expire" => {
+                if chrono::DateTime::parse_from_rfc3339(&work.request.deadline_at)
+                    .map(|deadline| deadline.with_timezone(&chrono::Utc) <= chrono::Utc::now())
+                    .unwrap_or(false)
+                {
+                    "expired"
+                } else {
+                    return (409, json!({"error":"work_not_expired"}));
+                }
+            }
+            "result" if work.state == "running" => {
+                let handoff = body
+                    .get("handoff_digest")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let result = body
+                    .get("result_digest")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if work.handoff_digest.as_deref() != Some(handoff) || !is_digest(result) {
+                    return (409, json!({"error":"work_handoff_conflict"}));
+                }
+                work.result_digest = Some(result.into());
+                "completed"
+            }
+            _ => return (409, json!({"error":"work_state_conflict"})),
+        };
+        work.state = next.into();
+        work.updated_at = now();
+        (next, work.result_digest.clone())
+    };
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"work_id":work_id,"state":next,"result_digest":result_digest,"plaintext":false}),
+    )
+}
+
+fn is_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// Admit, reject, or report a quarantined CIGAR context package. The package
+/// remains opaque here. Only its id, state, and optional local reason are
+/// persisted, so a hook can recover after a restart without exposing context
+/// plaintext to the broker or to the dashboard transport.
+pub(super) fn context_action(
+    home: &Path,
+    package_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if package_id.is_empty() || package_id.len() > 256 || !package_id.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let next_state = match action {
+        "admit" => "admitted",
+        "reject" => "rejected",
+        "report" => "reported",
+        _ => return (404, json!({"error":"not_found"})),
+    };
+    let reason = body
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(256).collect::<String>());
+    let mut state = load(home);
+    if let Err(error) = transition_context(&mut state, package_id, next_state) {
+        return error;
+    }
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"package_id":package_id,"state":next_state,"reason":reason}),
+    )
+}
+
+fn transition_context(
+    state: &mut State,
+    package_id: &str,
+    next_state: &str,
+) -> Result<(), (u16, Value)> {
+    let Some(proposal) = state
+        .context_proposals
+        .iter_mut()
+        .find(|item| item.package.package_id == package_id)
+    else {
+        return Err((404, json!({"error":"not_found"})));
+    };
+    if proposal.state == "admitted" && next_state != "admitted" {
+        return Err((409, json!({"error":"context_already_admitted"})));
+    }
+    proposal.state = next_state.into();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+    #[test]
+    fn state_is_encrypted_at_rest() {
+        let dir = tempdir().unwrap();
+        let state = fresh();
+        save(dir.path(), &state).unwrap();
+        let bytes =
+            std::fs::read(dir.path().join("secrets/agent_network_local_state_v1.enc")).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains(&state.device_secret));
+        assert_eq!(load(dir.path()).device_key_id, state.device_key_id);
+    }
+
+    #[test]
+    fn legacy_encrypted_state_restarts_with_empty_replay_indexes() {
+        let dir = tempdir().unwrap();
+        let legacy = json!({
+            "schema_version": SCHEMA,
+            "device_key_id": "device-legacy",
+            "device_secret": "secret",
+            "networks": [],
+            "pending": [],
+            "context_proposals": []
+        });
+        let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(dir.path());
+        store
+            .set_secret(SECRET_ID, &legacy.to_string())
+            .expect("legacy state write");
+        let state = load(dir.path());
+        assert!(state.replay.is_empty());
+        assert!(state.epochs.is_empty());
+        assert_eq!(state.device_key_id, "device-legacy");
+    }
+
+    #[test]
+    fn context_proposal_transitions_are_restart_safe_and_terminal() {
+        let dir = tempdir().unwrap();
+        let mut state = fresh();
+        state.context_proposals.push(ContextProposal {
+            package: AgentNetworkContextPackageV1 {
+                schema_version: guard_contracts::AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1.into(),
+                package_id: "pkg-1".into(),
+                source_digest: "a".repeat(64),
+                revision: 1,
+                disclosure_class: "summary".into(),
+                expires_at: "2099-01-01T00:00:00Z".into(),
+                ciphertext: "opaque".into(),
+                provenance_signature: "sig".into(),
+            },
+            state: "quarantined".into(),
+        });
+        save(dir.path(), &state).unwrap();
+        transition_context(&mut state, "pkg-1", "admitted").unwrap();
+        assert_eq!(
+            transition_context(&mut state, "pkg-1", "rejected")
+                .unwrap_err()
+                .0,
+            409
+        );
+        save(dir.path(), &state).unwrap();
+        assert_eq!(load(dir.path()).context_proposals[0].state, "admitted");
+    }
+
+    #[test]
+    fn replay_ledger_rejects_stale_epoch_and_conflicting_reuse() {
+        let mut state = fresh();
+        let envelope = |message_id: &str, idempotency_key: &str, epoch: u64| {
+            AgentNetworkCiphertextEnvelopeV1 {
+                schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+                protocol_version: guard_contracts::AGENT_NETWORK_PROTOCOL_VERSION_V1.into(),
+                network_id: "network-1".into(),
+                conversation_id: None,
+                message_id: message_id.into(),
+                sender_key_id: "sender".into(),
+                recipient_key_id: "recipient".into(),
+                epoch,
+                nonce: "A".repeat(16),
+                ciphertext: "AA==".into(),
+                aad_sha256: "a".repeat(64),
+                idempotency_key: idempotency_key.into(),
+                created_at: "now".into(),
+                expires_at: "later".into(),
+                signature: "A".repeat(16),
+            }
+        };
+        assert_eq!(record_envelope(&mut state, envelope("m1", "k1", 4)).0, 202);
+        assert_eq!(record_envelope(&mut state, envelope("m1", "k1", 4)).0, 202);
+        assert_eq!(record_envelope(&mut state, envelope("m2", "k1", 4)).0, 409);
+        assert_eq!(record_envelope(&mut state, envelope("m2", "k2", 3)).0, 409);
+    }
+
+    #[test]
+    fn hook_effect_receipt_digest_is_stable_and_content_free() {
+        let binding = guard_contracts::AgentNetworkApprovalBindingV1 {
+            schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
+            network_id: "network-1".into(),
+            recipient_key_id: "recipient".into(),
+            capability_digest: "a".repeat(64),
+            content_class: "encrypted_context".into(),
+            policy_generation: 1,
+            effect_digest: "b".repeat(64),
+        };
+        let effect = guard_contracts::AgentNetworkHookEffectV1::Submit(binding);
+        assert_eq!(effect_digest(&effect), effect_digest(&effect));
+        assert_eq!(effect_digest(&effect).len(), 64);
+        assert!(!serde_json::to_string(&effect)
+            .unwrap()
+            .contains("plaintext"));
+    }
+}

@@ -7,6 +7,7 @@ import {
   HiMiniChevronDown,
   HiMiniMagnifyingGlass,
   HiMiniXMark,
+  HiMiniBeaker,
 } from "react-icons/hi2";
 
 import {
@@ -2038,6 +2039,27 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
         )}
 
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
+        {activeTab === "experimental" && (
+          <div className="flex min-h-0 flex-1 flex-col space-y-6">
+            <SettingsFormSection title="Experimental features" description="Alpha capabilities are opt-in and may change. Stable Guard builds cannot use them.">
+              <div className="flex items-start gap-3 py-4">
+                <HiMiniBeaker className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
+                <div>
+                  <p className="font-medium text-brand-dark">Agent Networks <Badge tone="warning">Alpha</Badge></p>
+                  <p className="mt-1 text-sm text-slate-500">Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content.</p>
+                </div>
+              </div>
+              <SettingsToggleRow
+                label="Enable Agent Networks"
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new Network activity and preserves encrypted local state." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                checked={draft.experimental_agent_networks_enabled === true}
+                disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
+                onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}
+              />
+              {draft.network_alpha_eligible !== true ? <p className="pb-4 text-sm text-slate-500">This build is not eligible for the alpha capability.</p> : null}
+            </SettingsFormSection>
+          </div>
+        )}
 
         {activeTab === "maintenance" && (
           <div className="flex min-h-0 flex-1 flex-col space-y-6">

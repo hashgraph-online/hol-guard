@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::writes::DROPPED;
 
-const GET_ROUTES: [&str; 20] = [
+const GET_ROUTES: [&str; 23] = [
     "/v1/command-activity",
     "/v1/command-activity/analytics",
     "/v1/command-activity/diagnostics",
@@ -29,6 +29,9 @@ const GET_ROUTES: [&str; 20] = [
     "/v1/plugins/updates",
     "/v1/network/status",
     "/v1/runtime/containment-health",
+    "/v1/agent-network/status",
+    "/v1/agent-network/envelopes",
+    "/v1/agent-network/context/proposals",
 ];
 
 /// Paths whose reply forbids revalidation as well as storage.

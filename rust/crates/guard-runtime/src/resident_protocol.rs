@@ -271,6 +271,7 @@ pub(crate) enum ResidentOperationV1 {
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
+    AgentNetworkHook(guard_contracts::AgentNetworkHookEffectV1),
     HookWorkspaceOverlayReadiness(
         crate::policy_store::policy_store_direct_lane::subdirectory::WorkspaceOverlayReadinessRequest,
     ),

@@ -2505,6 +2505,110 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
   return readJson<GuardSettingsPayload>("/v1/settings");
 }
 
+export type AgentNetworkLocalStatus = {
+  schema_version: string;
+  alpha_eligible: boolean;
+  enabled: boolean;
+  device_key_id: string | null;
+  networks: number;
+  pending_envelopes: number;
+  work?: number;
+  hook_effects?: number;
+  secure_storage?: string;
+  capability?: string;
+  broker: string;
+};
+
+export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
+  return readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+}
+
+export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string }> {
+  return readJson("/v1/agent-network/networks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export type AgentNetworkContextProposal = {
+  package: {
+    package_id: string;
+    source_digest: string;
+    revision: number;
+    disclosure_class: string;
+    expires_at: string;
+  };
+  state: "quarantined" | "admitted" | "rejected" | "reported";
+};
+
+export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals");
+}
+
+export async function updateAgentNetworkContextProposal(
+  packageId: string,
+  action: "admit" | "reject" | "report",
+  reason?: string,
+): Promise<{ package_id: string; state: string }> {
+  return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{ review: { decision: string; reason_code: string } }> {
+  return readJson("/v1/agent-network/hooks/effect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(effect),
+  });
+}
+
+export type AgentNetworkWorkItem = {
+  work_id: string;
+  mode: "plan" | "run";
+  state: "awaiting_approval" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
+  budget_units: number;
+  deadline_at: string;
+  result_digest: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export async function fetchAgentNetworkWork(): Promise<{ items: AgentNetworkWorkItem[] }> {
+  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work");
+}
+
+export async function requestAgentNetworkWork(request: {
+  schema_version: "guard-agent-network-work/v1";
+  work_id: string;
+  mode: "plan" | "run";
+  capability_pack_digest: string;
+  budget_units: number;
+  deadline_at: string;
+  cancellation_digest: string;
+}): Promise<{ work_id: string; mode: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/work", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+}
+
+export async function updateAgentNetworkWork(
+  workId: string,
+  action: "start" | "pause" | "stop" | "cancel" | "expire" | "result",
+  body: Record<string, unknown> = {},
+): Promise<{ work_id: string; state: string; result_digest: string | null }> {
+  return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export type CloudReviewSettingsStatus = {
   enabled: boolean;
   connected: boolean;

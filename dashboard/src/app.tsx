@@ -41,6 +41,7 @@ import { RuntimeGate } from "./runtime-error-state";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => import("./network-workspace").then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => import("./home-dashboard").then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => import("./fleet-workspace").then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => import("./settings-workspace").then((m) => ({ default: m.SettingsWorkspace })));
@@ -156,6 +157,7 @@ export const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 
 export function viewTitle(view: AppView): string {
   if (view === "swarm") return "Swarm";
+  if (view === "networks") return "Networks";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
@@ -189,6 +191,7 @@ export function parseAppDetail(pathname: string): string | null {
 
 export function resolveView(pathname: string): AppView {
   if (pathname === "/swarm") return "swarm";
+  if (pathname === "/networks" || pathname.startsWith("/networks/")) return "networks";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -321,6 +324,7 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
+  const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
   const [guardVersion, setGuardVersion] = useState<string | null>(null);
   const resolutionInFlight = useRef(false);
   const refreshSequence = useRef(0);
@@ -498,8 +502,9 @@ export function App() {
     let cancelled = false;
     fetchSettings()
       .then((payload) => {
-        if (!cancelled && payload.settings.approval_gate !== undefined) {
-          setApprovalGate(payload.settings.approval_gate);
+        if (!cancelled) {
+          if (payload.settings.approval_gate !== undefined) setApprovalGate(payload.settings.approval_gate);
+          setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
         }
       })
       .catch(() => {});
@@ -1158,6 +1163,8 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} />
         </Suspense>
       }
+      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkAvailable={networkAccess.alphaEligible && networkAccess.enabled}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

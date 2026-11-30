@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use guard_command::effect_decision::GuardAction;
 use guard_context_assistance::{restrict_value, ContextAssistanceConfig};
+use guard_contracts::is_canonical_alpha_version;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -35,6 +36,25 @@ const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
 static TRUE: Value = Value::Bool(true);
 const DEFAULT_WATCH_AUTO_REVERT_HOURS: i64 = 24;
 const MAX_WATCH_AUTO_REVERT_HOURS: i64 = 168;
+pub(crate) const AGENT_NETWORKS_ENABLED: &str = "experimental_agent_networks_enabled";
+
+pub(crate) fn network_alpha_eligible() -> bool {
+    option_env!("HOL_GUARD_PACKAGE_VERSION").is_some_and(is_canonical_alpha_version)
+        && crate::BUILD_SHA.len() == 40
+        && crate::BUILD_SHA
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub(crate) fn agent_networks_allowed_by_managed_policy(managed: Option<&ManagedInput>) -> bool {
+    managed.is_none_or(|policy| match policy.settings.get(AGENT_NETWORKS_ENABLED) {
+        Some(value) => value.as_bool() == Some(true),
+        None => !policy
+            .locked_settings
+            .iter()
+            .any(|key| key == AGENT_NETWORKS_ENABLED),
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,6 +115,23 @@ fn load(request: &LoadRequest) -> Result<Value, String> {
     load_from_home(request, &home)
 }
 
+pub(crate) fn agent_networks_enabled(home: &Path) -> bool {
+    if !network_alpha_eligible() {
+        return false;
+    }
+    let request = LoadRequest {
+        schema: SCHEMA.into(),
+        guard_home: home.to_path_buf(),
+        workspace: None,
+        require_canonical_workspace: false,
+        managed: None,
+    };
+    load(&request)
+        .ok()
+        .and_then(|value| value.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
 fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Value, String> {
     let workspace: Option<&Path> = request.workspace.as_deref();
     let (workspace_config, assistance_restrictions) =
@@ -112,6 +149,13 @@ fn load_from_home(request: &LoadRequest, home: &Map<String, Value>) -> Result<Va
         merged = apply_managed_policy(&merged, policy);
     }
     let mut value = coerce_config(&merged, request.managed.as_ref());
+    if network_alpha_eligible() {
+        value["network_alpha_eligible"] = Value::Bool(true);
+        value[AGENT_NETWORKS_ENABLED] = Value::Bool(
+            home.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool) == Some(true)
+                && agent_networks_allowed_by_managed_policy(request.managed.as_ref()),
+        );
+    }
     // A person's own CIGAR "off" holds: project or managed settings can add one, never clear it.
     let mut cigar_off = harness::loaded_cigar(value.get("harness_cigar"));
     cigar_off.extend(harness::loaded_cigar(home.get("harness_cigar")));
