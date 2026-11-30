@@ -28,7 +28,7 @@ const XARGS_COUNT_OPTIONS: &[&str] = &["-n", "-P", "-L"];
 
 /// Whether `arguments` of an `xargs` segment run only `kill` with a signal.
 pub(crate) fn xargs_signals_processes(executable: Option<&str>, arguments: &[String]) -> bool {
-    if !executable.is_some_and(|value| executable_basename(value) == "xargs") {
+    if executable.is_none_or(|value| executable_basename(value) != "xargs") {
         return false;
     }
     let mut replacement: Option<&str> = None;
