@@ -39295,6 +39295,69 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-test-read-spelled-out-fixture-token",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,40p src/__tests__/retention.test.tsx"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it } from 'vitest';\n\ndescribe('token retention across polls', () => {\n  const INITIAL_TOKEN = 'tok.retention-check.sig';\n\n  it('keeps the first token', () => {\n    expect(build({ token: INITIAL_TOKEN }).token).toBe(INITIAL_TOKEN);\n  });\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-test-read-fixture-token-with-data-middle",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,40p src/__tests__/retention.test.tsx"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it } from 'vitest';\n\ndescribe('token retention across polls', () => {\n  const INITIAL_TOKEN = 'tok.Kq7vR2xT9mWp4LnB8sYd.sig';\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-test-read-fixture-token-with-extra-part",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,40p src/__tests__/retention.test.tsx"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it } from 'vitest';\n\ndescribe('token retention across polls', () => {\n  const INITIAL_TOKEN = 'tok.retention-check.sig.Kq7vR2xT9mWp4LnB';\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "rg-glob-filters-over-the-project-root",
       "fix_area": "shell",
       "harnesses": [

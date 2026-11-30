@@ -16,6 +16,7 @@ mod continuation;
 mod escaped_line_break;
 mod field_copy;
 mod finding_location;
+mod fixture_token;
 mod format_placeholder;
 mod guard_link;
 mod masked_value;
@@ -420,7 +421,10 @@ fn is_sample(
         if sample_regex().is_match(token) && !has_long_alphanumeric_run(token) {
             return true;
         }
-        return documentation_sample_context && doc_sample_regex().is_match(token);
+        return documentation_sample_context
+            && (doc_sample_regex().is_match(token)
+                || fixture_token::is_fixture_token(token.trim_matches(['\'', '"', ';', ',']))
+                    && fixture_token::ends_the_value(rest_of_line));
     }
     if sample_regex().is_match(matched) {
         return true;
@@ -431,6 +435,7 @@ fn is_sample(
     !continued
         && assignment_value(matched).is_some_and(|value| {
             doc_sample_regex().is_match(value)
+                || fixture_token::is_fixture_token(value)
                 || (declared_sample_value_regex().is_match(value)
                     && !interpolates(value)
                     && !deployed_value_marker_regex().is_match(value)
