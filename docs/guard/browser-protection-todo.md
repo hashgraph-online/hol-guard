@@ -137,8 +137,13 @@ place to put its cases.
 - [x] **BP-T169** R-QUIET-1: a retried call attaches to its pending row, and an action covered by a
   live grant, saved allow or answered row never creates a row. Store test, gate preset
   `pending-same-call`, live case `browser-task-retry-while-pending`.
-- [ ] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
+- [x] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
   lists them. Live case `browser-task-unknown-tools` with budget 1.
+  - Landed: the approval read model gives an MCP row with no browser card (a tool the driver's
+    profile does not list, or a driver no profile matches) `unknown_tool_name` and a burst key over
+    the harness, the session and the driver, never the origin. The dashboard folds those rows into
+    one generic MCP card that lists each tool; the choice still answers only the first row. The
+    live case runs in the release-time browser lane.
 - [ ] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no

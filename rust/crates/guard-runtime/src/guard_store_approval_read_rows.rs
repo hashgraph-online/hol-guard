@@ -4,7 +4,7 @@
 use guard_command::browser_mcp_intent::classify_operation;
 use serde_json::{Map, Value};
 
-use crate::approval_browser_burst::approval_browser_burst_key;
+use crate::approval_browser_burst::{approval_browser_burst_key, approval_unknown_tool_burst};
 use crate::approval_browser_card::approval_browser_card;
 use crate::approval_browser_provider_rows::provider_rows;
 use crate::cloud_request_text::{py_isspace, py_strip};
@@ -118,6 +118,9 @@ pub(crate) fn draft(
                 put("browser_burst_key", Value::String(key));
             }
             put("browser_card", card);
+        } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {
+            put("unknown_tool_name", Value::String(tool));
+            put("browser_burst_key", Value::String(key));
         }
     }
     put(
