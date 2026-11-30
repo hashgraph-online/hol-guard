@@ -13128,7 +13128,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff --no-index -- '*.env*' src/one.ts"
+        "command": "git diff --no-index -- '*one*' src/one.ts"
       },
       "cwd": "worktree",
       "contained_ok": true,
