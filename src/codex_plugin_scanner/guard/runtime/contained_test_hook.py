@@ -37,6 +37,18 @@ from .restricted_pytest_model import (
 )
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches, run_workspace_contained
+from .restricted_workspace_windows import run_windows_chain
+
+
+def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
+    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
+    directory = tool_input.get("cwd")
+    if directory is None:
+        return True
+    try:
+        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
+    except OSError:
+        return False
 
 
 def run_authorized_contained_test(
@@ -60,6 +72,26 @@ def run_authorized_contained_test(
         raise _reject()
     if cwd is None:
         cwd = workspace
+    if (
+        sys.platform == "win32"
+        and _runs_from_workspace(tool_input, workspace)
+        and _runs_from_workspace({"cwd": str(cwd)}, workspace)
+    ):
+        # An AppContainer has no shell, so native authority reads the command
+        # list into steps and the sink walks them; any other receipt, or a
+        # list it does not read, takes the routes below.
+        first = settled_authority(authorize, payload)
+        if receipt_matches(first) and isinstance(first, Mapping):
+            stepped = run_windows_chain(
+                payload,
+                workspace=workspace,
+                authorize=authorize,
+                first_receipt=first,
+                home_dir=home_dir,
+                timeout_seconds=timeout_seconds,
+            )
+            if stepped is not None:
+                return stepped
     if "cwd" in tool_input:
         # Oh My Pi runs the command in its `cwd` argument. The call as issued
         # must carry the receipt; the explicit `cd` form is then authorized
