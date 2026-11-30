@@ -20,7 +20,8 @@ const SAVED_SLACK: Duration = Duration::from_millis(5);
 struct Added {
     session: String,
     guard_home: String,
-    digest: [u8; 32],
+    /// The id of the one call it counted.
+    call: u64,
     at: Instant,
     spawned: usize,
     request: Option<String>,
@@ -69,11 +70,12 @@ impl Drop for DirectAttempt {
     }
 }
 
-/// Records the call this hook just counted in `session` at `at`, with the
-/// `spawned` subagents it started. Outside a direct attempt it does nothing.
+/// Records the call with id `call` this hook just counted in `session` at
+/// `at`, with the `spawned` subagents it started. Outside a direct attempt it
+/// does nothing.
 pub(super) fn counted(
     (session, guard_home): (&str, &str),
-    digest: [u8; 32],
+    call: u64,
     at: Instant,
     spawned: usize,
     request: Option<&str>,
@@ -83,7 +85,7 @@ pub(super) fn counted(
             added.push(Added {
                 session: session.to_owned(),
                 guard_home: guard_home.to_owned(),
-                digest,
+                call,
                 at,
                 spawned,
                 request: request
@@ -117,13 +119,9 @@ fn undo(tracker: &mut Tracker, added: &Added, now: Instant) {
             .saturating_duration_since((*at).min(added.at))
             <= SAVED_SLACK
     };
-    // Calls of the same command within those few milliseconds count the same,
-    // so taking back the newest one leaves every streak as it would be.
-    if let Some(index) = session
-        .calls
-        .iter()
-        .rposition(|call| call.digest == added.digest && near(&call.at))
-    {
+    // The id names this call alone, so a run of the same command another hook
+    // counted in the same instant stays where it is.
+    if let Some(index) = session.calls.iter().position(|call| call.id == added.call) {
         session.calls.remove(index);
     }
     for _ in 0..added.spawned {
