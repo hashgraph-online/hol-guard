@@ -93,34 +93,44 @@ pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<
     }
 }
 
-/// Profile mode from launch arguments, using the first-party profiles' flag lists. A flag matches
-/// only as a whole argument or before `=`, so `--isolated-x` is not `--isolated`. Isolation wins
-/// over remote debugging, then a dedicated profile directory, then an explicit shared flag.
+/// Profile mode from launch arguments, using the first-party profiles' flag lists and then the
+/// native fallback lists in `browser_launch_args.rs`. A flag matches only as a whole argument or
+/// before `=`, so `--isolated-x` is not `--isolated`.
+///
+/// A flag that attaches to a running browser decides first, then one that drives the user's own
+/// browser: an `--isolated` beside either cannot make the browser it attaches to a fresh one. Then
+/// isolation, then a dedicated profile directory.
 pub fn first_party_profile_mode<'a>(
     arguments: impl Iterator<Item = &'a str> + Clone,
 ) -> BrowserProfileModeV1 {
+    use crate::browser_launch_args::{fallback_profile_mode, flag_name};
     let drivers = first_party_browser_drivers();
-    let any = |pick: fn(&CompiledBrowserDriverV1) -> &[String]| {
-        arguments.clone().any(|argument| {
-            drivers
-                .iter()
-                .flat_map(pick)
-                .any(|flag| crate::browser_launch_args::flag_name(argument) == flag.as_str())
+    let any = |pick: fn(&CompiledBrowserDriverV1) -> &[String], mode| {
+        arguments.clone().map(flag_name).any(|flag| {
+            fallback_profile_mode(flag) == Some(mode)
+                || drivers
+                    .iter()
+                    .flat_map(pick)
+                    .any(|listed| flag == listed.as_str())
         })
     };
-    if any(|driver| &driver.profile_flags.isolated) {
-        return BrowserProfileModeV1::Isolated;
+    use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+    if any(
+        |driver| &driver.profile_flags.remote_debugging,
+        RemoteDebugging,
+    ) {
+        return RemoteDebugging;
     }
-    if any(|driver| &driver.profile_flags.remote_debugging) {
-        return BrowserProfileModeV1::RemoteDebugging;
+    if any(|driver| &driver.profile_flags.shared, Shared) {
+        return Shared;
     }
-    if any(|driver| &driver.profile_flags.dedicated) {
-        return BrowserProfileModeV1::Dedicated;
+    if any(|driver| &driver.profile_flags.isolated, Isolated) {
+        return Isolated;
     }
-    if any(|driver| &driver.profile_flags.shared) {
-        return BrowserProfileModeV1::Shared;
+    if any(|driver| &driver.profile_flags.dedicated, Dedicated) {
+        return Dedicated;
     }
-    BrowserProfileModeV1::Unknown
+    Unknown
 }
 
 #[cfg(test)]
