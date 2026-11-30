@@ -296,11 +296,15 @@ place to put its cases.
 
 ### Mining and release
 
-- [ ] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
+- [x] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
   approval rows by driver id, verb and reason code, joins `browser_prompt_stats`, and prints
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
   text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
-  `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
+  `browser-report-prompt` command.
+  - Landed: the script sums `browser_prompt_stats` per intent code, with distinct site and driver
+    counts, and flags an intent the user allowed and never denied. The table holds only digests, so
+    the join counts sites and drivers and never names one. `--json` prints `classes` and
+    `prompt_counts`.
 - [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
