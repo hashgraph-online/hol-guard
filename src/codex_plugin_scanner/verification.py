@@ -1236,23 +1236,7 @@ def _prefixed_cases(plugin_name: str, cases: tuple[VerificationCase, ...]) -> tu
 
 
 def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tuple[RuntimeTrace, ...]:
-    return tuple(
-        RuntimeTrace(
-            component=trace.component,
-            name=f"{plugin_name} · {trace.name}",
-            command=trace.command,
-            returncode=trace.returncode,
-            stdout=trace.stdout,
-            stderr=trace.stderr,
-            timed_out=trace.timed_out,
-            protocol_version=trace.protocol_version,
-            transport=trace.transport,
-            capabilities=trace.capabilities,
-            evidence_hash=trace.evidence_hash,
-            redacted=trace.redacted,
-        )
-        for trace in traces
-    )
+    return tuple(replace(trace, name=f"{plugin_name} · {trace.name}") for trace in traces)
 
 
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:

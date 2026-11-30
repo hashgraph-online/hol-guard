@@ -13,8 +13,10 @@ import pytest
 from codex_plugin_scanner.pinned_https import probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
+    RuntimeTrace,
     _check_mcp_http,
     _parse_mcp_messages,
+    _prefixed_traces,
     _resolve_mcp_stdio_command,
     _validate_remote_url,
     build_doctor_report,
@@ -104,6 +106,25 @@ def test_online_mcp_verification_pins_the_validated_address(monkeypatch):
     assert traces[0].evidence_type == "remote"
     assert traces[0].transport == "streamable-http"
     assert traces[0].returncode == 200
+
+
+def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
+    trace = RuntimeTrace(
+        component="mcp",
+        name="remote",
+        command=(),
+        returncode=200,
+        stdout="{}",
+        stderr="",
+        transport="streamable-http",
+        evidence_hash="a" * 64,
+        evidence_type="remote",
+    )
+
+    prefixed = _prefixed_traces("demo", (trace,))
+
+    assert prefixed[0].name == "demo · remote"
+    assert prefixed[0].evidence_type == "remote"
 
 
 def test_online_mcp_verification_caps_validated_addresses(monkeypatch):
