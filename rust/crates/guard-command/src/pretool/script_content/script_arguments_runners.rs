@@ -196,6 +196,8 @@ pub(super) const RUNNERS: &[&str] = &[
     "tsx",
     "unbuffer",
     "unshare",
+    // `unset "a[$1]"` evaluates the subscript as arithmetic.
+    "unset",
     "uv",
     "uvx",
     "valgrind",

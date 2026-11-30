@@ -37,6 +37,9 @@ const EVALUATING: &[&str] = &["((", "$[", "${!", "@P}"];
 /// `[[` compares these operands as arithmetic, which evaluates a value.
 const ARITHMETIC_TESTS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 
+/// `-v a[$1]` and `-R name` test a variable whose subscript is arithmetic.
+const NAME_TESTS: &[&str] = &["-v", "-R"];
+
 /// Builtins that store a value under a name a later word gives, or give a
 /// variable an attribute (`-i` evaluates, `-n` names another variable).
 const DECLARERS: &[&str] = &["declare", "typeset", "local", "readonly", "export", "read"];
@@ -114,9 +117,17 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
         && line
             .split_whitespace()
             .any(|word| ARITHMETIC_TESTS.contains(&word));
+    let name_test = line
+        .split_whitespace()
+        .any(|word| matches!(word, "[[" | "[" | "test"))
+        && line
+            .split_whitespace()
+            .any(|word| NAME_TESTS.contains(&word));
     if arithmetic_test
+        || name_test
         || EVALUATING.iter().any(|marker| line.contains(marker))
         || subscripted_expansion(line)
+        || substring_expansion(line)
         || braced_substitution(line)
         || words.any(|word| {
             HANDOFFS.contains(&word)
@@ -321,6 +332,21 @@ fn subscripted_expansion(line: &str) -> bool {
         let rest = &line[start + 2..];
         rest.find('}')
             .is_some_and(|close| rest[..close].contains('['))
+    })
+}
+
+/// Whether `${x:offset:length}` uses more than literal numbers: both are
+/// arithmetic. `${x:-y}`, `${x:=y}`, `${x:+y}` and `${x:?y}` are defaults.
+fn substring_expansion(line: &str) -> bool {
+    line.match_indices("${").any(|(start, _)| {
+        let rest = &line[start + 2..];
+        let body = rest.find('}').map_or(rest, |close| &rest[..close]);
+        body.split_once(':').is_some_and(|(_, after)| {
+            !after.starts_with(['-', '=', '+', '?'])
+                && !after.chars().all(|character| {
+                    character.is_ascii_digit() || matches!(character, ' ' | '-' | ':')
+                })
+        })
     })
 }
 

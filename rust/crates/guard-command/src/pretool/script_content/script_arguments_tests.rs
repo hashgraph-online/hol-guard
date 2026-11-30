@@ -49,6 +49,14 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "tmux new-session \"$1\"\n",
         "cargo \"$1\"\n",
         "numactl --cpunodebind=0 \"$1\"\n",
+        // Builtins and expansions that evaluate a value as arithmetic.
+        "unset \"a[$1]\"\n",
+        "echo \"${x:$1}\"\n",
+        "echo \"${x:0:$1}\"\n",
+        "n=$1; echo \"${x:n}\"\n",
+        "[[ -v a[$1] ]] && echo set\n",
+        "[ -v \"a[$1]\" ] && echo set\n",
+        "test -R \"$1\" && echo ref\n",
         // A `#` line inside a heredoc or a multi-line string still expands.
         "cat <<EOF\n# $($1)\nEOF\n",
         "cat <<EOF\n# `$1`\nEOF\n",
