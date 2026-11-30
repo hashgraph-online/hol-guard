@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 from codex_plugin_scanner.models import (
     CategoryResult,
@@ -237,3 +238,25 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert "evidence_stale" in universal["decision"]["reasonCodes"]
+
+
+def test_static_only_result_uses_static_expiry_without_behavior_evidence() -> None:
+    collected_at = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat().replace("+00:00", "Z")
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp=collected_at,
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )["universal"]
+
+    assert universal["decision"]["freshness"] == "fresh"
+    assert universal["evidence"][0]["expiresAt"] is not None
+    assert len(universal["evidence"]) == 1
