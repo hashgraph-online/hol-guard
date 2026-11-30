@@ -1118,13 +1118,19 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 4: protocol layer
 
-- [ ] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
+- [x] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
   protocol files with a script under `scripts/` that records the upstream revision and digests. Add
   `rust/crates/guard-command/src/browser_cdp_methods.rs` with the verb table from PRD 5.6. A test
   enumerates every method in the pinned files and fails on an unmapped one. Unknown methods are
   `Other` and privileged.
-- [ ] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
+  - Landed: `scripts/generate_cdp_methods.py` pins 680 methods in 60 domains with the upstream
+    revision and file digests. Every domain has a privileged default row, and method rows name the
+    routine verbs. Tests fail on an unmapped method, a stale row or a routine domain default.
+- [x] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
   screenshot is routine inspection; a forwarded cookie read is privileged with the `cookies` surface.
+  - Landed: the projection takes the verb from the table. A forwarded navigation is decided on its
+    `url`; one without a destination, any privileged method and any unknown method keep the `cdp`
+    flag. Native screens still flag a tool whose own text names the protocol.
 - [ ] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
   target tracking, discovery endpoint rewrite) with decisions delegated to `guard-runtime`.
 - [ ] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
