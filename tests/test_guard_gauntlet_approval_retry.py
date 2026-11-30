@@ -56,6 +56,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
