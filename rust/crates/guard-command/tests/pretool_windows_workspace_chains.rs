@@ -74,7 +74,12 @@ fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     touch(&other.join("jest.config.js"));
     let home = std::fs::canonicalize(&root).unwrap();
     let home = PathBuf::from(home.to_str().unwrap().trim_start_matches(r"\\?\"));
-    (fixture, home.clone(), home.join("work"), home.join("other-project"))
+    (
+        fixture,
+        home.clone(),
+        home.join("work"),
+        home.join("other-project"),
+    )
 }
 
 fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String, String) {
@@ -118,7 +123,7 @@ fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
 fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
     let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
-    let run ="node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
+    let run = "node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
     for harness in ["codex", "claude-code", "omp"] {
         let verdict = weighed(
             &home,
