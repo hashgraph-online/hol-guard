@@ -243,6 +243,11 @@ fn text<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
 /// The origin of an `http` or `https` URL: lowercase scheme and host, and the port when it is
 /// not the scheme's default. Any other URL is opaque and has no origin.
 pub fn origin(url: &str) -> Option<String> {
+    // A browser reads `\` as `/` and drops tabs and line breaks in a web URL, so a URL holding one
+    // may reach a different host than a plain reading names: it has no site.
+    if url.bytes().any(|byte| matches!(byte, b'\\' | b'\t' | b'\n' | b'\r')) {
+        return None;
+    }
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     let default_port = match scheme.as_str() {
@@ -263,8 +268,9 @@ pub fn origin(url: &str) -> Option<String> {
     if host.is_empty()
         || host
             .bytes()
-            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control() || byte == b'%')
     {
+        // A browser decodes a percent-escaped host, so its site is not the text read here.
         return None;
     }
     let host = host.to_ascii_lowercase();
