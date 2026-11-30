@@ -168,6 +168,10 @@ jobs:
       cancel-in-progress: false
     strategy:
       fail-fast: false
+      # Runtime shards each compile the complete hol-guard-runtime target before
+      # nextest partitions tests. Keep cold PR compiles off the same hosted
+      # runner pool so a sibling shard cannot be terminated during linking.
+      max-parallel: 1
       matrix:
         check: [clippy, test-core, test-command, test-runtime-1, test-runtime-2]
     steps:

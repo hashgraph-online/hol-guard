@@ -9648,6 +9648,11 @@ function hiddenSitesNote(count, decision) {
   const choices = count === 1 ? `1 remembered ${noun} is` : `${count} remembered ${noun}s are`;
   return `${choices} for a site no session has open, so Guard cannot name it here. Guard still applies ${count === 1 ? "it" : "them"}.`;
 }
+function promptCountText(count) {
+  const times = count.raised === 1 ? "once" : `${count.raised} times`;
+  return `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+}
+const SITE_GRANT_SUGGESTION = "You allowed every ask here. To stop them, choose Allow on this site the next time a card asks.";
 function siteRowLabel(row) {
   const what = row.verb ?? row.category;
   const base = targetLabel(row.target);
@@ -10742,6 +10747,21 @@ function normalizeDrivers(payload) {
     };
   });
 }
+function normalizePromptCounts(payload) {
+  if (!isRecord(payload) || !Array.isArray(payload.prompt_counts)) return [];
+  return rows(payload, "prompt_counts", (row) => {
+    const site = text(row.site);
+    const raised = whole(row.raised);
+    if (site === null || raised === null || raised < 1) return null;
+    return {
+      site,
+      raised,
+      allowed: Math.max(0, whole(row.allowed) ?? 0),
+      denied: Math.max(0, whole(row.denied) ?? 0),
+      suggestSiteGrant: row.suggest_site_grant === true
+    };
+  });
+}
 async function readJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -10774,7 +10794,8 @@ async function fetchBrowserArea() {
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
-    drivers: normalizeDrivers(drivers)
+    drivers: normalizeDrivers(drivers),
+    promptCounts: normalizePromptCounts(sites)
   };
 }
 function challengeOf(payload) {
@@ -10967,6 +10988,7 @@ function SiteList(props) {
 }
 function SitesSection(props) {
   const { allowed, ask, blocked, hiddenAllowed, hiddenBlocked } = props.sections;
+  const counts = new Map((props.promptCounts ?? []).map((count) => [count.site, count]));
   const allowNote = hiddenSitesNote(hiddenAllowed, "allow");
   const blockNote = hiddenSitesNote(hiddenBlocked, "block");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Section, { id: "browser-sites", title: "Sites", summary: "What Guard remembers per site. A block wins over every grant and saved allow.", children: [
@@ -10976,17 +10998,22 @@ function SitesSection(props) {
       allowNote === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/70", children: allowNote })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Asks" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: ask.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "Every other site asks before a sensitive action." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ask.map((site) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      Row,
-      {
-        action: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "block", site }), "aria-label": `Block ${site}`, children: "Block" }),
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: site }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "Open in a session now. Guard asks before sensitive actions here." })
-        ]
-      },
-      site
-    )) }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: ask.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "Every other site asks before a sensitive action." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ask.map((site) => {
+      const count = counts.get(site);
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        Row,
+        {
+          action: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "block", site }), "aria-label": `Block ${site}`, children: "Block" }),
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: site }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "Open in a session now. Guard asks before sensitive actions here." }),
+            count === void 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-prompt-count": count.raised, className: "mt-1 text-sm text-brand-dark/70", children: promptCountText(count) }),
+            count?.suggestSiteGrant === true ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-site-grant-suggestion": true, className: "mt-1 text-sm font-medium text-brand-dark", children: SITE_GRANT_SUGGESTION }) : null
+          ]
+        },
+        site
+      );
+    }) }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-sm font-semibold text-brand-dark", children: "Blocked" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2", children: [
       blocked.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList, { ...props, entries: blocked, actionLabel: "Forget", kind: "forget" }) : blockNote === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: "No site is blocked." }) : null,
@@ -11133,7 +11160,16 @@ function BrowserAreaWorkspace() {
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
     load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SitesSection, { sections: siteSections(load.data), density, busy: change.busy, onChange }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SitesSection,
+        {
+          sections: siteSections(load.data),
+          promptCounts: load.data.promptCounts,
+          density,
+          busy: change.busy,
+          onChange
+        }
+      ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(GrantsSection, { grants: load.data.grants, density, busy: change.busy, onChange }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(DriversSection, { drivers: load.data.drivers, density }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ProvidersSection, { providers: load.providers })

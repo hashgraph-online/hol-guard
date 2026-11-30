@@ -61,6 +61,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
+        "approved-retry-xargs-kill-of-listed-processes",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
@@ -76,6 +77,8 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-approval-always-exact",
         "browser-approval-site-hour",
         "browser-approval-block-site",
+        "browser-relayed-approval-link",
+        "browser-approval-session-site-shared",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -136,8 +139,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # discarded error was reviewed. The row it now queues is what the lane
     # proves can be approved and retried.
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
-        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
-        'echo "$d $b"; done',
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
     )
     # A loop that reads through a folder named in an uppercase variable set
     # before it was refused outright, while the same loop with a lowercase
@@ -168,6 +170,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-loop-saving-exit-status"].commands == (
         "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
         "echo rc=$rc",
+    )
+    # Signalling the processes another command lists through `xargs kill` was
+    # refused outright, with no row to approve, while `kill $(pgrep ...)` was
+    # reviewed. `pgrep -x` matches a process name, never the agent's own shell.
+    assert by_id["approved-retry-xargs-kill-of-listed-processes"].commands == (
+        "pgrep -x stale-preview | xargs -r kill -TERM",
     )
     # A script written from a quoted heredoc and launched right after it was
     # refused outright, because the file it runs did not exist yet when the

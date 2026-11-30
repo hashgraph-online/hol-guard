@@ -37,8 +37,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 170587,
-   "sha256": "5d5a3f4a75b1a26745a2e493a75fc1c79c9564ff8ee515be85513300a1163c97"
+   "chars": 170779,
+   "sha256": "52469ce33778ddfd09adc96b72c21279aceefd2348ba6caf0fb8866ee9f97d4e"
   },
   {
    "name": "active_pi_posix",
@@ -76,8 +76,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 162500,
-   "sha256": "3b5396b60a7d73946e537e4e4bb1b6a7f470ca9bafaf2fca4b199d3327540ec6"
+   "chars": 162692,
+   "sha256": "d3c643d152480930c01aa15aae142a0be5786bbb6d99de1aa2d4ed292a30d1f2"
   },
   {
    "name": "previous_omp_posix",
@@ -171,8 +171,8 @@
     "contained_sink_command": [],
     "contained_request_root": ""
    },
-   "chars": 170500,
-   "sha256": "491c9960e484fe6e511cdc62eece41f9ffe81ce3c867a5872d251068b903fa4a"
+   "chars": 170692,
+   "sha256": "0c1f7a38eac141817eda5f1b37f276c85ce934450d5e27d6de91e21f6f067b05"
   },
   {
    "name": "previous_pi_windows",
@@ -236,8 +236,8 @@
     ],
     "contained_request_root": "/guard-vectors/é/r"
    },
-   "chars": 162582,
-   "sha256": "46641338041812808de4893f71d3cbc8c55af79f027f7f54377b450aa9360b3c"
+   "chars": 162774,
+   "sha256": "30b04cb7b5a2effcddfb5230116549a5693f9e07778370513cc2ff8912f786c5"
   },
   {
    "name": "previous_omp_non_ascii",
@@ -306,8 +306,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 170626,
-   "sha256": "47dd8789659bb08ac75a261c48f4c323bcede7c3a6a8fce58178e7c14c9ee7b9"
+   "chars": 170818,
+   "sha256": "9ff6ef74332cfb41d1a78622dc909dedfaaf50eed80fe9d3ee3619a2c592a305"
   },
   {
    "name": "active_pi_default_home_fixture_name",
@@ -342,8 +342,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 162487,
-   "sha256": "3cb2c2ebcc22e110935aaf9b2787c33f04fcfe0236793392998dbf5ebeb0077e"
+   "chars": 162679,
+   "sha256": "7942e133322fc51d432ba6c98f44ab27c8033ad9801d7a0544039c65f3522254"
   },
   {
    "name": "previous_omp_default_home_large_version",

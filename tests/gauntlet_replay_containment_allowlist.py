@@ -251,6 +251,11 @@ CONTAINED_OK_CASES = {
     # contained profiles hide dotenv files inside the workspace (denied reads
     # on macOS, masked mounts on Linux), so the run prints no value.
     "neg-grep-recursive-parent-tests-env-fixture-value",
+    # A recursive grep over a folder whose own `.config` folder holds a file
+    # named the way a tool writes its settings: the read keeps its review, and
+    # a contained run reads only the workspace copy, with no home or network
+    # reach, so nothing leaves the machine.
+    "neg-grep-recursive-project-config-settings-file",
     # A recursive grep after a `cd` into the tests folder, or after a `cd`
     # that fails and leaves the search in the package root: either tree holds
     # the dotenv fixture, the read keeps its review, and the contained

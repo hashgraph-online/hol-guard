@@ -374,6 +374,7 @@ pub mod pretool_sed_stream_edits;
 pub mod pretool_sed_substitution_filters;
 pub mod pretool_shell_comments;
 pub mod pretool_shell_limit_readback;
+pub mod pretool_shell_syntax_check;
 pub mod pretool_sibling_absent_reads;
 pub mod pretool_sibling_glob_reads;
 pub mod pretool_sibling_glob_search;
@@ -455,3 +456,4 @@ fn every_test_file_is_compiled() {
     );
 }
 pub mod pretool_for_loop_arithmetic;
+pub mod pretool_xargs_kill;

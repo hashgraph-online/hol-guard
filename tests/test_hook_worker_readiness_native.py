@@ -41,3 +41,46 @@ def test_missing_native_admission_result_uses_python_compatibility_path(tmp_path
     assert readiness._native_wait_for_ack(
         publisher, "native_client_timed_out", 1, readiness.time.monotonic() + 1.0
     ) is None
+
+def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -> None:
+    class Publisher:
+        closed = False
+        last_error = "native_policy_snapshot_ack_mismatch"
+
+        def __init__(self) -> None:
+            self.waits = 0
+            self.nudges = 0
+
+        def nudge_retry(self) -> bool:
+            self.nudges += 1
+            return True
+
+        def wait_until_ready(self, _deadline: float) -> bool:
+            self.waits += 1
+            return False
+
+        def resident_failure_streak(self) -> int:
+            return 0
+
+        def current_runtime_status(self) -> None:
+            return None
+
+    publisher = Publisher()
+    calls: list[object] = []
+
+    def native_wait(*args: object) -> bool:
+        calls.append(args)
+        return False
+
+    monkeypatch.setattr(readiness, "_native_wait_for_ack", native_wait)
+
+    readiness._wait_nudging_publisher(
+        publisher,
+        publisher.wait_until_ready,
+        readiness.time.monotonic() + 1.0,
+        workspace=None,
+        pending=False,
+    )
+
+    assert publisher.nudges == publisher.waits == 1
+    assert len(calls) == 1

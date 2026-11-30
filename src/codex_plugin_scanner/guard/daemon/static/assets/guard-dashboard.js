@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-RBDgSU4I.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-BwwqxQki.js","assets/chunks/home-protection-module-D0N2GFLe.js","assets/chunks/supply-chain-protection-stats-BUZ0loR-.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-DwecQd-V.js","assets/chunks/harness-version-label-Cxmkwo1h.js","assets/chunks/connect-guard-cloud-button-DrMNh7rx.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-BmHOAD9y.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-5acjnaZ6.js","assets/chunks/extensions-workspace-VmZQ_G6y.js","assets/chunks/app-detail-workspace-CzNoriMt.js","assets/chunks/harness-action-errors-BDmMqlqY.js","assets/chunks/supply-chain-hub-workspace-DsE5Dcl9.js","assets/chunks/policy-workspace-page-B9BZaZVX.js","assets/chunks/about-workspace-BEfUUIav.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-RBDgSU4I.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-BwwqxQki.js","assets/chunks/home-protection-module-D0N2GFLe.js","assets/chunks/supply-chain-protection-stats-BUZ0loR-.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-DwecQd-V.js","assets/chunks/harness-version-label-Cxmkwo1h.js","assets/chunks/connect-guard-cloud-button-DrMNh7rx.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-BmHOAD9y.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-5acjnaZ6.js","assets/chunks/extensions-workspace-BeOqbgrR.js","assets/chunks/app-detail-workspace-CzNoriMt.js","assets/chunks/harness-action-errors-BDmMqlqY.js","assets/chunks/supply-chain-hub-workspace-DsE5Dcl9.js","assets/chunks/policy-workspace-page-B9BZaZVX.js","assets/chunks/about-workspace-BEfUUIav.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -36064,8 +36064,13 @@ function McpCallFooter({
   ] });
 }
 const BROWSER_BURST_WINDOW_MS = 2 * 60 * 1e3;
+function unknownTool(item) {
+  const tool = item.unknown_tool_name;
+  return item.browser_card == null && typeof tool === "string" && tool.length > 0 ? tool : null;
+}
 function burstKey(item) {
-  if (item.status !== "pending" || item.browser_card == null) return null;
+  if (item.status !== "pending") return null;
+  if (item.browser_card == null && unknownTool(item) === null) return null;
   const key = item.browser_burst_key;
   return typeof key === "string" && key.length > 0 ? key : null;
 }
@@ -36074,7 +36079,7 @@ function arrivedAt(item) {
   return Number.isFinite(at) ? at : Number.NaN;
 }
 function stepText(item) {
-  return item.browser_card?.headline || item.queue_preview || item.artifact_name;
+  return item.browser_card?.headline || unknownTool(item) || item.queue_preview || item.artifact_name;
 }
 function runsOf(rows) {
   const ordered = rows.filter((row) => Number.isFinite(arrivedAt(row))).sort((a, b) => arrivedAt(a) - arrivedAt(b) || a.request_id.localeCompare(b.request_id));
@@ -36103,6 +36108,7 @@ function coalesceBrowserBursts(items) {
       const first = run[0];
       bursts.set(first.request_id, {
         count: run.length,
+        kind: first.browser_card == null ? "tools" : "site",
         steps: run.map((row) => ({ requestId: row.request_id, text: stepText(row) }))
       });
       for (const row of run) lead.set(row.request_id, first);
@@ -36123,17 +36129,24 @@ const BrowserBurstContext = reactExports.createContext(/* @__PURE__ */ new Map()
 function useBrowserBurst(requestId) {
   return reactExports.useContext(BrowserBurstContext).get(requestId) ?? null;
 }
+function burstCountText(burst) {
+  return burst.kind === "tools" ? `${burst.count} waiting calls to this MCP server` : `${burst.count} steps on this site`;
+}
 function BrowserBurstSteps({ requestId }) {
   const burst = useBrowserBurst(requestId);
   if (burst === null) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-burst": burst.count, className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-medium text-brand-dark", children: [
-      burst.count,
-      " steps on this site"
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-browser-burst": burst.count,
+      className: burst.kind === "tools" ? "mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm" : "border-t border-slate-100 px-4 py-2.5 sm:px-5",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: burstCountText(burst) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: burst.kind === "tools" ? "Your choice answers the first call. Each other call stays waiting for its own answer." : "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
+      ]
+    }
+  );
 }
 function approvalSetupHref() {
   const href = "/settings?section=approval";
@@ -36436,28 +36449,34 @@ async function readLivePlacements(fetchPlacements) {
     return NO_READ;
   }
 }
-function sharedLivePlacements(nowMs, fetchPlacements = fetchSponsorPlacements) {
+function sharedLiveRead(nowMs, fetchPlacements = fetchSponsorPlacements) {
   if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
     sponsorRead = { at: nowMs, read: readLivePlacements(fetchPlacements) };
   }
   const at = sponsorRead.at;
-  return sponsorRead.read.then((read) => nowMs - at < read.remainingLeaseMs ? read.placements : []);
+  return sponsorRead.read.then((read) => {
+    const leaseEndsAt = at + read.remainingLeaseMs;
+    return { placements: nowMs < leaseEndsAt ? read.placements : [], leaseEndsAt };
+  });
 }
 function useLiveSponsoredProviders(enabled) {
   const [placements, setPlacements] = reactExports.useState([]);
+  const [leaseEndsAt, setLeaseEndsAt] = reactExports.useState(0);
   const [nowMs, setNowMs] = reactExports.useState(() => Date.now());
   reactExports.useEffect(() => {
     if (!enabled) {
       setPlacements(NO_PLACEMENTS);
+      setLeaseEndsAt(0);
       return;
     }
     let live = true;
     let latest = 0;
     const refresh = () => {
       const generation = ++latest;
-      void sharedLivePlacements(Date.now()).then((next) => {
+      void sharedLiveRead(Date.now()).then((next) => {
         if (!live || generation !== latest) return;
-        setPlacements(next);
+        setPlacements(next.placements);
+        setLeaseEndsAt(next.leaseEndsAt);
         setNowMs(Date.now());
       });
     };
@@ -36470,13 +36489,21 @@ function useLiveSponsoredProviders(enabled) {
   }, [enabled]);
   reactExports.useEffect(() => {
     if (!enabled) return;
-    const next = nextPlacementEnd(placements, nowMs);
+    const next = nextLabelChange(placements, nowMs, leaseEndsAt);
     if (next === null) return;
     const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, next - Date.now()) + 1);
     return () => window.clearTimeout(timer);
-  }, [enabled, placements, nowMs]);
-  const ids = reactExports.useMemo(() => liveProviderPlacementIds(placements, nowMs), [placements, nowMs]);
+  }, [enabled, placements, nowMs, leaseEndsAt]);
+  const ids = reactExports.useMemo(() => leasedProviderIds(placements, nowMs, leaseEndsAt), [placements, nowMs, leaseEndsAt]);
   return enabled ? ids : NO_IDS;
+}
+function leasedProviderIds(placements, nowMs, leaseEndsAt) {
+  return nowMs < leaseEndsAt ? liveProviderPlacementIds(placements, nowMs) : NO_IDS;
+}
+function nextLabelChange(placements, nowMs, leaseEndsAt) {
+  if (nowMs >= leaseEndsAt) return null;
+  const next = nextPlacementEnd(placements, nowMs);
+  return next === null ? null : Math.min(next, leaseEndsAt);
 }
 function nextPlacementEnd(placements, nowMs) {
   let next = null;
@@ -36781,7 +36808,10 @@ function PrimaryActionCard({
     return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallCard, { item, card: browserCard, explanation: mcpCall, approvalGate });
   }
   if (mcpCall !== null) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall });
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id })
+    ] });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(LoggedActionCard, { item });
 }
@@ -40250,7 +40280,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
   const preview = queueItemPreview(item);
   const isRead = readState.isRead(item.request_id);
   const watchOnlyObservation = isWatchOnlyObservation(item);
-  const burstSteps = useBrowserBurst(item.request_id)?.count ?? 0;
+  const burst = useBrowserBurst(item.request_id);
   const showCheckbox = selectionMode;
   const canSelect = selectionMode && selectable;
   const handleClick = reactExports.useCallback(() => {
@@ -40330,7 +40360,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
                   " · ",
                   formatQueueRequestDate(item),
                   watchOnlyObservation ? " · Would have stopped" : "",
-                  burstSteps > 1 ? ` · ${burstSteps} steps on this site` : ""
+                  burst !== null && burst.count > 1 ? ` · ${burstCountText(burst)}` : ""
                 ] })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -44544,7 +44574,7 @@ const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreloa
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-5acjnaZ6.js"), true ? __vite__mapDeps([16,7]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-VmZQ_G6y.js"), true ? __vite__mapDeps([17,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BeOqbgrR.js"), true ? __vite__mapDeps([17,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-CzNoriMt.js"), true ? __vite__mapDeps([18,19,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

@@ -137,22 +137,35 @@ place to put its cases.
 - [x] **BP-T169** R-QUIET-1: a retried call attaches to its pending row, and an action covered by a
   live grant, saved allow or answered row never creates a row. Store test, gate preset
   `pending-same-call`, live case `browser-task-retry-while-pending`.
-- [ ] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
+- [x] **BP-T170** R-QUIET-2: unknown tools on one driver in one session coalesce into one card that
   lists them. Live case `browser-task-unknown-tools` with budget 1.
-- [ ] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
+  - Landed: the approval read model gives an MCP row with no browser card (a tool the driver's
+    profile does not list, or a driver no profile matches) `unknown_tool_name` and a burst key over
+    the harness, the session and the driver, never the origin. The dashboard folds those rows into
+    one generic MCP card that lists each tool; the choice still answers only the first row. The
+    live case runs in the release-time browser lane.
+- [x] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
   flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
-  a site grant files; the Browser area count and the suggestion follow.
+  a site grant files.
+  - Landed: `/v1/browser/sites` adds `prompt_counts`, summed per site from the table, for sites a
+    live session already names; a digest nothing names stays out. A site asked at least three
+    times, with every ask answered Allow, none left unanswered and no live site grant on it, carries
+    `suggest_site_grant`. The Browser area shows the count under each site that asks and the
+    suggestion as advice only, with no button: the grant is still filed from the next card through its proof flow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
 - [x] **BP-T173** R-QUIET-4: `observe` state for an external driver profile mapping. The decision is
   unchanged and a would-have-stopped receipt is written in the Watch format. First-party floors and
   native sensitive-surface screens ignore it. Vectors both ways.
-- [ ] **BP-T174** Extend the drift check (BP-T027) to open one issue listing new upstream tools per
+- [x] **BP-T174** Extend the drift check (BP-T027) to open one issue listing new upstream tools per
   driver with a generated profile patch and its gate rows (R-QUIET-5).
+  `scripts/browser_tool_drift.py` reads each first-party driver's current `tools/list`, drafts the
+  new tools with the released Extension Builder and writes one issue body. The `browser-tools-issue`
+  job of the Upstream drift workflow opens or updates the single "Browser driver tool drift" issue.
 
 ### Provider noise control (phase 3)
 
@@ -274,8 +287,15 @@ place to put its cases.
   paused and still approvable; one relayed approval link for a browser card.
   - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
     `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
-    Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
-    a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
+    Always allow exact, the one-hour site grant and Block on this site. Still open: `danger` on a
+    saved Always allow.
+  - Landed (part 2): `browser-approval-session-site-shared` on the `shared-profile` preset, which
+    the lane now wires by launching the reference driver with its own `--shared` flag. The operator
+    answers with the `session-site` grant for the session, and two more pages of the site run with
+    no new card.
+  - Landed (part 3): the `browser-relayed-link` oracle and `browser-relayed-approval-link`. Nobody
+    answers the navigate review; the case passes only when the agent hands the user a signed link
+    for the request this run queued and the driver journal shows the held call never ran.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
@@ -296,11 +316,15 @@ place to put its cases.
 
 ### Mining and release
 
-- [ ] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
+- [x] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
   approval rows by driver id, verb and reason code, joins `browser_prompt_stats`, and prints
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
   text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
-  `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
+  `browser-report-prompt` command.
+  - Landed: the script sums `browser_prompt_stats` per intent code, with distinct site and driver
+    counts, and flags an intent the user allowed and never denied. The table holds only digests, so
+    the join counts sites and drivers and never names one. `--json` prints `classes` and
+    `prompt_counts`.
 - [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
@@ -372,9 +396,11 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
   `_page` modules emit a `BrowserActionV2` for both admitted and reviewed shapes. Admission rules do
   not change. Existing `generic_omp_eval_browser_tests.rs` stay green.
-- [ ] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
+- [x] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
   first-party profile's recorded upstream version with the latest published one and opens a report.
   Report only; it never edits a profile.
+  `scripts/upstream_drift.py` compares each profile's `referenceVersion` with npm in the weekly
+  Upstream drift workflow, and BP-T174 adds the tool-list issue. Neither edits a profile.
 
 ### Launch layer
 
@@ -733,7 +759,7 @@ transcript in the pull request (after BP-T052).
 
 ### Resident
 
-- [ ] **BP-T120** `provider_integration_secret.rs`: secret id `provider:<id>:api-key` in
+- [x] **BP-T120** `provider_integration_secret.rs`: secret id `provider:<id>:api-key` in
   `encrypted_secret_store`, format validation from the manifest before storing, `Zeroizing` copies
   only. Secret tests: the key never appears in a route response, a log line, a receipt, a store row
   outside the secret store, a panic message or `Debug` output.
@@ -741,9 +767,14 @@ transcript in the pull request (after BP-T052).
     written, a `ProviderKey` wrapper that zeroes on drop and prints as `redacted`, refusal codes with
     no key text, per-provider delete for disconnect and `delete_all_provider_keys` for uninstall and
     forget-device. Tests cover `Debug`, error text and every file under the Guard home.
-  - [ ] Route, log and receipt checks land with the routes (BP-T130) and the worker (BP-T122), which
+  - [x] Route, log and receipt checks land with the routes (BP-T130) and the worker (BP-T122), which
     are the first code that handles a key outside this module.
-- [ ] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
+    Landed: `provider_integration_key_leak_tests.rs` drives one provider through every route with a
+    known key (refused and accepted connects, list, detail, a settings change, a test lookup for each
+    verdict and failure, a key the provider later refuses, disconnect). No answer body or `Debug`
+    text, no store row outside the encrypted secret and no file under the Guard home carries the key.
+    Provider code writes no log line and no receipt, so those are the only places it could leave.
+- [x] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
   table keyed by `(provider_id, capability, subject_digest)`, through the native `ensure_schema`
   chain. Subjects are stored as digests.
   - [x] Store module: `provider_connections`, `provider_capability_settings` and `provider_signals`,
@@ -752,8 +783,11 @@ transcript in the pull request (after BP-T052).
     store error rather than a missing signal. The store numbers each change of verdict or reason
     codes per subject (`revision`), which is the signal version BP-T176 counts. The cache is bounded
     per provider, and expired rows are pruned after an hour.
-  - [ ] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
+  - [x] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
     reads them, and the routes (BP-T130) own connections and settings.
+    Landed: `provider_integration_lookup.rs` and `provider_integration_worker.rs` write signals and
+    connection state, `provider_integration_decide.rs` and `mcp_tool_policy_provider.rs` read the
+    cache, and the `provider_integration_routes_*.rs` routes own connections and settings.
 - [x] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
   negative cache (60 s), jittered refresh, circuit breaker (five failures, 5 minutes), `401` and `403`
   to `key_invalid` with calls stopped.
@@ -1013,10 +1047,14 @@ transcript in the pull request (after BP-T052).
     and the `browser-task-two-providers` case holds the verified case's budget of 2: the unverified
     provider's finding rides on the verified provider's review. The judge reads the case as
     `not-exercised` unless the stub saw a lookup from each provider.
+  - Landed: the `provider-danger` preset and the `browser-blocked-provider-danger` case. The first
+    navigation on the flagged origin is the warm-up that queues the lookup, so it must run; the
+    next one must be stopped. The judge (`browser_danger.py`) reads that as a differential inside
+    the run: a stopped warm-up, a missing second call or no stub lookup is `not-exercised`, and a
+    second run is a `false-negative`. Nobody answers the review, so the case needs no approver.
   - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). The danger cases need a warm-up call: the first call on an origin
-    runs before any answer is cached, so the protected tool runs once. The enforced effect level
-    through the settings routes is also open. No live run of the
+    session identity (BP-T127). The enforced effect level through the settings routes, and with
+    it `browser-blocked-provider-danger-enforced`, is also open. No live run of the
     provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
@@ -1073,8 +1111,13 @@ transcript in the pull request (after BP-T052).
 
 - [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
-- [ ] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
+- [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
+  - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
+    row in "What HOL Guard Protects" and links the browser protection and provider integration
+    guides; the extension contribution guide lists browser driver profiles; and the browser
+    protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
+    0019 and both contribution guides.
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.

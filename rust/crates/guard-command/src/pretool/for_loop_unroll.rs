@@ -11,6 +11,8 @@ mod arithmetic;
 pub(super) mod body;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_seq.rs"]
+mod seq;
 
 use body::{
     body_items, rebinds, redirect_tail, references_are_quoted, references_stand_alone,
@@ -537,6 +539,14 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
             // writes out as its numbers before the loop runs.
             '{' if !in_word => {
                 let (numbers, length) = sequence(&text[index..])?;
+                words.extend(numbers.into_iter().map(|number| (number, false, false)));
+                for _ in 1..length {
+                    chars.next();
+                }
+            }
+            // A whole unquoted `$(seq 1 17)` is the same run of numbers.
+            '$' if !in_word && text[index..].starts_with("$(seq ") => {
+                let (numbers, length) = seq::seq_words(&text[index..], MAX_WORDS)?;
                 words.extend(numbers.into_iter().map(|number| (number, false, false)));
                 for _ in 1..length {
                     chars.next();

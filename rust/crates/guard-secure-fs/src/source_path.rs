@@ -81,8 +81,30 @@ pub fn sensitive_external_filename(path: &Path) -> bool {
     let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
     words.iter().enumerate().any(|(at, word)| match *word {
         "token" | "tokens" => !design_system_token(&words, at),
+        "secret" | "secrets" if secret_scan_ignore_list(&words, at) => false,
         other => EXTERNAL_SENSITIVE_PARTS.contains(&other),
     })
+}
+
+/// A secret scanner's ignore or allow list, such as `secret-scan-ignore.txt`
+/// or `secrets-scanning-allowlist.toml`, names reviewed findings by commit,
+/// file, rule and line; it holds no secret value. Only that exact shape is
+/// cleared: the scan word must follow the marker directly and an ignore or
+/// allow word must close the name. A scan report or result file
+/// (`secret-scan-report.json`) can carry the matched value itself, so it keeps
+/// the review its name earns, and any other sensitive word in the name still
+/// counts.
+fn secret_scan_ignore_list(words: &[&str], at: usize) -> bool {
+    let scan = words
+        .get(at + 1)
+        .is_some_and(|word| matches!(*word, "scan" | "scanning" | "scanner"));
+    let list = words.last().is_some_and(|word| {
+        matches!(
+            *word,
+            "ignore" | "ignores" | "ignorelist" | "allow" | "allowlist" | "allowlists"
+        )
+    }) && words.len() == at + 3;
+    scan && list
 }
 
 /// Clear a token marker only when the immediately preceding word names a

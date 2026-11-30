@@ -673,3 +673,28 @@ fn the_read_only_half_is_not_a_write_target() {
         assert!(!hidden_write_parts_allowed(Path::new(denied)), "{denied}");
     }
 }
+
+/// A secret scanner's ignore or allow list names reviewed findings by
+/// location and holds no secret value, so its name is not a credential mark.
+/// A scan report can carry the matched value itself and keeps its review, as
+/// does a name that carries another credential word.
+#[test]
+fn a_secret_scan_ignore_list_is_not_named_for_a_credential() {
+    for cleared in [
+        "docs/security/secret-scan-ignore.txt",
+        "secrets-scanning-allowlist.toml",
+        "secret_scanner_ignore",
+    ] {
+        assert!(!credential_named_path(Path::new(cleared)), "{cleared}");
+    }
+    for kept in [
+        "secret-scan-report.json",
+        "secret-scan-results.txt",
+        "secret-scan-token-ignore.txt",
+        "prod-secret-ignore.txt",
+        "secrets.txt",
+        "secret-ignore.txt",
+    ] {
+        assert!(credential_named_path(Path::new(kept)), "{kept}");
+    }
+}

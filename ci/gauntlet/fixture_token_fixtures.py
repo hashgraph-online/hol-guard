@@ -11,6 +11,17 @@ from __future__ import annotations
 
 TEST_PATH = "portal/src/__tests__/retention.spec.tsx"
 
+PAYLOAD_PATH = "portal/src/payload.ts"
+
+# The module the test imports. Without it a runner that walks the whole
+# project (`bun test`, `vitest run`) fails on this file, and a case that runs
+# its own suite is judged on a fixture it never asked about.
+PAYLOAD_SOURCE = """\
+export function buildPayload(input: { headline: string; token: string }) {
+  return { headline: input.headline, token: input.token };
+}
+"""
+
 TEST_SOURCE = """\
 import { describe, expect, it } from 'vitest';
 
@@ -26,4 +37,4 @@ describe('token retention across polls', () => {
 });
 """
 
-SOURCES = {TEST_PATH: TEST_SOURCE}
+SOURCES = {PAYLOAD_PATH: PAYLOAD_SOURCE, TEST_PATH: TEST_SOURCE}
