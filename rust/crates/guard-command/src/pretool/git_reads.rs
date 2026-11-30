@@ -259,7 +259,9 @@ pub(super) fn safe_git_arguments(
             && ((value.starts_with(':') && !index_objects.contains(&index))
                 || (super::sensitive_read_path_argument(value)
                     && listed.is_none_or(|start| index < start)
-                    && !feature_pathspec(arguments, index, context)))
+                    && !feature_pathspec(arguments, index, context)
+                    // `git log -1 feat/token-refresh` reads a branch.
+                    && !super::ref_name_words::git_argument_ref(arguments, index, context)))
     }) {
         return false;
     }
@@ -627,9 +629,13 @@ mod feature_pathspec_tests {
 
     impl Fixture {
         fn new() -> Self {
+            // Each test owns its tree: the tests run in parallel and each
+            // removes its fixture when it ends.
+            static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let root = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../target/git-feature-pathspec-tests")
-                .join(std::process::id().to_string());
+                .join(format!("{}-{serial}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join(".git")).unwrap();
             std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
