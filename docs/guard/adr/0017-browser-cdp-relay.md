@@ -65,10 +65,11 @@ and resource model. Options to review before acceptance:
 | A minimal in-tree implementation of the RFC 6455 subset the relay needs | No new dependency. Needs fuzz tests for the frame parser and a review of masking, fragmentation and close handling. |
 | An async library with its own runtime | Rejected unless the other two fail review: it adds a runtime to a process that has none. |
 
-Chosen: the minimal in-tree implementation. The relay adds no new third-party crate. The opening handshake uses
-the workspace's existing `httparse`, `sha1` and `base64` crates, and client masking keys come from the existing
-`getrandom`. The dependency review is therefore limited to those crates, which the workspace already ships. The crate
-declares `#![forbid(unsafe_code)]`.
+Chosen: the minimal in-tree implementation. The relay adds no new crate to the lock file. The opening handshake uses
+the workspace's existing `sha1` and `base64` crates and `httparse`, which today is only a transitive dependency of
+`ureq-proto`. The relay promotes `httparse` to a direct dependency pinned to an exact version, because it parses
+untrusted upgrade requests from the driver and the browser; that promotion is the dependency review this record
+requires. Client masking keys come from the existing `getrandom`. The crate declares `#![forbid(unsafe_code)]`.
 
 The subset is:
 
