@@ -48,11 +48,12 @@ pub(super) const SKIPPED_DIRS: &[&str] = &[
     "DerivedData",
 ];
 const TEXT_EXTENSIONS: &[&str] = &[
-    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "csv", "dart", "eml", "erl",
-    "ex", "exs", "go", "gradle", "graphql", "h", "hpp", "htm", "html", "java", "js", "json", "jsx",
-    "kt", "kts", "less", "lua", "m", "markdown", "md", "mdx", "mjs", "mm", "nix", "php", "proto",
-    "py", "r", "rb", "rs", "rst", "sass", "scala", "scss", "sh", "sql", "svelte", "svg", "swift",
-    "toml", "ts", "tsv", "tsx", "txt", "vue", "xml", "yaml", "yml", "zig",
+    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "csv", "cts", "cxx", "dart",
+    "eml", "erl", "ex", "exs", "go", "gradle", "graphql", "h", "hh", "hpp", "htm", "html", "hxx",
+    "java", "js", "json", "jsx", "kt", "kts", "less", "lua", "m", "markdown", "md", "mdx", "mjs",
+    "mm", "mts", "nix", "php", "proto", "py", "pyi", "r", "rb", "rs", "rst", "sass", "scala",
+    "scss", "sh", "sql", "svelte", "svg", "swift", "toml", "ts", "tsv", "tsx", "txt", "vue", "xml",
+    "yaml", "yml", "zig",
 ];
 const SKIPPED_FILES: &[&str] = &[
     "package-lock.json",

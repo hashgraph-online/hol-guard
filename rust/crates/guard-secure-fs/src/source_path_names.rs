@@ -28,8 +28,8 @@ pub(super) const SOURCE_EXTENSIONS: &[&str] = &[
 pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
     "adoc", "astro", "clj", "cjs", "cs", "csv", "cts", "cxx", "dart", "eml", "erl", "ex", "exs",
     "gradle", "graphql", "hh", "htm", "hxx", "kt", "kts", "less", "lua", "m", "markdown", "mdx",
-    "mm", "mts", "nix", "php", "proto", "r", "rb", "rst", "sass", "scala", "scss", "sql", "svelte",
-    "svg", "swift", "tsv", "txt", "vue", "xml", "zig",
+    "mm", "mts", "nix", "php", "proto", "pyi", "r", "rb", "rst", "sass", "scala", "scss", "sql",
+    "svelte", "svg", "swift", "tsv", "txt", "vue", "xml", "zig",
 ];
 pub(super) const BENIGN_SOURCE_DOTFILES: &[&str] = &[".nvmrc", ".worktrees"];
 /// Ordinary project config files. They are benign only as the final path
