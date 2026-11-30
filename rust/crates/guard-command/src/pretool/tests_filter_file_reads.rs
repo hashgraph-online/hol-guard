@@ -302,6 +302,16 @@ fn uniq_reads_every_option_that_names_no_file() {
         "sort Cargo.toml | uniq -f1 Cargo.toml counted.txt",
         "sort Cargo.toml | uniq --output=counted.txt",
         "uniq -c /nonexistent-guard-fixture/secret.key",
+        // Apple `uniq`, and GNU `uniq` under POSIXLY_CORRECT, stop reading
+        // options at the input, so every word after it names the output.
+        "uniq Cargo.toml --group",
+        "uniq Cargo.toml -c",
+        "uniq Cargo.toml --group=both",
+        "uniq Cargo.toml -f 1",
+        "uniq Cargo.toml -f1",
+        "uniq Cargo.toml --skip-fields=1",
+        "uniq Cargo.toml --",
+        "uniq -c Cargo.toml -",
     ] {
         assert!(!allowed(command), "{command}");
     }

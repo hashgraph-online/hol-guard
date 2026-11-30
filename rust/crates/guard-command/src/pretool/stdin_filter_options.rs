@@ -412,11 +412,25 @@ const UNIQ_READING_FLAGS: &str = "cdDuiz";
 /// `-w` carry how many fields or characters to skip or compare, and
 /// `--all-repeated` and `--group` take an optional separation style. None of
 /// them names a file; the second operand does, and the caller caps the
-/// operands at one so that output file is never admitted.
+/// operands at one so that output file is never admitted. Apple `uniq`, and
+/// GNU `uniq` under POSIXLY_CORRECT, stop reading options at the input, so an
+/// option-looking word after it is the output file; the input must come last.
 pub(super) fn safe_uniq_arguments<'a>(
     arguments: &'a [String],
     operands: &mut Vec<&'a str>,
 ) -> bool {
+    let before = operands.len();
+    let screened = uniq_option_line(arguments, operands);
+    let Some(input) = operands.get(before) else {
+        return screened;
+    };
+    screened
+        && arguments
+            .last()
+            .is_some_and(|last| std::ptr::eq(last.as_str(), *input))
+}
+
+fn uniq_option_line<'a>(arguments: &'a [String], operands: &mut Vec<&'a str>) -> bool {
     screen_option_line(
         arguments,
         operands,
