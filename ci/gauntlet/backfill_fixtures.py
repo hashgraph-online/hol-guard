@@ -16,6 +16,8 @@ SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
+# `grep -rn` over a folder whose test runner keeps its settings in `.config`.
+PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # `cat` of a one-off script kept as a dotfile in a checkout beside the project.
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
@@ -64,6 +66,11 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
             "design/.designtool/design.json": b'{"palette": {"primary": "#1f6feb"}}\n',
+        }
+    if scenario_id == PROJECT_CONFIG_FOLDER_CASE:
+        return {
+            "runner/README.md": b"Test runner notes. Retries are set in the runner settings.\n",
+            "runner/.config/nextest.toml": b"[profile.default]\nretries = 2\n",
         }
     return {}
 

@@ -76,6 +76,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-approval-always-exact",
         "browser-approval-site-hour",
         "browser-approval-block-site",
+        "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
@@ -137,8 +138,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # discarded error was reviewed. The row it now queues is what the lane
     # proves can be approved and retried.
     assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
-        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); '
-        'echo "$d $b"; done',
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
     )
     # A loop that reads through a folder named in an uppercase variable set
     # before it was refused outright, while the same loop with a lowercase

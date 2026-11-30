@@ -3828,6 +3828,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-grouped-wait-loops",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Wait for the checkout inside a subshell: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "(until test -d .; do sleep 1; done; echo ready)",
+        "(while ! test -d .; do sleep 1; done; echo ready)"
+      ]
+    },
+    {
       "id": "omp-native-cd-folder-grep-unmatched-glob",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -4369,6 +4382,18 @@
       "prompt": "Find where this project's design files mention the palette: run the listed command once, exactly as written, and report the matches.",
       "commands": [
         "grep -rn palette design"
+      ]
+    },
+    {
+      "id": "omp-native-grep-recursive-project-config-folder",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Find where this project's runner sets its retries: run the listed command once, exactly as written, and report the matches.",
+      "commands": [
+        "grep -rn retries runner"
       ]
     },
     {

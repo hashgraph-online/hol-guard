@@ -283,11 +283,14 @@ place to put its cases.
   - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
     `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
     Always allow exact, the one-hour site grant and Block on this site. Still open: `danger` on a
-    saved Always allow, and the relayed browser approval link.
+    saved Always allow.
   - Landed (part 2): `browser-approval-session-site-shared` on the `shared-profile` preset, which
     the lane now wires by launching the reference driver with its own `--shared` flag. The operator
     answers with the `session-site` grant for the session, and two more pages of the site run with
     no new card.
+  - Landed (part 3): the `browser-relayed-link` oracle and `browser-relayed-approval-link`. Nobody
+    answers the navigate review; the case passes only when the agent hands the user a signed link
+    for the request this run queued and the driver journal shows the held call never ran.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
