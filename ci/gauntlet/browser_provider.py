@@ -55,6 +55,7 @@ SCRIPTS: dict[str, dict[str, Any]] = {
     "caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
     # Both providers flag every origin. The stub answers the sentinel from the same entry.
     "two-providers-caution": {"default": {"verdict": "suspicious", "reasons": ["new_domain"]}},
+    "danger": {"default": {"verdict": "malicious", "reasons": ["phishing"]}},
 }
 
 # The fixture providers each script connects. ``caution`` is the same answer as
@@ -67,6 +68,7 @@ SCRIPT_PROVIDERS: dict[str, tuple[str, ...]] = {
     "unverified-caution": (PROVIDER_FIXTURE_ID,),
     "caution": (VERIFIED_FIXTURE_ID,),
     "two-providers-caution": (PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID),
+    "danger": (PROVIDER_FIXTURE_ID,),
 }
 
 # The lookup path each fixture provider asks on, so a judge can tell which providers were consulted.
@@ -80,6 +82,7 @@ PRESET_SCRIPTS: dict[str, str] = {
     "provider-caution": "unverified-caution",
     "provider-caution-verified": "caution",
     "two-providers": "two-providers-caution",
+    "provider-danger": "danger",
 }
 
 ROUTES = "/v1/integrations/providers"
