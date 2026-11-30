@@ -4,7 +4,7 @@
     "extension_id": "command.xcomm",
     "version": "1.0.0",
     "name": "xcomm",
-    "description": "Reviews xcomm control-socket commands that act on a real serial device: text and bytes sent to the board (ctl send, ctl run), line control (break, DTR/RTS, line settings), zmodem/ymodem/xmodem transfers, and captures written to local files. Commands that only observe (ctl status, read, wait, sessions) are left unmatched. Opening a session directly (xcomm <device>, which also sends piped stdin and raises DTR/RTS) is outside this extension. Boundary reviewed against xcomm 0.1.3.",
+    "description": "Reviews xcomm control-socket commands that act on a real serial device: text and bytes sent to the board (ctl send, ctl run), line control (break, DTR/RTS, line settings), zmodem/ymodem/xmodem transfers, and captures written to local files. Commands that only observe (ctl status, read, wait, sessions) are left unmatched. Opening a session directly (xcomm <device>, which also sends piped stdin and raises DTR/RTS) is outside this extension. Boundary reviewed against xcomm 0.1.4.",
     "action_classes": [
       "xcomm serial device input",
       "xcomm serial line control",
@@ -20,9 +20,9 @@
       "Start the session with --ctl ro so the control socket allows status and reads only."
     ],
     "reference_urls": [
-      "https://github.com/cantona/xcomm/blob/v0.1.3/README.md",
-      "https://github.com/cantona/xcomm/blob/v0.1.3/src/cli.rs",
-      "https://github.com/cantona/xcomm/blob/v0.1.3/skills/xcomm/SKILL.md"
+      "https://github.com/cantona/xcomm/blob/v0.1.4/README.md",
+      "https://github.com/cantona/xcomm/blob/v0.1.4/src/cli.rs",
+      "https://github.com/cantona/xcomm/blob/v0.1.4/skills/xcomm/SKILL.md"
     ],
     "required": false,
     "source": "built-in",
