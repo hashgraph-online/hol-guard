@@ -7,7 +7,7 @@ use guard_command::browser_action_project::{BrowserProjection, BrowserUnclassifi
 use guard_command::browser_first_party_drivers::{
     COMPUTER_USE_DRIVER_ID, HARNESS_BUILTINS_DRIVER_ID,
 };
-use guard_command::hook_adapter_browser::hook_browser_action;
+use guard_command::hook_adapter_browser::{hook_browser_action, hook_browser_routine};
 use guard_command::hook_adapter_envelope::{
     normalize_harness_envelope, EnvelopeRequest, IntentSummary,
 };
@@ -247,4 +247,76 @@ fn a_cline_mcp_browser_call_keeps_its_server_identity() {
     assert_eq!(action.driver.id, "browser.playwright-mcp");
     assert_eq!(action.verb, BrowserVerbV1::Navigate);
     assert_eq!(action.target.origin.as_deref(), Some("https://example.com"));
+}
+
+fn routine(harness: &str, tool: &str, input: Value) -> bool {
+    let payload = payload(harness, tool, &input);
+    hook_browser_routine(&request(harness, &payload)).expect("payload prepares")
+}
+
+#[test]
+fn routine_browser_mcp_calls_are_marked_routine() {
+    for harness in ["claude-code", "codex"] {
+        for (tool, input) in [
+            ("mcp__playwright__browser_snapshot", json!({})),
+            (
+                "mcp__playwright__browser_navigate",
+                json!({"url": "https://docs.example.test/start"}),
+            ),
+            (
+                "mcp__playwright__browser_navigate",
+                json!({"url": "http://127.0.0.1:4173/"}),
+            ),
+        ] {
+            assert!(
+                routine(harness, tool, input.clone()),
+                "{harness} {tool} {input}"
+            );
+        }
+    }
+}
+
+#[test]
+fn browser_calls_the_policy_reviews_are_not_routine() {
+    for (tool, input) in [
+        (
+            "mcp__playwright__browser_click",
+            json!({"element": "Next page link", "ref": "e12"}),
+        ),
+        (
+            "mcp__playwright__browser_type",
+            json!({"element": "Search", "ref": "e3", "text": "hello"}),
+        ),
+        (
+            "mcp__playwright__browser_file_upload",
+            json!({"paths": ["/srv/project/report.pdf"]}),
+        ),
+        (
+            "mcp__playwright__browser_evaluate",
+            json!({"function": "() => document.cookie"}),
+        ),
+        (
+            "mcp__playwright__browser_navigate",
+            json!({"url": "javascript:alert(1)"}),
+        ),
+    ] {
+        assert!(
+            !routine("claude-code", tool, input.clone()),
+            "{tool} {input}"
+        );
+    }
+}
+
+#[test]
+fn calls_without_a_driver_or_server_are_not_routine() {
+    assert!(!routine(
+        "claude-code",
+        "mcp__notes__browser_snapshot",
+        json!({})
+    ));
+    assert!(!routine(
+        "claude-code",
+        "Read",
+        json!({"file_path": "/srv/project/a.txt"})
+    ));
 }

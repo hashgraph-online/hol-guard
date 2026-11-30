@@ -6,7 +6,8 @@
 //! built-ins stay `network_request` with their hosts, which is the fallback when no profile matches
 //! or the profile does not list the call's action.
 
-use serde_json::{Map, Value};
+use guard_contracts::{BrowserMcpArtifactV1, BrowserVerbV1, McpToolPolicyRequestV1};
+use serde_json::{json, Map, Value};
 
 use crate::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
@@ -21,12 +22,89 @@ use crate::hook_adapter_envelope_text::{
 use crate::hook_adapter_prepare::{prepare_payload, string_value, AdapterError};
 use crate::hook_adapter_pytext::{py_lower, py_strip};
 use crate::hook_adapter_value::OValue;
+use crate::mcp_tool_policy::evaluate_tool_policy;
 
 /// The browser projection for one hook payload: `None` when no driver profile names the tool,
 /// otherwise the classified action or the reason the profile could not classify it.
 pub fn hook_browser_action(
     request: &EnvelopeRequest<'_>,
 ) -> Result<Option<BrowserProjection>, AdapterError> {
+    Ok(hook_browser_call(request)?.map(|call| call.projection))
+}
+
+/// One hook payload's browser call: the projection, the MCP names it was matched under and the
+/// tool's own arguments.
+struct HookBrowserCall {
+    projection: BrowserProjection,
+    mcp_server: Option<String>,
+    mcp_tool: Option<String>,
+    arguments: Map<String, Value>,
+}
+
+/// BP-T163: whether one hook payload is a routine browser MCP call the shipped browser policy
+/// runs with no review, as the relay decides it.
+///
+/// A first-party driver profile must name the server and list the tool, the projected verb must
+/// be one that only moves, reads or looks at a page (navigate, read, click, scroll, screenshot)
+/// with no sensitive surface and no raw protocol command, and the shipped browser policy must
+/// answer `allow` or `warn` under a fresh Guard home's settings. Anything else, including a call
+/// the profile cannot classify, a click on a page the hook cannot name, a `javascript:`
+/// navigation or Guard's own approval center, is `false` and keeps the ordinary MCP review.
+pub fn hook_browser_routine(request: &EnvelopeRequest<'_>) -> Result<bool, AdapterError> {
+    let Some(call) = hook_browser_call(request)? else {
+        return Ok(false);
+    };
+    let (Some(server), Some(tool)) = (call.mcp_server, call.mcp_tool) else {
+        return Ok(false);
+    };
+    let BrowserProjection::Classified(action) = &call.projection else {
+        return Ok(false);
+    };
+    let routine_verb = matches!(
+        action.verb,
+        BrowserVerbV1::Navigate
+            | BrowserVerbV1::Read
+            | BrowserVerbV1::Click
+            | BrowserVerbV1::Scroll
+            | BrowserVerbV1::Screenshot
+    );
+    if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
+        return Ok(false);
+    }
+    let mut metadata = Map::new();
+    metadata.insert("server_name".to_owned(), json!(server));
+    metadata.insert("mcp_tool_identity".to_owned(), json!({"tool_name": tool}));
+    let harness = canonical_harness(request.harness).unwrap_or("unknown");
+    let policy = evaluate_tool_policy(&McpToolPolicyRequestV1 {
+        artifact: BrowserMcpArtifactV1 {
+            name: format!("{server}:{tool}"),
+            command: Some(tool.clone()),
+            metadata,
+        },
+        arguments: Value::Object(call.arguments),
+        config: fresh_home_config(),
+        harness: harness.to_owned(),
+        artifact_id: format!("{server}:{tool}"),
+        publisher: None,
+    });
+    // A fresh home's `warn` default turns the routine `allow` into `warn`, which runs the call
+    // with no card; `review` and `block` do not.
+    Ok(policy.is_ok_and(|policy| matches!(policy.action.as_str(), "allow" | "warn")))
+}
+
+/// The settings a fresh Guard home starts with (`GuardConfig` defaults), as `browser explain`
+/// evaluates a call: prompt mode, the balanced level and a `warn` default action.
+fn fresh_home_config() -> Map<String, Value> {
+    let mut config = Map::new();
+    config.insert("mode".to_owned(), json!("prompt"));
+    config.insert("security_level".to_owned(), json!("balanced"));
+    config.insert("default_action".to_owned(), json!("warn"));
+    config
+}
+
+fn hook_browser_call(
+    request: &EnvelopeRequest<'_>,
+) -> Result<Option<HookBrowserCall>, AdapterError> {
     let Some(canonical) = canonical_harness(request.harness) else {
         return Err(AdapterError::UnsupportedHarness(request.harness.to_owned()));
     };
@@ -71,12 +149,18 @@ pub fn hook_browser_action(
     let Value::Object(arguments) = plain_json(&OValue::Map(arguments)) else {
         return Ok(None);
     };
-    Ok(Some(project_screened_browser_action(
+    let projection = project_screened_browser_action(
         &matched,
         &arguments,
         &Map::new(),
         &BrowserProjectionContext::default(),
-    )))
+    );
+    Ok(Some(HookBrowserCall {
+        projection,
+        mcp_server,
+        mcp_tool,
+        arguments,
+    }))
 }
 
 /// Plain JSON for a hook value. `OValue::to_wire` is the tagged-array form the Python bridge reads,

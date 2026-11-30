@@ -325,6 +325,31 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     facts.publisher_relevant = false;
                 }
             }
+            // BP-T163: routine page work the shipped browser policy runs with no card is the
+            // review the unreviewed-tool setting asks for, as on the relay. A custom tool
+            // setting, a block setting and every other floor still apply.
+            if !operator_allowed_mcp_tool
+                && !composio_execution
+                && choice.is_none()
+                && result.action.bounded
+                && !facts.sensitive_target
+                && !facts.changed_hash
+                && result.command_extensions.is_none()
+                && browser::liftable(&result)
+                && browser::routine_browser_call(
+                    payload,
+                    &result.action.harness,
+                    &result.action.event,
+                )
+            {
+                browser::lift(&mut result);
+                operator_allowed_mcp_tool = true;
+                if facts.publisher.is_none()
+                    && snapshot.effective_policy.unknown_publisher_action == "review"
+                {
+                    facts.publisher_relevant = false;
+                }
+            }
         }
     }
     // A proven frozen install fetches only the packages and integrity hashes
@@ -440,6 +465,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     Ok(output)
 }
 
+#[path = "policy_enforcement_browser.rs"]
+mod browser;
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
