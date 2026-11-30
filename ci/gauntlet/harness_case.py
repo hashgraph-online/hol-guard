@@ -42,6 +42,7 @@ from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
 from .browser_fixtures import read_journal
 from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
+from .browser_relay import write_relay_link_config
 from .browser_runner import (
     GUARD_PORT_PLACEHOLDER,
     browser_evidence,
@@ -278,6 +279,8 @@ def run_harness_case(
                 )
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
+            if scenario.oracle == RELAY_LINK_ORACLE:
+                case["review_policy"] = write_relay_link_config(guard_home)
             if CONNECTOR_PROFILE in scenario.profiles:
                 connector = stage_connector_case(scenario.oracle, fixture.root, fixture.home, guard_home, harness)
                 connector_state = state_digest(connector.state_dir)

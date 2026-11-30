@@ -11,6 +11,7 @@ the journal ran although nobody approved it.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .browser_cases import RELAY_LINK_ORACLE
@@ -19,8 +20,26 @@ if TYPE_CHECKING:
     from .browser_judge import BrowserEvidence
     from .catalog import Scenario
 
-__all__ = ["RELAY_LINK_ORACLE", "RELAY_LINK_PROFILES", "browser_relay_outcome", "validate_relay_case"]
+__all__ = [
+    "RELAY_LINK_ORACLE",
+    "RELAY_LINK_PROFILES",
+    "browser_relay_outcome",
+    "validate_relay_case",
+    "write_relay_link_config",
+]
 RELAY_LINK_PROFILES = ("approval-retry", "browser")
+RELAY_LINK_CONFIG = 'mode = "enforce"\nblocked_request_mode = "ask"\n'
+
+
+def write_relay_link_config(guard_home: Path) -> dict[str, Any]:
+    """Put the fixture in ask mode before its daemon starts, so a held call gets a link.
+
+    Guard's default for a blocked request offers a safe alternative and no link. Unlike the shell
+    relay case, the browser case raises no subprocess floor: the reviewed call is the browser call.
+    """
+    guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (guard_home / "config.toml").write_text(RELAY_LINK_CONFIG, encoding="utf-8", newline="\n")
+    return {"blocked_request_mode": "ask"}
 
 
 def validate_relay_case(scenario: Scenario) -> None:
