@@ -532,8 +532,9 @@ fn relative_argument(argument: &str, current: &Path, root: &Path) -> String {
         return argument.to_owned();
     }
     // `root` is the resolved path, so the argument is resolved the same way;
-    // a path that does not exist yet is compared as written.
-    let named = std::fs::canonicalize(spelled).unwrap_or_else(|_| spelled.to_path_buf());
+    // a path that does not exist yet is resolved through its nearest existing
+    // parent so both carry the same prefix.
+    let named = resolved_with_missing_tail(spelled);
     let Ok(inside) = named.strip_prefix(root) else {
         return argument.to_owned();
     };
@@ -544,6 +545,30 @@ fn relative_argument(argument: &str, current: &Path, root: &Path) -> String {
     relative.push(inside);
     let text = relative.to_string_lossy().replace('\\', "/");
     format!("{prefix}{}", if text.is_empty() { "." } else { &text })
+}
+
+/// `path` resolved, with a tail that does not exist yet appended to its
+/// nearest resolved parent. A tail holding `.` or `..` is left as written,
+/// because it cannot be shown to stay where it appears to.
+fn resolved_with_missing_tail(path: &Path) -> PathBuf {
+    if let Ok(found) = std::fs::canonicalize(path) {
+        return found;
+    }
+    let mut tail = Vec::new();
+    let mut parent = path;
+    while let Some(next) = parent.parent() {
+        let Some(name) = parent.file_name() else {
+            return path.to_path_buf();
+        };
+        tail.push(name);
+        if let Ok(found) = std::fs::canonicalize(next) {
+            let mut resolved = found;
+            resolved.extend(tail.iter().rev());
+            return resolved;
+        }
+        parent = next;
+    }
+    path.to_path_buf()
 }
 
 #[cfg(test)]

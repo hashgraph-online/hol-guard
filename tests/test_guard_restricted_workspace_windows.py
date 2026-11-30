@@ -284,11 +284,13 @@ def test_a_git_step_outside_the_root_is_refused(windows_sink, monkeypatch):
     state, _, call, root = windows_sink
     ran: list[object] = []
     monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
-    monkeypatch.setattr(
-        windows,
-        "settled_authority",
-        lambda authorize, payload: {**RECEIPT, "decision": "allow", "policy_action": "allow"},
-    )
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "settled_authority", settled)
     step = _host(root, "", "status", link="first")
     step["cwd"] = str(root.parent)
     state["steps"] = [step]
@@ -308,5 +310,26 @@ def test_git_is_found_only_directly_inside_an_absolute_search_entry(tmp_path: Pa
 
     entries = host_steps.os.pathsep.join(["", "relative", str(tmp_path / "missing"), str(real)])
 
-    assert host_steps._git_outside(entries) == str(real / name)
+    found = host_steps._git_outside(entries)
+    assert found is not None
+    assert Path(found) == real / name
     assert host_steps._git_outside(host_steps.os.pathsep.join(["", "relative"])) is None
+
+
+def test_a_planted_git_in_the_current_directory_does_not_hide_the_installed_one(tmp_path: Path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    decoy = tmp_path / "decoy"
+    real = tmp_path / "real"
+    decoy.mkdir()
+    real.mkdir()
+    name = "git.exe" if host_steps.os.name == "nt" else "git"
+    for directory in (decoy, real):
+        (directory / name).write_text("", encoding="utf-8")
+        (directory / name).chmod(0o755)
+    monkeypatch.chdir(decoy)
+
+    found = host_steps._git_outside(str(real))
+
+    assert found is not None
+    assert Path(found) == real / name

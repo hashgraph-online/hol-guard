@@ -9,7 +9,7 @@
 //! admit separately.
 use super::contained_publish::{allowed, clean_evidence};
 use crate::pretool::windows_workspace::{split_with_hosts, without_hosts, Action, Program};
-use crate::pretool::workspace_contained::{admitted_workspace, mark_contained, REASON};
+use crate::pretool::workspace_contained::{mark_contained, REASON};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
@@ -35,7 +35,9 @@ pub(crate) fn rejudge(
     else {
         return raw;
     };
-    let Some(workspace) = admitted_workspace(context) else {
+    // The planner checks the workspace itself, and the sandboxed part is
+    // judged again below, so the directory is taken as reported.
+    let Some(workspace) = context.cwd.map(std::path::PathBuf::from) else {
         return raw;
     };
     let Some(chain) = split_with_hosts(&command, &workspace, context.home_dir) else {

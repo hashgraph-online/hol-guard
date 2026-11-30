@@ -45,11 +45,16 @@ fn touch(path: &Path) {
 
 /// A home below the target directory holding the workspace and a sibling
 /// repository, each with a flat install.
-fn project() -> (PathBuf, PathBuf, PathBuf) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../target/windows-workspace-chains/{}",
-        std::process::id()
-    ));
+/// The fixture owns its directory, so each test gets its own and the files go
+/// when the test ends.
+fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/windows-workspace-chains");
+    std::fs::create_dir_all(&base).unwrap();
+    let fixture = tempfile::Builder::new()
+        .prefix("project-")
+        .tempdir_in(&base)
+        .unwrap();
+    let root = fixture.path().to_path_buf();
     let work = root.join("work");
     let other = root.join("other-project");
     for project in [&work, &other] {
@@ -69,7 +74,7 @@ fn project() -> (PathBuf, PathBuf, PathBuf) {
     touch(&other.join("jest.config.js"));
     let home = std::fs::canonicalize(&root).unwrap();
     let home = PathBuf::from(home.to_str().unwrap().trim_start_matches(r"\\?\"));
-    (home.clone(), home.join("work"), home.join("other-project"))
+    (fixture, home.clone(), home.join("work"), home.join("other-project"))
 }
 
 fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String, String) {
@@ -91,15 +96,15 @@ fn contained(weighed: &(String, String)) -> bool {
 
 #[test]
 fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
-    let (home, work, other) = project();
+    let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
     let commands = [
         "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..".to_owned(),
         "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15; cd ..".to_owned(),
         "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd -".to_owned(),
-        format!("node --max-old-space-size=4096 {other}/node_modules/jest/bin/jest.js --config {other}/jest.config.js"),
-        format!("cd {other} && node node_modules/jest/bin/jest.js 2>/dev/null | head -40"),
-        format!("cd {other} && node node_modules/jest/bin/jest.js 2>&1 | head -20; node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"),
+        format!("node --max-old-space-size=4096 '{other}/node_modules/jest/bin/jest.js' --config '{other}/jest.config.js'"),
+        format!("cd '{other}' && node node_modules/jest/bin/jest.js 2>/dev/null | head -40"),
+        format!("cd '{other}' && node node_modules/jest/bin/jest.js 2>&1 | head -20; node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"),
     ];
     for harness in ["codex", "claude-code", "omp"] {
         for command in &commands {
@@ -111,15 +116,15 @@ fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
 
 #[test]
 fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
-    let (home, work, other) = project();
+    let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
-    let run = "node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
+    let run ="node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
     for harness in ["codex", "claude-code", "omp"] {
         let verdict = weighed(
             &home,
             &work,
             harness,
-            &format!("cd {other} && git status --short && {run}"),
+            &format!("cd '{other}' && git status --short && {run}"),
         );
         assert!(contained(&verdict), "{harness}: {verdict:?}");
     }
@@ -133,7 +138,7 @@ fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
             &home,
             &work,
             "omp",
-            &format!("cd {other} && {step} && {run}"),
+            &format!("cd '{other}' && {step} && {run}"),
         );
         assert!(!contained(&verdict), "{step}: {verdict:?}");
     }
@@ -141,7 +146,7 @@ fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
 
 #[test]
 fn other_shapes_and_harnesses_keep_their_review() {
-    let (home, work, other) = project();
+    let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
     for command in [
         // A program the sandbox does not run, or one that leaves the root.
@@ -152,7 +157,7 @@ fn other_shapes_and_harnesses_keep_their_review() {
         "node node_modules/jest/bin/jest.js > out.txt".to_owned(),
         "node node_modules/jest/bin/jest.js &".to_owned(),
         // Bun is not staged by the snapshot runner.
-        format!("bun {other}/node_modules/jest/bin/jest.js --config {other}/jest.config.js"),
+        format!("bun '{other}/node_modules/jest/bin/jest.js' --config '{other}/jest.config.js'"),
     ] {
         let verdict = weighed(&home, &work, "claude-code", &command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");

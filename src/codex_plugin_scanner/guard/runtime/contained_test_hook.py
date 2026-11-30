@@ -72,7 +72,11 @@ def run_authorized_contained_test(
         raise _reject()
     if cwd is None:
         cwd = workspace
-    if sys.platform == "win32" and _runs_from_workspace(tool_input, workspace):
+    if (
+        sys.platform == "win32"
+        and _runs_from_workspace(tool_input, workspace)
+        and _runs_from_workspace({"cwd": str(cwd)}, workspace)
+    ):
         # An AppContainer has no shell, so native authority reads the command
         # list into steps and the sink walks them; any other receipt, or a
         # list it does not read, takes the routes below.

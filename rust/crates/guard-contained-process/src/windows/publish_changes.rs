@@ -16,6 +16,12 @@
 //! written nor removed, so credential files and `.git` are untouched whatever
 //! the run did under that name. Every path is a plain relative name resolved
 //! through a handle-bound directory, so a deletion cannot leave the workspace.
+//!
+//! Each file is then replaced or removed on its own, against the identity and
+//! digest weighed beforehand. A live file that changes between the weighing
+//! and its own step stops the publish with an error and is never overwritten,
+//! but steps already applied are not undone: the workspace is never left with
+//! a half-written file, though a batch can be left partly applied.
 use crate::bound_fs::{self, identity, Directory};
 use std::collections::BTreeMap;
 use std::io;
@@ -323,8 +329,9 @@ fn apply(
         if expected.is_none() && replaced(path) {
             match live.metadata(path) {
                 Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),
-                // Only files the run removed may still sit in it; anything
-                // else would keep the directory, and the name, taken.
+                // Only files and directories the run removed may still sit in
+                // it; anything else would keep the directory, and the name,
+                // taken.
                 Ok(metadata) if metadata.is_dir() => {
                     for name in live.entries(path, writes.max_entries)? {
                         let child = path.join(name);
@@ -332,6 +339,7 @@ fn apply(
                             .removed_files
                             .iter()
                             .any(|(removed, _)| *removed == child)
+                            && !changes.removed_directories.contains(&child)
                         {
                             return Err(bound_fs::changed());
                         }
@@ -408,8 +416,11 @@ fn apply(
         }
     }
     for path in &changes.removed_directories {
-        let Ok(entries) = live.entries(path, writes.max_entries) else {
-            continue;
+        let entries = match live.entries(path, writes.max_entries) {
+            Ok(entries) => entries,
+            // Already gone; nothing to remove.
+            Err(error) if missing(&error) => continue,
+            Err(error) => return Err(error),
         };
         // A directory still holding something the run did not own, such as a
         // withheld file, stays.
@@ -439,7 +450,16 @@ fn apply(
                 )?;
             }
             None => match live.metadata(path) {
-                Ok(_) => {}
+                // A file that appeared since the check is accepted only when
+                // it holds what the run wrote.
+                Ok(metadata) => {
+                    if linked(&metadata)
+                        || !metadata.is_file()
+                        || live.read(path, LIVE_FILE_LIMIT)?.digest != file.digest
+                    {
+                        return Err(bound_fs::changed());
+                    }
+                }
                 Err(error) if missing(&error) => {
                     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                         live.mkdir_all(parent)?;

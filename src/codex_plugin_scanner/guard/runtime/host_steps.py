@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -119,16 +118,21 @@ def run_git_on_host(
 def _git_outside(search_path: str) -> str | None:
     """The first `git` found inside one of the absolute `search_path` entries.
 
-    `shutil.which` also looks in the current directory on Windows, which can
-    hold a `git.bat` the run planted, so each entry is searched on its own and
-    a match must sit directly in that entry.
+    `shutil.which` also looks in the current directory on Windows (Python 3.10
+    does so even with an explicit path), where the run could have planted a
+    `git.bat`. Each entry is searched on its own by joining the name onto the
+    absolute entry, so a match can only sit directly in that entry.
     """
+    extensions = [""]
+    if os.name == "nt":
+        extensions = [ext.lower() for ext in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if ext]
     for entry in search_path.split(os.pathsep):
         if not entry or not os.path.isabs(entry):
             continue
-        found = shutil.which("git", path=entry)
-        if found and os.path.isabs(found) and Path(found).resolve().parent == Path(entry).resolve():
-            return found
+        for extension in extensions:
+            candidate = os.path.join(entry, "git" + extension)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
     return None
 
 
