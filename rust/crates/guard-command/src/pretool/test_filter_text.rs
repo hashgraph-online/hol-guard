@@ -176,6 +176,11 @@ pub(super) fn name_values(executable: &str, arguments: &[String]) -> Option<Vec<
 }
 
 fn cargo_name_values(arguments: &[String]) -> Option<Vec<usize>> {
+    // Cargo may expand response files before parsing options. Do not mask
+    // any names if the invocation contains such an opaque argument.
+    if arguments.iter().any(|argument| argument.starts_with('@')) {
+        return None;
+    }
     let mut start = 0;
     // A `+toolchain` selector comes before the subcommand.
     if arguments.first()?.starts_with('+') {
@@ -311,9 +316,9 @@ fn go_name_values(arguments: &[String]) -> Option<Vec<usize>> {
 }
 
 /// A value that reads only as a name or a pattern over names, never as a
-/// path: no separator, and no leading `.`, `~` or `-`.
+/// path or response file: no separator, and no leading `.`, `~`, `-` or `@`.
 fn name(value: &str) -> Option<()> {
-    (!value.is_empty() && !value.starts_with(['.', '~', '-']) && !value.contains(['/', '\\']))
+    (!value.is_empty() && !value.starts_with(['.', '~', '-', '@']) && !value.contains(['/', '\\']))
         .then_some(())
 }
 
@@ -323,6 +328,24 @@ fn name(value: &str) -> Option<()> {
 fn go_pattern(value: &str) -> Option<()> {
     (!value.is_empty() && !value.starts_with(['.', '~', '-']) && !value.contains('\\'))
         .then_some(())
+}
+
+#[cfg(test)]
+#[test]
+fn cargo_response_file_arguments_keep_the_name_mask_off() {
+    for arguments in [
+        &["+nightly", "test", "-Z", "argfile", "@.env"][..],
+        &["test", "--test=@secrets"][..],
+        &["test", "--config", "@fixture", "secret_scan"][..],
+    ] {
+        let arguments = arguments
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect::<Vec<_>>();
+        assert!(name_values("cargo", &arguments).is_none());
+    }
+    let ordinary = vec!["test".to_owned(), "secret_scan".to_owned()];
+    assert_eq!(name_values("cargo", &ordinary), Some(vec![1]));
 }
 
 #[cfg(test)]
