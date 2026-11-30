@@ -62,6 +62,12 @@ impl Fixture {
     }
 }
 
+/// One POSIX shell word for a fixture path, so a checkout whose path holds a
+/// space still parses as a single `cd` argument.
+fn shell_word(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.root).ok();
@@ -73,7 +79,7 @@ impl Drop for Fixture {
 #[test]
 fn rustfmt_after_a_cd_inside_the_workspace_takes_the_formatter_proof() {
     let fixture = Fixture::new();
-    let project = &fixture.project;
+    let project = &shell_word(&fixture.project);
     for command in [
         format!("cd {project}/src && rustfmt --edition 2021 --check lib.rs"),
         format!("cd {project}/src && rustfmt --edition 2021 lib.rs"),
@@ -90,9 +96,9 @@ fn rustfmt_after_a_cd_inside_the_workspace_takes_the_formatter_proof() {
 #[test]
 fn rustfmt_after_a_cd_outside_the_workspace_or_with_an_unproven_target_stays_reviewed() {
     let fixture = Fixture::new();
-    let project = &fixture.project;
-    let other = &fixture.other;
-    let home = &fixture.home;
+    let project = &shell_word(&fixture.project);
+    let other = &shell_word(&fixture.other);
+    let home = &shell_word(&fixture.home);
     for command in [
         // Another checkout and the home folder are not this workspace.
         format!("cd {other} && rustfmt --check src/lib.rs"),

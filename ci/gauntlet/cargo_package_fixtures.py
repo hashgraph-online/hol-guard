@@ -123,6 +123,12 @@ def add_rustup_home(home: Path, scenario_id: str | None) -> None:
     toolchain = host / "toolchains" / default
     if not toolchain.is_dir():
         return
+    if scenario_id == CARGO_FORMAT_CASE and not any(
+        (toolchain / "bin" / name).is_file() for name in ("rustfmt", "rustfmt.exe")
+    ):
+        # The case runs rustfmt through the rustup proxy; a toolchain without
+        # the component would fail both commands for a host reason.
+        raise ValueError(f"Host default toolchain {default} has no rustfmt component")
     rustup = home / ".rustup"
     (rustup / "toolchains").mkdir(parents=True, exist_ok=True)
     (rustup / "settings.toml").write_text(

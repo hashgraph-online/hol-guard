@@ -67,7 +67,9 @@ def test_rustfmt_case_gets_the_toolchain_and_a_formatted_entry_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rustfmt case formats the package's entry point, which must already be formatted."""
-    monkeypatch.setenv("RUSTUP_HOME", str(_host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')))
+    host = _host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')
+    (host / "toolchains" / TOOLCHAIN / "bin" / "rustfmt").write_text("", encoding="utf-8")
+    monkeypatch.setenv("RUSTUP_HOME", str(host))
     home = tmp_path / "home"
     workspace = tmp_path / "workspace"
     home.mkdir()
@@ -78,6 +80,20 @@ def test_rustfmt_case_gets_the_toolchain_and_a_formatted_entry_point(
 
     assert (home / ".rustup" / "settings.toml").is_file()
     assert (workspace / "src" / "main.rs").read_text(encoding="utf-8") == CARGO_PACKAGE_FILES["src/main.rs"]
+
+
+def test_rustfmt_case_refuses_a_toolchain_without_the_formatter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A toolchain without rustfmt would fail the case for a host reason, so setup stops."""
+    monkeypatch.setenv("RUSTUP_HOME", str(_host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')))
+    home = tmp_path / "home"
+    home.mkdir()
+
+    with pytest.raises(ValueError, match="no rustfmt component"):
+        add_rustup_home(home, CARGO_FORMAT_CASE)
+
+    assert not (home / ".rustup").exists()
 
 
 def test_other_cases_get_no_rustup_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
