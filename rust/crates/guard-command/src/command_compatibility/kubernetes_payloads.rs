@@ -53,14 +53,41 @@ pub(crate) fn prints_no_secret(arguments: &[String]) -> bool {
     payload_free && !rest.iter().any(|argument| may_print_an_object(argument))
 }
 
-/// An option that can make the command print an object body: an output
-/// format or template, a raw API path, or a verbosity that logs responses.
+/// Only recognized status-operation options may exclude the Secret-read
+/// owner. Global flags can occur after the verb, and pflag accepts bundled
+/// short flags, so unknown options and bundles must retain uncertainty.
 fn may_print_an_object(argument: &str) -> bool {
+    if !argument.starts_with('-') {
+        return false;
+    }
     let name = argument.split_once('=').map_or(argument, |(name, _)| name);
-    matches!(
-        name,
-        "--output" | "--raw" | "--template" | "--v" | "--show-managed-fields"
-    ) || (!argument.starts_with("--") && (argument.starts_with("-o") || argument.starts_with("-v")))
+    !GLOBAL_VALUE_OPTIONS.contains(&name)
+        && !matches!(
+            name,
+            "-A" | "-R" | "-f" | "-l"
+                | "--all"
+                | "--all-namespaces"
+                | "--recursive"
+                | "--filename"
+                | "--selector"
+                | "--address"
+                | "--pod-running-timeout"
+                | "--timeout"
+                | "--replicas"
+                | "--current-replicas"
+                | "--resource-version"
+                | "--revision"
+                | "--watch"
+                | "--ignore-daemonsets"
+                | "--delete-emptydir-data"
+                | "--disable-eviction"
+                | "--grace-period"
+                | "--ignore-not-found"
+                | "--dry-run"
+                | "--wait"
+                | "--force"
+                | "--cascade"
+        )
 }
 
 #[cfg(test)]
@@ -81,6 +108,7 @@ mod tests {
             "rollout status deploy/web --timeout=120s",
             "scale deploy/web --replicas=2",
             "delete pod web-0",
+            "delete pod web-0 --namespace demo",
             "delete -f deploy.yaml",
             "drain node-1 --ignore-daemonsets",
             "cordon node-1",
@@ -104,6 +132,17 @@ mod tests {
             "-v=9 delete pod web-0",
             "delete pod web-0 -v=9",
             "delete pod web-0 --v=9",
+            "delete pod web-0 --vmodule=request=9",
+            "delete pod web-0 --vmodule request=9",
+            "delete pod web-0 -Rv9",
+            "delete pod web-0 -Rv=9",
+            "delete pod web-0 -Av9",
+            "scale deploy/web --replicas=2 -Rv9",
+            "port-forward svc/web 8080:80 --kubeconfig ./config",
+            "delete pod web-0 --as admin",
+            "delete pod web-0 --server=https://example.invalid",
+            "delete pod web-0 --token synthetic",
+            "delete pod web-0 --unknown-option",
             "--kubeconfig ./config port-forward svc/web 8080:80",
             "--as admin port-forward svc/web 8080:80",
             "rollout -n demo restart deploy/web",
