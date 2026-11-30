@@ -131,16 +131,6 @@
       "note": "Blocks a continuation it cannot settle."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
-      "func": "render_silent_review_block",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "The fixed deny render_pre_tool falls back to when the resident cannot compose the silent block."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
       "func": "_policy_binding_failed",
       "root": "hook",
