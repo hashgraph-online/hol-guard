@@ -21,6 +21,10 @@
 //!   whatever a `.git` pointer names as the administrative directory;
 //! - a file the index does not list: untracked, ignored or built output;
 //! - a name the sensitive-path or credential-name screens flag;
+//! - a file with a second hard link, which could alias a key file;
+//! - any file small enough for the secret detector to read that it does not
+//!   find clean, since a dotfiles repository kept below a hidden folder
+//!   tracks shell profiles that export tokens;
 //! - a name a secret is conventionally written under (`config.json`,
 //!   `settings.toml`) unless the file is small and the secret detector finds
 //!   it clean.
@@ -30,7 +34,7 @@ use std::path::{Component, Path};
 use crate::credential_store_names::{
     names_hold_credential_store, secret_bearing_file_name, HARNESS_DIRECTORIES,
 };
-use crate::pretool::search_scope_tracked::TrackedFiles;
+use crate::pretool::search_scope_tracked::{TrackedFiles, MAX_FILE_BYTES};
 
 /// Whether `canonical`, a resolved file whose lowercased names below the home
 /// directory are `lowered`, is a committed file of a checkout kept below a
@@ -78,8 +82,23 @@ pub(super) fn committed_file(canonical: &Path, lowered: &[String], home_dir: Opt
     {
         return false;
     }
+    // A second hard link gives the same bytes another name, so a tracked
+    // path could alias a key file outside the checkout.
+    let Ok(metadata) = std::fs::symlink_metadata(canonical) else {
+        return false;
+    };
+    if !metadata.is_file() || !crate::node_build_output::single_link_file(canonical, &metadata) {
+        return false;
+    }
     let mut tracked = TrackedFiles::default();
-    if secret_bearing_file_name(leaf) {
+    // The index says the file belongs to the checkout, not that it holds no
+    // secret: a dotfiles repository kept below a hidden folder
+    // (`~/.dotfiles`, a chezmoi source directory) tracks shell profiles that
+    // export tokens. So every file the scan can read must come back clean.
+    // Only a file past the scan's size cap, such as a large catalog, is
+    // vouched for by the index alone, and never under a name a secret is
+    // conventionally written under.
+    if metadata.len() <= MAX_FILE_BYTES || secret_bearing_file_name(leaf) {
         tracked.non_secret(canonical)
     } else {
         tracked.committed(canonical)

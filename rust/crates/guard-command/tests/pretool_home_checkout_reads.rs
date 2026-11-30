@@ -211,3 +211,50 @@ fn a_dotfiles_repository_at_home_vouches_for_nothing() {
         );
     }
 }
+
+#[test]
+fn a_dotfiles_repository_below_a_hidden_folder_keeps_review_for_a_profile_holding_a_token() {
+    let home = root("hidden-dotfiles").join("home");
+    // Assembled at run time so the source holds no token-shaped literal.
+    let token = ["gh", "p_", "Q7mZr2Lx9VbN", "4cTe8WkPy1Hs", "6DfJa3Ug5RoM"].concat();
+    let profile = format!("export GH_TOKEN={token}\n");
+    checkout(
+        &home,
+        ".dotfiles",
+        &[("zshrc", &profile), ("README.md", "# Dots\n")],
+        &[],
+    );
+    let home = std::fs::canonicalize(home).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_ne!(
+            action(&home, harness, "cat ~/.dotfiles/zshrc"),
+            "allow",
+            "{harness}"
+        );
+        assert_eq!(
+            action(&home, harness, "cat ~/.dotfiles/README.md"),
+            "allow",
+            "{harness}"
+        );
+    }
+}
+
+#[test]
+fn a_tracked_file_with_a_second_hard_link_keeps_review() {
+    let home = home("hard-link");
+    let repository = home.join(CACHE_CHECKOUT);
+    std::fs::write(home.join("outside.txt"), "draft\n").unwrap();
+    std::fs::hard_link(home.join("outside.txt"), repository.join("src/linked.rs")).unwrap();
+    git(&home, &repository, &["add", "--", "src/linked.rs"]);
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_ne!(
+            action(
+                &home,
+                harness,
+                &format!("cat ~/{CACHE_CHECKOUT}/src/linked.rs")
+            ),
+            "allow",
+            "{harness}"
+        );
+    }
+}
