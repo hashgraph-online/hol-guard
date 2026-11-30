@@ -14,6 +14,7 @@ use crate::browser_action_project::{
 };
 use crate::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use crate::browser_first_party_drivers::first_party_browser_drivers;
+use crate::browser_launch_args::debugging_or_shared_launch;
 use crate::hook_adapter_envelope::{canonical_harness, EnvelopeRequest};
 use crate::hook_adapter_envelope_text::{
     mcp_details, payload_with_default_event, tool_call_from_payload, tool_input_from_payload,
@@ -50,7 +51,16 @@ struct HookBrowserCall {
 /// answer `allow` or `warn` under a fresh Guard home's settings. Anything else, including a call
 /// the profile cannot classify, a click on a page the hook cannot name, a `javascript:`
 /// navigation or Guard's own approval center, is `false` and keeps the ordinary MCP review.
-pub fn hook_browser_routine(request: &EnvelopeRequest<'_>) -> Result<bool, AdapterError> {
+///
+/// The hook payload never says how the server was launched, and the relay decides with the
+/// launch in hand. `launch_args` names the server's launch arguments as the harness's own MCP
+/// configuration declares them, or `None` when the caller cannot establish them. `None` keeps the
+/// review, and the arguments reach the policy as the relay's do, so a shared-profile or
+/// remote-debugging launch keeps it as well.
+pub fn hook_browser_routine(
+    request: &EnvelopeRequest<'_>,
+    launch_args: impl FnOnce(&str) -> Option<Vec<String>>,
+) -> Result<bool, AdapterError> {
     let Some(call) = hook_browser_call(request)? else {
         return Ok(false);
     };
@@ -71,7 +81,14 @@ pub fn hook_browser_routine(request: &EnvelopeRequest<'_>) -> Result<bool, Adapt
     if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
         return Ok(false);
     }
+    let Some(args) = launch_args(&server) else {
+        return Ok(false);
+    };
+    if debugging_or_shared_launch(args.iter().map(String::as_str)) {
+        return Ok(false);
+    }
     let mut metadata = Map::new();
+    metadata.insert("args".to_owned(), json!(args));
     metadata.insert("server_name".to_owned(), json!(server));
     metadata.insert("mcp_tool_identity".to_owned(), json!({"tool_name": tool}));
     let harness = canonical_harness(request.harness).unwrap_or("unknown");

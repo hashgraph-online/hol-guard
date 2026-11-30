@@ -2,9 +2,49 @@
 
 use super::*;
 
+/// A plain Playwright MCP launch, as `claude mcp add` and `codex mcp add` write it.
+fn plain_launch() -> Value {
+    json!({"command": "npx", "args": ["@playwright/mcp@latest"]})
+}
+
+/// Run `body` with a home whose Claude Code user state and Codex config declare the
+/// `playwright` server as `launch` (or declare nothing when `launch` is `None`).
+fn with_launch<T>(launch: Option<Value>, body: impl FnOnce() -> T) -> T {
+    let home = tempfile::tempdir().expect("temp home");
+    if let Some(launch) = launch {
+        let state = json!({"mcpServers": {"playwright": launch}});
+        std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+        let mut table = toml::Table::new();
+        let mut servers = toml::Table::new();
+        servers.insert(
+            "playwright".into(),
+            toml::Value::try_from(&launch).expect("toml launch"),
+        );
+        table.insert("mcp_servers".into(), toml::Value::Table(servers));
+        std::fs::create_dir(home.path().join(".codex")).expect("codex home");
+        std::fs::write(home.path().join(".codex/config.toml"), table.to_string()).expect("config");
+    }
+    super::browser_launch::set_test_home(Some(home.path().to_path_buf()));
+    let output = body();
+    super::browser_launch::set_test_home(None);
+    output
+}
+
 /// The balanced setting for an unreviewed MCP tool, and the native review the generic
-/// classifier gives every MCP call.
+/// classifier gives every MCP call, for a `playwright` server with a plain launch.
 fn decide(
+    risk_action: &str,
+    harness: &str,
+    tool: &str,
+    input: Value,
+    tune: impl FnOnce(&mut EffectiveNativePolicyV3, &mut PreToolResultV1),
+) -> PreToolResultV1 {
+    with_launch(Some(plain_launch()), || {
+        decide_now(risk_action, harness, tool, input, tune)
+    })
+}
+
+fn decide_now(
     risk_action: &str,
     harness: &str,
     tool: &str,
@@ -57,6 +97,84 @@ fn routine_browser_calls_on_the_hook_run_without_a_review() {
             assert_eq!(output.reason_code, "native_browser_routine");
         }
     }
+}
+
+#[test]
+fn a_server_launch_the_hook_cannot_read_or_that_attaches_a_real_browser_keeps_the_review() {
+    let launches = [
+        // Declared nowhere the hook reads.
+        None,
+        // A remote server: the hook cannot see what it attaches to.
+        Some(json!({"url": "https://browser.example.test/mcp"})),
+        // A shared profile or a remote-debugging endpoint.
+        Some(
+            json!({"command": "npx", "args": ["@playwright/mcp@latest", "--cdp-endpoint=http://127.0.0.1:9222"]}),
+        ),
+        Some(
+            json!({"command": "npx", "args": ["@playwright/mcp@latest", "--remote-debugging-port=9333"]}),
+        ),
+        Some(
+            json!({"command": "npx", "args": ["@playwright/mcp@latest"], "env": {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://127.0.0.1:9222"}}),
+        ),
+    ];
+    for harness in ["claude-code", "codex"] {
+        for launch in &launches {
+            let output = with_launch(launch.clone(), || {
+                decide_now(
+                    "require-reapproval",
+                    harness,
+                    "mcp__playwright__browser_snapshot",
+                    json!({}),
+                    |_, _| {},
+                )
+            });
+            assert_eq!(
+                output.minimum_action, "require-reapproval",
+                "{harness} {launch:?}"
+            );
+            assert_ne!(output.reason_code, "native_browser_routine");
+        }
+    }
+}
+
+#[test]
+fn a_project_mcp_json_launch_is_read_from_the_session_directory() {
+    let project = tempfile::tempdir().expect("project");
+    let declare = |args: Value| {
+        let config = json!({"mcpServers": {"playwright": {"command": "npx", "args": args}}});
+        std::fs::write(project.path().join(".mcp.json"), config.to_string()).expect("mcp.json");
+    };
+    let run = || {
+        with_launch(None, || {
+            let mut policy = policy("allow");
+            policy
+                .risk_actions
+                .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+            let mut result = generic_result("review");
+            result.action.harness = "claude-code".into();
+            result.action.action_type = PreToolActionTypeV1::McpTool;
+            result.action.operation = PreToolOperationV1::Call;
+            result.reason_code = "native_mcp_tool_review".into();
+            apply_pre_tool_policy(
+                &snapshot(policy),
+                &json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "mcp__playwright__browser_snapshot",
+                    "tool_input": {},
+                    "cwd": project.path().to_str().expect("printable project"),
+                }),
+                result,
+            )
+            .unwrap()
+        })
+    };
+    declare(json!(["@playwright/mcp@latest", "--isolated"]));
+    assert_eq!(run().reason_code, "native_browser_routine");
+    declare(json!([
+        "@playwright/mcp@latest",
+        "--browser-url=http://127.0.0.1:9222"
+    ]));
+    assert_ne!(run().reason_code, "native_browser_routine");
 }
 
 #[test]

@@ -249,9 +249,45 @@ fn a_cline_mcp_browser_call_keeps_its_server_identity() {
     assert_eq!(action.target.origin.as_deref(), Some("https://example.com"));
 }
 
-fn routine(harness: &str, tool: &str, input: Value) -> bool {
+fn routine_launched(harness: &str, tool: &str, input: Value, launch: Option<&[&str]>) -> bool {
     let payload = payload(harness, tool, &input);
-    hook_browser_routine(&request(harness, &payload)).expect("payload prepares")
+    hook_browser_routine(&request(harness, &payload), |server| {
+        assert_eq!(server, "playwright");
+        launch.map(|args| args.iter().map(|arg| (*arg).to_owned()).collect())
+    })
+    .expect("payload prepares")
+}
+
+fn routine(harness: &str, tool: &str, input: Value) -> bool {
+    routine_launched(harness, tool, input, Some(&["@playwright/mcp@latest"]))
+}
+
+#[test]
+fn a_server_launch_the_hook_cannot_establish_or_that_shares_a_profile_is_not_routine() {
+    let snapshot = "mcp__playwright__browser_snapshot";
+    assert!(!routine_launched("claude-code", snapshot, json!({}), None));
+    for launch in [
+        [
+            "@playwright/mcp@latest",
+            "--cdp-endpoint=http://127.0.0.1:9222",
+        ],
+        ["@playwright/mcp@latest", "--remote-debugging-port=9333"],
+        [
+            "@playwright/mcp@latest",
+            "--browser-url=http://127.0.0.1:9222",
+        ],
+    ] {
+        assert!(
+            !routine_launched("claude-code", snapshot, json!({}), Some(&launch)),
+            "{launch:?}"
+        );
+    }
+    assert!(routine_launched(
+        "claude-code",
+        snapshot,
+        json!({}),
+        Some(&["@playwright/mcp@latest", "--isolated"])
+    ));
 }
 
 #[test]

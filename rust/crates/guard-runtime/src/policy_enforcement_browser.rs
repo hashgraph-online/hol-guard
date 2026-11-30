@@ -10,8 +10,11 @@
 //! every other floor still apply. So does a setting of the user's own for unreviewed MCP tools
 //! (`mcp_dangerous_tool`): the lift applies only while that setting is the shipped default for
 //! the posture or security level, as the relay gives routine page work its allow only when the
-//! user set nothing ([`shipped_mcp_tool_setting`]).
+//! user set nothing ([`shipped_mcp_tool_setting`]). The hook lifts only a server whose launch it
+//! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
+//! shared-profile or remote-debugging launch keeps its review as on the relay.
 
+use super::browser_launch::server_launch_args;
 use guard_command::hook_adapter_browser::hook_browser_routine;
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
@@ -48,7 +51,9 @@ pub(super) fn routine_browser_call(payload: &Value, harness: &str, event: &str) 
         devin_project_dir: None,
         env: PathEnv::default(),
     };
-    hook_browser_routine(&request).unwrap_or(false)
+    let cwd = payload.get("cwd").and_then(Value::as_str);
+    hook_browser_routine(&request, |server| server_launch_args(harness, server, cwd))
+        .unwrap_or(false)
 }
 
 /// Whether the unreviewed-MCP-tool setting, global and for `harness_risks` (this harness's
