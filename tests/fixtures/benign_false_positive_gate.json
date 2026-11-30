@@ -38974,7 +38974,8 @@
         "command": "[ \"$(uname)\" = Darwin ] && $'\\x72m' -rf src"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "heredoc-written-script-then-run",

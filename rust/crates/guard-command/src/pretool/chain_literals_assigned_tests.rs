@@ -189,6 +189,7 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "P=$(ls); \"cd\" /tmp; cat $P",
         "P=$(ls); 'cd' /tmp; cat $P",
         "P=$(ls); \\cd /tmp; cat $P",
+        "P=$(ls); $'cd' /tmp; cat $P",
         // A body that changes its own shell, which the parent does not share.
         "p=$(cd ./public) && cat config.txt",
         "p=$(export A=1); echo $p",

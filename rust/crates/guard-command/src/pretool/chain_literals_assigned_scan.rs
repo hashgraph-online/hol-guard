@@ -360,9 +360,11 @@ pub(super) fn steers(
         return true;
     };
     words.iter().any(|word| {
-        // `"cd"`, `'cd'` and `\cd` all run `cd`.
-        listed(STEERING_WORDS, &word.replace(['"', '\'', '\\'], ""))
-            || matches!(word.as_str(), "(" | ")" | "{" | "}")
+        // `"cd"`, `'cd'`, `$'cd'` and `\cd` all run `cd`.
+        listed(
+            STEERING_WORDS,
+            &word.replace("$'", "'").replace(['"', '\'', '\\'], ""),
+        ) || matches!(word.as_str(), "(" | ")" | "{" | "}")
             || word
                 .split_once('=')
                 .is_some_and(|(name, _)| assignment_name(name) && !super::plain_name(name))
