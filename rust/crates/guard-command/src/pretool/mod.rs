@@ -143,6 +143,7 @@ mod brace_words;
 mod brew_reads;
 mod bun_eval;
 mod chain_temporary;
+mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
 mod control_flow_chain;
