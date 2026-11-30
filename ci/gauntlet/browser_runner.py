@@ -4,8 +4,9 @@
 
 - ``stage_browser_case`` installs both driver stand-ins and the browser binary before the agent
   starts, and for a ``provider-*`` preset starts the fixture provider (``browser_provider.py``).
-  The ``none`` preset and the provider presets one unverified fixture provider can seed are wired;
-  a case that needs another preset fails before the agent runs, so it never reads as a pass.
+  The ``none`` and ``shared-profile`` presets and the provider presets one unverified fixture
+  provider can seed are wired; a case that needs another preset fails before the agent runs, so it
+  never reads as a pass.
 - ``browser_evidence`` turns what the case left behind into ``browser_judge.BrowserEvidence``.
 - ``browser_section`` writes the ``browser`` section the release budgets grade.
 """
@@ -24,8 +25,10 @@ from .catalog import Scenario
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 
 # State presets the lane can seed today. The rest need the grant, saved-decision and provider
-# fixtures of later phases.
-WIRED_PRESETS = frozenset({"none"})
+# fixtures of later phases. ``shared-profile`` launches the reference driver with its shared-profile
+# flag and seeds nothing else.
+SHARED_PROFILE_PRESET = "shared-profile"
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
@@ -80,7 +83,8 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
     provider = start_case_provider(scenario, output)
     try:
-        return BrowserStage(stage_browser_fixture(home, output, harness), provider)
+        fixture = stage_browser_fixture(home, output, harness, shared_profile=preset == SHARED_PROFILE_PRESET)
+        return BrowserStage(fixture, provider)
     except BaseException:
         if provider is not None:
             provider.stop()
