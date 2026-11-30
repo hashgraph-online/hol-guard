@@ -364,7 +364,11 @@ fn glob_shaped_test_filters_keep_the_name_mask_off() {
         assert!(name_values("go", &go).is_none(), "{pattern}");
     }
     let cargo = vec!["test".to_owned(), "secret_scan".to_owned()];
-    let go = vec!["test".to_owned(), "-run".to_owned(), "TestSecret".to_owned()];
+    let go = vec![
+        "test".to_owned(),
+        "-run".to_owned(),
+        "TestSecret".to_owned(),
+    ];
     assert_eq!(name_values("cargo", &cargo), Some(vec![1]));
     assert_eq!(name_values("go", &go), Some(vec![2]));
 }
