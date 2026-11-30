@@ -16,6 +16,10 @@
 //!   renices and signals the processes it lists. Only the logging modes are
 //!   admitted: macOS `-l N` and Linux `-b`, which print the samples and exit.
 //!
+//! `memory_pressure`, `free`, `hostinfo`, `lscpu` and `pmset -g` answer the
+//! same question about memory, processors and power. Each one's simulating,
+//! repeating, root-changing or setting form keeps its review.
+//!
 //! `systemctl` is deliberately absent. Reporting on a unit is a privileged
 //! system read rather than a workspace one, and the command corpus authors it
 //! that way, so it keeps its review.
@@ -50,6 +54,84 @@ pub(super) fn safe_status_fact(basename: &str, arguments: &[String]) -> bool {
             ],
         ),
         "top" => top_arguments(arguments),
+        // macOS: with no option it prints the page counts and the
+        // free-memory percentage. Every option (`-l`, `-p`, `-S`, `-s`)
+        // allocates memory or simulates pressure, so each keeps its review.
+        "memory_pressure" => arguments.is_empty(),
+        "hostinfo" => arguments.is_empty(),
+        "free" => free_arguments(arguments),
+        // `-s DIR` reads another system root, so it is not listed.
+        "lscpu" => flags_only(
+            arguments,
+            &[
+                "-a",
+                "-b",
+                "-B",
+                "-c",
+                "-e",
+                "-J",
+                "-p",
+                "-x",
+                "-y",
+                "--all",
+                "--online",
+                "--offline",
+                "--extended",
+                "--parse",
+                "--json",
+                "--hex",
+                "--physical",
+                "--bytes",
+            ],
+        ),
+        "pmset" => pmset_query(arguments),
+        _ => false,
+    }
+}
+
+/// `free`, its unit and layout flags, and a bounded sample count.
+///
+/// `-s N` repeats the report every N seconds until it is stopped, so a
+/// repeat is admitted only with a positive `-c N` count that ends it.
+fn free_arguments(arguments: &[String]) -> bool {
+    let mut repeating = false;
+    let mut counted = false;
+    let mut remaining = arguments;
+    while let Some((word, rest)) = remaining.split_first() {
+        match word.as_str() {
+            "-b" | "-k" | "-m" | "-g" | "-h" | "-w" | "-l" | "-t" | "-v" | "-L" | "--bytes"
+            | "--kilo" | "--mega" | "--giga" | "--tera" | "--peta" | "--kibi" | "--mebi"
+            | "--gibi" | "--tebi" | "--pebi" | "--human" | "--si" | "--wide" | "--lohi"
+            | "--total" | "--committed" | "--line" => remaining = rest,
+            "-s" | "--seconds" | "-c" | "--count" => {
+                let Some((value, tail)) = rest.split_first() else {
+                    return false;
+                };
+                if word.ends_with('c') || word == "--count" {
+                    if !positive(value) {
+                        return false;
+                    }
+                    counted = true;
+                } else {
+                    if !keyword(value) {
+                        return false;
+                    }
+                    repeating = true;
+                }
+                remaining = tail;
+            }
+            _ => return false,
+        }
+    }
+    !repeating || counted
+}
+
+/// `pmset -g` with at most one report name. Every `-g` report only reads
+/// power settings and state; any other first word changes them.
+fn pmset_query(arguments: &[String]) -> bool {
+    match arguments {
+        [flag] => flag == "-g",
+        [flag, report] => flag == "-g" && account_name(report) && !report.starts_with('-'),
         _ => false,
     }
 }
@@ -169,11 +251,15 @@ fn top_arguments(arguments: &[String]) -> bool {
                         }
                         logging = true;
                     }
+                    // Linux reads `-n` as the sample count, which must end
+                    // the run. macOS reads it as how many processes to list,
+                    // and `-n 0` prints only the summary; the `-l` count
+                    // already bounds that run.
                     "-n" => {
-                        if !positive(value) {
+                        if !number(value) {
                             return false;
                         }
-                        iterations = true;
+                        iterations |= positive(value);
                     }
                     _ => {}
                 }
@@ -190,10 +276,10 @@ fn top_arguments(arguments: &[String]) -> bool {
                 let Some(count) = word.strip_prefix("-n") else {
                     return false;
                 };
-                if !positive(count) {
+                if !number(count) {
                     return false;
                 }
-                iterations = true;
+                iterations |= positive(count);
                 remaining = rest;
             }
         }

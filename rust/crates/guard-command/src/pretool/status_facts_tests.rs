@@ -72,3 +72,62 @@ fn a_spelling_that_opens_a_file_takes_the_terminal_or_asks_about_a_unit_stays_re
         );
     }
 }
+
+#[test]
+fn memory_processor_and_power_readers_print_counters() {
+    for command in [
+        "memory_pressure",
+        "hostinfo",
+        "free",
+        "free -h",
+        "free -m -t",
+        "free --mebi --wide",
+        "free -h -s 1 -c 3",
+        "free --seconds 2 --count 2",
+        "lscpu",
+        "lscpu -e",
+        "lscpu --json --online",
+        "pmset -g",
+        "pmset -g batt",
+        "pmset -g therm",
+        "pmset -g assertions",
+        "top -l 1 -n 0",
+        "top -l 1 -n 5 -o mem",
+        "top -l 1 -n0",
+    ] {
+        assert!(admits(command), "{command} reads a host status counter");
+    }
+    for command in [
+        // memory_pressure allocates memory or simulates pressure with any option.
+        "memory_pressure -l critical",
+        "memory_pressure -S -l warn",
+        "memory_pressure -p 10",
+        "memory_pressure -s 5",
+        "hostinfo extra",
+        // A repeat with no count never ends.
+        "free -s 1",
+        "free --seconds 2",
+        "free -c 0",
+        "free -s ../x -c 2",
+        "free -c",
+        "free notes.txt",
+        // `-s DIR` reads another system root.
+        "lscpu -s /mnt/root",
+        "lscpu --sysroot /mnt/root",
+        // Every other pmset form changes power settings.
+        "pmset -a sleep 0",
+        "pmset sleepnow",
+        "pmset -g batt extra",
+        "pmset -g ../x",
+        "pmset -g -a",
+        // Without `-l` the run is Linux top, whose `-n 0` never ends.
+        "top -b -n 0",
+        "top -n 0",
+        "top -l 0 -n 0",
+    ] {
+        assert!(
+            !admits(command),
+            "{command} changes state, repeats forever or opens a file"
+        );
+    }
+}
