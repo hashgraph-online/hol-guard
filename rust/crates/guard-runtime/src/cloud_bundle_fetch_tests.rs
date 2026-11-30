@@ -82,7 +82,7 @@ fn an_unavailable_cloud_is_retryable() {
 
 #[test]
 fn an_empty_successful_bundle_reports_status_and_size() {
-    let FetchError::Sync(SyncError::Failed(message)) = parse_bundle_response(200, &[]) else {
+    let Err(FetchError::Sync(SyncError::Failed(message))) = parse_bundle_response(200, &[]) else {
         panic!("an empty bundle should fail with its response details");
     };
     assert_eq!(
@@ -94,7 +94,7 @@ fn an_empty_successful_bundle_reports_status_and_size() {
 #[test]
 fn a_non_json_successful_bundle_reports_status_and_size() {
     let body = b"not-json";
-    let FetchError::Sync(SyncError::Failed(message)) = parse_bundle_response(200, body) else {
+    let Err(FetchError::Sync(SyncError::Failed(message))) = parse_bundle_response(200, body) else {
         panic!("a non-JSON bundle should fail with its response details");
     };
     assert_eq!(
