@@ -16518,6 +16518,70 @@
       "expect": "allow"
     },
     {
+      "id": "queue-kubectl-port-forward-service-context",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "kubectl --context demo port-forward svc/web 18731:80"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-kubectl-rollout-restart-namespace",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "kubectl -n demo rollout restart deploy/web"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-kubectl-rollout-status-short-timeout",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "kubectl -n demo rollout status deploy/web --timeout=30s"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-kubectl-cordon-node-context",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "kubectl --context demo cordon node-1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
       "id": "queue-kubectl-rollout-history-context",
       "fix_area": "queue",
       "harnesses": [
