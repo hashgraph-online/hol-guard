@@ -58,7 +58,7 @@ it from Protection Center.
 
 ### Closed fact list
 
-The extension emits only the facts in PRD section 5.7, as typed messages with a fixed schema
+The extension emits only these facts, a subset of PRD section 5.7, as typed messages with a fixed schema
 (`contracts/browser-companion/fact.v1.schema.json`, created with the first code):
 
 | Fact | Meaning | Carries |
@@ -66,9 +66,17 @@ The extension emits only the facts in PRD section 5.7, as typed messages with a 
 | `password_field_focused` | A password input in this frame has focus | origin, frame id |
 | `payment_form_present` | The page has inputs marked for card or payment autofill | origin |
 | `cross_origin_frame` | The focused element is in a frame of another origin | origin, frame origin |
-| `file_chooser_open` | A file chooser is open for this tab | origin |
-| `permission_prompt` | A browser permission prompt is showing for this tab | origin, permission name |
+| `file_chooser_open` | An `<input type=file>` in this frame was activated | origin |
 | `script_inventory` | Scripts the page loaded | origin, list of `(script origin, sha256, size)` |
+
+Each fact must be observable within the permissions and the isolated world above. A capturing
+listener in the content script sees the activation of an `<input type=file>` element, so
+`file_chooser_open` is limited to that; a `showOpenFilePicker()` call from page script is not visible
+to an isolated-world script and is not reported. PRD section 5.7 also lists a permission prompt fact.
+No WebExtension API reports a browser permission prompt while it is showing, and an isolated-world
+script cannot wrap the page's `Notification.requestPermission`, `getUserMedia` or geolocation calls,
+so that fact is left out of this list until a design that needs no main-world script or added
+permission exists.
 
 Origins are scheme, host and port only. Inline scripts are hashed, never sent. Frames and inventories
 are bounded (count and total size); a page over the bound reports `script_inventory` as truncated.
@@ -125,4 +133,5 @@ measured evidence from phases 1 to 4.
 
 Open before acceptance: Safari support (needs a separate app-extension wrapper), how a fact is
 matched to the browser session when the agent drives a different profile than the one with the
-extension, and the exact bounds for the script inventory.
+extension, the exact bounds for the script inventory, and whether a permission prompt fact or a
+`showOpenFilePicker()` file chooser fact is worth a main-world script or an added permission.
