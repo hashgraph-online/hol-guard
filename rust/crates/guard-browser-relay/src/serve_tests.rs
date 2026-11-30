@@ -1,0 +1,341 @@
+//! The listener end to end against a fake browser on loopback.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::command::{CommandFacts, RelayDecider, RelayDecision};
+use crate::frame::{decode, encode, new_mask, Frame, Opcode, Sender};
+use crate::handshake::{
+    check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
+    Request,
+};
+use crate::http::read_head;
+use crate::message::{to_frame, Message};
+use crate::pump::leading_id;
+use crate::serve::{DeciderFactory, Relay, RelayConfig};
+use crate::upstream::Upstream;
+
+const BLOCKED: &str = "https://bank.example.com";
+
+/// Holds every command on one site and forwards the rest.
+struct HoldOneSite;
+
+impl RelayDecider for HoldOneSite {
+    fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
+        if facts.site.as_deref() == Some(BLOCKED) {
+            RelayDecision::Hold {
+                reason: format!("{} on a held site", facts.method),
+            }
+        } else {
+            RelayDecision::Forward
+        }
+    }
+}
+
+/// A fake browser: answers discovery, upgrades sockets, records each command's method, answers
+/// each with an empty result and reports a navigation as a committed main-frame navigation.
+struct Browser {
+    address: String,
+    methods: Arc<Mutex<Vec<String>>>,
+    connections: Arc<AtomicUsize>,
+}
+
+fn browser() -> Browser {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let methods = Arc::new(Mutex::new(Vec::new()));
+    let connections = Arc::new(AtomicUsize::new(0));
+    let (seen, count, own) = (methods.clone(), connections.clone(), address.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            count.fetch_add(1, Ordering::SeqCst);
+            let (seen, own) = (seen.clone(), own.clone());
+            std::thread::spawn(move || serve_browser(stream, &own, &seen));
+        }
+    });
+    Browser {
+        address,
+        methods,
+        connections,
+    }
+}
+
+fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
+    let Ok(Ok((request, _))) = read_head(&mut stream, parse_request) else {
+        return;
+    };
+    match request {
+        Request::Get { path } => {
+            let body = if path == "/json/version" {
+                json!({"Browser": "Fake/1", "webSocketDebuggerUrl": format!("ws://{own}/devtools/browser/B1")})
+            } else {
+                json!([{"id": "P1", "url": "https://docs.example.com/", "webSocketDebuggerUrl": format!("ws://{own}/devtools/page/P1")}])
+            };
+            let _ = crate::http::json(&mut stream, body.to_string().as_bytes());
+        }
+        Request::Upgrade(upgrade) => {
+            let _ = stream.write_all(&upgrade_response(&upgrade.key));
+            let mut buf = Vec::new();
+            while let Some(message) = read_message(&mut stream, &mut buf, Sender::Client) {
+                let Message::Text(text) = message else { return };
+                let command: Value = serde_json::from_str(&text).unwrap();
+                let method = command["method"].as_str().unwrap_or_default().to_owned();
+                seen.lock().unwrap().push(method.clone());
+                if method == "Page.navigate" {
+                    let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": command["params"]["url"]}}});
+                    send(&mut stream, &Message::Text(event.to_string()), false);
+                }
+                send(
+                    &mut stream,
+                    &Message::Text(json!({"id": command["id"], "result": {}}).to_string()),
+                    false,
+                );
+            }
+        }
+    }
+}
+
+fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>, sender: Sender) -> Option<Message> {
+    let mut chunk = [0_u8; 4096];
+    loop {
+        if let Some((frame, used)) = decode(buf, sender, 1 << 20).ok()? {
+            buf.drain(..used);
+            return Some(match frame.opcode {
+                Opcode::Text => Message::Text(String::from_utf8(frame.payload).ok()?),
+                Opcode::Binary => Message::Binary(frame.payload),
+                Opcode::Close => Message::Close(
+                    frame
+                        .payload
+                        .get(..2)
+                        .map(|code| u16::from_be_bytes([code[0], code[1]])),
+                ),
+                Opcode::Ping => Message::Ping(frame.payload),
+                Opcode::Pong => Message::Pong(frame.payload),
+                Opcode::Continuation => return None,
+            });
+        }
+        let read = stream.read(&mut chunk).ok()?;
+        if read == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..read]);
+    }
+}
+
+fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
+    let mask = masked.then(|| new_mask().unwrap());
+    let _ = stream.write_all(&encode(&to_frame(message), mask));
+}
+
+/// A relay for `browser`, served on its own thread: its listen address and capability prefix.
+fn relay(browser: &Browser) -> (String, String) {
+    let config = RelayConfig {
+        upstream: Upstream::parse(&format!("http://{}", browser.address)).unwrap(),
+        listen_port: 0,
+        upstream_header: None,
+    };
+    let relay = Relay::bind(config).unwrap();
+    let endpoint = relay.endpoint();
+    let listen = relay.local_addr().to_string();
+    let decider: Arc<DeciderFactory> = Arc::new(|| Box::new(HoldOneSite));
+    std::thread::spawn(move || relay.serve(decider));
+    let prefix = endpoint
+        .strip_prefix(&format!("http://{listen}"))
+        .unwrap()
+        .to_owned();
+    (listen, prefix)
+}
+
+fn http_get(listen: &str, path: &str) -> String {
+    let mut stream = TcpStream::connect(listen).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {listen}\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    answer
+}
+
+/// Opens a driver socket through the relay; `None` when the upgrade is refused.
+fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+    let mut stream = TcpStream::connect(listen).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let key = new_client_key().unwrap();
+    stream
+        .write_all(&client_request(listen, path, &key, None).unwrap())
+        .unwrap();
+    match read_head(&mut stream, |buf| {
+        check_upgrade_response(buf, &key).map(|done| done.map(|used| ((), used)))
+    }) {
+        Ok(Ok(((), leftover))) => Some((stream, leftover)),
+        _ => None,
+    }
+}
+
+/// Opens a driver socket once the relay has freed its slot from an earlier driver.
+fn open_when_free(listen: &str, path: &str) -> (TcpStream, Vec<u8>) {
+    for _ in 0..100 {
+        if let Some(opened) = open(listen, path) {
+            return opened;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the relay never freed its driver slot");
+}
+
+fn command(stream: &mut TcpStream, buf: &mut Vec<u8>, text: Value) -> Value {
+    let id = text["id"].as_u64().unwrap();
+    send(stream, &Message::Text(text.to_string()), true);
+    loop {
+        let Some(Message::Text(reply)) = read_message(stream, buf, Sender::Server) else {
+            panic!("the relay closed the socket");
+        };
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        if reply["id"] == id {
+            return reply;
+        }
+    }
+}
+
+#[test]
+fn discovery_points_the_driver_back_at_the_relay() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let answer = http_get(&listen, &format!("{prefix}/json/version"));
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    assert!(
+        answer.contains(&format!("ws://{listen}{prefix}/devtools/browser/B1")),
+        "{answer}"
+    );
+    assert!(!answer.contains(&browser.address), "{answer}");
+    let list = http_get(&listen, &format!("{prefix}/json/list"));
+    assert!(
+        list.contains(&format!("ws://{listen}{prefix}/devtools/page/P1")),
+        "{list}"
+    );
+}
+
+#[test]
+fn a_request_without_the_capability_never_reaches_the_browser() {
+    let browser = browser();
+    let (listen, _) = relay(&browser);
+    for path in ["/json/version", "/devtools/page/P1", "/wrong/json/list"] {
+        let answer = http_get(&listen, path);
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{path}: {answer}");
+    }
+    assert!(open(&listen, "/devtools/page/P1").is_none());
+    assert_eq!(browser.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn commands_are_decided_on_their_site_and_held_ones_never_reach_the_browser() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let (mut driver, mut buf) = open(&listen, &format!("{prefix}/devtools/page/P1")).unwrap();
+    let held = command(
+        &mut driver,
+        &mut buf,
+        json!({"id": 1, "method": "Page.navigate", "params": {"url": "https://bank.example.com/login"}}),
+    );
+    assert_eq!(
+        held,
+        json!({"id": 1, "error": {"code": -32000, "message": "Held by HOL Guard: Page.navigate on a held site"}})
+    );
+    let moved = command(
+        &mut driver,
+        &mut buf,
+        json!({"id": 2, "method": "Page.navigate", "params": {"url": "https://docs.example.com/"}}),
+    );
+    assert_eq!(moved, json!({"id": 2, "result": {}}));
+    let shot = command(
+        &mut driver,
+        &mut buf,
+        json!({"id": 3, "method": "Page.captureScreenshot"}),
+    );
+    assert_eq!(shot, json!({"id": 3, "result": {}}));
+    assert_eq!(
+        *browser.methods.lock().unwrap(),
+        ["Page.navigate", "Page.captureScreenshot"]
+    );
+}
+
+#[test]
+fn a_second_driver_is_refused_while_one_is_connected() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let path = format!("{prefix}/devtools/page/P1");
+    let (mut first, mut buf) = open(&listen, &path).unwrap();
+    assert!(open(&listen, &path).is_none());
+    let reply = command(
+        &mut first,
+        &mut buf,
+        json!({"id": 1, "method": "Page.enable"}),
+    );
+    assert_eq!(reply, json!({"id": 1, "result": {}}));
+}
+
+#[test]
+fn a_binary_message_or_a_non_command_closes_the_connection() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let path = format!("{prefix}/devtools/page/P1");
+    let cases = [
+        (Message::Binary(vec![1, 2]), 1003),
+        (
+            Message::Text("{\"method\":\"Page.enable\"}".to_owned()),
+            1008,
+        ),
+    ];
+    for (message, code) in cases {
+        let (mut driver, mut buf) = open_when_free(&listen, &path);
+        send(&mut driver, &message, true);
+        assert_eq!(
+            read_message(&mut driver, &mut buf, Sender::Server),
+            Some(Message::Close(Some(code)))
+        );
+    }
+    assert!(browser.methods.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_unmasked_driver_frame_closes_with_a_protocol_error() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let (mut driver, mut buf) = open(&listen, &format!("{prefix}/devtools/page/P1")).unwrap();
+    let frame = Frame {
+        fin: true,
+        opcode: Opcode::Text,
+        payload: b"{}".to_vec(),
+    };
+    driver.write_all(&encode(&frame, None)).unwrap();
+    assert_eq!(
+        read_message(&mut driver, &mut buf, Sender::Server),
+        Some(Message::Close(Some(1002)))
+    );
+}
+
+#[test]
+fn a_reply_id_is_read_without_parsing_the_reply() {
+    assert_eq!(
+        leading_id("{\"id\":42,\"result\":{\"data\":\"...\"}}"),
+        Some(42)
+    );
+    assert_eq!(leading_id("{\"id\":7}"), Some(7));
+    for other in [
+        "{\"method\":\"Page.loadEventFired\"}",
+        "{\"id\":\"7\"}",
+        "{\"id\":7x}",
+        "{\"id\":}",
+    ] {
+        assert_eq!(leading_id(other), None, "{other}");
+    }
+}

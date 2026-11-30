@@ -4,7 +4,8 @@
 //! the listener capability, discovery endpoint rewriting and target tracking. It makes no
 //! decision. Each command is reduced to [`command::CommandFacts`] and handed to a
 //! [`command::RelayDecider`], which the runtime implements with the same browser action model as
-//! the tool-call layer. Nothing here does I/O; the listener that drives these pieces is BP-T083.
+//! the tool-call layer. [`serve::Relay`] is the loopback listener that drives these pieces
+//! (BP-T083); it uses only `std::net` and threads, with no async runtime.
 #![forbid(unsafe_code)]
 
 pub mod capability;
@@ -12,8 +13,13 @@ pub mod command;
 pub mod discovery;
 pub mod frame;
 pub mod handshake;
+mod http;
 pub mod message;
+pub mod peer;
+mod pump;
+pub mod serve;
 pub mod targets;
+pub mod upstream;
 
 /// Caps from ADR 0017. Each one fails closed.
 pub mod caps {
@@ -23,7 +29,8 @@ pub mod caps {
     pub const CONNECTION_BUFFER_BYTES: usize = 128 * 1024 * 1024;
     /// Commands forwarded and still awaiting the browser's reply, per connection.
     pub const COMMANDS_AWAITING_REPLY: usize = 256;
-    /// Commands awaiting a decision, per connection.
+    /// Commands awaiting a decision, per connection. The listener decides one command at a time
+    /// and reads nothing more from the driver meanwhile, so it stays far below this cap.
     pub const COMMANDS_AWAITING_DECISION: usize = 32;
     /// Targets tracked per connection.
     pub const TRACKED_TARGETS: usize = 512;
@@ -46,4 +53,10 @@ mod handshake_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]
+mod peer_tests;
+#[cfg(test)]
+mod serve_tests;
+#[cfg(test)]
 mod targets_tests;
+#[cfg(test)]
+mod upstream_tests;

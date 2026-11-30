@@ -1,0 +1,244 @@
+//! The loopback listener (BP-T083): checks each connection before reading a frame, proxies the
+//! discovery documents and relays one driver connection at a time.
+
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::capability::{Capability, Route};
+use crate::command::RelayDecider;
+use crate::discovery::{rewrite, DiscoveryKind};
+use crate::handshake::{
+    check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
+    HandshakeError, Request,
+};
+use crate::http;
+use crate::peer;
+use crate::pump::Pump;
+use crate::targets::Tracker;
+use crate::upstream::Upstream;
+
+/// How long a peer has to finish its opening request, and the browser to answer one.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Writes to either side that stall this long close the connection.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Connections being checked or answered at once; more are dropped unread.
+const OPEN_HANDLERS: usize = 16;
+
+/// Builds the decider for one relayed connection.
+pub type DeciderFactory = dyn Fn() -> Box<dyn RelayDecider + Send> + Send + Sync;
+
+/// What one listener relays to. The hosted-session header value is kept only here, in memory, and
+/// is never printed: this type has no `Debug`.
+pub struct RelayConfig {
+    pub upstream: Upstream,
+    /// `0` picks a free port.
+    pub listen_port: u16,
+    /// A header the browser requires on the upgrade, as `(name, value)`.
+    pub upstream_header: Option<(String, String)>,
+}
+
+/// A bound listener and its capability.
+pub struct Relay {
+    listener: TcpListener,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    capability: Capability,
+    config: RelayConfig,
+    listen: String,
+    local: SocketAddr,
+    active: AtomicBool,
+    handlers: AtomicUsize,
+}
+
+impl Relay {
+    /// Binds the loopback listener and mints its capability.
+    pub fn bind(config: RelayConfig) -> io::Result<Self> {
+        let capability =
+            Capability::new().map_err(|_| io::Error::other("no randomness for a capability"))?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, config.listen_port))?;
+        let local = listener.local_addr()?;
+        let shared = Shared {
+            capability,
+            config,
+            listen: format!("{}:{}", Ipv4Addr::LOCALHOST, local.port()),
+            local,
+            active: AtomicBool::new(false),
+            handlers: AtomicUsize::new(0),
+        };
+        Ok(Self {
+            listener,
+            shared: Arc::new(shared),
+        })
+    }
+
+    /// The listening address.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.shared.local
+    }
+
+    /// The HTTP endpoint a driver is given: discovery and sockets live under it. It carries the
+    /// capability, so it is printed once to the invoking terminal and never logged.
+    pub fn endpoint(&self) -> String {
+        format!(
+            "http://{}{}",
+            self.shared.listen,
+            self.shared.capability.prefix()
+        )
+    }
+
+    /// Accepts connections until the listener fails.
+    pub fn serve(&self, decider: Arc<DeciderFactory>) -> io::Result<()> {
+        loop {
+            self.accept_one(decider.clone())?;
+        }
+    }
+
+    /// Accepts one connection and hands it to its own thread.
+    pub fn accept_one(&self, decider: Arc<DeciderFactory>) -> io::Result<()> {
+        let (stream, peer) = match self.listener.accept() {
+            Ok(accepted) => accepted,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if !peer::check(peer, self.shared.local).allowed() {
+            return Ok(());
+        }
+        if self.shared.handlers.fetch_add(1, Ordering::SeqCst) >= OPEN_HANDLERS {
+            self.shared.handlers.fetch_sub(1, Ordering::SeqCst);
+            return Ok(());
+        }
+        let shared = self.shared.clone();
+        let spawned = std::thread::Builder::new()
+            .name("guard-browser-relay".to_owned())
+            .spawn(move || {
+                handle(&shared, stream, decider.as_ref());
+                shared.handlers.fetch_sub(1, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
+            self.shared.handlers.fetch_sub(1, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+}
+
+fn handle(shared: &Shared, mut stream: TcpStream, decider: &DeciderFactory) {
+    if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(WRITE_TIMEOUT)).is_err()
+    {
+        return;
+    }
+    let request = match http::read_head(&mut stream, parse_request) {
+        Ok(Ok((request, leftover))) => (request, leftover),
+        Ok(Err(HandshakeError::MethodNotAllowed)) => {
+            return http::status(&mut stream, 405, "Method Not Allowed")
+        }
+        Ok(Err(_)) => return http::status(&mut stream, 400, "Bad Request"),
+        Err(_) => return,
+    };
+    match request {
+        (Request::Get { path }, _) => match shared.capability.route(&path) {
+            Some(Route::Version) => {
+                discovery(shared, &mut stream, DiscoveryKind::Version, "/json/version")
+            }
+            Some(Route::List) => discovery(shared, &mut stream, DiscoveryKind::List, "/json/list"),
+            Some(Route::Socket(_)) => http::status(&mut stream, 426, "Upgrade Required"),
+            None => http::status(&mut stream, 404, "Not Found"),
+        },
+        (Request::Upgrade(upgrade), leftover) => {
+            let Some(Route::Socket(path)) = shared.capability.route(&upgrade.path) else {
+                return http::status(&mut stream, 404, "Not Found");
+            };
+            if shared.active.swap(true, Ordering::SeqCst) {
+                return http::status(&mut stream, 409, "Conflict");
+            }
+            relay(shared, stream, leftover, path, &upgrade.key, decider);
+            shared.active.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+fn discovery(shared: &Shared, stream: &mut TcpStream, kind: DiscoveryKind, path: &str) {
+    let answer = connect(&shared.config.upstream)
+        .and_then(|mut browser| http::fetch(&mut browser, shared.config.upstream.host(), path))
+        .ok()
+        .and_then(|body| rewrite(&body, kind, &shared.listen, &shared.capability).ok());
+    match answer {
+        Some(body) => {
+            let _ = http::json(stream, &body);
+        }
+        None => http::status(stream, 502, "Bad Gateway"),
+    }
+}
+
+fn relay(
+    shared: &Shared,
+    mut client: TcpStream,
+    leftover: Vec<u8>,
+    path: &str,
+    client_key: &str,
+    decider: &DeciderFactory,
+) {
+    if !leftover.is_empty() {
+        // A driver may not send frames before it has the upgrade answer.
+        return http::status(&mut client, 400, "Bad Request");
+    }
+    let Some((upstream, upstream_leftover)) = open_upstream(&shared.config, path) else {
+        return http::status(&mut client, 502, "Bad Gateway");
+    };
+    if std::io::Write::write_all(&mut client, &upgrade_response(client_key)).is_err()
+        || client.set_read_timeout(None).is_err()
+        || upstream.set_read_timeout(None).is_err()
+    {
+        return;
+    }
+    let tracker = match path.strip_prefix("/devtools/page/") {
+        Some(target) => Tracker::for_page(target),
+        None => Tracker::for_browser(),
+    };
+    let pump = Pump {
+        client,
+        client_leftover: Vec::new(),
+        upstream,
+        upstream_leftover,
+        tracker,
+    };
+    let mut decider = decider();
+    let _ = pump.run(decider.as_mut());
+}
+
+/// Opens the browser socket at `path` and completes its upgrade.
+fn open_upstream(config: &RelayConfig, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+    let mut browser = connect(&config.upstream).ok()?;
+    let key = new_client_key().ok()?;
+    let header = config
+        .upstream_header
+        .as_ref()
+        .map(|(name, value)| (name.as_str(), value.as_str()));
+    let request = client_request(config.upstream.host(), path, &key, header).ok()?;
+    std::io::Write::write_all(&mut browser, &request).ok()?;
+    let checked = http::read_head(&mut browser, |buf| {
+        check_upgrade_response(buf, &key).map(|done| done.map(|used| ((), used)))
+    });
+    let ((), leftover) = checked.ok()?.ok()?;
+    Some((browser, leftover))
+}
+
+fn connect(upstream: &Upstream) -> io::Result<TcpStream> {
+    let mut last = io::Error::new(io::ErrorKind::NotFound, "no address for the browser");
+    for address in upstream.host().to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, HANDSHAKE_TIMEOUT) {
+            Ok(stream) => {
+                stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+                stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+                return Ok(stream);
+            }
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
