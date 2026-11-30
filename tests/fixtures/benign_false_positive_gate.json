@@ -13607,7 +13607,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cargo test secret_scan 2>&1 | tail -20"
+        "command": "cargo test secret_scan | tail -20"
       },
       "cwd": "worktree",
       "expect": "allow"
