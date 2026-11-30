@@ -139,4 +139,26 @@ mod tests {
         let value = serde_json::json!({"schema_version": AGENT_NETWORK_ENVELOPE_SCHEMA_V1, "protocol_version": AGENT_NETWORK_PROTOCOL_VERSION_V1, "network_id":"n-1", "conversation_id":null, "message_id":"m-1", "sender_key_id":"sender", "recipient_key_id":"recipient", "epoch":1, "nonce":"AAAAAAAAAAAAAAAA", "ciphertext":"AA==", "aad_sha256":"a".repeat(64), "idempotency_key":"message-1", "created_at":"now", "expires_at":"later", "signature":"AAAAAAAAAAAAAAAA", "plaintext":"secret"});
         assert!(serde_json::from_value::<AgentNetworkCiphertextEnvelopeV1>(value).is_err());
     }
+
+    #[test]
+    fn lifetime_rejects_non_rfc3339_values() {
+        let envelope = AgentNetworkCiphertextEnvelopeV1 {
+            schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
+            protocol_version: AGENT_NETWORK_PROTOCOL_VERSION_V1.into(),
+            network_id: "network-1".into(),
+            conversation_id: None,
+            message_id: "message-1".into(),
+            sender_key_id: "sender".into(),
+            recipient_key_id: "recipient".into(),
+            epoch: 1,
+            nonce: "A".repeat(16),
+            ciphertext: "AA==".into(),
+            aad_sha256: "a".repeat(64),
+            idempotency_key: "message-1".into(),
+            created_at: "now".into(),
+            expires_at: "later".into(),
+            signature: "A".repeat(16),
+        };
+        assert!(!envelope_lifetime_valid(&envelope, std::time::SystemTime::now()));
+    }
 }

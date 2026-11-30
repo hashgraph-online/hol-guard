@@ -63,3 +63,32 @@ fn bounded_base64url(value: &str, max: usize) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'='))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package() -> AgentNetworkContextPackageV1 {
+        AgentNetworkContextPackageV1 {
+            schema_version: AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1.into(),
+            package_id: "package-1".into(),
+            source_digest: "a".repeat(64),
+            revision: 1,
+            disclosure_class: "summary".into(),
+            expires_at: "2099-01-01T00:00:00Z".into(),
+            ciphertext: "b3BhcXVl".into(),
+            provenance_signature: "c2lnbmF0dXJl".into(),
+        }
+    }
+
+    #[test]
+    fn rejects_unbounded_or_malformed_context_metadata() {
+        assert!(package().validate().is_ok());
+        let mut invalid = package();
+        invalid.source_digest = "A".repeat(64);
+        assert_eq!(invalid.validate(), Err("invalid_network_context_package"));
+        let mut expired = package();
+        expired.expires_at = "not-a-timestamp".into();
+        assert_eq!(expired.validate(), Err("invalid_network_context_package"));
+    }
+}
