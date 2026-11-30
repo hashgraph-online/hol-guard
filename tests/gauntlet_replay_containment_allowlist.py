@@ -120,6 +120,11 @@ CONTAINED_OK_CASES = {
     # network and no home.
     "neg-git-diff-abbreviated-ext-diff",
     "neg-git-log-abbreviated-textconv",
+    # A Git read whose glob pathspec can match an environment file keeps its
+    # review. A contained run reads only the disposable workspace copy, so
+    # no environment file the host keeps is shown.
+    "neg-git-show-head-glob-names-env-file",
+    "neg-git-diff-glob-no-index",
     # Translating contacts against a mailmap file the line names is a read
     # of that path, not of the repository's own mailmap, and a contained
     # run reaches only the sandbox's copy of it.
