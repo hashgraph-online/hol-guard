@@ -46,6 +46,8 @@ def _write(root: Path, rel: str, body: str = "x") -> None:
 @pytest.mark.parametrize(
     "path",
     [
+        "README.md",
+        "CHANGELOG.md",
         "contributions/extension-listings/mcp.filesystem.json",
         "contributions/extension-listings/command.foo.json",
         "tests/fixtures/extension-listings/mcp.filesystem.json",
