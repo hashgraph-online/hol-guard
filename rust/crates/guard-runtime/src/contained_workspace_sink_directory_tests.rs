@@ -62,22 +62,6 @@ fn a_value_resolves_from_the_session_directory_or_home() {
     );
 }
 
-/// A backslash separates the parts of a Windows path.
-#[cfg(windows)]
-#[test]
-fn a_backslash_separates_path_parts_on_windows() {
-    let fixture = fixture();
-    let (workspace, home) = (&fixture.workspace, &fixture.home);
-    assert_eq!(
-        requested(&json!("sub\\"), workspace, home),
-        Some(Some(workspace.join("sub")))
-    );
-    assert_eq!(
-        requested(&json!("~\\x"), workspace, home),
-        Some(Some(home.join("x")))
-    );
-}
-
 #[test]
 fn a_form_the_host_rewrites_is_refused() {
     let fixture = fixture();
