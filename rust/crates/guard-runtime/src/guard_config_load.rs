@@ -43,7 +43,7 @@ pub(crate) fn network_alpha_eligible() -> bool {
         && crate::BUILD_SHA.len() == 40
         && crate::BUILD_SHA
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 pub(crate) fn agent_networks_allowed_by_managed_policy(managed: Option<&ManagedInput>) -> bool {

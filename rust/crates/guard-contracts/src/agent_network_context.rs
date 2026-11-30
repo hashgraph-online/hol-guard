@@ -18,14 +18,48 @@ pub struct AgentNetworkContextPackageV1 {
 impl AgentNetworkContextPackageV1 {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.schema_version != AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1
-            || self.package_id.is_empty()
-            || self.source_digest.len() != 64
-            || self.ciphertext.is_empty()
-            || self.provenance_signature.is_empty()
-            || self.disclosure_class.is_empty()
+            || !bounded_token(&self.package_id, 128)
+            || !lower_hex(&self.source_digest, 64)
+            || !bounded_token(&self.disclosure_class, 64)
+            || !bounded_timestamp(&self.expires_at)
+            || !bounded_base64url(&self.ciphertext, 96 * 1024)
+            || !bounded_base64url(&self.provenance_signature, 4096)
         {
             return Err("invalid_network_context_package");
         }
         Ok(())
     }
+}
+
+fn bounded_token(value: &str, max: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'.' | b'_' | b'-'))
+}
+
+fn lower_hex(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn bounded_timestamp(value: &str) -> bool {
+    value.len() <= 64
+        && value.is_ascii()
+        && value.contains('T')
+        && value.ends_with('Z')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b':' | b'.' | b'+' | b'T' | b'Z'))
+}
+
+fn bounded_base64url(value: &str, max: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'='))
 }

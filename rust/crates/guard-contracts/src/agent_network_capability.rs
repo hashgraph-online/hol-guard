@@ -54,6 +54,13 @@ impl AgentNetworkAlphaCapabilityV1 {
         if self.signature.len() < 64 || self.signature.len() > 256 {
             return Err("invalid_capability_signature");
         }
+        if !(43..=44).contains(&self.runtime_public_key.len())
+            || !self.runtime_public_key.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'=')
+            })
+        {
+            return Err("invalid_runtime_public_key");
+        }
         Ok(())
     }
 }
@@ -96,7 +103,7 @@ mod tests {
             package_version: "3.61.0a1".into(),
             release_channel: "alpha".into(),
             artifact_reference: format!("sha256:{}", "a".repeat(64)),
-            runtime_public_key: "key".into(),
+            runtime_public_key: "A".repeat(43),
             protocol_version: "hol-agent-network/1".into(),
             issued_at: "2026-11-29T00:00:00Z".into(),
             expires_at: "2026-11-29T01:00:00Z".into(),

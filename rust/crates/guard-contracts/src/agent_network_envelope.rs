@@ -69,6 +69,50 @@ impl AgentNetworkCiphertextEnvelopeV1 {
     }
 }
 
+/// Validate the bounded freshness window before an envelope is admitted.
+pub fn envelope_lifetime_valid(
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+    now: std::time::SystemTime,
+) -> bool {
+    fn parse(value: &str) -> Option<std::time::SystemTime> {
+        let bytes = value.as_bytes();
+        if bytes.len() != 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T'
+            || bytes[13] != b':' || bytes[16] != b':' || bytes[19] != b'Z'
+        {
+            return None;
+        }
+        let digits = |start: usize, end: usize| {
+            value[start..end].parse::<u64>().ok()
+        };
+        let year = digits(0, 4)?;
+        let month = digits(5, 7)?;
+        let day = digits(8, 10)?;
+        let hour = digits(11, 13)?;
+        let minute = digits(14, 16)?;
+        let second = digits(17, 19)?;
+        if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day)
+            || hour > 23 || minute > 59 || second > 60
+        {
+            return None;
+        }
+        let days_before_year = |y: u64| {
+            let y = y - 1;
+            365 * y + y / 4 - y / 100 + y / 400
+        };
+        let month_days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let ordinal = month_days[(month - 1) as usize] + day - 1 + u64::from(leap && month > 2);
+        let days = days_before_year(year) - days_before_year(1970) + ordinal;
+        std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(
+            days * 86_400 + hour * 3_600 + minute * 60 + second,
+        ))
+    }
+    let Some(created) = parse(&envelope.created_at) else { return false; };
+    let Some(expires) = parse(&envelope.expires_at) else { return false; };
+    expires > now && created <= now + std::time::Duration::from_secs(300)
+        && expires > created && expires.duration_since(created).is_ok_and(|d| d <= std::time::Duration::from_secs(86_400))
+}
+
 fn lower_hex(value: &str, length: usize) -> bool {
     value.len() == length
         && value
@@ -79,7 +123,12 @@ fn base64url(value: &str) -> bool {
     !value.is_empty()
         && value
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'='))
+            .enumerate()
+            .all(|(index, b)| {
+                b.is_ascii_alphanumeric()
+                    || matches!(b, b'-' | b'_')
+                    || (b == b'=' && index >= value.len().saturating_sub(2))
+            })
 }
 
 #[cfg(test)]

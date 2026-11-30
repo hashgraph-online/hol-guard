@@ -21,3 +21,8 @@ def test_build_identity_is_required():
     assert eligible("3.61.0a1", "a" * 40)
     assert not eligible("3.61.0a1", "A" * 40)
     assert not eligible("3.61.0", "a" * 40)
+
+
+def test_release_gate_rejects_unicode_digits_and_uppercase_sha():
+    assert not canonical_alpha("٣.٦١.٠a1")
+    assert not eligible("3.61.0a1", "A" * 40)

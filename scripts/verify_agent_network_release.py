@@ -8,7 +8,7 @@ import re
 import sys
 
 
-ALPHA = re.compile(r"^(\d+)\.(\d+)\.(\d+)a([1-9]\d*)$")
+ALPHA = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)a([1-9][0-9]*)$")
 
 
 def canonical_alpha(version: str) -> bool:
