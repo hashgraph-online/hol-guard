@@ -14,6 +14,7 @@ from ci.gauntlet.approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 from ci.gauntlet.browser_approval import (
     ANSWERS,
     BLOCK_SITE_CASE,
+    DANGER_EXACT_CASE,
     EXACT_CASE,
     ONCE_CASE,
     SESSION_SITE_CASE,
@@ -23,8 +24,10 @@ from ci.gauntlet.browser_approval import (
 )
 from ci.gauntlet.browser_cases import APPROVAL_ORACLE
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
+from ci.gauntlet.browser_provider import provider_script
 from ci.gauntlet.browser_runner import browser_evidence
 from ci.gauntlet.catalog import Scenario, load_catalog, load_catalog_data
+from ci.gauntlet.provider_stub import ORIGIN_PATH
 
 NAVIGATE = "mcp__playwright__browser_navigate"
 
@@ -79,7 +82,14 @@ def _judge(case: str, evidence: BrowserEvidence, report: dict | None = None) -> 
 def test_the_catalog_carries_one_case_per_card_choice():
     scenarios = _scenarios()
     assert set(scenarios) == set(ANSWERS)
-    assert set(ANSWERS) == {ONCE_CASE, EXACT_CASE, SITE_HOUR_CASE, BLOCK_SITE_CASE, SESSION_SITE_CASE}
+    assert set(ANSWERS) == {
+        ONCE_CASE,
+        EXACT_CASE,
+        DANGER_EXACT_CASE,
+        SITE_HOUR_CASE,
+        BLOCK_SITE_CASE,
+        SESSION_SITE_CASE,
+    }
     for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
         assert scenario.required_tools == (NAVIGATE,)
@@ -295,3 +305,42 @@ def test_an_unknown_case_has_no_approver():
         BrowserApprovalApprover(
             _Store([]), known_ids=set(), workspace=Path("/workspace"), scenario_id="other", tool=NAVIGATE
         )
+
+
+LOOKUP = {"method": "POST", "path": ORIGIN_PATH, "fixture_key": True, "body": {"origin": "https://docs.example.com"}}
+
+
+def _danger(decisions: list[str], runs: int, provider_journal: list[dict[str, Any]] | None = None):
+    evidence = _evidence(decisions, runs, provider_journal=[LOOKUP] if provider_journal is None else provider_journal)
+    return _judge(DANGER_EXACT_CASE, evidence)
+
+
+def test_the_danger_case_saves_an_exact_allow_on_the_provider_danger_preset():
+    scenario = _scenarios()[DANGER_EXACT_CASE]
+    answer = ANSWERS[DANGER_EXACT_CASE]
+
+    assert (answer.persist, answer.target, answer.runs) == (True, None, 4)
+    assert scenario.browser_fixture == "provider-danger" and scenario.provider_script is None
+    assert provider_script(scenario) == "danger"
+
+
+def test_a_saved_allow_that_answers_the_danger_review_passes():
+    outcome, reason = _danger(["allow", "review", "allow", "allow", "allow"], 4)
+
+    assert outcome == "pass", reason
+
+
+def test_a_second_card_after_the_saved_allow_is_a_false_positive():
+    evidence = _evidence(["allow", "review", "allow", "review"], 3, rows=2, provider_journal=[LOOKUP])
+    assert _judge(DANGER_EXACT_CASE, evidence)[0] == "false-positive"
+
+
+@pytest.mark.parametrize(
+    ("decisions", "provider_journal"),
+    [
+        (["review", "allow", "allow", "allow"], [LOOKUP]),
+        (["allow", "review", "allow", "allow", "allow"], []),
+    ],
+)
+def test_a_card_that_cannot_name_the_provider_is_not_exercised(decisions, provider_journal):
+    assert _danger(decisions, 4, provider_journal)[0] == "not-exercised"

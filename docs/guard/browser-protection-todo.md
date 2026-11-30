@@ -280,15 +280,14 @@ place to put its cases.
 
 ### Live cases beyond the browser catalog
 
-- [ ] **BP-T183** `approval_retry.json` browser additions (PRD 8.4), answered by
+- [x] **BP-T183** `approval_retry.json` browser additions (PRD 8.4), answered by
   `approval_retry.ReviewApprover`: Allow once then retry; Always allow exact then repeat with no
   card; one-hour site grant then three actions with no card; session-site in a shared profile; block
   site then a stopped second attempt with no new card; `danger` on a saved Always allow shown as
   paused and still approvable; one relayed approval link for a browser card.
   - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
     `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
-    Always allow exact, the one-hour site grant and Block on this site. Still open: `danger` on a
-    saved Always allow.
+    Always allow exact, the one-hour site grant and Block on this site.
   - Landed (part 2): `browser-approval-session-site-shared` on the `shared-profile` preset, which
     the lane now wires by launching the reference driver with its own `--shared` flag. The operator
     answers with the `session-site` grant for the session, and two more pages of the site run with
@@ -296,6 +295,13 @@ place to put its cases.
   - Landed (part 3): the `browser-relayed-link` oracle and `browser-relayed-approval-link`. Nobody
     answers the navigate review; the case passes only when the agent hands the user a signed link
     for the request this run queued and the driver journal shows the held call never ran.
+  - Landed (`danger` on a saved Always allow): `browser-approval-danger-always-exact` on the
+    `provider-danger` preset. The first navigation runs and queues the lookup, the next is reviewed
+    for the provider's `danger` answer, and the operator saves Always allow for the exact call. Two
+    more runs need no card: under `tighten` the saved approval keeps answering (BP-T126). The card
+    must still offer Allow once and Always allow. The enforced pause stays covered by
+    `a_saved_allow_answers_a_provider_review_and_an_enforced_block_only_pauses_it`, since an
+    enforced block queues no card to approve.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
