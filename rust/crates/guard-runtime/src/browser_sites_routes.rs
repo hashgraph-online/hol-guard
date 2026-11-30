@@ -4,6 +4,7 @@
 //! | Route                               | Method | Answer                                   |
 //! | ----------------------------------- | ------ | ---------------------------------------- |
 //! | `/v1/browser/sites`                 | GET    | saved site blocks and durable verb allows |
+//! |                                     |        | and per-site prompt counts (BP-T171)      |
 //! | `/v1/browser/sites/forget/preview`  | POST   | the rows a forget removes and a challenge |
 //! | `/v1/browser/sites/forget`          | POST   | removes them when the proof matches       |
 //!
@@ -29,6 +30,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::browser_grant_shape::{grant_shape, GrantShape, SITE_DENY_PREFIX, SITE_GRANT_PREFIX};
+use crate::browser_prompt_counts::{prompt_count_items, site_counts};
 use crate::browser_routes::{
     error, is_live, ok, read_body, table_exists, unavailable, BrowserContext, ProofAction,
     ProofLedger, RouteAnswer, Step, GRANT_SOURCE, INVALID_REQUEST, MAX_LISTED, PROOF_INVALID,
@@ -136,7 +138,23 @@ fn sites(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     )?;
     let names = site_names(context)?;
     let items: Vec<Value> = rows.iter().map(|row| row_item(row, &names)).collect();
-    Ok(ok(json!({ "sites": items })))
+    let granted: BTreeSet<String> = remembered(
+        context,
+        |shape| !shape.target.starts_with("deny-") && ORIGIN_TARGETS.contains(&shape.target),
+        MAX_FORGOTTEN,
+    )?
+    .iter()
+    .filter_map(|row| {
+        grant_shape(&row.artifact_id)
+            .origin_digest
+            .map(str::to_owned)
+    })
+    .collect();
+    let counts = site_counts(context.connection).map_err(unavailable)?;
+    let prompt_counts = prompt_count_items(&counts, &names, &granted, MAX_LISTED);
+    Ok(ok(
+        json!({ "sites": items, "prompt_counts": prompt_counts }),
+    ))
 }
 
 /// The plain text of each origin and site group digest a live session's
