@@ -78,6 +78,7 @@ def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
         request_id if isinstance(request_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) else ""
     )
 
+
 def _capture_deadline(deadline: float | None) -> tuple[float, int]:
     now = time.monotonic()
     effective_deadline = deadline if deadline is not None else now + 0.75
