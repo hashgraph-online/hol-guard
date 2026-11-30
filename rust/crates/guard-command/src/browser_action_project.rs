@@ -303,8 +303,11 @@ fn cdp_command<'a>(method: Option<&str>, params: Option<&'a Map<String, Value>>)
     let (domain, name) = method.split_once('.').unwrap_or(("", method));
     let bounded = |text: &str| text.chars().take(64).collect::<String>();
     let resolved = cdp_method_verb(method);
-    let url = match resolved.verb {
-        BrowserVerbV1::Navigate => params
+    // Only these commands take a destination. `Page.reload` and
+    // `Page.navigateToHistoryEntry` take none, so a `url` field on them names no page the browser
+    // loads, and they stay privileged.
+    let url = match method {
+        "Page.navigate" | "Target.createTarget" => params
             .and_then(|params| params.get("url"))
             .and_then(Value::as_str),
         _ => None,

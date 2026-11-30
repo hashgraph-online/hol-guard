@@ -64,8 +64,27 @@ fn a_forwarded_navigation_without_a_destination_stays_privileged() {
         assert_eq!(action.intent, BrowserIntentV1::Privileged);
         assert_eq!(action.sensitive_surface_flags, vec![S::Cdp]);
     }
-    let reload = forwarded("Page.reload", json!({"url": "https://docs.example.org/"}));
-    assert_eq!(reload.intent, BrowserIntentV1::Navigation);
+}
+
+#[test]
+fn a_forwarded_command_without_a_destination_parameter_ignores_a_url_field() {
+    for (method, params) in [
+        (
+            "Page.reload",
+            json!({"url": "https://docs.example.org/", "scriptToEvaluateOnLoad": "1"}),
+        ),
+        ("Page.reload", json!({"url": "https://docs.example.org/"})),
+        (
+            "Page.navigateToHistoryEntry",
+            json!({"url": "https://docs.example.org/", "entryId": 1}),
+        ),
+    ] {
+        let action = forwarded(method, params);
+        assert_eq!(action.verb, BrowserVerbV1::Navigate, "{method}");
+        assert_eq!(action.intent, BrowserIntentV1::Privileged, "{method}");
+        assert!(action.sensitive_surface_flags.contains(&S::Cdp), "{method}");
+        assert_eq!(action.target.origin, None, "{method}");
+    }
 }
 
 #[test]
