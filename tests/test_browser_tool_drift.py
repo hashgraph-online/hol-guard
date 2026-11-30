@@ -102,7 +102,9 @@ def test_a_driver_that_cannot_be_listed_is_reported_not_fatal(tmp_path):
 
     [drift] = check(repository, failing, _unused)
     assert drift.error == "the server did not answer tools/list"
-    assert issue_body([drift]) is None
+    # An unchecked driver is not a clean check, so the body keeps an open issue open.
+    body = issue_body([drift]) or ""
+    assert "Not checked: `browser.example-driver` (the server did not answer tools/list)" in body
 
 
 def test_a_refused_draft_still_names_the_new_tools(tmp_path):
@@ -130,9 +132,21 @@ def test_tools_are_read_from_the_tools_list_answer():
     assert tools_from_output(output) == [{"name": "navigate"}]
 
 
+def _answer(result: object) -> str:
+    return json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+
+
 @pytest.mark.parametrize(
     "output",
-    ["", json.dumps({"jsonrpc": "2.0", "id": 2, "error": {"code": -1}}), "not json"],
+    [
+        "",
+        json.dumps({"jsonrpc": "2.0", "id": 2, "error": {"code": -1}}),
+        "not json",
+        _answer([{"name": "navigate"}]),
+        _answer("navigate"),
+        _answer({"tools": [{"name": "navigate"}], "nextCursor": "page-2"}),
+        _answer({"tools": [{"name": f"tool_{n}"} for n in range(257)]}),
+    ],
 )
 def test_a_missing_tools_list_answer_raises(output):
     with pytest.raises(DriftError):
@@ -147,6 +161,29 @@ def test_a_server_still_running_after_it_answers_is_read(monkeypatch):
 
     monkeypatch.setattr(browser_tool_drift.subprocess, "run", run)
     assert browser_tool_drift.npx_list_tools("@example-org/browser-mcp") == [{"name": "navigate"}]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [subprocess.TimeoutExpired(cmd="hol-guard", timeout=1), FileNotFoundError("hol-guard")],
+)
+def test_a_builder_that_cannot_run_raises_a_drift_error(monkeypatch, failure):
+    def run(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(browser_tool_drift.subprocess, "run", run)
+    with pytest.raises(DriftError):
+        browser_tool_drift.cli_generate("drift-example", "example-browser", "Example", [{"name": "hover"}])
+
+
+def test_an_unreadable_builder_draft_raises_a_drift_error(monkeypatch):
+    def run(command, **_kwargs):
+        Path(command[command.index("--output") + 1]).write_text("not json", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(browser_tool_drift.subprocess, "run", run)
+    with pytest.raises(DriftError, match="unreadable draft"):
+        browser_tool_drift.cli_generate("drift-example", "example-browser", "Example", [{"name": "hover"}])
 
 
 def test_a_missing_npx_raises(monkeypatch):

@@ -90,10 +90,16 @@ def tools_from_output(stdout: str) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
         if isinstance(message, dict) and message.get("id") == 2:
-            tools = (message.get("result") or {}).get("tools")
+            result = message.get("result")
+            tools = result.get("tools") if isinstance(result, dict) else None
             if not isinstance(tools, list):
                 raise DriftError("the server answered tools/list without a tool array")
-            return [tool for tool in tools[:_TOOL_LIMIT] if isinstance(tool, dict)]
+            # A partial listing would hide a new tool and could close the issue, so it is not compared.
+            if result.get("nextCursor"):
+                raise DriftError("the server pages its tool list, so the listing is incomplete")
+            if len(tools) > _TOOL_LIMIT:
+                raise DriftError(f"the server lists more than {_TOOL_LIMIT} tools")
+            return [tool for tool in tools if isinstance(tool, dict)]
     raise DriftError("the server did not answer tools/list")
 
 
@@ -124,23 +130,32 @@ def cli_generate(slug: str, server: str, name: str, tools: list[dict[str, Any]])
         source = root / "tools.json"
         source.write_text(json.dumps({"tools": tools}), encoding="utf-8")
         output, gate_output = root / "draft.json", root / "draft.gate-rows.json"
-        completed = subprocess.run(
-            [
-                "hol-guard", "extensions", "generate", "--browser", "--from", "mcp",
-                "--input", str(source), "--slug", slug, "--server", server, "--name", name,
-                "--publisher-name", "HOL Guard", "--output", str(output),
-                "--gate-output", str(gate_output), "--json",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=_LIST_TIMEOUT_SECONDS,
-            check=False,
-        )  # fmt: skip
+        try:
+            completed = subprocess.run(
+                [
+                    "hol-guard", "extensions", "generate", "--browser", "--from", "mcp",
+                    "--input", str(source), "--slug", slug, "--server", server, "--name", name,
+                    "--publisher-name", "HOL Guard", "--output", str(output),
+                    "--gate-output", str(gate_output), "--json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=_LIST_TIMEOUT_SECONDS,
+                check=False,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired as error:
+            raise DriftError("the Extension Builder timed out") from error
+        except OSError as error:
+            raise DriftError("the Extension Builder could not be started") from error
         if completed.returncode != 0 or not output.is_file():
             raise DriftError("the Extension Builder refused the new tools")
-        profile = json.loads(output.read_text(encoding="utf-8"))
-        rows = json.loads(gate_output.read_text(encoding="utf-8")) if gate_output.is_file() else []
-    return {"tools": profile.get("tools", []), "gate_rows": rows if isinstance(rows, list) else []}
+        try:
+            profile = json.loads(output.read_text(encoding="utf-8"))
+            rows = json.loads(gate_output.read_text(encoding="utf-8")) if gate_output.is_file() else []
+        except (OSError, ValueError) as error:
+            raise DriftError("the Extension Builder wrote an unreadable draft") from error
+    tools = profile.get("tools", []) if isinstance(profile, dict) else []
+    return {"tools": tools if isinstance(tools, list) else [], "gate_rows": rows if isinstance(rows, list) else []}
 
 
 def _profile_text(profile: dict[str, Any]) -> str:
@@ -200,9 +215,14 @@ def check(repository: Path, list_tools: ListTools, generate: Generate) -> list[D
 
 
 def issue_body(drifts: list[DriverDrift]) -> str | None:
-    """The issue body, or None when no driver has new tools."""
+    """The issue body, or None when every driver was checked and none has new tools.
+
+    A driver that could not be listed is not a clean check: its body keeps the issue open, so an
+    outage never reads as "every tool is mapped".
+    """
     changed = [drift for drift in drifts if drift.new_tools]
-    if not changed:
+    unlisted = [drift for drift in drifts if drift.error and not drift.new_tools]
+    if not changed and not unlisted:
         return None
     lines = [
         f"## {ISSUE_TITLE}",
@@ -228,7 +248,6 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
             lines += ["", "<details><summary>Draft gate rows</summary>", ""]
             lines += [*_fenced("json", rows), "", "</details>"]
         lines.append("")
-    unlisted = [drift for drift in drifts if drift.error and not drift.new_tools]
     if unlisted:
         lines.append("Not checked: " + ", ".join(f"`{drift.driver_id}` ({drift.error})" for drift in unlisted))
         lines.append("")
@@ -291,7 +310,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repository", type=Path, default=REPOSITORY)
     parser.add_argument("--json", type=Path, help="write the machine-readable report here")
-    parser.add_argument("--issue-body", type=Path, help="write the issue body here when a driver has new tools")
+    parser.add_argument(
+        "--issue-body",
+        type=Path,
+        help="write the issue body here unless every driver was checked and none has new tools",
+    )
     parser.add_argument(
         "--render-report",
         type=Path,
@@ -315,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     body = issue_body(drifts)
     if body is None:
-        print("No first-party browser driver lists a tool its profile does not.")
+        print("Every first-party browser driver was checked and none lists a tool its profile does not.")
         return 0
     if args.issue_body:
         args.issue_body.write_text(body, encoding="utf-8")
