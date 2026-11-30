@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from scripts import browser_tool_drift
-from scripts.browser_tool_drift import DriftError, check, drift_for, issue_body, tools_from_output
+from scripts.browser_tool_drift import DriftError, check, drift_for, issue_body, report_drifts, tools_from_output
 from scripts.upstream_drift import FIRST_PARTY_DRIVERS
 
 SOURCE = "contributions/browser-drivers/browser.example-driver.json"
@@ -156,3 +156,71 @@ def test_a_missing_npx_raises(monkeypatch):
     monkeypatch.setattr(browser_tool_drift.subprocess, "run", run)
     with pytest.raises(DriftError):
         browser_tool_drift.npx_list_tools("@example-org/browser-mcp")
+
+
+def _report(drivers: list[dict]) -> dict:
+    return {"schema": browser_tool_drift.SCHEMA, "drivers": drivers}
+
+
+def _entry(**fields: object) -> dict:
+    return {
+        "driver_id": "browser.example-driver",
+        "package": "@example-org/browser-mcp",
+        "source": SOURCE,
+        "new_tools": ["read_title"],
+        "removed_tools": [],
+        "patch": "",
+        "gate_rows": [],
+        "error": "",
+        **fields,
+    }
+
+
+def test_a_rendered_report_matches_the_body_the_upstream_job_would_write(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    [drift] = check(repository, _lister(["navigate", "read_title"]), _generate([]))
+    report = _report([drift.__dict__])
+    assert issue_body(report_drifts(repository, json.loads(json.dumps(report)))) == issue_body([drift])
+
+
+def test_a_rendered_report_keeps_upstream_text_inside_code_blocks(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    hostile = "```\n[click here](https://phish.example.test) @example-user\n````"
+    drifts = report_drifts(repository, _report([_entry(patch=hostile, gate_rows=[{"tool": hostile}], error="see `x`")]))
+    body = issue_body(drifts) or ""
+    assert "`````diff" in body
+    before, _, after = body.partition("`````diff")
+    assert "phish" not in before
+    assert after.index("phish") < after.index("\n`````\n")
+    assert "see `x`" not in body
+    assert "Draft unavailable: unreadable error." in body
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"schema": "other", "drivers": []},
+        _report([]),
+        _report([_entry(driver_id="browser.other-driver")]),
+        _report([_entry(package="@example-org/other")]),
+        _report([_entry(new_tools=["Bad Name!"])]),
+        _report([_entry(), _entry()]),
+    ],
+)
+def test_a_report_that_does_not_match_the_pinned_drivers_is_refused(tmp_path, report):
+    repository = _repository(tmp_path, ["navigate"])
+    with pytest.raises(DriftError):
+        report_drifts(repository, report)
+
+
+def test_rendering_refuses_a_bad_report_and_writes_nothing(tmp_path):
+    repository = _repository(tmp_path / "repo", ["navigate"])
+    report = tmp_path / "report.json"
+    body = tmp_path / "body.md"
+    report.write_text(json.dumps(_report([])), encoding="utf-8")
+    argv = ["--repository", str(repository), "--render-report", str(report), "--issue-body", str(body)]
+    assert browser_tool_drift.main(argv) == 2
+    assert not body.exists()
+    report.write_text(json.dumps(_report([_entry(new_tools=[])])), encoding="utf-8")
+    assert browser_tool_drift.main(argv) == 0
+    assert body.read_text(encoding="utf-8").strip() == ""

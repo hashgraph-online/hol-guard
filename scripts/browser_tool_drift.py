@@ -11,6 +11,9 @@ The check only reads and drafts. It never edits a profile or opens a pull reques
 turns the drafted body into one issue. A new tool stays an unclassified review until a reviewed
 profile change lands.
 
+The job that starts upstream packages only writes the JSON report. A separate job that runs no
+upstream code rebuilds the issue body from it with ``--render-report``, checking every field.
+
 Upstream text never reaches the issue: tool names must be lowercase slugs, descriptions are
 dropped, and the generated entries carry only the closed verb and argument pointers.
 """
@@ -37,6 +40,8 @@ _TOOL_NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _PROTOCOL_VERSION = "2025-06-18"
 _LIST_TIMEOUT_SECONDS = 120
 _TOOL_LIMIT = 256
+_PATCH_LIMIT = 65536
+_ERROR_TEXT = re.compile(r"^[A-Za-z0-9 .,:;()_/'+=-]{0,200}$")
 
 ListTools = Callable[[str], list[dict[str, Any]]]
 Generate = Callable[[str, str, str, list[dict[str, Any]]], dict[str, Any]]
@@ -216,11 +221,12 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
         if drift.error:
             lines.append(f"Draft unavailable: {drift.error}.")
         if drift.patch:
-            lines += ["", "<details><summary>Profile patch</summary>", "", "```diff", drift.patch.rstrip(), "```"]
-            lines += ["", "</details>"]
+            lines += ["", "<details><summary>Profile patch</summary>", ""]
+            lines += [*_fenced("diff", drift.patch.rstrip()), "", "</details>"]
         if drift.gate_rows:
             rows = json.dumps(drift.gate_rows, indent=2)
-            lines += ["", "<details><summary>Draft gate rows</summary>", "", "```json", rows, "```", "", "</details>"]
+            lines += ["", "<details><summary>Draft gate rows</summary>", ""]
+            lines += [*_fenced("json", rows), "", "</details>"]
         lines.append("")
     unlisted = [drift for drift in drifts if drift.error and not drift.new_tools]
     if unlisted:
@@ -229,12 +235,80 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
     return "\n".join(lines)
 
 
+def _fenced(language: str, text: str) -> list[str]:
+    """A code block no backtick run inside ``text`` can close, so drafts never render as markdown."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return [f"{fence}{language}", text, fence]
+
+
+def _tool_names(value: Any) -> list[str]:
+    if not isinstance(value, list) or len(value) > _TOOL_LIMIT:
+        raise DriftError("the drift report lists tools in an unknown shape")
+    if not all(isinstance(name, str) and _TOOL_NAME.fullmatch(name) for name in value):
+        raise DriftError("the drift report lists a tool name that is not a slug")
+    return sorted(set(value))
+
+
+def report_drifts(repository: Path, report: Any) -> list[DriverDrift]:
+    """Rebuild the drifts from a report the upstream job wrote, trusting nothing in it.
+
+    The job that runs upstream packages writes the report, so a compromised package can write any
+    bytes there. Each driver must be one this repository pins, with its shipped id and package;
+    every pinned driver must be present, so a short report can never close the issue; tool names
+    must be slugs; an error must be plain text; and drafts are only ever shown inside code blocks.
+    """
+    if not isinstance(report, dict) or report.get("schema") != SCHEMA or not isinstance(report.get("drivers"), list):
+        raise DriftError("the drift report has no known schema")
+    pins: dict[str, tuple[str, str]] = {}
+    for pin in browser_driver_pins(repository):
+        if pin.kind == "npm":
+            profile = json.loads((repository / pin.source).read_text(encoding="utf-8"))
+            pins[pin.source] = (profile["id"], pin.project)
+    drifts: list[DriverDrift] = []
+    for entry in report["drivers"]:
+        if not isinstance(entry, dict) or pins.get(entry.get("source")) != (
+            entry.get("driver_id"),
+            entry.get("package"),
+        ):
+            raise DriftError("the drift report names a driver this repository does not pin")
+        drift = DriverDrift(entry["driver_id"], entry["package"], entry["source"])
+        drift.new_tools = _tool_names(entry.get("new_tools", []))
+        drift.removed_tools = _tool_names(entry.get("removed_tools", []))
+        error = entry.get("error") or ""
+        drift.error = error if isinstance(error, str) and _ERROR_TEXT.fullmatch(error) else "unreadable error"
+        patch = entry.get("patch") or ""
+        drift.patch = patch if isinstance(patch, str) and len(patch) <= _PATCH_LIMIT else ""
+        rows = entry.get("gate_rows") or []
+        drift.gate_rows = [row for row in rows if isinstance(row, dict)][:_TOOL_LIMIT] if isinstance(rows, list) else []
+        drifts.append(drift)
+    if sorted(drift.source for drift in drifts) != sorted(pins):
+        raise DriftError("the drift report does not cover every pinned driver exactly once")
+    return drifts
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repository", type=Path, default=REPOSITORY)
     parser.add_argument("--json", type=Path, help="write the machine-readable report here")
     parser.add_argument("--issue-body", type=Path, help="write the issue body here when a driver has new tools")
+    parser.add_argument(
+        "--render-report",
+        type=Path,
+        help="rebuild the issue body from a report another job wrote; always writes --issue-body",
+    )
     args = parser.parse_args(argv)
+    if args.render_report:
+        if not args.issue_body:
+            parser.error("--render-report needs --issue-body")
+        try:
+            report = json.loads(args.render_report.read_text(encoding="utf-8"))
+            body = issue_body(report_drifts(args.repository, report))
+        except (OSError, ValueError, DriftError) as error:
+            print(f"refusing the drift report: {error}", file=sys.stderr)
+            return 2
+        args.issue_body.write_text(body or "\n", encoding="utf-8")
+        return 0
     drifts = check(args.repository, npx_list_tools, cli_generate)
     if args.json:
         report = {"schema": SCHEMA, "drivers": [drift.__dict__ for drift in drifts]}
