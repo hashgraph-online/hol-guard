@@ -134,9 +134,7 @@ fn claude_code_entries(
         push_entry(&mut entries, state.get("mcpServers"), server)?;
         let projects = state.get("projects").and_then(Value::as_object);
         for dir in &ancestors {
-            let Some(key) = dir.to_str() else {
-                return None;
-            };
+            let key = dir.to_str()?;
             let local = projects
                 .and_then(|projects| projects.get(key))
                 .and_then(Value::as_object)
