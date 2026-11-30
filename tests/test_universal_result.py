@@ -50,8 +50,10 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert universal["artifact"]["sourceRevision"] == "abc123"
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
-    assert universal["decision"]["scoreVersion"] == "security-score.v2"
-    assert universal["decision"]["scoreDimensions"]["securityBehavior"]["weight"] == 35
+    assert universal["decision"]["scoreVersion"] == "security-score.v3"
+    assert universal["decision"]["scoreDimensions"]["securityBehavior"]["weight"] == 30
+    assert universal["decision"]["freshness"] == "fresh"
+    assert universal["evidence"][0]["expiresAt"] == "2026-12-28T00:00:00Z"
     assert universal["decision"]["safetyGate"] == "blocked"
     assert universal["decision"]["tier"] == "blocked"
     assert universal["decision"]["confidence"] == "medium"
@@ -191,6 +193,7 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     assert universal["decision"]["confidence"] == "high"
     behavior = next(entry for entry in universal["evidence"] if entry["type"] == "behavior")
     assert behavior["receipts"][0]["name"] is None
+    assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
 
 
@@ -211,3 +214,26 @@ def test_universal_static_result_cannot_claim_verified_without_a_trace() -> None
     )["universal"]
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
+
+
+def test_universal_result_marks_expired_evidence_for_review() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2020-01-01T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+    )["universal"]
+
+    assert universal["decision"]["freshness"] == "stale"
+    assert universal["decision"]["safetyGate"] == "review"
+    assert universal["decision"]["tier"] == "reviewed"
+    assert universal["decision"]["confidence"] == "medium"
+    assert "evidence_stale" in universal["decision"]["reasonCodes"]
