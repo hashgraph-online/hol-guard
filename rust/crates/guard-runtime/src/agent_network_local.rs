@@ -222,7 +222,9 @@ pub(super) fn capability(home: &Path) -> (u16, Value) {
             Ok(value) => value,
             Err(_) => return (503, json!({"error":"alpha_capability_invalid"})),
         };
-    if capability.validate().is_err() {
+    if capability.validate().is_err()
+        || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
+    {
         return (503, json!({"error":"alpha_capability_invalid"}));
     }
     (
