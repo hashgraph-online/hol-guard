@@ -248,6 +248,9 @@ def build_fixture(root: Path) -> BenignFixture:
     _git(parent, "init", "--quiet", "--initial-branch=main", home=home)
     write_parent_documents(parent)
     _write(parent / "src" / "one.ts", "export const one = 1;\n")
+    # The formatted entry point the Gauntlet's Cargo package carries, which a
+    # session checks with rustfmt after a `cd` into its source folder.
+    _write(parent / "src" / "main.rs", 'fn main() {\n    println!("synthetic");\n}\n')
     # The one committed file long enough for a range-limited read of its history.
     _write(parent / "src" / "report-window.ts", COMMITTED_SOURCE)
     _write(parent / "src" / "password-reset-email.tsx", "export const Email = ({ password }) => <Field password={password} />;\n")
