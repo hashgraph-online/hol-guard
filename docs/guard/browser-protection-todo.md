@@ -422,8 +422,13 @@ transcript in the pull request (after BP-T052).
   port, record it on the browser session (BP-T040) and treat a loopback request to that port like the
   entries in `LOCAL_ADMIN_PORTS` (`rust/crates/guard-command/src/pretool/curl_reads.rs`,
   `loopback_ports.rs`). Test both the recorded-port and the unrecorded-port case.
-- [ ] **BP-T033** Move MCP launch `profile_mode` flag lists into driver profiles and keep the generic
+- [x] **BP-T033** Move MCP launch `profile_mode` flag lists into driver profiles and keep the generic
   flags (`REMOTE_DEBUG_FLAGS`, `PROFILE_DIR_FLAGS`, `ISOLATED_FLAGS`) as the native fallback.
+  - Landed: the profile lists moved in #8616. The native fallback in `browser_launch_args.rs` now
+    lists the attach and shared-browser flags, and an attach or shared flag outranks `--isolated`.
+    Only the flags that tighten are a fallback: an isolated or profile-directory flag no profile
+    lists stays `unknown`, so it cannot quiet a launch. The first-party profile files are
+    unchanged, which keeps their driver identity and the grants filed under it.
 
 ### Self-protection
 
