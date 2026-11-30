@@ -65,7 +65,6 @@ def native_or_daemon_edge(
         ),
         record_activity=(
             not defer_accepted_recording
-            and event_name == "PostToolUse"
             and callable(getattr(worker.activity_writer, "submit_post_tool_activity", None))
         ),
         containment_sink=True,
