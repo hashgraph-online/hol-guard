@@ -5,14 +5,11 @@
 //! and changelog section the request touches. An agent that gets the map
 //! opens those lines directly instead of searching the project for them.
 //!
-//! The map holds little code. A harness keeps each prompt's context for the
-//! rest of the session and sends it again with every request, so a range costs
-//! a few words where code costs its length on every request after. A short
-//! function or method the prompt names is the exception: the read it saves is
-//! what costs most (in Claude Code, only the first). It is shown once per session.
+//! The map holds little code: a harness sends each prompt's context again with
+//! every request, so a range costs a few words where code costs its length. A
+//! short function the prompt names is the exception, shown once per session.
 //!
-//! Every file goes through the checks Guard's own read applies, and nothing
-//! here runs `git` or any other program in the project.
+//! Files pass Guard's own read checks; nothing here runs a project program.
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::Span;
 use super::Rendered;
@@ -115,6 +112,8 @@ pub(super) struct Asked {
     pub(super) lookup: bool,
     /// Claude Code reads a file before editing it: only the first definition is shown whole.
     pub(super) reads_first: bool,
+    /// Codex edits with apply_patch, so a rename comes as a patch, not a command.
+    pub(super) patches: bool,
     /// What earlier prompts of the session showed, which is not shown again.
     pub(super) earlier: Vec<Span>,
     /// Names the prompt writes as code, as written (`_batched`).
@@ -222,6 +221,7 @@ pub(super) fn mapped(
         everywhere: more::asks_everywhere(prompt),
         lookup: crate::context_assistance_prompt_words::asks_no_change(prompt),
         reads_first: app == "claude-code",
+        patches: app == "codex",
         earlier: earlier.to_vec(),
         spellings: spellings(prompt),
         renames: renames(prompt),
@@ -364,7 +364,7 @@ pub(super) fn map(
         .chain(tests.iter().flat_map(|entry| entry.shown.iter().cloned()))
         .collect();
     // First, so the agent reads it before opening any file to edit.
-    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, &asked.root)) {
+    if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);

@@ -264,6 +264,7 @@ fn every_line(
         }
     }
     // A kept-out file's lines go by number alone, never with their text.
+    let read = holders.len();
     for file in kept {
         let found = naming(file, &item.text, exact, until)?;
         written = written.or(found.written);
@@ -311,7 +312,7 @@ fn every_line(
     } else {
         None
     };
-    let rewrite = rewrite.and_then(|(old, new)| Rewrite::new(old, new, &holders));
+    let rewrite = rewrite.and_then(|(old, new)| Rewrite::new(old, new, &holders, read));
     let mut blocks = vec![(title, entries)];
     // `f"_get_default_module{choose_async('_async')}"` also calls
     // `_get_default_module_async`, which renaming only the first breaks.

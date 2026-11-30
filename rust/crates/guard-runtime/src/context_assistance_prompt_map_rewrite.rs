@@ -1,7 +1,13 @@
 //! The one command making a rename the note lists whole: from the project
 //! root, a `perl` rewrite of each file holding the old name, then its tests.
-use super::super::{Entry, File, Kind};
+//! Codex makes edits with apply_patch and is told to, so it never ran that
+//! command; it gets the same rename as a patch it can apply as it stands.
+use super::super::{Asked, Entry, File, Kind};
 use std::path::Path;
+
+/// Most changed lines a patch shows; a longer one costs more on every later
+/// request than the search it saves.
+const MAX_PATCH_LINES: usize = 40;
 
 /// A rename one command makes: every file holding the old name, from a
 /// list that is complete, and the test files among them.
@@ -11,14 +17,20 @@ pub(in super::super) struct Rewrite {
     new: String,
     files: Vec<String>,
     tests: Vec<String>,
+    /// Each file's lines holding the old name as a word, as they are now.
+    lines: Vec<(String, Vec<String>)>,
+    /// A holder is a file Guard keeps out of the context: a patch would
+    /// show its text, so there is none.
+    withheld: bool,
 }
 
 impl Rewrite {
     /// The rewrite of `old` in `holders`, the files holding it, when it
     /// changes exactly the lines the list names. None when a changelog holds
     /// it, since a released entry keeps the name it shipped with, or when a
-    /// line holds it where the list and `perl` read words apart.
-    pub(super) fn new(old: &str, new: &str, holders: &[&File]) -> Option<Self> {
+    /// line holds it where the list and `perl` read words apart. Holders from
+    /// `read` on are files Guard keeps out of the context.
+    pub(super) fn new(old: &str, new: &str, holders: &[&File], read: usize) -> Option<Self> {
         let apart = |file: &&File| {
             file.kind == Kind::Changelog || !(file.lines.iter()).all(|line| alone(line, old))
         };
@@ -33,7 +45,34 @@ impl Rewrite {
                 .filter(|file| file.kind == Kind::Test && runnable(file.path))
                 .map(|file| file.path.to_owned())
                 .collect(),
+            lines: (holders.iter())
+                .map(|file| {
+                    let held = (file.lines.iter()).filter(|line| swap(line, old, new).is_some());
+                    let held = held.map(|line| (*line).to_owned()).collect();
+                    (file.path.to_owned(), held)
+                })
+                .collect(),
+            withheld: holders.len() > read,
         })
+    }
+
+    /// The rename as one apply_patch patch: each line holding the old name,
+    /// then the same line with the new name. None when it would be long.
+    fn patch(&self) -> Option<String> {
+        let count: usize = self.lines.iter().map(|(_, lines)| lines.len()).sum();
+        if self.withheld || count == 0 || count > MAX_PATCH_LINES {
+            return None;
+        }
+        let mut patch = String::from("*** Begin Patch\n");
+        for (path, lines) in &self.lines {
+            patch.push_str(&format!("*** Update File: {path}\n"));
+            for line in lines {
+                let renamed = swap(line, &self.old, &self.new)?;
+                patch.push_str(&format!("@@\n-{line}\n+{renamed}\n"));
+            }
+        }
+        patch.push_str("*** End Patch");
+        Some(patch)
     }
 
     /// The note's block: a title and the command, which goes to `root`,
@@ -44,9 +83,9 @@ impl Rewrite {
     pub(in super::super) fn block(
         &self,
         listed: &[Entry],
-        root: &Path,
+        asked: &Asked,
     ) -> Option<(String, String)> {
-        let root = quoted(root)?;
+        let root = quoted(&asked.root)?;
         if cfg!(windows) || !([&self.old, &self.new].iter()).all(|name| plain_name(name)) {
             return None;
         }
@@ -69,13 +108,27 @@ impl Rewrite {
         {
             return None;
         }
+        let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
+        if asked.patches {
+            let then = if run {
+                format!(", then run `python -m pytest -q {}`", tests.join(" "))
+            } else {
+                String::new()
+            };
+            let title = format!(
+                "This patch makes the whole rename: each line holding `{}` as a whole word, in \
+every file holding it, with `{}` in its place; paths are from the project root. Pass it to \
+apply_patch as it stands instead of searching or opening the files{then}:",
+                self.old, self.new
+            );
+            return Some((title, self.patch()?));
+        }
         // A word as the lists read one: `-` and `_` join, so `x-old` is not `old`.
         let (old, new) = (&self.old, &self.new);
         let mut line = format!(
             "cd {root} && perl -pi -e 's/(?<![\\w-]){old}(?![\\w-])/{new}/g' {}",
             self.files.join(" ")
         );
-        let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
         if run {
             line.push_str(&format!(" && python -m pytest -q {}", tests.join(" ")));
         }
@@ -110,6 +163,26 @@ fn alone(line: &str, name: &str) -> bool {
             // `.. _cache algorithm:` is a link label `perl` would rewrite.
             && line[..at].trim() != ".."
     })
+}
+
+/// `line` with `new` for each `old` written as a word the way the `perl`
+/// command reads one (no letter, digit, `_` or `-` either side), or None
+/// when the line holds no such word.
+fn swap(line: &str, old: &str, new: &str) -> Option<String> {
+    let word =
+        |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let (mut out, mut from, mut hit) = (String::new(), 0, false);
+    for (at, _) in line.match_indices(old) {
+        let after = at + old.len();
+        if at < from || word(line[..at].chars().next_back()) || word(line[after..].chars().next()) {
+            continue;
+        }
+        out.push_str(&line[from..at]);
+        out.push_str(new);
+        (from, hit) = (after, true);
+    }
+    out.push_str(&line[from..]);
+    hit.then_some(out)
 }
 
 /// Whether `path` is a file pytest collects tests from, not a helper beside
