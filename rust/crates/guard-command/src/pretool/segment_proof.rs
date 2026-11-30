@@ -540,6 +540,7 @@ pub(super) fn exact_safe_segment_with_context(
         )
         || super::preference_reads::safe_preference_read(basename, &segment.arguments)
         || super::manager_usage::safe_manager_segment(basename, model, segment, context)
+        || super::shell_syntax_check::safe_segment(segment, context)
     {
         return true;
     }
