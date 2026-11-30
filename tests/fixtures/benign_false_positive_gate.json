@@ -8891,7 +8891,7 @@
       "expect": "review"
     },
     {
-      "id": "shell-compared-substitution-ansi-c-reviewed",
+      "id": "shell-compared-substitution-ansi-c-allowed",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -8904,7 +8904,7 @@
         "command": "test \"$(git show HEAD:README.md)\" = $'a'"
       },
       "cwd": "worktree",
-      "expect": "review"
+      "expect": "allow"
     },
     {
       "id": "shell-ansi-c-assignment-allowed",
