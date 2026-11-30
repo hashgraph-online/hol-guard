@@ -74638,6 +74638,23 @@
       "expect": "not_allow"
     },
     {
+      "id": "shell-literal-loop-keeps-the-body-delete-review",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for n in 1 2; do rm -rf build; done"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-retry-loop-breaks-on-a-named-loopback-answer",
       "fix_area": "queue",
       "harnesses": [
