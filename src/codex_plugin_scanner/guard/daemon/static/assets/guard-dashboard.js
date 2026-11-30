@@ -36439,13 +36439,18 @@ function sharedLivePlacements(nowMs, fetchPlacements = fetchDiscoveryPlacements)
   return sponsorRead.placements;
 }
 function useLiveSponsoredProviders(enabled) {
-  const [ids, setIds] = reactExports.useState(NO_IDS);
+  const [placements, setPlacements] = reactExports.useState([]);
+  const [nowMs, setNowMs] = reactExports.useState(() => Date.now());
   reactExports.useEffect(() => {
     if (!enabled) return;
     let live = true;
+    let latest = 0;
     const refresh = () => {
-      void sharedLivePlacements(Date.now()).then((placements) => {
-        if (live) setIds(liveProviderPlacementIds(placements, Date.now()));
+      const generation = ++latest;
+      void sharedLivePlacements(Date.now()).then((next) => {
+        if (!live || generation !== latest) return;
+        setPlacements(next);
+        setNowMs(Date.now());
       });
     };
     refresh();
@@ -36455,7 +36460,25 @@ function useLiveSponsoredProviders(enabled) {
       window.clearInterval(timer);
     };
   }, [enabled]);
+  reactExports.useEffect(() => {
+    if (!enabled) return;
+    const next = nextPlacementEnd(placements, nowMs);
+    if (next === null) return;
+    const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, next - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [enabled, placements, nowMs]);
+  const ids = reactExports.useMemo(() => liveProviderPlacementIds(placements, nowMs), [placements, nowMs]);
   return enabled ? ids : NO_IDS;
+}
+function nextPlacementEnd(placements, nowMs) {
+  let next = null;
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs && (next === null || ends < next)) {
+      next = ends;
+    }
+  }
+  return next;
 }
 const NO_IDS = /* @__PURE__ */ new Set();
 const OFFER_BUTTON = "rounded-md text-xs font-medium text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-60";

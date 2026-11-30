@@ -10,6 +10,7 @@ import {
   isProviderPlacement,
   joinProviderPlacements,
   liveProviderPlacementIds,
+  nextPlacementEnd,
   resetSharedLivePlacements,
   sharedLivePlacements,
   shelfCells,
@@ -153,6 +154,16 @@ assert.deepEqual(
   [...liveProviderPlacementIds([placement(SHIELD.id, "sponsored"), placement(LENS.id, "always", EARLIER), placement("command.git", "always")], NOW)],
   [SHIELD.id],
 );
+
+// The label drops when the earliest live provider placement ends, not at the next read.
+{
+  const SOON = "2026-11-29T12:00:05Z";
+  const ends = [placement(SHIELD.id, "sponsored"), placement(LENS.id, "always", SOON), placement("command.git", "always", SOON)];
+  assert.equal(nextPlacementEnd(ends, NOW), Date.parse(SOON));
+  assert.equal(nextPlacementEnd(ends, Date.parse(SOON)), Date.parse(LATER));
+  assert.deepEqual(liveProviderPlacementIds(ends, Date.parse(SOON)), new Set([SHIELD.id]));
+  assert.equal(nextPlacementEnd([placement(LENS.id, "always", EARLIER)], NOW), null);
+}
 
 async function sponsorReadChecks() {
   const projection = (snapshot: Record<string, unknown>, policyAllowed = true) =>

@@ -147,13 +147,20 @@ export function resetSharedLivePlacements(): void {
  * discovery off nothing is labeled.
  */
 export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string> {
-  const [ids, setIds] = useState<ReadonlySet<string>>(NO_IDS);
+  const [placements, setPlacements] = useState<readonly DiscoveryPlacement[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     if (!enabled) return;
     let live = true;
+    let latest = 0;
     const refresh = () => {
-      void sharedLivePlacements(Date.now()).then((placements) => {
-        if (live) setIds(liveProviderPlacementIds(placements, Date.now()));
+      // Only the newest read publishes, so a slow older read never brings back a placement that
+      // a newer read already dropped.
+      const generation = ++latest;
+      void sharedLivePlacements(Date.now()).then((next) => {
+        if (!live || generation !== latest) return;
+        setPlacements(next);
+        setNowMs(Date.now());
       });
     };
     refresh();
@@ -163,7 +170,28 @@ export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string>
       window.clearInterval(timer);
     };
   }, [enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    // Drop a label when its placement ends, not at the next read.
+    const next = nextPlacementEnd(placements, nowMs);
+    if (next === null) return;
+    const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, next - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [enabled, placements, nowMs]);
+  const ids = useMemo(() => liveProviderPlacementIds(placements, nowMs), [placements, nowMs]);
   return enabled ? ids : NO_IDS;
+}
+
+/** The earliest end, after `nowMs`, of a provider placement, or `null` when none is still live. */
+export function nextPlacementEnd(placements: readonly DiscoveryPlacement[], nowMs: number): number | null {
+  let next: number | null = null;
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs && (next === null || ends < next)) {
+      next = ends;
+    }
+  }
+  return next;
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
