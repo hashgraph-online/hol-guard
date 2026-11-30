@@ -21,9 +21,16 @@ pub(super) const SOURCE_EXTENSIONS: &[&str] = &[
     "c", "cc", "cpp", "css", "go", "h", "hpp", "html", "java", "js", "jsx", "json", "md", "mjs",
     "py", "rs", "sh", "toml", "ts", "tsx", "yaml", "yml",
 ];
-/// Prose formats a project writes docs and changelogs in besides Markdown,
-/// readable as project context but not counted as source by command checks.
-pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &["adoc", "markdown", "mdx", "rst", "txt"];
+/// Files a project keeps besides the source above, readable as project
+/// context but not counted as source by command checks: prose, data and mail
+/// exports, markup and styles, and the languages the source list leaves out.
+/// Every other check (secret names, hidden folders, links) still applies.
+pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "adoc", "astro", "clj", "cjs", "cs", "csv", "cts", "cxx", "dart", "eml", "erl", "ex", "exs",
+    "gradle", "graphql", "hh", "htm", "hxx", "kt", "kts", "less", "lua", "m", "markdown", "mdx",
+    "mm", "mts", "nix", "php", "proto", "r", "rb", "rst", "sass", "scala", "scss", "sql", "svelte",
+    "svg", "swift", "tsv", "txt", "vue", "xml", "zig",
+];
 pub(super) const BENIGN_SOURCE_DOTFILES: &[&str] = &[".nvmrc", ".worktrees"];
 /// Ordinary project config files. They are benign only as the final path
 /// component, so a directory spelled `.gitignore/` opens no hidden tree.
@@ -213,3 +220,7 @@ pub(super) const TOOL_LOGIN_FILE_WORDS: &[&str] = &[
     "pgpass",
     "pypirc",
 ];
+
+#[cfg(test)]
+#[path = "source_path_names_tests.rs"]
+mod tests;
