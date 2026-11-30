@@ -27,6 +27,8 @@ pub(in crate::pretool) mod listing;
 pub(super) mod names;
 #[path = "tracked_store_directories.rs"]
 mod stores;
+#[path = "tracked_scan_verdicts.rs"]
+mod verdicts;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -88,24 +90,7 @@ impl TrackedFiles {
         if self.spent > MAX_TOTAL_BYTES {
             return Tracked::Unproven;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            return Tracked::Unproven;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        // A Kubernetes `Secret` holds base64 values the detector does not
-        // flag, so a manifest that declares one is never a fixture, whether
-        // a tool names it or a recursive search walks into it.
-        // A JSON Web Key holds its private parts in one-letter members the
-        // detector does not read either, so a document carrying one is held
-        // the same way, whatever its name or format.
-        if names::secret_object(&text) || names::private_jwk(&text) {
-            return Tracked::SecretManifest;
-        }
-        if clean(&text, &rendered) {
-            Tracked::Clean
-        } else {
-            Tracked::Unproven
-        }
+        verdicts::scan(path, &rendered)
     }
 
     /// Whether `path` is a PNG image the repository tracks, outside every
