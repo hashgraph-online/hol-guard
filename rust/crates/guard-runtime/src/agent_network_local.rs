@@ -256,13 +256,18 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     }
     let mut fingerprint = Sha256::new();
     fingerprint.update(state.device_key_id.as_bytes());
+    let invite_id = format!("invite-{}", hex::encode(crate::encrypted_secret_store::random_bytes(8)));
+    let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let signature = invite_signature(&id, name, &invite_id, &expires_at);
     (
         201,
         json!({
             "network_id": id,
             "device_key_id": state.device_key_id,
             "device_fingerprint": hex::encode(fingerprint.finalize()),
-            "join_uri": "hol-guard-desktop://networks/join"
+            "join_uri": "hol-guard-desktop://networks/join",
+            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "signature": signature}
         }),
     )
 }
@@ -293,6 +298,9 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     {
         return (400, json!({"error":"invite_expired_or_invalid"}));
     }
+    if invite_signature(&network_id, &display_name, &invite_id, &expires_at) != signature {
+        return (403, json!({"error":"invite_signature_invalid"}));
+    }
     let mut state = load(home);
     if state
         .networks
@@ -320,6 +328,19 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
         201,
         json!({"network_id":network_id,"invite_id":invite_id,"state":"joined","deduplicated":false,"plaintext":false}),
     )
+}
+
+fn invite_signature(network_id: &str, display_name: &str, invite_id: &str, expires_at: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"hol-agent-network-invite|v1|");
+    digest.update(network_id.as_bytes());
+    digest.update(b"|");
+    digest.update(display_name.as_bytes());
+    digest.update(b"|");
+    digest.update(invite_id.as_bytes());
+    digest.update(b"|");
+    digest.update(expires_at.as_bytes());
+    hex::encode(digest.finalize())
 }
 pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {

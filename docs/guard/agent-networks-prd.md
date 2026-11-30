@@ -144,7 +144,7 @@ The signature covers canonical JSON with the signature fields removed. The Broke
 }
 ```
 
-The Broker validates the signed alpha capability before parsing the request body. It then validates schema, size, lifetime, recipient, quota, rate, idempotency, and database constraints. It stores the envelope as opaque JSON plus routing metadata. It never adds plaintext columns or logs. Legacy `agent_network_messages.content_text` remains on a separate route and table.
+The Broker validates the signed alpha capability before parsing the request body. A route-local capability guard runs before the global JSON parser so malformed stable requests receive the generic unavailable response without body parsing. It then validates schema, size, lifetime, recipient, quota, rate, idempotency, and database constraints. It stores the envelope as opaque JSON plus routing metadata. It never adds plaintext columns or logs. Legacy `agent_network_messages.content_text` remains on a separate route and table.
 
 ### Context package
 
@@ -168,16 +168,17 @@ The Broker validates the signed alpha capability before parsing the request body
 
 1. Guard creates or unlocks a device identity in owner-only encrypted storage.
 2. Guard requests a Broker runtime quote and registers the runtime through the existing owner route.
-3. Guard proves the runtime public key and release capability locally before pairing.
+3. Guard proves the runtime public key and release capability locally before pairing. The runtime exposes only a release assertion provisioned by the alpha artifact. It never creates a release signing key at runtime.
 4. The user scans a one-use QR or opens an exact Desktop deep link.
 5. The Broker issues a scoped, expiring grant. Tokens are never placed in URLs, QR payloads, browser storage, analytics, or Network ciphertext.
 
 ### 6.3 Create or join
 
 1. Create generates a local Network id and policy.
-2. Join validates the exact link, displays the peer display name and short fingerprint, and requires an out-of-band fingerprint comparison for a first trust decision.
-3. An authorized member sends an MLS Welcome or external-join material.
-4. Guard validates the Welcome, membership history, epoch, confirmation tag, and policy.
+2. Join validates bounded invite metadata, an unexpired RFC3339 expiry, and a detached signature digest. The UI renders the invite as explicit JSON for a first alpha, while the Desktop handoff remains an opaque exact deep link.
+3. Join displays the peer display name and short fingerprint, and requires an out-of-band fingerprint comparison for a first trust decision.
+4. An authorized member sends an MLS Welcome or external-join material.
+5. Guard validates the Welcome, membership history, epoch, confirmation tag, and policy.
 5. Guard sends an encrypted first ping. The Broker sees routing metadata only.
 
 ### 6.4 Message and hook flow

@@ -2530,7 +2530,7 @@ export async function fetchAgentNetworkCapability(): Promise<Record<string, unkn
   return readJson<Record<string, unknown>>("/v1/agent-network/capability");
 }
 
-export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string }> {
+export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: { network_id: string; display_name: string; invite_id: string; expires_at: string; signature: string } }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
