@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 
 from scripts import browser_tool_drift
-from scripts.browser_tool_drift import DriftError, check, drift_for, issue_body, report_drifts, tools_from_output
+from scripts.browser_tool_drift import (
+    UNCHECKED_INTRO,
+    DriftError,
+    check,
+    drift_for,
+    issue_body,
+    report_drifts,
+    tools_from_output,
+)
 from scripts.upstream_drift import FIRST_PARTY_DRIVERS
 
 SOURCE = "contributions/browser-drivers/browser.example-driver.json"
@@ -105,6 +113,9 @@ def test_a_driver_that_cannot_be_listed_is_reported_not_fatal(tmp_path):
     # An unchecked driver is not a clean check, so the body keeps an open issue open.
     body = issue_body([drift]) or ""
     assert "Not checked: `browser.example-driver` (the server did not answer tools/list)" in body
+    # With no new tools anywhere, the body says so instead of claiming upstream lists new ones.
+    assert UNCHECKED_INTRO in body
+    assert "Current upstream releases list tools" not in body
 
 
 def test_a_refused_draft_still_names_the_new_tools(tmp_path):

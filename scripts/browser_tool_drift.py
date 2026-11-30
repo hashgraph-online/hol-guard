@@ -214,6 +214,9 @@ def check(repository: Path, list_tools: ListTools, generate: Generate) -> list[D
     ]
 
 
+UNCHECKED_INTRO = "No new tools were found, but some drivers could not be checked this run."
+
+
 def issue_body(drifts: list[DriverDrift]) -> str | None:
     """The issue body, or None when every driver was checked and none has new tools.
 
@@ -224,15 +227,17 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
     unlisted = [drift for drift in drifts if drift.error and not drift.new_tools]
     if not changed and not unlisted:
         return None
-    lines = [
-        f"## {ISSUE_TITLE}",
-        "",
-        "Current upstream releases list tools these first-party profiles do not. Until a reviewed "
-        "profile change maps them, each one is an unclassified review. The patch and gate rows below "
-        "are drafts from the Extension Builder: check every verb, add the rows to "
-        "`tests/fixtures/benign_false_positive_gate.json`, then set `referenceVersion`.",
-        "",
-    ]
+    lines = [f"## {ISSUE_TITLE}", ""]
+    if changed:
+        lines += [
+            "Current upstream releases list tools these first-party profiles do not. Until a reviewed "
+            "profile change maps them, each one is an unclassified review. The patch and gate rows below "
+            "are drafts from the Extension Builder: check every verb, add the rows to "
+            "`tests/fixtures/benign_false_positive_gate.json`, then set `referenceVersion`.",
+            "",
+        ]
+    else:
+        lines += [UNCHECKED_INTRO, ""]
     for drift in changed:
         lines += [f"### `{drift.driver_id}` (`{drift.package}`)", ""]
         lines.append("New tools: " + ", ".join(f"`{name}`" for name in drift.new_tools))
