@@ -18,10 +18,11 @@ const MARKERS: &[&str] = &[
     "wip",
 ];
 
-/// `files` with each marked copy moved to just after its unmarked sibling: a
-/// file in the same folder with the same extension whose name is the copy's
-/// name without the marker words. A copy with no such sibling keeps its
-/// place, and nothing moves when the request itself uses a marker word,
+/// `files` with each marked copy's unmarked sibling moved up into the copy's
+/// place, the copy right after it. The sibling is a file in the same folder
+/// with the same extension whose name is the copy's name without the marker
+/// words, so the pair keeps the better of their two ranks. A copy with no such
+/// sibling, or ranked below it already, keeps its place, and nothing moves when the request itself uses a marker word,
 /// since then the copy may be what it is about.
 pub(super) fn finals_first(files: Vec<String>, terms: &[String]) -> Vec<String> {
     if terms
@@ -30,29 +31,24 @@ pub(super) fn finals_first(files: Vec<String>, terms: &[String]) -> Vec<String> 
     {
         return files;
     }
-    let finals: Vec<String> = files
-        .iter()
-        .map(|file| base(file))
-        .filter(|(_, marked)| !marked)
-        .map(|(key, _)| key)
-        .collect();
+    let keys: Vec<(String, bool)> = files.iter().map(|file| base(file)).collect();
+    let mut placed = vec![false; files.len()];
     let mut out: Vec<String> = Vec::with_capacity(files.len());
-    let mut held: Vec<(String, String)> = Vec::new();
-    for file in files {
-        let (key, marked) = base(&file);
-        if !marked {
-            out.push(file);
-            let (waiting, rest): (Vec<_>, Vec<_>) =
-                held.into_iter().partition(|(wanted, _)| *wanted == key);
-            held = rest;
-            out.extend(waiting.into_iter().map(|(_, copy)| copy));
-        } else if finals.contains(&key)
-            && !out.iter().any(|kept| base(kept) == (key.clone(), false))
-        {
-            held.push((key, file));
-        } else {
-            out.push(file);
+    for i in 0..files.len() {
+        if placed[i] {
+            continue;
         }
+        let (key, marked) = &keys[i];
+        if *marked {
+            let sibling =
+                (i + 1..files.len()).find(|&j| !placed[j] && !keys[j].1 && keys[j].0 == *key);
+            if let Some(j) = sibling {
+                out.push(files[j].clone());
+                placed[j] = true;
+            }
+        }
+        out.push(files[i].clone());
+        placed[i] = true;
     }
     out
 }

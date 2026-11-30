@@ -5,7 +5,7 @@ fn list(items: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_draft_ranks_after_the_file_it_stands_in_for() {
+fn the_file_a_draft_stands_in_for_takes_its_place() {
     let files = list(&[
         "data/revenue-2026-q3-draft.csv",
         "notes/plan.md",
@@ -15,9 +15,9 @@ fn a_draft_ranks_after_the_file_it_stands_in_for() {
     assert_eq!(
         finals_first(files, &list(&["revenue", "q3"])),
         list(&[
-            "notes/plan.md",
             "data/revenue-2026-q3.csv",
             "data/revenue-2026-q3-draft.csv",
+            "notes/plan.md",
             "data/old_costs.csv",
         ])
     );
