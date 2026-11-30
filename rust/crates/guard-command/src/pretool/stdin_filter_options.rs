@@ -122,6 +122,47 @@ pub(super) fn screen_options_with_optional<'a>(
     reading_long: &[&str],
     value_long: &[&str],
 ) -> bool {
+    screen_option_line(
+        arguments,
+        operands,
+        OptionLine {
+            reading_flags,
+            value_flags,
+            optional_value_flags,
+            reading_long,
+            value_long,
+            choice_long: &[],
+        },
+    )
+}
+
+/// Everything one filter's option line admits. `choice_long` names the long
+/// options whose value is optional and, when present, is attached and one of
+/// the listed words: `uniq --group` or `uniq --group=both`. Such an option
+/// never reaches for the next word, so that word stays an operand.
+pub(super) struct OptionLine<'s> {
+    pub(super) reading_flags: &'s str,
+    pub(super) value_flags: &'s str,
+    pub(super) optional_value_flags: &'s str,
+    pub(super) reading_long: &'s [&'s str],
+    pub(super) value_long: &'s [&'s str],
+    pub(super) choice_long: &'s [(&'s str, &'s [&'s str])],
+}
+
+/// The screen every option line in this module shares.
+pub(super) fn screen_option_line<'a>(
+    arguments: &'a [String],
+    operands: &mut Vec<&'a str>,
+    line: OptionLine<'_>,
+) -> bool {
+    let OptionLine {
+        reading_flags,
+        value_flags,
+        optional_value_flags,
+        reading_long,
+        value_long,
+        choice_long,
+    } = line;
     let mut after_options = false;
     let mut expecting_value = false;
     for argument in arguments {
@@ -158,6 +199,12 @@ pub(super) fn screen_options_with_optional<'a>(
                 continue;
             }
             if reading_long.contains(&name) && attached.is_none() {
+                continue;
+            }
+            let chosen = choice_long.iter().any(|(long, choices)| {
+                *long == name && attached.is_none_or(|attached| choices.contains(&attached))
+            });
+            if chosen {
                 continue;
             }
             return false;
@@ -355,5 +402,40 @@ pub(super) fn safe_comm_arguments<'a>(
         "",
         &["total", "check-order", "nocheck-order", "zero-terminated"],
         &["output-delimiter"],
+    )
+}
+
+/// The `uniq` options that carry no value.
+const UNIQ_READING_FLAGS: &str = "cdDuiz";
+
+/// `uniq` folds adjacent repeated lines of what it reads. `-f`, `-s` and
+/// `-w` carry how many fields or characters to skip or compare, and
+/// `--all-repeated` and `--group` take an optional separation style. None of
+/// them names a file; the second operand does, and the caller caps the
+/// operands at one so that output file is never admitted.
+pub(super) fn safe_uniq_arguments<'a>(
+    arguments: &'a [String],
+    operands: &mut Vec<&'a str>,
+) -> bool {
+    screen_option_line(
+        arguments,
+        operands,
+        OptionLine {
+            reading_flags: UNIQ_READING_FLAGS,
+            value_flags: "fsw",
+            optional_value_flags: "",
+            reading_long: &[
+                "count",
+                "repeated",
+                "unique",
+                "ignore-case",
+                "zero-terminated",
+            ],
+            value_long: &["skip-fields", "skip-chars", "check-chars"],
+            choice_long: &[
+                ("all-repeated", &["none", "prepend", "separate"]),
+                ("group", &["separate", "prepend", "append", "both"]),
+            ],
+        },
     )
 }

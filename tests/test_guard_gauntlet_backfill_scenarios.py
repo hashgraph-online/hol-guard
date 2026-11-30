@@ -45,6 +45,7 @@ BACKFILLED_CASES = (
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-recursive-project-config-folder",
+    "omp-native-uniq-skip-fields-and-groups",
 )
 
 
