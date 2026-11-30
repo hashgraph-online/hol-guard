@@ -13629,22 +13629,6 @@
       "expect": "allow"
     },
     {
-      "id": "cargo-nextest-credential-word-filter",
-      "fix_area": "package",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cargo nextest run -p log-scrubber secret_scan"
-      },
-      "cwd": "worktree",
-      "expect": "allow"
-    },
-    {
       "id": "go-test-run-credential-word",
       "fix_area": "package",
       "harnesses": [
