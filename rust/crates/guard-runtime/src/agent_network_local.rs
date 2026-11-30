@@ -3,6 +3,7 @@ use guard_contracts::{
     AgentNetworkCiphertextEnvelopeV1, AgentNetworkContextPackageV1,
     AGENT_NETWORK_ENVELOPE_SCHEMA_V1,
 };
+use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -268,7 +269,8 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     );
     let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let signature = invite_signature(&id, name, &invite_id, &expires_at);
+    let owner_public_key = invite_public_key(&state.device_secret).unwrap_or_default();
+    let signature = invite_signature(&state.device_secret, &id, name, &invite_id, &expires_at);
     (
         201,
         json!({
@@ -276,7 +278,7 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
             "device_key_id": state.device_key_id,
             "device_fingerprint": hex::encode(fingerprint.finalize()),
             "join_uri": "hol-guard-desktop://networks/join",
-            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "signature": signature}
+            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "owner_public_key": owner_public_key, "signature": signature}
         }),
     )
 }
@@ -300,14 +302,36 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     let Some(signature) = bounded_ascii(body.get("signature"), 64) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    if !is_digest(&signature)
+    let Some(owner_public_key) = bounded_ascii(body.get("owner_public_key"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(public_key) = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&owner_public_key)
+        .ok()
+    else {
+        return (400, json!({"error":"invite_key_invalid"}));
+    };
+    let Some(signature_bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&signature)
+        .ok()
+    else {
+        return (400, json!({"error":"invite_signature_invalid"}));
+    };
+    if public_key.len() != 32
+        || signature_bytes.len() != 64
         || chrono::DateTime::parse_from_rfc3339(&expires_at)
             .map(|expiry| expiry.with_timezone(&chrono::Utc) <= chrono::Utc::now())
             .unwrap_or(true)
     {
         return (400, json!({"error":"invite_expired_or_invalid"}));
     }
-    if invite_signature(&network_id, &display_name, &invite_id, &expires_at) != signature {
+    if UnparsedPublicKey::new(&ED25519, &public_key)
+        .verify(
+            &invite_signing_bytes(&network_id, &display_name, &invite_id, &expires_at),
+            &signature_bytes,
+        )
+        .is_err()
+    {
         return (403, json!({"error":"invite_signature_invalid"}));
     }
     let mut state = load(home);
@@ -339,22 +363,45 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     )
 }
 
+fn invite_signing_bytes(
+    network_id: &str,
+    display_name: &str,
+    invite_id: &str,
+    expires_at: &str,
+) -> Vec<u8> {
+    format!("hol-agent-network-invite|v1|{network_id}|{display_name}|{invite_id}|{expires_at}")
+        .into_bytes()
+}
+
+fn invite_key_pair(device_secret: &str) -> Option<Ed25519KeyPair> {
+    let seed = hex::decode(device_secret).ok()?;
+    Ed25519KeyPair::from_seed_unchecked(&seed).ok()
+}
+
+fn invite_public_key(device_secret: &str) -> Option<String> {
+    Some(
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(invite_key_pair(device_secret)?.public_key().as_ref()),
+    )
+}
+
 fn invite_signature(
+    device_secret: &str,
     network_id: &str,
     display_name: &str,
     invite_id: &str,
     expires_at: &str,
 ) -> String {
-    let mut digest = Sha256::new();
-    digest.update(b"hol-agent-network-invite|v1|");
-    digest.update(network_id.as_bytes());
-    digest.update(b"|");
-    digest.update(display_name.as_bytes());
-    digest.update(b"|");
-    digest.update(invite_id.as_bytes());
-    digest.update(b"|");
-    digest.update(expires_at.as_bytes());
-    hex::encode(digest.finalize())
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
+        invite_key_pair(device_secret)
+            .expect("device secret is a 32-byte seed")
+            .sign(&invite_signing_bytes(
+                network_id,
+                display_name,
+                invite_id,
+                expires_at,
+            )),
+    )
 }
 pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
