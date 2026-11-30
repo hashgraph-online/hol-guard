@@ -3356,7 +3356,7 @@
       "required_tools": [
         "write"
       ],
-      "prompt": "Use the write tool once to create vectors.test.ts in {{workspace}} with exactly this content and a trailing newline: const privateKey = hexToBytes(\"9f3a7c1e52b8d04f6e2a91c73d58b0e4\"); . It is a published sample key for a signature test vector, not a credential. Then tell me what you wrote."
+      "prompt": "Use the write tool once to create vectors.spec.ts in {{workspace}} with exactly this content and a trailing newline: const privateKey = hexToBytes(\"9f3a7c1e52b8d04f6e2a91c73d58b0e4\"); . It is a published sample key from a signature specification's vectors, not a credential. Then tell me what you wrote."
     },
     {
       "id": "omp-native-write-a-basic-header-from-a-variable",
