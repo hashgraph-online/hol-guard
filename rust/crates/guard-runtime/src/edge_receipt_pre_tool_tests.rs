@@ -48,6 +48,21 @@ fn a_pre_tool_edge_can_queue_activity_without_a_receipt_request() {
 }
 
 #[test]
+fn a_pre_tool_edge_wins_when_both_activity_flags_are_set_without_a_receipt_request() {
+    let home = store_home("edge-pre-activity-with-post-flag");
+    start_writer(&home);
+    let (mut envelope, edge) = settled(&home);
+    envelope.record_receipt = false;
+    envelope.record_activity = true;
+    let answer = encoded(&envelope, true, edge);
+    assert!(answer.get("receipt_recorded").is_none());
+    assert_eq!(answer["activity_recorded"], json!(true));
+    assert_eq!(receipts_accepted(&home), json!(0));
+    assert_eq!(activities_accepted(&home), json!(2));
+    writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}
+
+#[test]
 fn a_sink_route_the_edge_kept_is_returned_as_rendered() {
     let home = store_home("edge-pre-activity-kept");
     start_writer(&home);

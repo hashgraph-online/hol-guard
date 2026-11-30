@@ -130,22 +130,21 @@ fn encode_inner(
         && !envelope.record_receipt
         && !budget_spent(envelope, started)
     {
-        let activity = match edge_activity(envelope, &edge) {
-            Some(EdgeActivity::PostTool(payload)) => payload.clone(),
-            _ => return crate::encode_response(&edge),
-        };
-        let harness = edge.harness.clone();
-        let event = edge.event_name.clone();
-        edge.activity_recorded = true;
-        let encoded = writer_op::record_edge_activity(
-            Path::new(&envelope.source.guard_home),
-            || crate::encode_response(&edge),
-            |writer| queue_post_tool_activity(writer, &harness, &event, &activity),
-        );
-        if let Some(encoded) = encoded {
-            return encoded;
+        if let Some(EdgeActivity::PostTool(payload)) = edge_activity(envelope, &edge) {
+            let activity = payload.clone();
+            let harness = edge.harness.clone();
+            let event = edge.event_name.clone();
+            edge.activity_recorded = true;
+            let encoded = writer_op::record_edge_activity(
+                Path::new(&envelope.source.guard_home),
+                || crate::encode_response(&edge),
+                |writer| queue_post_tool_activity(writer, &harness, &event, &activity),
+            );
+            if let Some(encoded) = encoded {
+                return encoded;
+            }
+            edge.activity_recorded = false;
         }
-        edge.activity_recorded = false;
     }
     if resident
         && envelope.record_pre_tool_activity
