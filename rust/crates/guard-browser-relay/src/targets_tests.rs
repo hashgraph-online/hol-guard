@@ -61,6 +61,22 @@ fn origins_are_scheme_host_and_a_non_default_port() {
 }
 
 #[test]
+fn a_url_a_browser_reads_differently_has_no_site() {
+    // A browser ends the authority at `\`, drops tabs and line breaks, and decodes `%` escapes
+    // in the host, so each of these could reach a host other than the one a plain reading names.
+    for confusable in [
+        "https://evil.example\\@shop.example.com/",
+        "https://evil.example\\shop.example.com",
+        "https://evil.exa\tmple@shop.example.com/",
+        "https://evil.example\n@shop.example.com/",
+        "https://shop%2eexample.com/",
+        "https://user@evil%2eexample/",
+    ] {
+        assert_eq!(origin(confusable), None, "{confusable:?}");
+    }
+}
+
+#[test]
 fn a_flattened_session_follows_its_target_through_navigations() {
     let mut tracker = Tracker::for_browser();
     attached(&mut tracker, "S1", "T1", "https://docs.example.com/");
