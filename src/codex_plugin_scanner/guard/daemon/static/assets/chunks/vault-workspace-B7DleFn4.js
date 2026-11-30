@@ -384,8 +384,8 @@ function VaultWorkspace({
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4 border-b border-brand-dark/10 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Provider connections" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-2xl font-semibold tracking-tight text-brand-dark", children: "Bring a trusted vault into the same review boundary." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: "External providers stay off until a local administrator enables a reviewed connection. Guard keeps provider credentials in the OS secure store and returns metadata to this screen." })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-2xl font-semibold tracking-tight text-brand-dark", children: "Plan a trusted vault connection." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: "External provider connections are not available yet. When they ship, they will stay off until a local administrator enables a reviewed connection." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
@@ -404,10 +404,10 @@ function VaultWorkspace({
         /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "rounded-xl border border-brand-dark/10 bg-surface-1/60 p-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-white text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCloud, { className: "h-5 w-5", "aria-hidden": "true" }) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Opt-in" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Not yet available" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-5 text-base font-semibold text-brand-dark", children: "External vault providers" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "Connect a provider through its reviewed manifest, scoped credential, and bounded read capability." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "Browse provider contributions and review their declared scope, connection model, and bounded read capability." }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
             "button",
             {
@@ -424,7 +424,7 @@ function VaultWorkspace({
         /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "rounded-xl border border-dashed border-brand-dark/20 bg-white p-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "h-5 w-5", "aria-hidden": "true" }) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Contribution ready" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Contribution guide" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-5 text-base font-semibold text-brand-dark", children: "Build an integration" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "Provider authors can ship a typed manifest, synthetic conformance fixture, and setup guide without handling agent prompts." }),

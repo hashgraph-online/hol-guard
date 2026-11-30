@@ -461,12 +461,12 @@ export function VaultWorkspace({
           <div>
             <SectionLabel>Provider connections</SectionLabel>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-dark">
-              Bring a trusted vault into the same review boundary.
+              Plan a trusted vault connection.
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-              External providers stay off until a local administrator enables a
-              reviewed connection. Guard keeps provider credentials in the OS
-              secure store and returns metadata to this screen.
+              External provider connections are not available yet. When they
+              ship, they will stay off until a local administrator enables a
+              reviewed connection.
             </p>
           </div>
           <button
@@ -484,14 +484,14 @@ export function VaultWorkspace({
               <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-brand-blue">
                 <HiMiniCloud className="h-5 w-5" aria-hidden="true" />
               </span>
-              <Badge tone="warning">Opt-in</Badge>
+              <Badge tone="warning">Not yet available</Badge>
             </div>
             <h3 className="mt-5 text-base font-semibold text-brand-dark">
               External vault providers
             </h3>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Connect a provider through its reviewed manifest, scoped
-              credential, and bounded read capability.
+              Browse provider contributions and review their declared scope,
+              connection model, and bounded read capability.
             </p>
             <button
               type="button"
@@ -507,7 +507,7 @@ export function VaultWorkspace({
               <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue">
                 <HiMiniShieldCheck className="h-5 w-5" aria-hidden="true" />
               </span>
-              <Badge>Contribution ready</Badge>
+              <Badge>Contribution guide</Badge>
             </div>
             <h3 className="mt-5 text-base font-semibold text-brand-dark">
               Build an integration
