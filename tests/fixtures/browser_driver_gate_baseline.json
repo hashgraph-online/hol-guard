@@ -111,6 +111,11 @@
         "Type: no row that is not allow"
       ]
     },
+    "browser.cdp-relay": {
+      "missing_tools": [
+        "protocol"
+      ]
+    },
     "browser.chrome-devtools-mcp": {
       "missing_tools": [
         "accept_dialog",

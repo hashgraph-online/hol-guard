@@ -1138,12 +1138,18 @@ transcript in the pull request (after BP-T052).
     rewrite, per-session and per-frame origin tracking under the ADR caps, and command facts with the
     hold reply. Decisions go through a `RelayDecider` trait that the BP-T083 listener wires to
     `guard-runtime`; nothing calls the crate yet, so no decision changes here.
-- [ ] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
+- [x] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
   off by default. Hold, forward, or answer with the protocol error from PRD 5.6. Relay failure closes
   the connection and never falls through. Per-listener client capability, one client at a time, and
   peer-user check from ADR 0017. Tests: a client without the capability, a second concurrent client,
   and a different-user peer are all refused before a frame is read; destination-origin decisions for
   `Page.navigate` and `Target.createTarget`; per-frame origin tracking.
+  - Landed: `hol-guard browser relay --harness <agent> --upstream <endpoint> --experimental` binds a
+    loopback listener behind a capability path it prints once and relays one driver at a time. Each
+    command is decided by the resident authority as a call to the shipped `browser.cdp-relay`
+    profile's `protocol` tool, so approvals, Always allow, site grants and evidence work as for a
+    browser MCP server. A command on a Guard page is held without asking; a held command answers the
+    driver with the protocol error and its review waits in the Guard inbox.
 - [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
 - [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the

@@ -27,8 +27,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Connections being checked or answered at once; more are dropped unread.
 const OPEN_HANDLERS: usize = 16;
 
-/// Builds the decider for one relayed connection.
-pub type DeciderFactory = dyn Fn() -> Box<dyn RelayDecider + Send> + Send + Sync;
+/// Builds the decider for one relayed connection. It is called on that connection's own thread and
+/// the decider never leaves it, so the decider itself need not be `Send`.
+pub type DeciderFactory = dyn Fn() -> Box<dyn RelayDecider> + Send + Sync;
 
 /// What one listener relays to. The hosted-session header value is kept only here, in memory, and
 /// is never printed: this type has no `Debug`.

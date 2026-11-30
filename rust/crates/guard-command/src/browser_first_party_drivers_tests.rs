@@ -282,12 +282,27 @@ fn oracle_names(oracle: &[(BrowserIntentV1, &[&str])]) -> Vec<String> {
 #[test]
 fn first_party_profiles_compile_as_first_party() {
     let drivers = compile_first_party().expect("first-party profiles compile");
-    assert_eq!(drivers.len(), 8);
+    assert_eq!(drivers.len(), 9);
     for driver in &drivers {
         assert_eq!(driver.trust_class, BrowserDriverTrustClassV1::FirstParty);
         assert!(driver.publisher_verified);
     }
-    assert_eq!(first_party_browser_drivers().len(), 8);
+    assert_eq!(first_party_browser_drivers().len(), 9);
+}
+
+#[test]
+fn the_relay_profile_is_one_remote_debugging_passthrough_tool() {
+    let relay = driver(CDP_RELAY_DRIVER_ID).expect("the relay profile ships");
+    assert_eq!(relay.profile_mode_default, BrowserProfileModeV1::RemoteDebugging);
+    assert_eq!(
+        relay.matches.mcp_server_names,
+        vec![crate::browser_relay_action::RELAY_SERVER_NAME.to_owned()]
+    );
+    assert_eq!(relay.tools.len(), 1);
+    assert!(matches!(
+        relay.tools.get("protocol"),
+        Some(CompiledBrowserToolV1::CdpPassthrough { .. })
+    ));
 }
 
 #[test]
