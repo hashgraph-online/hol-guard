@@ -1069,7 +1069,7 @@ transcript in the pull request (after BP-T052).
   - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
     reputation but has no cached answer for the origin as "Could not reach the provider", with no
     verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
-- [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
+- [x] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
   (budget 2), `browser-task-caution-storm` (budget 3), `browser-task-two-providers` (budget 2),
@@ -1098,9 +1098,12 @@ transcript in the pull request (after BP-T052).
     After the fixture provider connects, the lane sets its origin reputation to `enforce` through
     the settings preview and apply routes, as the settings page does. The case runs the danger
     differential and also fails when Guard queued an approval row for the stopped tool.
-  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). No live run of the provider cases yet; their proof is unit tests
-    only.
+  - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
+    each, so without the cap the verified fixture provider would cause six reviews. Provider
+    lookups run only on the relayed MCP path, which already sends the relay's session identity
+    (BP-T127), so the hook path needs no session of its own for this case. Two more public-shaped
+    pages (`status.example.com`, `blog.example.com`) back the extra origins.
+  - Open: no live run of the provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
