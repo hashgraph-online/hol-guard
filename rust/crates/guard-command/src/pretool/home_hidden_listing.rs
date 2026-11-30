@@ -23,6 +23,9 @@ use crate::credential_store_names::{
 };
 pub(super) use crate::credential_store_names::{CREDENTIAL_STORE_NAMES, HARNESS_HOME_NAMES};
 
+#[path = "home_checkout_file.rs"]
+mod checkout;
+
 /// Whether `value` names an existing directory below a hidden component of
 /// the home directory that is not, and is not inside, a credential store.
 pub(in crate::pretool) fn home_hidden_directory(
@@ -398,8 +401,8 @@ pub(in crate::pretool) fn home_hidden_content_read(
     };
     let lowered = lowered_names(&relative);
     canonical.is_file()
-        && hidden_content_read_allowed(&lowered)
-        && !narrow_guidance_rule_owns(&lowered)
+        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || checkout::committed_file(&canonical, &lowered, home_dir))
         && super::super::resolved_location_allowed(&canonical, home_dir, cwd, false)
 }
 
@@ -428,8 +431,8 @@ pub(in crate::pretool) fn resolved_home_hidden_content_read(
     // A listing asks a different question and has its own screen: this rule
     // answers for the bytes of one file.
     canonical.is_file()
-        && hidden_content_read_allowed(&lowered)
-        && !narrow_guidance_rule_owns(&lowered)
+        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || checkout::committed_file(canonical, &lowered, home_dir))
 }
 
 /// The listing screen for a path a caller has already resolved.

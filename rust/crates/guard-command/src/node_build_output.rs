@@ -37,7 +37,7 @@ fn is_symlink(path: &Path) -> bool {
 /// A second hard link to a file inside the output directory is a way to reach
 /// a file outside it, since emptying the directory and rewriting the name
 /// would write through the alias.
-fn single_link_file(path: &Path, metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn single_link_file(path: &Path, metadata: &std::fs::Metadata) -> bool {
     if !metadata.is_file() {
         return true;
     }
