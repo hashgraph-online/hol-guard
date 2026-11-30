@@ -311,3 +311,31 @@ fn a_directory_replaced_by_a_file_keeps_its_name_when_the_live_one_still_holds_f
         "added meanwhile"
     );
 }
+
+/// A live file deep inside a removed subdirectory, which the run never
+/// removed, refuses the whole publish before anything changes: the nested
+/// file and the name stay as they were.
+#[test]
+fn a_directory_replaced_by_a_file_refuses_a_live_file_in_a_removed_subdirectory() {
+    let trees = trees();
+    let before = started(
+        &trees,
+        &[("swap/sub/a.js", "inner"), ("other.txt", "before")],
+    );
+    let snapshot = trees.snapshot.path();
+    fs::remove_file(snapshot.join("swap/sub/a.js")).unwrap();
+    fs::remove_dir(snapshot.join("swap/sub")).unwrap();
+    fs::remove_dir(snapshot.join("swap")).unwrap();
+    write(snapshot, "swap", "now a file");
+    write(snapshot, "other.txt", "after");
+    write(
+        trees.workspace.path(),
+        "swap/sub/late.txt",
+        "added meanwhile",
+    );
+    publish(&trees, &before, &budget(1000, 1024 * 1024)).unwrap_err();
+    let live = trees.workspace.path();
+    assert_eq!(read(live, "swap/sub/a.js"), "inner");
+    assert_eq!(read(live, "swap/sub/late.txt"), "added meanwhile");
+    assert_eq!(read(live, "other.txt"), "before");
+}

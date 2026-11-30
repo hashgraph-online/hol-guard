@@ -329,19 +329,36 @@ fn apply(
         if expected.is_none() && replaced(path) {
             match live.metadata(path) {
                 Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),
-                // Only files and directories the run removed may still sit in
-                // it; anything else would keep the directory, and the name,
-                // taken.
+                // Only files and directories the run removed may still sit
+                // anywhere below it; anything else would keep the directory,
+                // and the name, taken. A removed subdirectory is walked too:
+                // a live file deep inside it the run never removed would
+                // otherwise survive the removals and leave the write to fail
+                // after other changes were already applied.
                 Ok(metadata) if metadata.is_dir() => {
-                    for name in live.entries(path, writes.max_entries)? {
-                        let child = path.join(name);
-                        if !changes
-                            .removed_files
-                            .iter()
-                            .any(|(removed, _)| *removed == child)
-                            && !changes.removed_directories.contains(&child)
-                        {
-                            return Err(bound_fs::changed());
+                    let mut pending = vec![path.clone()];
+                    while let Some(directory) = pending.pop() {
+                        for name in live.entries(&directory, writes.max_entries)? {
+                            let child = directory.join(name);
+                            if changes
+                                .removed_files
+                                .iter()
+                                .any(|(removed, _)| *removed == child)
+                            {
+                                continue;
+                            }
+                            if !changes.removed_directories.contains(&child) {
+                                return Err(bound_fs::changed());
+                            }
+                            match live.metadata(&child) {
+                                Ok(metadata) if linked(&metadata) => {
+                                    return Err(bound_fs::changed())
+                                }
+                                Ok(metadata) if metadata.is_dir() => pending.push(child),
+                                Ok(_) => return Err(bound_fs::changed()),
+                                Err(error) if missing(&error) => {}
+                                Err(error) => return Err(error),
+                            }
                         }
                     }
                 }
