@@ -36064,8 +36064,13 @@ function McpCallFooter({
   ] });
 }
 const BROWSER_BURST_WINDOW_MS = 2 * 60 * 1e3;
+function unknownTool(item) {
+  const tool = item.unknown_tool_name;
+  return item.browser_card == null && typeof tool === "string" && tool.length > 0 ? tool : null;
+}
 function burstKey(item) {
-  if (item.status !== "pending" || item.browser_card == null) return null;
+  if (item.status !== "pending") return null;
+  if (item.browser_card == null && unknownTool(item) === null) return null;
   const key = item.browser_burst_key;
   return typeof key === "string" && key.length > 0 ? key : null;
 }
@@ -36074,7 +36079,7 @@ function arrivedAt(item) {
   return Number.isFinite(at) ? at : Number.NaN;
 }
 function stepText(item) {
-  return item.browser_card?.headline || item.queue_preview || item.artifact_name;
+  return item.browser_card?.headline || unknownTool(item) || item.queue_preview || item.artifact_name;
 }
 function runsOf(rows) {
   const ordered = rows.filter((row) => Number.isFinite(arrivedAt(row))).sort((a, b) => arrivedAt(a) - arrivedAt(b) || a.request_id.localeCompare(b.request_id));
@@ -36103,6 +36108,7 @@ function coalesceBrowserBursts(items) {
       const first = run[0];
       bursts.set(first.request_id, {
         count: run.length,
+        kind: first.browser_card == null ? "tools" : "site",
         steps: run.map((row) => ({ requestId: row.request_id, text: stepText(row) }))
       });
       for (const row of run) lead.set(row.request_id, first);
@@ -36123,17 +36129,24 @@ const BrowserBurstContext = reactExports.createContext(/* @__PURE__ */ new Map()
 function useBrowserBurst(requestId) {
   return reactExports.useContext(BrowserBurstContext).get(requestId) ?? null;
 }
+function burstCountText(burst) {
+  return burst.kind === "tools" ? `${burst.count} waiting calls to this MCP server` : `${burst.count} steps on this site`;
+}
 function BrowserBurstSteps({ requestId }) {
   const burst = useBrowserBurst(requestId);
   if (burst === null) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-burst": burst.count, className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-medium text-brand-dark", children: [
-      burst.count,
-      " steps on this site"
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      "data-browser-burst": burst.count,
+      className: burst.kind === "tools" ? "mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm" : "border-t border-slate-100 px-4 py-2.5 sm:px-5",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: burstCountText(burst) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-brand-dark/80", children: burst.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: step.text }, step.requestId)) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs text-muted-foreground", children: burst.kind === "tools" ? "Your choice answers the first call. Each other call stays waiting for its own answer." : "Your choice answers the first step. A grant also clears the steps it covers; the others stay waiting." })
+      ]
+    }
+  );
 }
 function approvalSetupHref() {
   const href = "/settings?section=approval";
@@ -36492,7 +36505,10 @@ function PrimaryActionCard({
     return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallCard, { item, card: browserCard, explanation: mcpCall, approvalGate });
   }
   if (mcpCall !== null) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall });
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(McpCallCard, { item, explanation: mcpCall }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id })
+    ] });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(LoggedActionCard, { item });
 }
@@ -39961,7 +39977,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
   const preview = queueItemPreview(item);
   const isRead = readState.isRead(item.request_id);
   const watchOnlyObservation = isWatchOnlyObservation(item);
-  const burstSteps = useBrowserBurst(item.request_id)?.count ?? 0;
+  const burst = useBrowserBurst(item.request_id);
   const showCheckbox = selectionMode;
   const canSelect = selectionMode && selectable;
   const handleClick = reactExports.useCallback(() => {
@@ -40041,7 +40057,7 @@ function QueueItemRow({ item, active, readState, index, onOpenRequest, selection
                   " · ",
                   formatQueueRequestDate(item),
                   watchOnlyObservation ? " · Would have stopped" : "",
-                  burstSteps > 1 ? ` · ${burstSteps} steps on this site` : ""
+                  burst !== null && burst.count > 1 ? ` · ${burstCountText(burst)}` : ""
                 ] })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs(

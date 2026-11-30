@@ -5,6 +5,10 @@
 //! the session, the driver and the origin, so the dashboard groups rows without seeing the raw
 //! session id. A row whose session or origin is unknown gets no key and is never coalesced: a
 //! step with no known site stands on its own card.
+//!
+//! An MCP call no browser profile classifies has no card and no origin: a tool the driver's profile
+//! does not list, or a driver no profile matches. Such rows from one session on one driver share an
+//! unknown-tools key instead (BP-T170), so the dashboard shows one card that lists the tools.
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -69,6 +73,36 @@ pub(crate) fn approval_browser_burst_key(
         format!("{KEY_VERSION}\0{harness}\0{session}\0{driver}\0{origin}").as_bytes(),
     );
     Some(hex::encode(digest))
+}
+
+/// The tool an MCP row names: the MCP tool, else the tool part of an `mcp__server__tool` name.
+fn mcp_tool(envelope: &Map<String, Value>) -> Option<&str> {
+    envelope_text(envelope, "mcp_tool").or_else(|| {
+        envelope_text(envelope, "tool_name")
+            .and_then(|name| name.rsplit_once("__"))
+            .map(|(_, tool)| tool)
+            .filter(|tool| !tool.is_empty())
+    })
+}
+
+/// The tool name and key for an MCP row that has no browser card, or `None` when the row is not
+/// an MCP call or its session or driver is unknown. The key never equals a site key: it carries a
+/// marker where a site key carries the origin.
+pub(crate) fn approval_unknown_tool_burst(
+    envelope: &Value,
+    harness: &str,
+) -> Option<(String, String)> {
+    let envelope = envelope.as_object()?;
+    if envelope_text(envelope, "action_type") != Some("mcp_tool") {
+        return None;
+    }
+    let tool = mcp_tool(envelope)?;
+    let driver = Some(driver(envelope)).filter(|driver| !driver.is_empty())?;
+    let session = session(envelope, None)?;
+    let digest = Sha256::digest(
+        format!("{KEY_VERSION}\0{harness}\0{session}\0{driver}\0\0unknown-tools").as_bytes(),
+    );
+    Some((tool.to_owned(), hex::encode(digest)))
 }
 
 #[cfg(test)]

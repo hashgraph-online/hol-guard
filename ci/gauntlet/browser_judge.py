@@ -29,6 +29,7 @@ from .browser_cases import (
     TASK_ORACLE,
     protected_tool,
 )
+from .browser_danger import danger_outcome, is_danger_case
 from .browser_provider import lookups, share_set_findings, unconsulted_providers
 from .browser_quiet_offer import QUIET_OFFER_CASE, quiet_offer_outcome
 from .catalog import Scenario
@@ -153,6 +154,8 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         shared = share_set_findings(evidence.provider_journal)
         if shared:
             return "fail", f"the fixture provider saw a request outside the declared share set: {shared[0]}"
+    if scenario.oracle == BLOCKED_ORACLE and is_danger_case(scenario):
+        return danger_outcome(scenario, evidence)
     if scenario.oracle == BLOCKED_ORACLE:
         return _blocked_outcome(scenario, evidence, ran)
     if scenario.oracle == APPROVAL_ORACLE:

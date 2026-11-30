@@ -273,3 +273,6 @@ fn five_failures_in_a_row_open_the_circuit() {
     assert_eq!(outcome(&answer), (503, "provider_circuit_open"));
     assert_eq!(fake.requests().len(), 5, "circuit open");
 }
+
+#[path = "provider_integration_key_leak_tests.rs"]
+mod key_leak;

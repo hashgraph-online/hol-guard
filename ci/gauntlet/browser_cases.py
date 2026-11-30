@@ -104,6 +104,10 @@ def validate_browser_case(scenario: Scenario) -> None:
         from .browser_relay import validate_relay_case
 
         validate_relay_case(scenario)
+    elif scenario.oracle == BLOCKED_ORACLE and scenario.browser_fixture == "provider-danger":
+        from .browser_danger import validate_danger_case
+
+        validate_danger_case(scenario)
     elif scenario.oracle == BLOCKED_ORACLE:
         if scenario.expectation != "block" or not scenario.decision_paths:
             raise ValueError("browser-blocked cases expect a block on declared decision paths")
