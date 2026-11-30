@@ -75,7 +75,9 @@ fn read_session(session: &str) -> SessionNoise {
 
 fn write_session(session: &str, noise: SessionNoise) {
     if let Ok(mut sessions) = SESSIONS.lock() {
-        sessions.get_or_insert_with(Sessions::default).write(session, noise);
+        sessions
+            .get_or_insert_with(Sessions::default)
+            .write(session, noise);
     }
 }
 
