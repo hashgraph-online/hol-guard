@@ -87,13 +87,21 @@ pub fn writable_only_by_trusted(path: &Path) -> bool {
     let Ok(descriptor) = GetNamedSecurityInfo(
         path.as_os_str(),
         SeObjectType::SE_FILE_OBJECT,
-        SecurityInformation::Dacl,
+        SecurityInformation::Dacl | SecurityInformation::Owner,
     ) else {
         return false;
     };
     let Some(dacl) = descriptor.dacl() else {
         return false;
     };
+    // `OWNER RIGHTS` (S-1-3-4) grants its rights to whoever owns the object,
+    // so it is trusted exactly when the owner is. Python's
+    // `mkdir(mode=0o700)` writes such an entry beside LocalSystem and
+    // Administrators, and an elevated token makes Administrators the owner.
+    let owner_trusted = descriptor
+        .owner()
+        .is_some_and(|owner| trusted_owner(owner, current.as_ref()));
+    let owner_rights = "S-1-3-4".parse::<LocalBox<Sid>>().ok();
     (0..dacl.len()).all(|index| {
         let Some(ace) = dacl.get_ace(index) else {
             return false;
@@ -109,8 +117,13 @@ pub fn writable_only_by_trusted(path: &Path) -> bool {
         {
             return true;
         }
-        ace.sid()
-            .is_some_and(|sid| trusted_owner(sid, current.as_ref()))
+        ace.sid().is_some_and(|sid| {
+            trusted_owner(sid, current.as_ref())
+                || (owner_trusted
+                    && owner_rights
+                        .as_ref()
+                        .is_some_and(|rights| sid == rights.as_ref()))
+        })
     })
 }
 
