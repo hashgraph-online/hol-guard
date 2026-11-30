@@ -125,12 +125,28 @@ fn the_key_never_leaves_the_secret_store_on_any_route() {
     let proof = refused.proof();
     let fake = FakeProvider::new(&[HOST], &key());
     let misshapen = format!("{} {}", key(), key());
-    answers.push(refused.connect(json!({"key": misshapen, "proof": proof}), &fake));
+    let first = refused.connect(json!({"key": misshapen, "proof": proof}), &fake);
+    assert_eq!(
+        outcome(&first),
+        (400, "provider_key_invalid"),
+        "{}",
+        first.body
+    );
+    answers.push(first);
     let proof = refused.proof();
     fake.script_json(VERIFY, 401, "{}");
-    answers.push(refused.connect(json!({"key": key(), "proof": proof}), &fake));
+    let second = refused.connect(json!({"key": key(), "proof": proof}), &fake);
+    assert_eq!(
+        outcome(&second),
+        (400, "provider_key_invalid"),
+        "{}",
+        second.body
+    );
+    answers.push(second);
     assert_no_key_in_answers(&answers);
     assert_no_key_in_store(&refused);
+    assert_no_key_in_files(refused.home.path());
+    assert!(!refused.key_stored(), "a refused key is not stored");
 
     let mut fixture = connected();
     answers.push(post(&mut fixture, PREFIX, &Value::Null));
@@ -147,24 +163,26 @@ fn the_key_never_leaves_the_secret_store_on_any_route() {
     answers.extend(preview_and_apply(&mut fixture, "settings", change));
 
     let capability = Cap::OriginReputation;
-    let replies: [(u16, &str); 5] = [
-        (200, r#"{"verdict":"clean"}"#),
-        (200, r#"{"verdict":"malicious"}"#),
-        (200, "not json"),
-        (500, "{}"),
-        (429, "{}"),
+    // Each lookup reaches the provider and ends where the test expects, so every path is exercised.
+    let replies: [(u16, &str, (u16, &str)); 5] = [
+        (200, r#"{"verdict":"clean"}"#, (200, "")),
+        (200, r#"{"verdict":"malicious"}"#, (200, "")),
+        (200, "not json", (502, "provider_answer_invalid")),
+        (500, "{}", (502, "provider_status_failed")),
+        (429, "{}", (429, "provider_rate_limited")),
     ];
-    for (n, (status, reply)) in replies.into_iter().enumerate() {
+    for (n, (status, reply, expected)) in replies.into_iter().enumerate() {
         let fake = FakeProvider::new(&[HOST], &key());
         fake.script_json(&path_of(capability), status, reply);
         let mut worker = ProviderWorker::new();
-        answers.push(ask(
-            &fixture,
-            &mut worker,
-            &fake,
-            capability,
-            &origin(n as u64),
-        ));
+        let answer = ask(&fixture, &mut worker, &fake, capability, &origin(n as u64));
+        assert_eq!(
+            outcome(&answer),
+            expected,
+            "{status} {reply}: {}",
+            answer.body
+        );
+        answers.push(answer);
     }
     assert_no_key_in_answers(&answers);
     assert_no_key_in_store(&fixture);
@@ -175,7 +193,14 @@ fn the_key_never_leaves_the_secret_store_on_any_route() {
     let fake = FakeProvider::new(&[HOST], &key());
     fake.script_json(&path_of(capability), 401, "{}");
     let mut worker = ProviderWorker::new();
-    answers.push(ask(&fixture, &mut worker, &fake, capability, &origin(9)));
+    let refused_key = ask(&fixture, &mut worker, &fake, capability, &origin(9));
+    assert_eq!(
+        outcome(&refused_key),
+        (400, "provider_key_invalid"),
+        "{}",
+        refused_key.body
+    );
+    answers.push(refused_key);
     answers.push(post(
         &mut fixture,
         &format!("{PREFIX}/{SHIELD}"),
