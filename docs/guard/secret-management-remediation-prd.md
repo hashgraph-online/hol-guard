@@ -38,7 +38,7 @@ The audit found these concrete boundaries.
 ### Implementation checkpoint
 
 The Vault workspace now presents the native store boundary, an opt-in external-provider surface, and a route to
-the existing Integrations catalog. The dashboard contract test and production dashboard build pass. This does not
+the existing Integrations catalog. The dashboard contract test and production dashboard build pass on the implementation head. This does not
 change the unchecked resident materialization, browser input, provider resolve, device-encryption, or live-inference
 requirements above.
 
