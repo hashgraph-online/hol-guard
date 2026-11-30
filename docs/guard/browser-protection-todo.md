@@ -151,8 +151,11 @@ place to put its cases.
 - [x] **BP-T173** R-QUIET-4: `observe` state for an external driver profile mapping. The decision is
   unchanged and a would-have-stopped receipt is written in the Watch format. First-party floors and
   native sensitive-surface screens ignore it. Vectors both ways.
-- [ ] **BP-T174** Extend the drift check (BP-T027) to open one issue listing new upstream tools per
+- [x] **BP-T174** Extend the drift check (BP-T027) to open one issue listing new upstream tools per
   driver with a generated profile patch and its gate rows (R-QUIET-5).
+  `scripts/browser_tool_drift.py` reads each first-party driver's current `tools/list`, drafts the
+  new tools with the released Extension Builder and writes one issue body. The `browser-tools-issue`
+  job of the Upstream drift workflow opens or updates the single "Browser driver tool drift" issue.
 
 ### Provider noise control (phase 3)
 
@@ -372,9 +375,11 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
   `_page` modules emit a `BrowserActionV2` for both admitted and reviewed shapes. Admission rules do
   not change. Existing `generic_omp_eval_browser_tests.rs` stay green.
-- [ ] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
+- [x] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
   first-party profile's recorded upstream version with the latest published one and opens a report.
   Report only; it never edits a profile.
+  `scripts/upstream_drift.py` compares each profile's `referenceVersion` with npm in the weekly
+  Upstream drift workflow, and BP-T174 adds the tool-list issue. Neither edits a profile.
 
 ### Launch layer
 
