@@ -21,13 +21,19 @@ const MAX_LISTED: usize = 64;
 /// hold what the screen read or a line is not one it can follow.
 pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Option<Vec<String>> {
     let written = resolve(operand, context)?;
-    // The directories are judged where they resolve, as the program reaches
-    // them; the list itself must not be a link.
+    // The directories are judged where they resolve and along the path as
+    // written, since the program walks the written path and a link on it can
+    // be swapped by whoever may write the directory that holds it. The list
+    // itself must not be a link.
     let path = std::fs::canonicalize(written.parent()?)
         .ok()?
         .join(written.file_name()?);
     let metadata = std::fs::symlink_metadata(&path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_LIST_BYTES || !steady(&path, &metadata) {
+    if !metadata.is_file()
+        || metadata.len() > MAX_LIST_BYTES
+        || !steady(&path, &metadata)
+        || !written_path_closed(&written)
+    {
         return None;
     }
     let bytes = std::fs::read(&path).ok()?;
@@ -124,14 +130,42 @@ fn steady(path: &Path, metadata: &std::fs::Metadata) -> bool {
     metadata.uid() == me
         && metadata.mode() & 0o022 == 0
         && path.ancestors().skip(1).all(|directory| {
-            std::fs::symlink_metadata(directory).is_ok_and(|directory| {
-                (directory.uid() == me || directory.uid() == 0)
-                    && (directory.mode() & 0o022 == 0 || directory.mode() & 0o1000 != 0)
-            })
+            std::fs::symlink_metadata(directory).is_ok_and(|directory| closed(&directory, me))
         })
+}
+
+/// Every step of the path as written belongs to the user or root, and every
+/// directory on it is closed to others or sticky. A link on the path counts
+/// as a step: the directory holding it is itself a step, so nobody else can
+/// replace the link with one that points at a different list.
+#[cfg(unix)]
+fn written_path_closed(written: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let me = nix::unistd::geteuid().as_raw();
+    written.ancestors().skip(1).all(|step| {
+        std::fs::symlink_metadata(step).is_ok_and(|step| {
+            if step.file_type().is_symlink() {
+                step.uid() == me || step.uid() == 0
+            } else {
+                closed(&step, me)
+            }
+        })
+    })
+}
+
+#[cfg(unix)]
+fn closed(directory: &std::fs::Metadata, me: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    (directory.uid() == me || directory.uid() == 0)
+        && (directory.mode() & 0o022 == 0 || directory.mode() & 0o1000 != 0)
 }
 
 #[cfg(not(unix))]
 fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn written_path_closed(_written: &Path) -> bool {
     false
 }

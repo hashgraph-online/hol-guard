@@ -88,6 +88,17 @@ fn home() -> PathBuf {
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
     }
     std::os::unix::fs::symlink(root.join("shared"), project.join("shared")).unwrap();
+    // The reverse: a link to the project held in a directory anyone may
+    // write, so another user could swap the link for one to another list.
+    std::fs::create_dir_all(root.join("drop")).unwrap();
+    std::os::unix::fs::symlink(&project, root.join("drop/view")).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let drop = root.join("drop");
+        std::fs::set_permissions(&drop, std::fs::Permissions::from_mode(0o777)).unwrap();
+    }
+    // The same link in a directory only the user may write.
+    std::os::unix::fs::symlink(&project, root.join("view")).unwrap();
     write(home.join(".ssh/id_ed25519"), "SYNTHETIC KEY\n");
     std::fs::canonicalize(home).unwrap()
 }
@@ -241,6 +252,18 @@ fn digests_that_reach_further_keep_their_review() {
     ] {
         assert_eq!(shell(&home, command), "review", "{command}");
     }
+}
+
+/// The program opens the list along the path as written, so a link on that
+/// path counts only when the directory holding it is closed to other users.
+#[test]
+fn a_list_reached_through_a_link_needs_the_link_held_closed() {
+    let home = home();
+    let root = home.parent().unwrap();
+    let held = format!("sha256sum -c {}/view/checksums.txt", root.display());
+    assert_eq!(shell(&home, &held), "allow", "{held}");
+    let open = format!("sha256sum -c {}/drop/view/checksums.txt", root.display());
+    assert_eq!(shell(&home, &open), "review", "{open}");
 }
 
 /// Once the shell's `HOME` is the declared home, `~/` names the list this
