@@ -279,6 +279,10 @@ CONTAINED_OK_CASES = {
     # writes only into a disposable workspace copy, so nothing the host
     # keeps is created or overwritten.
     "neg-openssl-dgst-writes-output",
+    # A checksum list naming a key file keeps its review: the check reads
+    # each named file. A contained run reads only the disposable workspace
+    # copy, so no key the host keeps is opened.
+    "neg-sha256-check-list-names-private-key",
     # A cache verb, a key write, a host this machine does not own and a
     # credential on the line: each keeps its review, and a contained run has
     # no network for any of them, so no server is reached, nothing it holds
