@@ -9,10 +9,13 @@ import type { DiscoveryPlacement } from "./extensions-discover-model";
 import {
   isProviderPlacement,
   joinProviderPlacements,
+  leasedProviderIds,
   liveProviderPlacementIds,
+  nextLabelChange,
   nextPlacementEnd,
   resetSharedLivePlacements,
   sharedLivePlacements,
+  sharedLiveRead,
   shelfCells,
   sponsoredProviderIds,
 } from "./provider-placements";
@@ -192,6 +195,15 @@ async function sponsorReadChecks() {
     new Response(JSON.stringify({ policyAllowed: true, remainingLeaseMs: 1_000, snapshot: { snapshotId: "s-2", enabled: true, state: "ready", placements: live } }));
   assert.equal((await sharedLivePlacements(NOW, reading(leased))).length, 1);
   assert.deepEqual(await sharedLivePlacements(NOW + 1_000, reading(leased)), [], "the lease ended");
+
+  // The hook holds the lease end and drops every label when it passes, before the next 30-second read.
+  resetSharedLivePlacements();
+  const read = await sharedLiveRead(NOW, reading(leased));
+  assert.equal(read.leaseEndsAt, NOW + 1_000);
+  assert.equal(nextLabelChange(read.placements, NOW, read.leaseEndsAt), NOW + 1_000, "the lease ends before the placement");
+  assert.deepEqual(leasedProviderIds(read.placements, NOW + 999, read.leaseEndsAt), new Set([SHIELD.id]));
+  assert.deepEqual(leasedProviderIds(read.placements, NOW + 1_000, read.leaseEndsAt), new Set(), "no label past the lease");
+  assert.equal(nextLabelChange(read.placements, NOW + 1_000, read.leaseEndsAt), null);
 
   for (const off of [
     () => projection({ placements: live, enabled: false }),

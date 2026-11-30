@@ -147,11 +147,28 @@ export function sharedLivePlacements(
   nowMs: number,
   fetchPlacements: () => Promise<Response> = fetchSponsorPlacements,
 ): Promise<DiscoveryPlacement[]> {
+  return sharedLiveRead(nowMs, fetchPlacements).then((read) => read.placements);
+}
+
+/** One shared read's placements and the time its snapshot lease ends. */
+export interface SharedLiveRead {
+  placements: DiscoveryPlacement[];
+  leaseEndsAt: number;
+}
+
+/** {@link sharedLivePlacements} with the lease deadline, so a caller can drop labels when it passes. */
+export function sharedLiveRead(
+  nowMs: number,
+  fetchPlacements: () => Promise<Response> = fetchSponsorPlacements,
+): Promise<SharedLiveRead> {
   if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
     sponsorRead = { at: nowMs, read: readLivePlacements(fetchPlacements) };
   }
   const at = sponsorRead.at;
-  return sponsorRead.read.then((read) => (nowMs - at < read.remainingLeaseMs ? read.placements : []));
+  return sponsorRead.read.then((read) => {
+    const leaseEndsAt = at + read.remainingLeaseMs;
+    return { placements: nowMs < leaseEndsAt ? read.placements : [], leaseEndsAt };
+  });
 }
 
 export function resetSharedLivePlacements(): void {
@@ -165,12 +182,14 @@ export function resetSharedLivePlacements(): void {
  */
 export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string> {
   const [placements, setPlacements] = useState<readonly DiscoveryPlacement[]>([]);
+  const [leaseEndsAt, setLeaseEndsAt] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     if (!enabled) {
       // A label never survives a disable: re-enabling starts from no placements, not from an
       // earlier read whose placements may have ended meanwhile.
       setPlacements(NO_PLACEMENTS);
+      setLeaseEndsAt(0);
       return;
     }
     let live = true;
@@ -179,9 +198,10 @@ export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string>
       // Only the newest read publishes, so a slow older read never brings back a placement that
       // a newer read already dropped.
       const generation = ++latest;
-      void sharedLivePlacements(Date.now()).then((next) => {
+      void sharedLiveRead(Date.now()).then((next) => {
         if (!live || generation !== latest) return;
-        setPlacements(next);
+        setPlacements(next.placements);
+        setLeaseEndsAt(next.leaseEndsAt);
         setNowMs(Date.now());
       });
     };
@@ -194,14 +214,37 @@ export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string>
   }, [enabled]);
   useEffect(() => {
     if (!enabled) return;
-    // Drop a label when its placement ends, not at the next read.
-    const next = nextPlacementEnd(placements, nowMs);
+    // Drop a label when its placement ends or the daemon stops vouching for it, not at the next read.
+    const next = nextLabelChange(placements, nowMs, leaseEndsAt);
     if (next === null) return;
     const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, next - Date.now()) + 1);
     return () => window.clearTimeout(timer);
-  }, [enabled, placements, nowMs]);
-  const ids = useMemo(() => liveProviderPlacementIds(placements, nowMs), [placements, nowMs]);
+  }, [enabled, placements, nowMs, leaseEndsAt]);
+  const ids = useMemo(() => leasedProviderIds(placements, nowMs, leaseEndsAt), [placements, nowMs, leaseEndsAt]);
   return enabled ? ids : NO_IDS;
+}
+
+/** Live provider ids while the read's lease holds; none once it has ended. */
+export function leasedProviderIds(
+  placements: readonly DiscoveryPlacement[],
+  nowMs: number,
+  leaseEndsAt: number,
+): ReadonlySet<string> {
+  return nowMs < leaseEndsAt ? liveProviderPlacementIds(placements, nowMs) : NO_IDS;
+}
+
+/**
+ * When the labels next change: the earlier of the next placement end and the lease end, or `null`
+ * when no label is live.
+ */
+export function nextLabelChange(
+  placements: readonly DiscoveryPlacement[],
+  nowMs: number,
+  leaseEndsAt: number,
+): number | null {
+  if (nowMs >= leaseEndsAt) return null;
+  const next = nextPlacementEnd(placements, nowMs);
+  return next === null ? null : Math.min(next, leaseEndsAt);
 }
 
 /** The earliest end, after `nowMs`, of a provider placement, or `null` when none is still live. */
