@@ -170,7 +170,15 @@ pub(crate) fn evaluate(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
-    let body = match crate::hook_direct_counters::counted(request, policy_store, answer) {
+    // A deferred hook is evaluated again by the daemon, so the loop counts this
+    // attempt made are put back for the daemon to count the call once.
+    let attempt = crate::edge_session_cascade::DirectAttempt::begin();
+    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
+    match &outcome {
+        Ok(_) => attempt.answered(),
+        Err(_) => attempt.deferred(),
+    }
+    let body = match outcome {
         Ok(edge) => json!({
             "schema": HOOK_DIRECT_RESULT_SCHEMA,
             "outcome": "answer",
