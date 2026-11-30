@@ -373,8 +373,12 @@ def replay_case(
     open_gap: str | None = None
     if case["expect"] == "allow" and not all(allowed):
         missed = f"{case['id']}: ordinary work was not allowed quietly ({runs[0]['decision']})"
-        # A gap the replay lane already lists is reported, not failed; only the quiet miss is.
-        if case.get("known_gap"):
+        gap = case.get("known_gap")
+        unanswered = sorted({run["decision"] for run in runs if run["decision"] in NON_ANSWERS})
+        other_reasons = {run["reason_code"] for run in runs if run.get("reason_code") not in (None, gap)}
+        # A gap the replay lane already lists is reported, not failed. A crash, a hang or a
+        # different reason is never excused by it.
+        if gap and not unanswered and not other_reasons:
             open_gap = f"{missed}; known gap {case['known_gap']}"
         else:
             failures.append(missed)

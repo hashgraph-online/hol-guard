@@ -117,6 +117,40 @@ def test_a_known_gap_quiet_row_that_is_reviewed_is_reported_not_failed(tmp_path:
     assert "native_policy_reapproval_required" in str(result["known_gap"])
 
 
+def test_a_known_gap_never_excuses_a_hook_that_does_not_answer(tmp_path: Path) -> None:
+    script = tmp_path / "silent_hook.py"
+    script.write_text("import sys\nsys.stdin.read()\n", encoding="utf-8")
+    result = replay_case(
+        [sys.executable, str(script)],
+        _case("allow", gap="native_policy_reapproval_required"),
+        home=tmp_path,
+        guard_home=tmp_path / "guard",
+        workspace=tmp_path,
+        repeat=2,
+    )
+    assert result["known_gap"] is None
+    assert any("not allowed quietly" in failure for failure in result["failures"])
+
+
+def test_a_known_gap_never_excuses_a_different_reason(tmp_path: Path) -> None:
+    script = tmp_path / "other_reason_hook.py"
+    script.write_text(
+        "import json, sys\nsys.stdin.read()\n"
+        "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny'}, 'reason_code': 'browser_blocked_origin'}))\n",
+        encoding="utf-8",
+    )
+    result = replay_case(
+        [sys.executable, str(script)],
+        _case("allow", gap="native_policy_reapproval_required"),
+        home=tmp_path,
+        guard_home=tmp_path / "guard",
+        workspace=tmp_path,
+        repeat=2,
+    )
+    assert result["known_gap"] is None
+    assert any("not allowed quietly" in failure for failure in result["failures"])
+
+
 def test_a_quiet_row_without_a_gap_still_fails_when_reviewed(tmp_path: Path) -> None:
     result = _replay(tmp_path, "deny", _case("allow"))
     assert result["known_gap"] is None
