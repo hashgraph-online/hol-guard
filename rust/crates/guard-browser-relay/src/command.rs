@@ -49,7 +49,13 @@ pub struct CommandFacts {
     pub site: Option<String>,
     /// The command names a destination URL.
     pub url_bearing: bool,
+    /// The destination URL itself, for a URL-bearing command whose `url` is a string of at most
+    /// [`MAX_DESTINATION_BYTES`]. The decision reads its scheme (a `javascript:` URL runs script).
+    pub destination: Option<String>,
 }
+
+/// Longest destination URL carried into a decision; a longer one is decided with none.
+pub const MAX_DESTINATION_BYTES: usize = 8 * 1024;
 
 /// A decision on one command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,12 +109,13 @@ pub fn parse_command(text: &str) -> Result<Command, CommandError> {
 /// The facts a decision on `command` needs, from the tracker's current state.
 pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
     let url_bearing = URL_BEARING.contains(&command.method.as_str());
+    let destination = command
+        .params
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|url| url_bearing && url.len() <= MAX_DESTINATION_BYTES);
     let site = if url_bearing {
-        command
-            .params
-            .get("url")
-            .and_then(Value::as_str)
-            .and_then(origin)
+        destination.and_then(origin)
     } else {
         tracker.origin(Scope {
             session_id: command.session_id.as_deref(),
@@ -124,6 +131,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         method: command.method.clone(),
         site,
         url_bearing,
+        destination: destination.map(str::to_owned),
     }
 }
 

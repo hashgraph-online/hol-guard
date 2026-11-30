@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use crate::command::{
     facts, hold_reply, note_forwarded, parse_command, CommandError, CommandFacts, RelayDecider,
-    RelayDecision,
+    RelayDecision, MAX_DESTINATION_BYTES,
 };
 use crate::targets::Tracker;
 
@@ -81,13 +81,38 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
         CommandFacts {
             method: "Page.navigate".to_owned(),
             site: Some("https://shop.example.com".to_owned()),
-            url_bearing: true
+            url_bearing: true,
+            destination: Some("https://Shop.Example.com/x".to_owned()),
         }
     );
     let blank =
         parse_command(r#"{"id":2,"method":"Target.createTarget","params":{"url":"about:blank"}}"#)
             .unwrap();
     assert_eq!(facts(&blank, &tracker).site, None);
+    assert_eq!(
+        facts(&blank, &tracker).destination.as_deref(),
+        Some("about:blank")
+    );
+}
+
+#[test]
+fn only_a_bounded_destination_of_a_url_bearing_command_is_carried() {
+    let tracker = page_on("https://docs.example.com/");
+    let long = format!(
+        "https://shop.example.com/{}",
+        "a".repeat(MAX_DESTINATION_BYTES)
+    );
+    let navigate = parse_command(
+        &json!({"id": 1, "method": "Page.navigate", "params": {"url": long}}).to_string(),
+    )
+    .unwrap();
+    let decided = facts(&navigate, &tracker);
+    assert_eq!((decided.site, decided.destination), (None, None));
+    let shot = parse_command(
+        r#"{"id":2,"method":"Page.captureScreenshot","params":{"url":"https://shop.example.com/"}}"#,
+    )
+    .unwrap();
+    assert_eq!(facts(&shot, &tracker).destination, None);
 }
 
 #[test]
