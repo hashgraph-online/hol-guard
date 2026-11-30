@@ -12,8 +12,8 @@
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
 use super::sink_peel::{
-    filter_chain, lex, operator, passthrough, python_resolved, sibling_root, stderr_redirect,
-    word, Token, CORE_ARGUMENT_REJECT,
+    filter_chain, lex, operator, passthrough, python_resolved, sibling_root, stderr_redirect, word,
+    Token, CORE_ARGUMENT_REJECT,
 };
 use std::path::{Component, Path, PathBuf};
 
@@ -89,7 +89,10 @@ pub struct Host {
 pub enum Action {
     /// `cd <directory>`: only moves the directory the later steps run in.
     /// `announce` is set for `cd -`, which prints where it went.
-    Enter { directory: PathBuf, announce: bool },
+    Enter {
+        directory: PathBuf,
+        announce: bool,
+    },
     Run(Run),
     /// A Git step run outside the sandbox. Only [`split_with_hosts`] reads one.
     Host(Host),

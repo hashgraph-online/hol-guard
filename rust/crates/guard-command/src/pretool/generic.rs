@@ -8,14 +8,14 @@ pub(crate) mod chain_literals;
 mod command_rewrite;
 #[path = "contained_publish.rs"]
 pub(crate) mod contained_publish;
-#[path = "windows_host_steps.rs"]
-mod windows_host_steps;
 #[path = "generic_cursor_compaction_writes.rs"]
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
