@@ -34,12 +34,15 @@ pub(in crate::pretool) fn repository_hidden_directory(
     cwd: Option<&str>,
 ) -> bool {
     let path = value.trim();
+    // The kernel resolves `..` physically, as the canonical path below does,
+    // except on Windows; a `~` spelling is the shell's to expand.
+    let parent_component = path.split(['/', '\\']).any(|part| part == "..");
     if path.is_empty()
         || path.len() > 4096
         || path.contains([
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}', '[', ']',
         ])
-        || path.split(['/', '\\']).any(|part| part == "..")
+        || (parent_component && (!cfg!(unix) || path.starts_with('~')))
     {
         return false;
     }

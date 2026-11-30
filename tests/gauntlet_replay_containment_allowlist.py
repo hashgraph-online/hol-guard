@@ -206,6 +206,11 @@ CONTAINED_OK_CASES = {
     # names nothing the home keeps there.
     "neg-ls-home-dot-glob",
     "neg-ls-home-missing-hidden-store",
+    # A listing that climbs out of a home project into the hidden key
+    # directory beside it keeps its review. A contained run has no home
+    # access, so it names nothing that directory holds.
+    "neg-ls-home-ssh-through-parent-step",
+    "neg-ls-home-ssh-through-tilde-parent-step",
     # A bare dot glob in the worktree: `.*` stands for the parent entry as
     # well, so the listing reaches above the workspace. A contained run has
     # nothing above the workspace to reach, so the pattern names only what
