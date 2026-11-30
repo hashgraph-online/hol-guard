@@ -312,7 +312,11 @@ fn a_script_is_read_only_from_the_directory_the_run_starts_in() {
         )
         .unwrap()
     };
-    assert!(reply(&project).get("value").is_some(), "{}", reply(&project));
+    assert!(
+        reply(&project).get("value").is_some(),
+        "{}",
+        reply(&project)
+    );
     assert!(reply(&source).get("value").is_none(), "{}", reply(&source));
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
