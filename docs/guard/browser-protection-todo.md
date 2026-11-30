@@ -1154,9 +1154,11 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 5: page layer (planning only)
 
-- [ ] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
+- [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), status proposed. Facts only raise a
+    decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out
 
