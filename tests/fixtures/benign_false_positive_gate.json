@@ -9833,6 +9833,76 @@
       "expect": "allow"
     },
     {
+      "id": "ls-sibling-github-through-parent-step",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ../other-project/.github"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "ls-sibling-workflows-through-parent-step",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ./../other-project/.github/workflows"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-ls-home-ssh-through-parent-step",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ../.ssh"
+      },
+      "cwd": "home_project",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-ls-home-ssh-through-tilde-parent-step",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ~/project/../.ssh"
+      },
+      "cwd": "home_project",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-read-file-url-sibling-checkout",
       "fix_area": "read",
       "harnesses": [
