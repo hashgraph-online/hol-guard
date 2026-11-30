@@ -31,7 +31,7 @@ commands:
   set REFERENCE                Store a secret in the native secure store
       --value-stdin            Read the value from standard input without echoing it
   delete REFERENCE             Delete a native secret reference
-  import-env --file PATH       Import dotenv keys directly into the native store
+  import-env --file PATH       Import local dotenv keys directly into the native store
       --scope SCOPE            Scope for every imported key (default: default)
   exec REFERENCE PROGRAM [ARGS ...]
                                Run one child with a bound secret sink. Options go before PROGRAM:
