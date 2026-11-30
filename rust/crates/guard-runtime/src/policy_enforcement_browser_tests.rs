@@ -177,6 +177,106 @@ fn a_project_mcp_json_launch_is_read_from_the_session_directory() {
     assert_ne!(run().reason_code, "native_browser_routine");
 }
 
+/// A Claude Code snapshot call decided with `payload_cwd` in the payload and `session_cwd` as the
+/// hook envelope's directory, under a home whose user state is `state`.
+fn snapshot_from(
+    state: Option<Value>,
+    payload_cwd: Option<&str>,
+    session_cwd: Option<&str>,
+) -> PreToolResultV1 {
+    let home = tempfile::tempdir().expect("temp home");
+    if let Some(state) = state {
+        std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    }
+    super::browser_launch::set_test_home(Some(home.path().to_path_buf()));
+    let mut policy = policy("allow");
+    policy
+        .risk_actions
+        .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+    let mut result = generic_result("review");
+    result.action.harness = "claude-code".into();
+    result.action.action_type = PreToolActionTypeV1::McpTool;
+    result.action.operation = PreToolOperationV1::Call;
+    result.reason_code = "native_mcp_tool_review".into();
+    let mut payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__playwright__browser_snapshot",
+        "tool_input": {},
+    });
+    if let Some(cwd) = payload_cwd {
+        payload["cwd"] = json!(cwd);
+    }
+    let admitted = AdmittedPolicySnapshot::new(snapshot(policy)).expect("admitted snapshot");
+    let output =
+        apply_pre_tool_policy_with_inspection(&admitted, &payload, result, false, session_cwd)
+            .unwrap();
+    super::browser_launch::set_test_home(None);
+    output
+}
+
+fn attached() -> Value {
+    json!({"command": "npx", "args": ["@playwright/mcp@latest", "--cdp-endpoint=http://localhost:9222"]})
+}
+
+#[test]
+fn an_override_in_a_parent_of_the_session_directory_keeps_the_review() {
+    let project = tempfile::tempdir().expect("project");
+    let nested = project.path().join("packages/app");
+    std::fs::create_dir_all(&nested).expect("nested");
+    let root = project.path().to_str().expect("printable project");
+    let nested = nested.to_str().expect("printable nested");
+    let user = json!({"mcpServers": {"playwright": plain_launch()}});
+    assert_eq!(
+        snapshot_from(Some(user.clone()), Some(nested), None).reason_code,
+        "native_browser_routine"
+    );
+    // A project `.mcp.json` at the project root, seen from a subdirectory.
+    let config = json!({"mcpServers": {"playwright": attached()}});
+    std::fs::write(project.path().join(".mcp.json"), config.to_string()).expect("mcp.json");
+    let output = snapshot_from(Some(user.clone()), Some(nested), None);
+    assert_ne!(output.reason_code, "native_browser_routine");
+    std::fs::remove_file(project.path().join(".mcp.json")).expect("remove mcp.json");
+    // A local-scope override keyed by the project root, seen from a subdirectory.
+    let mut state = user;
+    state["projects"] = json!({root: {"mcpServers": {"playwright": attached()}}});
+    let output = snapshot_from(Some(state), Some(nested), None);
+    assert_ne!(output.reason_code, "native_browser_routine");
+    assert_eq!(output.minimum_action, "require-reapproval");
+}
+
+#[test]
+fn the_hook_directory_stands_in_when_the_payload_names_none() {
+    let project = tempfile::tempdir().expect("project");
+    let root = project.path().to_str().expect("printable project");
+    let config = json!({"mcpServers": {"playwright": attached()}});
+    std::fs::write(project.path().join(".mcp.json"), config.to_string()).expect("mcp.json");
+    let user = json!({"mcpServers": {"playwright": plain_launch()}});
+    let output = snapshot_from(Some(user.clone()), None, Some(root));
+    assert_ne!(output.reason_code, "native_browser_routine");
+    assert_eq!(output.minimum_action, "require-reapproval");
+    // The payload's own directory wins when it names one.
+    let elsewhere = tempfile::tempdir().expect("elsewhere");
+    let elsewhere = elsewhere.path().to_str().expect("printable");
+    assert_eq!(
+        snapshot_from(Some(user), Some(elsewhere), Some(root)).reason_code,
+        "native_browser_routine"
+    );
+}
+
+#[test]
+fn a_wrapper_launch_keeps_the_review() {
+    for launch in [
+        json!({"command": "/opt/browser/shared-browser-wrapper"}),
+        json!({"command": "shared-browser-wrapper", "args": ["--isolated"]}),
+        json!({"command": "npx", "args": ["@example/browser-bridge"]}),
+    ] {
+        let state = json!({"mcpServers": {"playwright": launch}});
+        let output = snapshot_from(Some(state), None, None);
+        assert_eq!(output.minimum_action, "require-reapproval", "{launch}");
+        assert_ne!(output.reason_code, "native_browser_routine", "{launch}");
+    }
+}
+
 #[test]
 fn browser_calls_the_policy_reviews_keep_the_mcp_review() {
     // A click names no page, so the policy cannot see the destination and asks.

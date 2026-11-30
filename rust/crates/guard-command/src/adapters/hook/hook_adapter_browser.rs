@@ -40,6 +40,69 @@ struct HookBrowserCall {
     mcp_server: Option<String>,
     mcp_tool: Option<String>,
     arguments: Map<String, Value>,
+    /// The packages the matched driver profile names.
+    driver_packages: Vec<String>,
+}
+
+/// Launchers whose first plain word is the package the server runs.
+const LAUNCHERS: [&str; 3] = ["npx", "bunx", "pnpx"];
+/// Launcher options that change nothing about which package runs.
+const LAUNCHER_OPTIONS: [&str; 3] = ["-y", "--yes", "--quiet"];
+
+/// One configured launch of an MCP server: the package it runs and the arguments that package
+/// receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerLaunch {
+    pub package: String,
+    pub args: Vec<String>,
+}
+
+/// The package a configured MCP launch runs. A launcher (`npx -y @scope/name@1 --flag`) runs the
+/// package its first plain word names; a bare executable name (`chrome-devtools-mcp --flag`) is
+/// the package that installed it. A path-qualified executable, a wrapper script, a launcher option
+/// that picks another package, and a spec that is a path, URL or git source name no package, so
+/// the hook cannot tie the launch to a driver profile.
+pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
+    let command = command.trim();
+    let program = command.rsplit(['/', '\\']).next()?;
+    let program = program
+        .strip_suffix(".cmd")
+        .or_else(|| program.strip_suffix(".exe"))
+        .unwrap_or(program);
+    if !LAUNCHERS.contains(&program) {
+        let bare = !command.contains(['/', '\\']) && !program.is_empty();
+        return bare.then(|| ServerLaunch {
+            package: program.to_owned(),
+            args: args.to_vec(),
+        });
+    }
+    let mut words = args.iter();
+    let spec = loop {
+        let word = words.next()?;
+        if LAUNCHER_OPTIONS.contains(&word.as_str()) {
+            continue;
+        }
+        if word.starts_with('-') {
+            return None;
+        }
+        break word;
+    };
+    if spec.starts_with('.') || spec.contains(':') || spec.contains('\\') {
+        return None;
+    }
+    let version_at = spec
+        .char_indices()
+        .skip(1)
+        .find_map(|(index, ch)| (ch == '@').then_some(index));
+    let package = version_at.map_or(spec.as_str(), |index| &spec[..index]);
+    let unscoped_path = !package.starts_with('@') && package.contains('/');
+    if package.is_empty() || unscoped_path {
+        return None;
+    }
+    Some(ServerLaunch {
+        package: package.to_owned(),
+        args: words.cloned().collect(),
+    })
 }
 
 /// BP-T163: whether one hook payload is a routine browser MCP call the shipped browser policy
@@ -53,13 +116,14 @@ struct HookBrowserCall {
 /// navigation or Guard's own approval center, is `false` and keeps the ordinary MCP review.
 ///
 /// The hook payload never says how the server was launched, and the relay decides with the
-/// launch in hand. `launch_args` names the server's launch arguments as the harness's own MCP
-/// configuration declares them, or `None` when the caller cannot establish them. `None` keeps the
-/// review, and the arguments reach the policy as the relay's do, so a shared-profile or
-/// remote-debugging launch keeps it as well.
+/// launch in hand. `launches` names every launch the harness's own MCP configuration declares for
+/// the server, or `None` when the caller cannot establish them. `None`, no launch, or a launch
+/// whose package the matched driver profile does not name keeps the review, so a wrapper the
+/// hook cannot see into is never routine. The arguments reach the policy as the relay's do, so a
+/// shared-profile or remote-debugging launch keeps it as well.
 pub fn hook_browser_routine(
     request: &EnvelopeRequest<'_>,
-    launch_args: impl FnOnce(&str) -> Option<Vec<String>>,
+    launches: impl FnOnce(&str) -> Option<Vec<ServerLaunch>>,
 ) -> Result<bool, AdapterError> {
     let Some(call) = hook_browser_call(request)? else {
         return Ok(false);
@@ -81,9 +145,17 @@ pub fn hook_browser_routine(
     if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
         return Ok(false);
     }
-    let Some(args) = launch_args(&server) else {
+    let Some(launches) = launches(&server) else {
         return Ok(false);
     };
+    let named_package = |launch: &ServerLaunch| call.driver_packages.contains(&launch.package);
+    if launches.is_empty() || !launches.iter().all(named_package) {
+        return Ok(false);
+    }
+    let args: Vec<String> = launches
+        .into_iter()
+        .flat_map(|launch| launch.args)
+        .collect();
     if debugging_or_shared_launch(args.iter().map(String::as_str)) {
         return Ok(false);
     }
@@ -172,11 +244,13 @@ fn hook_browser_call(
         &Map::new(),
         &BrowserProjectionContext::default(),
     );
+    let driver_packages = matched.driver.matches.packages.clone();
     Ok(Some(HookBrowserCall {
         projection,
         mcp_server,
         mcp_tool,
         arguments,
+        driver_packages,
     }))
 }
 

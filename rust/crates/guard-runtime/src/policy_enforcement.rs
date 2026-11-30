@@ -347,6 +347,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     payload,
                     &result.action.harness,
                     &result.action.event,
+                    cwd,
                 )
             {
                 browser::lift(&mut result);

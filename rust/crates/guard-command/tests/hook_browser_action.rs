@@ -7,7 +7,9 @@ use guard_command::browser_action_project::{BrowserProjection, BrowserUnclassifi
 use guard_command::browser_first_party_drivers::{
     COMPUTER_USE_DRIVER_ID, HARNESS_BUILTINS_DRIVER_ID,
 };
-use guard_command::hook_adapter_browser::{hook_browser_action, hook_browser_routine};
+use guard_command::hook_adapter_browser::{
+    hook_browser_action, hook_browser_routine, server_launch, ServerLaunch,
+};
 use guard_command::hook_adapter_envelope::{
     normalize_harness_envelope, EnvelopeRequest, IntentSummary,
 };
@@ -249,13 +251,94 @@ fn a_cline_mcp_browser_call_keeps_its_server_identity() {
     assert_eq!(action.target.origin.as_deref(), Some("https://example.com"));
 }
 
+/// `launch` is an `npx` launch's arguments.
 fn routine_launched(harness: &str, tool: &str, input: Value, launch: Option<&[&str]>) -> bool {
+    routine_command(harness, tool, input, launch.map(|args| ("npx", args)))
+}
+
+fn routine_command(
+    harness: &str,
+    tool: &str,
+    input: Value,
+    launch: Option<(&str, &[&str])>,
+) -> bool {
     let payload = payload(harness, tool, &input);
     hook_browser_routine(&request(harness, &payload), |server| {
         assert_eq!(server, "playwright");
-        launch.map(|args| args.iter().map(|arg| (*arg).to_owned()).collect())
+        let (command, args) = launch?;
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        Some(server_launch(command, &args).into_iter().collect())
     })
     .expect("payload prepares")
+}
+
+#[test]
+fn only_a_launch_of_the_profiles_own_package_is_routine() {
+    let snapshot = "mcp__playwright__browser_snapshot";
+    let isolated: &[&str] = &["--isolated"];
+    for (command, args) in [
+        ("npx", &["-y", "@playwright/mcp@latest", "--isolated"][..]),
+        ("bunx", &["@playwright/mcp"][..]),
+        ("/usr/local/bin/npx", &["@playwright/mcp@0.0.86"][..]),
+    ] {
+        assert!(
+            routine_command("claude-code", snapshot, json!({}), Some((command, args))),
+            "{command} {args:?}"
+        );
+    }
+    for (command, args) in [
+        // A wrapper the hook cannot see into, with or without arguments.
+        ("/opt/browser/shared-browser-wrapper", &[][..]),
+        ("shared-browser-wrapper", isolated),
+        // A path-qualified executable named like a package.
+        ("/opt/browser/playwright", isolated),
+        // Another package, a launcher option that picks one, a local path and a git source.
+        ("npx", &["@example/browser-bridge", "--isolated"][..]),
+        ("npx", &["--package=@example/bridge", "@playwright/mcp"][..]),
+        ("npx", &["./playwright-mcp"][..]),
+        ("npx", &["github:example/playwright-mcp"][..]),
+        ("npx", &[][..]),
+    ] {
+        assert!(
+            !routine_command("claude-code", snapshot, json!({}), Some((command, args))),
+            "{command} {args:?}"
+        );
+    }
+}
+
+#[test]
+fn a_launch_names_its_package_and_the_arguments_after_it() {
+    let args = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        server_launch(
+            "npx",
+            &args(&["-y", "@playwright/mcp@latest", "--headless"])
+        ),
+        Some(ServerLaunch {
+            package: "@playwright/mcp".into(),
+            args: args(&["--headless"]),
+        })
+    );
+    assert_eq!(
+        server_launch("chrome-devtools-mcp", &args(&["--isolated"])),
+        Some(ServerLaunch {
+            package: "chrome-devtools-mcp".into(),
+            args: args(&["--isolated"]),
+        })
+    );
+    assert_eq!(
+        server_launch("npx.cmd", &args(&["chrome-devtools-mcp@1"])).map(|l| l.package),
+        Some("chrome-devtools-mcp".into())
+    );
+    assert_eq!(
+        server_launch("C:\\tools\\chrome-devtools-mcp.exe", &[]),
+        None
+    );
 }
 
 fn routine(harness: &str, tool: &str, input: Value) -> bool {

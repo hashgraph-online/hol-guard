@@ -4,14 +4,16 @@
 //! remote-debugging launch keeps its review there. A hook payload names only the server, so the
 //! hook reads the launch from the harness's own MCP configuration: Claude Code's project
 //! `.mcp.json`, its user state file (user and local scope) and Codex's `config.toml`. The
-//! routine lift needs every entry that declares the server to be a local command launch whose
-//! arguments and environment the hook can read. A server the hook finds nowhere, a remote server,
+//! routine lift needs every entry that declares the server to be a local command launch of a
+//! named package whose arguments and environment the hook can read; the hook adapter then
+//! requires that package to be one the matched driver profile names. A server the hook finds nowhere, a remote server,
 //! an entry it cannot read and a harness whose configuration it does not read all keep the review.
 
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use guard_command::hook_adapter_browser::{server_launch, ServerLaunch};
 use serde_json::{Map, Value};
 
 /// The largest configuration file the hook reads. A bigger one keeps the review.
@@ -51,14 +53,15 @@ fn home() -> Option<PathBuf> {
     }
 }
 
-/// The launch arguments `harness`'s configuration declares for `server`, as seen from a session
-/// in `cwd`. `None` when any declaring entry is not a readable local launch, when an entry's
-/// environment points the browser at an existing one, or when no entry declares the server.
-pub(super) fn server_launch_args(
+/// Every launch `harness`'s configuration declares for `server`, as seen from a session in `cwd`.
+/// `None` when any declaring entry is not a readable local launch of a named package, when an
+/// entry's environment points the browser at an existing one, or when no entry declares the
+/// server.
+pub(super) fn server_launches(
     harness: &str,
     server: &str,
     cwd: Option<&str>,
-) -> Option<Vec<String>> {
+) -> Option<Vec<ServerLaunch>> {
     let home = home()?;
     let entries = match harness {
         "claude-code" => claude_code_entries(&home, cwd, server)?,
@@ -68,17 +71,14 @@ pub(super) fn server_launch_args(
     if entries.is_empty() {
         return None;
     }
-    let mut args = Vec::new();
-    for entry in entries {
-        args.extend(local_launch_args(&entry)?);
-    }
-    Some(args)
+    entries.iter().map(local_launch).collect()
 }
 
-/// A local command launch's arguments, or `None` for a remote server, an unreadable entry or an
-/// environment that attaches the browser to an existing one.
-fn local_launch_args(entry: &Map<String, Value>) -> Option<Vec<String>> {
-    entry
+/// A local command launch, or `None` for a remote server, an unreadable entry, a command that
+/// names no package (`server_launch`) or an environment that attaches the browser to an
+/// existing one.
+fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
+    let command = entry
         .get("command")
         .and_then(Value::as_str)
         .filter(|command| !command.trim().is_empty())?;
@@ -102,7 +102,7 @@ fn local_launch_args(entry: &Map<String, Value>) -> Option<Vec<String>> {
         }
         Some(_) => return None,
     }
-    Some(args)
+    server_launch(command, &args)
 }
 
 fn attach_env(name: &str) -> bool {
@@ -110,27 +110,35 @@ fn attach_env(name: &str) -> bool {
     ATTACH_ENV_PARTS.iter().any(|part| upper.contains(part))
 }
 
-/// Every Claude Code entry that declares `server`: the project's `.mcp.json`, then the user
-/// state file's user scope and the local scope of the session's project. `None` when a file that
-/// exists cannot be read as a JSON object.
+/// Every Claude Code entry that declares `server`: each `.mcp.json` from the session directory
+/// up to the filesystem root, then the user state file's user scope and the local scope of each
+/// of those directories. Claude Code keys both by the project root, and the session directory can
+/// be any folder below it after a `cd`, so every ancestor is read: an override in any of them is
+/// part of the union, and every entry must pass. `None` when a file that exists cannot be read as
+/// a JSON object.
 fn claude_code_entries(
     home: &Path,
     cwd: Option<&str>,
     server: &str,
 ) -> Option<Vec<Map<String, Value>>> {
+    let ancestors: Vec<&Path> = cwd
+        .map(|cwd| Path::new(cwd).ancestors().collect())
+        .unwrap_or_default();
     let mut entries = Vec::new();
-    if let Some(cwd) = cwd {
-        if let Some(project) = json_object(&Path::new(cwd).join(".mcp.json"))? {
+    for dir in &ancestors {
+        if let Some(project) = json_object(&dir.join(".mcp.json"))? {
             push_entry(&mut entries, project.get("mcpServers"), server)?;
         }
     }
     if let Some(state) = json_object(&home.join(".claude.json"))? {
         push_entry(&mut entries, state.get("mcpServers"), server)?;
-        if let Some(cwd) = cwd {
-            let local = state
-                .get("projects")
-                .and_then(Value::as_object)
-                .and_then(|projects| projects.get(cwd))
+        let projects = state.get("projects").and_then(Value::as_object);
+        for dir in &ancestors {
+            let Some(key) = dir.to_str() else {
+                return None;
+            };
+            let local = projects
+                .and_then(|projects| projects.get(key))
                 .and_then(Value::as_object)
                 .and_then(|project| project.get("mcpServers"));
             push_entry(&mut entries, local, server)?;

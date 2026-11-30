@@ -14,7 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::server_launch_args;
+use super::browser_launch::server_launches;
 use guard_command::hook_adapter_browser::hook_browser_routine;
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
@@ -34,8 +34,14 @@ const BROWSER_ROUTINE_TEXT: &str =
     "A driver profile classified this browser call as routine page work, and Guard's browser policy runs it without a review.";
 
 /// Whether `payload` is a routine browser MCP call the shipped browser policy allows. A payload
-/// the hook adapter cannot read is not.
-pub(super) fn routine_browser_call(payload: &Value, harness: &str, event: &str) -> bool {
+/// the hook adapter cannot read is not. The launch lookup reads the payload's `cwd`, or
+/// `session_cwd` (the hook envelope's directory) when the payload names none.
+pub(super) fn routine_browser_call(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+) -> bool {
     let Ok(parsed) = parse_python_json(&payload.to_string()) else {
         return false;
     };
@@ -51,9 +57,12 @@ pub(super) fn routine_browser_call(payload: &Value, harness: &str, event: &str) 
         devin_project_dir: None,
         env: PathEnv::default(),
     };
-    let cwd = payload.get("cwd").and_then(Value::as_str);
-    hook_browser_routine(&request, |server| server_launch_args(harness, server, cwd))
-        .unwrap_or(false)
+    let cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|cwd| !cwd.trim().is_empty())
+        .or(session_cwd);
+    hook_browser_routine(&request, |server| server_launches(harness, server, cwd)).unwrap_or(false)
 }
 
 /// Whether the unreviewed-MCP-tool setting, global and for `harness_risks` (this harness's

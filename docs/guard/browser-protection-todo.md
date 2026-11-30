@@ -103,9 +103,14 @@ place to put its cases.
   - Landed: the hook data plane now asks the browser layer. `hook_browser_routine` lifts a browser
     MCP call that the driver profile classifies as navigation, reading, clicking, scrolling or a
     screenshot, with no sensitive surface, when the browser tool policy runs it with no review. The lift keeps a
-    block setting, a custom tool setting, a sensitive target and any other native finding. The
-    snapshot and both navigation rows now pass for `claude-code`, `codex` and `zcode`.
-  - Open: `cursor` sends the bare tool name and `omp` and `pi` send a flattened name, so the hook
+    block setting, a custom tool setting, a sensitive target and any other native finding. It also
+    needs every launch the harness's MCP configuration declares for the server to be a plain
+    local launch of a package the matched driver profile names, read from the session directory
+    and each of its parents; a wrapper, a remote server or a remote-debugging launch keeps the
+    review. The snapshot and both navigation rows now pass for `claude-code`.
+  - Open: the replay does not reach the lift for Codex yet, so the `codex` snapshot and
+    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration yet, so a `zcode` launch is
+    unreadable and its rows stay `known_gaps` too. `cursor` sends the bare tool name and `omp` and `pi` send a flattened name, so the hook
     cannot name the server and their quiet rows stay `known_gaps`. A click names no page, so the
     policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
     need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
