@@ -474,7 +474,7 @@ export function VaultWorkspace({
             onClick={() => onNavigate("/extensions/integrations")}
             className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
           >
-            Browse integrations
+            Browse provider integrations
             <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
@@ -498,7 +498,7 @@ export function VaultWorkspace({
               onClick={() => onNavigate("/extensions/integrations")}
               className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand-blue hover:bg-white hover:text-brand-dark"
             >
-              View provider catalog
+              Open provider catalog
               <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
             </button>
           </article>
