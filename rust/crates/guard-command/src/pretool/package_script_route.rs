@@ -421,7 +421,10 @@ fn staged_install(directory: &Path, session: &Path, entries: &[&str]) -> bool {
         && entries.iter().any(|entry| {
             let relative = format!("node_modules/{entry}");
             let modules = nearest(directory, session, &relative).join("node_modules");
-            std::fs::canonicalize(modules).is_ok_and(|installed| installed.join(entry).is_file())
+            std::fs::canonicalize(modules).is_ok_and(|installed| {
+                std::fs::canonicalize(installed.join(entry))
+                    .is_ok_and(|file| file.starts_with(&installed) && file.is_file())
+            })
         })
 }
 
@@ -656,7 +659,10 @@ fn tool_script(
         return None;
     }
     let script = scripts.get(task)?.as_str()?;
-    if !crate::sfrs_shlex::shell_operator_free(script) {
+    // npm on Windows runs scripts through cmd.exe, whose operators and
+    // variable expansion the plain word split does not model. Unix keeps the
+    // quote-aware split, which already rejects unquoted operators.
+    if cfg!(not(unix)) && !crate::sfrs_shlex::shell_operator_free(script) {
         return None;
     }
     let tokens = split_with(PLAIN_LEXER, script).ok()?;

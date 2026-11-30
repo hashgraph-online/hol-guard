@@ -331,6 +331,30 @@ fn a_layout_the_runner_cannot_stage_keeps_the_review_prompt() {
 }
 
 #[test]
+fn a_tool_entry_that_resolves_outside_the_install_keeps_the_review_prompt() {
+    // The sink canonicalizes the tool entry and refuses one outside the
+    // install, so a package folder linked elsewhere is not sent to it.
+    let (project, home) = project(None);
+    let bin = project.join("node_modules").join("eslint").join("bin");
+    std::fs::remove_dir_all(&bin).unwrap();
+    let target = project.parent().unwrap().join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("eslint.js"), "").unwrap();
+    let status = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&bin)
+        .arg(&target)
+        .output()
+        .unwrap()
+        .status;
+    assert!(status.success(), "junction");
+    let (action, reason) = weighed(&project, &home, "omp", "npm run lint");
+    assert_ne!(reason, NODE_TOOL);
+    assert_ne!(action, "allow");
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
+}
+
+#[test]
 fn a_script_with_an_attached_shell_operator_keeps_the_review_prompt() {
     // npm runs `eslint src&&echo done` through a shell as a chain, while a
     // plain word split would hand `src&&echo` to ESLint as one argument.
@@ -338,6 +362,8 @@ fn a_script_with_an_attached_shell_operator_keeps_the_review_prompt() {
         "eslint src&&echo done",
         "eslint src|more",
         "eslint src>out.txt",
+        "eslint \"%LINT_TARGET%\"",
+        "eslint src^&echo",
     ] {
         let (project, home) = project(None);
         std::fs::write(
