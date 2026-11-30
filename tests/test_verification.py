@@ -57,11 +57,12 @@ def test_online_mcp_verification_rejects_private_dns_without_connecting(monkeypa
         lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))],
     )
 
-    cases = _check_mcp_http([{"url": "https://metadata.example/token?secret=value"}], online=True)
+    cases, traces = _check_mcp_http([{"url": "https://metadata.example/token?secret=value"}], online=True)
 
     assert len(cases) == 1
     assert cases[0].passed is False
     assert cases[0].classification == "unsafe-destination"
+    assert traces == []
     assert "secret" not in cases[0].message
 
 
@@ -74,10 +75,11 @@ def test_online_mcp_verification_refuses_redirects(monkeypatch):
 
     monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https", lambda *_args, **_kwargs: 302)
 
-    cases = _check_mcp_http([{"url": "https://example.com/redirect"}], online=True)
+    cases, traces = _check_mcp_http([{"url": "https://example.com/redirect"}], online=True)
 
     assert cases[0].passed is False
     assert cases[0].classification == "unsafe-redirect"
+    assert traces == []
 
 
 def test_online_mcp_verification_pins_the_validated_address(monkeypatch):
@@ -95,10 +97,13 @@ def test_online_mcp_verification_pins_the_validated_address(monkeypatch):
 
     monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https", _probe)
 
-    cases = _check_mcp_http([{"url": "https://example.com/health"}], online=True)
+    cases, traces = _check_mcp_http([{"url": "https://example.com/health"}], online=True)
 
     assert cases[0].passed is True
     assert observed_addresses == [("93.184.216.34",)]
+    assert traces[0].evidence_type == "remote"
+    assert traces[0].transport == "streamable-http"
+    assert traces[0].returncode == 200
 
 
 def test_online_mcp_verification_caps_validated_addresses(monkeypatch):
@@ -136,11 +141,12 @@ def test_online_mcp_verification_bounds_stalled_dns(monkeypatch: pytest.MonkeyPa
 
 
 def test_malformed_remote_url_becomes_unsafe_destination_case() -> None:
-    cases = _check_mcp_http([{"url": "https://[malformed"}], online=False)
+    cases, traces = _check_mcp_http([{"url": "https://[malformed"}], online=False)
 
     assert len(cases) == 1
     assert cases[0].classification == "unsafe-destination"
     assert cases[0].passed is False
+    assert traces == []
 
 
 def test_pinned_https_uses_one_deadline_across_addresses(monkeypatch):

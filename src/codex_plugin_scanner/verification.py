@@ -42,6 +42,7 @@ INTERFACE_REQUIRED_FIELDS = (
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
 MCP_BEHAVIOR_TIMEOUT_SECONDS = 5.0
+MCP_REMOTE_TIMEOUT_SECONDS = 3.0
 MCP_BEHAVIOR_METHODS = ("tools/list", "resources/list", "prompts/list")
 
 
@@ -68,6 +69,7 @@ class RuntimeTrace:
     capabilities: tuple[str, ...] = ()
     evidence_hash: str | None = None
     redacted: bool = True
+    evidence_type: str = "behavior"
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +114,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
                 "redacted": trace.redacted,
+                "evidenceType": trace.evidence_type,
             }
             for trace in result.traces
         ],
@@ -472,15 +475,45 @@ def _validate_remote_url(
     return parsed, None, tuple(sorted(addresses)[:MAX_VALIDATED_HTTPS_ADDRESSES])
 
 
-def _check_mcp_http(remotes: list[object], *, online: bool) -> list[VerificationCase]:
+def _remote_probe_trace(
+    *,
+    display_url: str,
+    status: int,
+    auth_required: bool,
+) -> RuntimeTrace:
+    summary = json.dumps(
+        {"authRequired": auth_required, "status": status},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    evidence_hash = hashlib.sha256(f"{display_url}\n{summary}".encode()).hexdigest()
+    return RuntimeTrace(
+        component="mcp",
+        name="remote",
+        command=(),
+        returncode=status,
+        stdout=summary,
+        stderr="[remote probe response redacted]",
+        transport="streamable-http",
+        evidence_hash=evidence_hash,
+        evidence_type="remote",
+    )
+
+
+def _check_mcp_http(
+    remotes: list[object],
+    *,
+    online: bool,
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     cases: list[VerificationCase] = []
+    traces: list[RuntimeTrace] = []
     for remote in remotes:
         if not isinstance(remote, dict):
             continue
         url = str(remote.get("url", ""))
         if not url:
             continue
-        deadline = time.monotonic() + 3.0 if online else None
+        deadline = time.monotonic() + MCP_REMOTE_TIMEOUT_SECONDS if online else None
         parsed, validation_error, addresses = _validate_remote_url(url, resolve_dns=online, deadline=deadline)
         display_url = _display_remote_url(parsed)
         if validation_error is not None:
@@ -491,6 +524,13 @@ def _check_mcp_http(remotes: list[object], *, online: bool) -> list[Verification
                 timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
                 status = probe_pinned_https(parsed, addresses, timeout_seconds=timeout_seconds)
                 if status in (401, 403):
+                    traces.append(
+                        _remote_probe_trace(
+                            display_url=display_url,
+                            status=status,
+                            auth_required=True,
+                        )
+                    )
                     cases.append(
                         VerificationCase(
                             "mcp",
@@ -501,6 +541,13 @@ def _check_mcp_http(remotes: list[object], *, online: bool) -> list[Verification
                         )
                     )
                 elif 200 <= status < 300:
+                    traces.append(
+                        _remote_probe_trace(
+                            display_url=display_url,
+                            status=status,
+                            auth_required=False,
+                        )
+                    )
                     cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {display_url}"))
                 elif 300 <= status < 400:
                     cases.append(
@@ -542,7 +589,7 @@ def _check_mcp_http(remotes: list[object], *, online: bool) -> list[Verification
                     "offline-skip",
                 )
             )
-    return cases
+    return cases, traces
 
 
 def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[str] | None, str | None]:
@@ -932,12 +979,13 @@ def _check_mcp(
     if not isinstance(servers, dict):
         cases.append(VerificationCase("mcp", "server registry", False, "mcpServers must be an object", "schema"))
         servers = {}
-    cases.extend(_check_mcp_http(remotes, online=online))
+    remote_cases, remote_traces = _check_mcp_http(remotes, online=online)
+    cases.extend(remote_cases)
     stdio_cases, traces = _check_mcp_stdio(plugin_dir, servers, behavior=behavior)
     cases.extend(stdio_cases)
     if len(cases) == 1:
         cases.append(VerificationCase("mcp", "mcp config", True, "No remote or stdio MCP surfaces declared"))
-    return cases, traces
+    return cases, [*remote_traces, *traces]
 
 
 def _check_skills(plugin_dir: Path) -> list[VerificationCase]:

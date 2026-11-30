@@ -547,7 +547,7 @@
       "additionalProperties": false,
       "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
       "properties": {
-        "type": {"enum": ["static", "behavior"]},
+        "type": {"enum": ["static", "behavior", "remote"]},
         "producer": {"type": "string", "minLength": 1},
         "scannerVersion": {"type": "string", "minLength": 1},
         "rulesetVersion": {"type": "string", "minLength": 1},
@@ -572,7 +572,8 @@
               "capabilities": {"type": "array", "items": {"type": "string"}},
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
-              "timedOut": {"type": "boolean"}
+              "timedOut": {"type": "boolean"},
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}
             }
           }
         }

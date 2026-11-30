@@ -21,7 +21,7 @@ SCORE_DIMENSION_WEIGHTS = {
     "maintenanceReliability": 10,
     "transparency": 10,
 }
-EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7}
+EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
 
 
 def _json_hash(value: object) -> str:
@@ -147,7 +147,11 @@ def build_universal_result(
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
     has_behavior_evidence = isinstance(trace_entries, list) and any(
-        isinstance(trace, Mapping) and trace.get("timed_out") is not True and bool(trace.get("evidenceHash"))
+        isinstance(trace, Mapping)
+        and trace.get("evidenceType", "behavior") == "behavior"
+        and trace.get("transport") == "stdio"
+        and trace.get("timed_out") is not True
+        and bool(trace.get("evidenceHash"))
         for trace in trace_entries
     )
     runtime_verified = has_behavior_evidence and verify_pass
@@ -161,10 +165,17 @@ def build_universal_result(
     now = now or datetime.now(timezone.utc)
     static_expires_at = _evidence_expiry(result.timestamp, "static")
     static_freshness = _evidence_freshness(static_expires_at, now=now)
+    remote_evidence = isinstance(trace_entries, list) and any(
+        isinstance(trace, Mapping) and trace.get("evidenceType") == "remote" and bool(trace.get("evidenceHash"))
+        for trace in trace_entries
+    )
     behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
+    remote_expires_at = _evidence_expiry(result.timestamp, "remote") if remote_evidence else None
     evidence_freshness = [static_freshness]
     if has_behavior_evidence:
         evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
+    if remote_evidence:
+        evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
     if freshness == "stale":
         confidence = "medium" if has_identity else "low"
@@ -248,22 +259,27 @@ def build_universal_result(
     if isinstance(verification, Mapping):
         traces = verification.get("traces")
         behavior_receipts: list[dict[str, object]] = []
+        remote_receipts: list[dict[str, object]] = []
         if isinstance(traces, list):
             for trace in traces:
                 if not isinstance(trace, Mapping):
                     continue
                 capabilities = trace.get("capabilities")
-                behavior_receipts.append(
-                    {
-                        "name": None,
-                        "transport": trace.get("transport"),
-                        "protocolVersion": trace.get("protocolVersion"),
-                        "capabilities": capabilities if isinstance(capabilities, list) else [],
-                        "evidenceHash": trace.get("evidenceHash"),
-                        "redacted": trace.get("redacted") is True,
-                        "timedOut": trace.get("timed_out") is True,
-                    }
-                )
+                receipt = {
+                    "name": None,
+                    "transport": trace.get("transport"),
+                    "protocolVersion": trace.get("protocolVersion"),
+                    "capabilities": capabilities if isinstance(capabilities, list) else [],
+                    "evidenceHash": trace.get("evidenceHash"),
+                    "redacted": trace.get("redacted") is True,
+                    "timedOut": trace.get("timed_out") is True,
+                }
+                if trace.get("evidenceType", "behavior") == "remote":
+                    if isinstance(trace.get("returncode"), int):
+                        receipt["statusCode"] = trace["returncode"]
+                    remote_receipts.append(receipt)
+                else:
+                    behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
@@ -281,6 +297,22 @@ def build_universal_result(
             }
             behavior_hash = _json_hash(behavior_core)
             evidence_entries.append({**behavior_core, "evidenceHash": behavior_hash})
+        if remote_receipts:
+            remote_core = {
+                "type": "remote",
+                "producer": "plugin-scanner",
+                "scannerVersion": __version__,
+                "rulesetVersion": SECURITY_SCORE_VERSION,
+                "sourceRevision": source_revision,
+                "packageDigest": package_digest,
+                "collectedAt": result.timestamp,
+                "expiresAt": remote_expires_at,
+                "redactionState": "redacted",
+                "coverage": coverage,
+                "receipts": remote_receipts,
+            }
+            remote_hash = _json_hash(remote_core)
+            evidence_entries.append({**remote_core, "evidenceHash": remote_hash})
 
     payload: dict[str, Any] = {
         "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,

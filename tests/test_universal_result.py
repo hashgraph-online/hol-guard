@@ -290,3 +290,44 @@ def test_invalid_collection_timestamp_keeps_freshness_unknown() -> None:
 
     assert universal["decision"]["freshness"] == "unknown"
     assert universal["evidence"][0]["expiresAt"] is None
+
+
+def test_remote_evidence_does_not_claim_runtime_verified() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="remote",
+                command=(),
+                returncode=200,
+                stdout="{}",
+                stderr="",
+                transport="streamable-http",
+                evidence_hash="a" * 64,
+                evidence_type="remote",
+            ),
+        ),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        verification=verification,
+        now=TEST_NOW,
+    )["universal"]
+
+    assert universal["decision"]["tier"] == "reviewed"
+    assert universal["decision"]["confidence"] == "medium"
+    assert any(entry["type"] == "remote" for entry in universal["evidence"])
