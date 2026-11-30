@@ -757,3 +757,6 @@ fn a_backgrounded_pipe_beside_a_logged_write_keeps_its_floor() {
         );
     }
 }
+
+#[path = "native_command_loop_settings_tests.rs"]
+mod loop_settings;
