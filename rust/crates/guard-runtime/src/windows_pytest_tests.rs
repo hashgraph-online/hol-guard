@@ -251,6 +251,34 @@ fn resolves_a_launcher_named_without_a_path() {
     assert!(resolved("pytest.exe", &root, "relative\\directory").is_none());
 }
 
+/// `venv` on Windows writes `python.exe` and no `python3`, so the POSIX name
+/// reads the environment's own interpreter, and a real `python3` still wins.
+#[test]
+fn resolves_a_python3_name_to_the_environment_interpreter() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let root = canonical(directory.path()).expect("a canonical directory");
+    let binaries = root.join(".venv/Scripts");
+    std::fs::create_dir_all(&binaries).expect("a binaries directory");
+    std::fs::write(binaries.join("python.exe"), b"MZ").expect("an interpreter");
+    let search_path = binaries.to_string_lossy().into_owned();
+
+    for name in ["python3", "python3.12", "python3.exe"] {
+        assert_eq!(
+            resolved(name, &root, &search_path).expect("a resolved interpreter"),
+            canonical(&binaries.join("python.exe")).expect("a canonical interpreter"),
+            "{name}"
+        );
+    }
+    // Only the python3 names fall back; another name stays unresolved.
+    assert!(resolved("pythonw3", &root, &search_path).is_none());
+    assert!(resolved("node", &root, &search_path).is_none());
+    std::fs::write(binaries.join("python3.exe"), b"MZ").expect("a python3");
+    assert_eq!(
+        resolved("python3", &root, &search_path).expect("a resolved interpreter"),
+        canonical(&binaries.join("python3.exe")).expect("a canonical interpreter")
+    );
+}
+
 #[test]
 fn reads_the_environment_a_launcher_belongs_to() {
     assert_eq!(

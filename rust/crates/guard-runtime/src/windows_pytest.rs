@@ -117,10 +117,28 @@ fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
             .iter()
             .map(|extension| format!("{name}{extension}")),
     );
+    // `venv` on Windows writes `python.exe` and never a `python3` beside it,
+    // so the POSIX name an activated environment is documented under reads
+    // the interpreter the environment does have. It is the last spelling
+    // tried in each directory, so a real `python3` there still wins.
+    if python3_alias(name) {
+        names.push("python.exe".to_owned());
+    }
     crate::windows_readonly::first_on_path(&names, search_path)
         .as_deref()
         .and_then(crate::windows_readonly::canonical)
         .filter(|path| path.is_file())
+}
+
+/// `python3` and `python3.<minor>`, the names a POSIX environment gives its
+/// interpreter and a Windows one does not.
+fn python3_alias(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let stem = name.strip_suffix(".exe").unwrap_or(&name);
+    stem == "python3"
+        || stem
+            .strip_prefix("python3.")
+            .is_some_and(|minor| !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// A workspace-relative path whose components are all ordinary names.
