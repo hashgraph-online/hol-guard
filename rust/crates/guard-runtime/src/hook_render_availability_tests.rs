@@ -108,6 +108,27 @@ fn standalone_unavailable_event_matches_the_resident_without_recording_evidence(
 }
 
 #[test]
+fn standalone_unavailable_event_preserves_bounded_reason_fields() {
+    let input = json!({
+        "harness": "codex",
+        "payload": {"hook_event_name": "PreToolUse"},
+        "reason_code": "native_policy_update_pending",
+        "reason": "Policy update is still being applied.",
+        "prompt_reason": "Prompt policy update is still being applied.",
+    });
+    let standalone = unavailable_event::cli(&serde_json::to_vec(&input).unwrap()).unwrap();
+
+    assert_eq!(
+        standalone["response"]["reason_code"],
+        "native_policy_update_pending"
+    );
+    assert_eq!(
+        standalone["response"]["hookSpecificOutput"]["permissionDecisionReason"],
+        "Policy update is still being applied."
+    );
+}
+
+#[test]
 fn unavailable_event_denies_pre_tool_and_preserves_post_tool_activity_marker() {
     let mut req = request("unavailable_event");
     req.harness = "cursor".into();

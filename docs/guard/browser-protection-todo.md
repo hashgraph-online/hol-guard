@@ -144,12 +144,17 @@ place to put its cases.
     the harness, the session and the driver, never the origin. The dashboard folds those rows into
     one generic MCP card that lists each tool; the choice still answers only the first row. The
     live case runs in the release-time browser lane.
-- [ ] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
+- [x] **BP-T171** `browser_prompt_stats` table in the native store (digests and counts only), written
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
   flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
-  a site grant files; the Browser area count and the suggestion follow.
+  a site grant files.
+  - Landed: `/v1/browser/sites` adds `prompt_counts`, summed per site from the table, for sites a
+    live session already names; a digest nothing names stays out. A site asked at least three
+    times, with every ask answered Allow, none left unanswered and no live site grant on it, carries
+    `suggest_site_grant`. The Browser area shows the count under each site that asks and the
+    suggestion as advice only, with no button: the grant is still filed from the next card through its proof flow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
@@ -1103,8 +1108,13 @@ transcript in the pull request (after BP-T052).
 
 - [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
-- [ ] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
+- [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
+  - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
+    row in "What HOL Guard Protects" and links the browser protection and provider integration
+    guides; the extension contribution guide lists browser driver profiles; and the browser
+    protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
+    0019 and both contribution guides.
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.

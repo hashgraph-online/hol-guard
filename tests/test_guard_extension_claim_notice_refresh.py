@@ -12,11 +12,13 @@ from tests.extension_claim_notice_harness import (
     MODULE,
     SCHEMA_V1,
     SCHEMA_V2,
+    SCHEMA_V3,
     WORKFLOW,
     FakeGitHub,
     configure_new_contribution,
     listing,
     listing_v2,
+    listing_v3,
 )
 
 
@@ -259,6 +261,17 @@ def test_v2_credit_never_becomes_claim_authority() -> None:
     assert MODULE.accepted_github_ids(v2, extension_id) == ("500",)
 
 
+def test_v3_icon_listing_is_accepted_and_keeps_claim_authority_separate() -> None:
+    extension_id = "command.v3-icon"
+    v3 = listing_v3(extension_id, [])
+    assert MODULE.accepted_github_ids(v3, extension_id) == ()
+    v3["maintainerGithubIds"] = ["500"]
+    assert MODULE.accepted_github_ids(v3, extension_id) == ("500",)
+    v3["icon"]["alt"] = ""
+    with pytest.raises(MODULE.ClaimNoticeError, match=r"icon\.alt"):
+        MODULE.accepted_github_ids(v3, extension_id)
+
+
 def test_browser_web_category_is_v2_only() -> None:
     extension_id = "command.browser-web-listing"
     v1 = listing(extension_id, ["500"])
@@ -280,11 +293,14 @@ def test_v2_credit_contract_fails_closed() -> None:
 def test_worker_authority_constants_match_public_schema() -> None:
     v1 = json.loads(SCHEMA_V1.read_text(encoding="utf-8"))
     v2 = json.loads(SCHEMA_V2.read_text(encoding="utf-8"))
+    v3 = json.loads(SCHEMA_V3.read_text(encoding="utf-8"))
     github_id_pattern = v1["properties"]["maintainerGithubIds"]["items"]["pattern"]
     assert frozenset(v1["required"]) == MODULE.LISTING_REQUIRED_KEYS
     assert frozenset(v1["properties"]) == MODULE.LISTING_ALLOWED_KEYS
     assert frozenset(v2["required"]) == MODULE.LISTING_V2_REQUIRED_KEYS
     assert frozenset(v2["properties"]) == MODULE.LISTING_V2_ALLOWED_KEYS
+    assert frozenset(v3["required"]) == MODULE.LISTING_V3_REQUIRED_KEYS
+    assert frozenset(v3["properties"]) == MODULE.LISTING_V3_ALLOWED_KEYS
     assert frozenset(v1["properties"]["category"]["enum"]) == MODULE.LISTING_CATEGORIES
     assert frozenset(v2["properties"]["category"]["enum"]) == MODULE.LISTING_V2_CATEGORIES
     assert github_id_pattern == MODULE.GITHUB_ID_RE.pattern

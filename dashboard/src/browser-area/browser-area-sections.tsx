@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { followExtensionsLink, INTEGRATIONS_HREF, providerHref } from "../integrations/integrations-route";
 import type { ProviderSummary } from "../integrations/provider-integrations-api";
 import { EXTENSION_CHIP_CLASS, EXTENSION_PANEL_CLASS, EXTENSION_ROW_CLASS } from "../protection-center/protection-surface";
-import type { BrowserDriverRow, BrowserGrantRow, BrowserSessionRow } from "./browser-area-api";
+import type { BrowserDriverRow, BrowserGrantRow, BrowserPromptCountRow, BrowserSessionRow } from "./browser-area-api";
 import type { ChangeRequest } from "./browser-area-change";
 import {
   profileModeDetail,
+  promptCountText,
+  SITE_GRANT_SUGGESTION,
   profileModeLabel,
   remainingLabel,
   sessionHeadline,
@@ -139,8 +141,9 @@ function SiteList(props: Shared & { entries: SiteEntry[]; actionLabel: string; k
   );
 }
 
-export function SitesSection(props: Shared & { sections: SiteSections }) {
+export function SitesSection(props: Shared & { sections: SiteSections; promptCounts?: BrowserPromptCountRow[] }) {
   const { allowed, ask, blocked, hiddenAllowed, hiddenBlocked } = props.sections;
+  const counts = new Map((props.promptCounts ?? []).map((count) => [count.site, count]));
   const allowNote = hiddenSitesNote(hiddenAllowed, "allow");
   const blockNote = hiddenSitesNote(hiddenBlocked, "block");
   return (
@@ -156,7 +159,9 @@ export function SitesSection(props: Shared & { sections: SiteSections }) {
           <Empty>Every other site asks before a sensitive action.</Empty>
         ) : (
           <ul className="space-y-2">
-            {ask.map((site) => (
+            {ask.map((site) => {
+              const count = counts.get(site);
+              return (
               <Row
                 key={site}
                 action={
@@ -167,8 +172,19 @@ export function SitesSection(props: Shared & { sections: SiteSections }) {
               >
                 <p className="break-all font-medium text-brand-dark">{site}</p>
                 <p className="mt-1 text-sm text-brand-dark/70">Open in a session now. Guard asks before sensitive actions here.</p>
+                {count === undefined ? null : (
+                  <p data-prompt-count={count.raised} className="mt-1 text-sm text-brand-dark/70">
+                    {promptCountText(count)}
+                  </p>
+                )}
+                {count?.suggestSiteGrant === true ? (
+                  <p data-site-grant-suggestion className="mt-1 text-sm font-medium text-brand-dark">
+                    {SITE_GRANT_SUGGESTION}
+                  </p>
+                ) : null}
               </Row>
-            ))}
+              );
+            })}
           </ul>
         )}
       </div>

@@ -44,12 +44,14 @@ contributions/extension-listings/<contribution-id>.json
 A sidecar is optional for public presentation and initial claim eligibility.
 Use `maintainerGithubIds` only when an explicit authority override is needed.
 
-New sidecars use v2. v1 sidecars remain readable so existing accepted mappings
-keep their exact semantics. Example for `command.blitcp`:
+New sidecars use v3. v1 and v2 sidecars remain readable so existing accepted
+mappings keep their exact semantics. Every v3 sidecar must include a publisher-
+hosted icon URL and accessible alternative text. The URL is a public HTTPS
+reference to an uploaded SVG, PNG, or WebP asset. Example for `command.blitcp`:
 
 ```json
 {
-  "schemaVersion": "guard.extension-listing.v2",
+  "schemaVersion": "guard.extension-listing.v3",
   "extensionId": "command.blitcp",
   "tagline": "Reviewed file-transfer operation coverage for blitcp.",
   "summary": "Reviews destructive file-transfer operations through a bounded native command contract.",
@@ -57,6 +59,10 @@ keep their exact semantics. Example for `command.blitcp`:
   "limitations": [
     "Coverage is limited to the reviewed operations and the surrounding Guard policy."
   ],
+  "icon": {
+    "url": "https://example.com/blitcp-icon.svg",
+    "alt": "Blitcp icon"
+  },
   "documentationUrl": "https://github.com/hashgraph-online/hol-guard",
   "tags": ["file-transfer"],
   "contributors": [
@@ -81,12 +87,16 @@ keep their exact semantics. Example for `command.blitcp`:
 }
 ```
 
-The [`v2 JSON Schema`](../../../contracts/extensions/listing.v2.schema.json) checks
+The [`v3 JSON Schema`](../../../contracts/extensions/listing.v3.schema.json) checks
 field shapes, bounds, enumerated values, and duplicate array members. The Python
 listing validator additionally checks plain text, public URL policy, symlinked
 paths, and filename identity. The exporter checks that each sidecar belongs to a
 native contribution. These filesystem and source checks are not JSON Schema
 capabilities. URLs are references only; validation never fetches them.
+
+Icon URLs are references only. Guard does not proxy or upload the asset, and the
+publisher remains responsible for keeping the public URL available. `alt` is
+required so directory cards remain understandable when an image cannot load.
 
 Use a public HTTPS hostname without credentials. Nonstandard ports and literal IP
 addresses are not accepted. Do not include policy, executable code, activation
