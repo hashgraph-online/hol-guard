@@ -138,10 +138,18 @@ fn sites(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     )?;
     let names = site_names(context)?;
     let items: Vec<Value> = rows.iter().map(|row| row_item(row, &names)).collect();
+    // Every live grant on a named site, uncapped: newer grants on other
+    // sites must not hide one and bring its suggestion back.
     let granted: BTreeSet<String> = remembered(
         context,
-        |shape| !shape.target.starts_with("deny-") && ORIGIN_TARGETS.contains(&shape.target),
-        MAX_FORGOTTEN,
+        |shape| {
+            !shape.target.starts_with("deny-")
+                && ORIGIN_TARGETS.contains(&shape.target)
+                && shape
+                    .origin_digest
+                    .is_some_and(|digest| names.contains_key(digest))
+        },
+        usize::MAX,
     )?
     .iter()
     .filter_map(|row| {

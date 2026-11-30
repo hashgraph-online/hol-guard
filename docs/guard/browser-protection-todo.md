@@ -151,10 +151,10 @@ place to put its cases.
   flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
   a site grant files.
   - Landed: `/v1/browser/sites` adds `prompt_counts`, summed per site from the table, for sites a
-    live session already names; a digest nothing names stays out. A site whose every answer was
-    Allow, at least three times, with no live site grant on it carries `suggest_site_grant`. The
-    Browser area shows the count under each site that asks and the suggestion as advice only, with
-    no button: the grant is still filed from the next card through its proof flow.
+    live session already names; a digest nothing names stays out. A site asked at least three
+    times, with every ask answered Allow, none left unanswered and no live site grant on it, carries
+    `suggest_site_grant`. The Browser area shows the count under each site that asks and the
+    suggestion as advice only, with no button: the grant is still filed from the next card through its proof flow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.

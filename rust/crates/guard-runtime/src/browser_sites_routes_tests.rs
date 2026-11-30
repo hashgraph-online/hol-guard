@@ -434,3 +434,32 @@ fn the_list_counts_prompts_for_named_sites_and_suggests_the_uncovered_grant() {
         false
     );
 }
+
+#[test]
+fn newer_grants_on_other_sites_do_not_hide_a_named_sites_grant() {
+    let connection = store();
+    record_session(&connection, ORIGIN);
+    for _ in 0..3 {
+        let Value::Object(intent) = json!({"target_origin": ORIGIN, "intent": "browser.click"})
+        else {
+            unreachable!()
+        };
+        crate::browser_prompt_stats::record_raised(&connection, Some(&intent));
+    }
+    connection
+        .execute("update browser_prompt_stats set allowed = raised", [])
+        .expect("answer");
+    file(&connection, "codex", &verb_grant(ORIGIN), "allow");
+    for index in 0..=MAX_FORGOTTEN {
+        let origin = format!("https://h{index}.other.test");
+        file(&connection, "codex", &verb_grant(&origin), "allow");
+    }
+    let mut ledger = ProofLedger::new();
+    let listed = done(run(
+        &mut ledger,
+        &connection,
+        "/v1/browser/sites",
+        Value::Null,
+    ));
+    assert_eq!(listed.body["prompt_counts"][0]["suggest_site_grant"], false);
+}
