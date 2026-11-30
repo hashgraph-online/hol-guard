@@ -135,6 +135,7 @@ def build_universal_result(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: Mapping[str, object] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
@@ -157,7 +158,7 @@ def build_universal_result(
         if has_identity
         else "low"
     )
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     static_expires_at = _evidence_expiry(result.timestamp, "static")
     static_freshness = _evidence_freshness(static_expires_at, now=now)
     behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
