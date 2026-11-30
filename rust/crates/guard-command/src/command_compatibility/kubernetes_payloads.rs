@@ -45,12 +45,47 @@ pub(crate) fn prints_no_secret(arguments: &[String]) -> bool {
         "cordon" | "delete" | "drain" | "port-forward" | "scale" | "taint" | "top" | "uncordon" => {
             true
         }
-        "rollout" => rest
-            .first()
-            .is_some_and(|action| ROLLOUT_ACTIONS.contains(&action.as_str())),
+        "rollout" => rest.first().is_some_and(|action| {
+            ROLLOUT_ACTIONS.contains(&action.as_str()) && names_one_workload(&rest[1..])
+        }),
         _ => false,
     };
     payload_free && !rest.iter().any(|argument| may_print_an_object(argument))
+}
+
+/// A rollout acts on one named workload, written `TYPE/NAME` or `TYPE NAME`.
+/// A bare type, or several workloads, is not a shape this reader settles.
+fn names_one_workload(arguments: &[String]) -> bool {
+    let mut words = Vec::new();
+    let mut takes_value = false;
+    for argument in arguments {
+        if std::mem::take(&mut takes_value) {
+            continue;
+        }
+        if argument.starts_with('-') {
+            // A selector or file picks workloads the text does not name.
+            if matches!(
+                argument
+                    .split_once('=')
+                    .map_or(argument.as_str(), |(name, _)| name),
+                "-l" | "--selector" | "-f" | "--filename" | "-R" | "--recursive"
+            ) {
+                return false;
+            }
+            takes_value = !argument.contains('=')
+                && (GLOBAL_VALUE_OPTIONS.contains(&argument.as_str())
+                    || matches!(argument.as_str(), "--timeout" | "--revision"));
+            continue;
+        }
+        words.push(argument);
+    }
+    match words.as_slice() {
+        [workload] => workload.split_once('/').is_some_and(|(kind, name)| {
+            !kind.is_empty() && !name.is_empty() && !name.contains('/')
+        }),
+        [kind, name] => !kind.contains('/') && !name.contains('/'),
+        _ => false,
+    }
 }
 
 /// Only recognized status-operation options may exclude the Secret-read
@@ -108,6 +143,8 @@ mod tests {
             "--context=demo -n demo port-forward --address 127.0.0.1 pod/web-0 8080",
             "--namespace demo rollout restart deploy/web",
             "rollout status deploy/web --timeout=120s",
+            "rollout status deploy/web -n demo --timeout 120s",
+            "rollout restart deployment web",
             "scale deploy/web --replicas=2",
             "delete pod web-0",
             "delete pod web-0 --namespace demo",
@@ -149,6 +186,10 @@ mod tests {
             "--as admin port-forward svc/web 8080:80",
             "rollout -n demo restart deploy/web",
             "rollout",
+            "rollout status deployment",
+            "rollout history deployment",
+            "rollout status deploy/web deploy/api",
+            "rollout status deploy/",
             "exec web-0 -- env",
             "cp web-0:/tmp/a ./a",
             "label secret app-token team=web",
