@@ -77,8 +77,9 @@ The subset is:
 - Client side, toward the browser: the upgrade to the discovered debugging URL, masked client frames, and server frames
   that must be unmasked.
 - Opcodes: text, binary, continuation, close, ping and pong. Fragmented messages are reassembled up to the message
-  cap. Control frames must be final and at most 125 bytes. A reserved bit, a reserved opcode or an extension in the
-  handshake (`permessage-deflate` included) is refused.
+  cap. Control frames must be final and at most 125 bytes. A reserved bit or a reserved opcode closes the connection.
+- Extensions are never negotiated. The relay declines any extension a driver offers (`permessage-deflate`
+  included), offers none upstream, and refuses an upstream answer that selects one.
 - A non-UTF-8 text message closes the connection with status 1007.
 
 The frame parser is a pure function over a byte buffer and has property tests for split reads, every length encoding,
