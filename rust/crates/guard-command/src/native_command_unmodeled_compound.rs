@@ -25,13 +25,64 @@ use crate::CanonicalCommandV1;
 /// `printf '...' > run.js && node run.js` writes the program it then runs, so
 /// the launch runs text this scan never saw and keeps the failure.
 pub(super) fn redirected_launch(command: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
-    let text = command.normalized_text.as_str();
-    let bare = without_redirections(text);
     command.uncertainty_reason.as_deref() == Some("command_redirect_not_yet_supported")
         && command.wrapper_chain.is_empty()
         && !command.path_overridden
-        && !unquoted_literal(text).contains('<')
-        && literal_redirects_only(text)
+        && launch_models_exactly(&command.normalized_text, context)
+}
+
+/// Whether every substitution in the command only prints arguments for a
+/// program the text names, and the same text with each one read as the word
+/// it prints is a launch this scan models, alone or behind a redirect into a
+/// literal path.
+///
+/// `bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)` hands
+/// the script one argument, exactly as `bash scripts/show-revision.sh 0123abcd`
+/// does. The substitution reason left the launch with no segments, so the
+/// script read as a file nobody opened and the command blocked outright with
+/// no approval left to give it, while the typed-out argument reached review.
+/// The substitution reader refuses any output that could become the script
+/// path, an interpreter option or inline code, so the program that runs is
+/// still the one the text names.
+pub(super) fn substituted_launch(command: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    command.wrapper_chain.is_empty()
+        && !command.path_overridden
+        // A substitution runs before the script is read by the shell, so
+        // one that writes could replace the script this scan read.
+        && super::substituted_producers::substitutions_only_read(&command.normalized_text)
+        && super::substitution::bounded_substitutions(&command.normalized_text).is_some_and(
+            |bounded| {
+                bounded.text != command.normalized_text
+                    && launch_models_exactly(&bounded.text, context)
+            },
+        )
+}
+
+/// The program text of the script a substituted launch runs, read from the
+/// same launch with each substitution standing as the word it prints, so the
+/// programs that script names count toward the owners exactly as they do for
+/// the launch with its argument typed out. `None` when that launch is not one
+/// this scan reads.
+pub(super) fn substituted_launch_sources(
+    command: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<String>> {
+    let bounded = super::substitution::bounded_substitutions(&command.normalized_text)?;
+    let launch = without_redirections(&bounded.text);
+    let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
+    let model = crate::parse_command(&request).ok()?;
+    crate::pretool::sole_launch_sources(&model, context).or_else(|| {
+        crate::pretool::sole_shell_script_source(&model, context).map(|text| vec![text])
+    })
+}
+
+fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
+    let bare = without_redirections(text);
+    let literal = unquoted_literal(text);
+    // The redirect projection reports nothing for a launch with no redirect,
+    // and such a launch moves no data.
+    !literal.contains('<')
+        && (!super::moves_data(&literal) || literal_redirects_only(text))
         && !background_pipeline(&bare)
         && !writes_a_named_file(text, &bare)
         && crate::pretool::models_exactly(&bare, context)
