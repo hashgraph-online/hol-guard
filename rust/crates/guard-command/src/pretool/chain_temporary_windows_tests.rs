@@ -51,9 +51,12 @@ fn every_other_word_is_left_as_written() {
 
 #[test]
 fn a_home_whose_temporary_folder_is_not_temp_keeps_the_word() {
-    // No such profile exists, so TEMP cannot name its temporary folder.
+    // A real profile folder of its own with no `AppData\Local\Temp` below
+    // it, so this process's TEMP cannot be that folder.
+    let home = tempfile::tempdir().expect("home");
+    let home = home.path().to_str().expect("home path");
     assert_eq!(
-        super::host_temporary_spelling("/tmp/notes.log", Some(HOME)),
+        super::host_temporary_spelling("/tmp/notes.log", Some(home)),
         "/tmp/notes.log"
     );
 }
