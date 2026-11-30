@@ -294,7 +294,41 @@ fn apply(
             Err(error) => return Err(error),
         }
     }
+    // A path the run replaced with the other kind is both removed and written.
+    // The removal runs first, so the live tree's old kind is not a conflict
+    // there; a replaced directory may hold only files the run removed, so that its
+    // removal frees the name.
+    let replaced = |path: &PathBuf| {
+        changes
+            .removed_files
+            .iter()
+            .any(|(removed, _)| removed == path)
+            || changes.removed_directories.contains(path)
+    };
     for (path, expected) in &changes.writes {
+        if expected.is_none() && replaced(path) {
+            match live.metadata(path) {
+                Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),
+                // Only files the run removed may still sit in it; anything
+                // else would keep the directory, and the name, taken.
+                Ok(metadata) if metadata.is_dir() => {
+                    for name in live.entries(path, writes.max_entries)? {
+                        let child = path.join(name);
+                        if !changes
+                            .removed_files
+                            .iter()
+                            .any(|(removed, _)| *removed == child)
+                        {
+                            return Err(bound_fs::changed());
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) if missing(&error) => {}
+                Err(error) => return Err(error),
+            }
+            continue;
+        }
         match (live.metadata(path), expected) {
             (Ok(metadata), _) if linked(&metadata) => return Err(bound_fs::changed()),
             (Ok(metadata), Some(expected)) => {
@@ -322,6 +356,15 @@ fn apply(
         }
     }
     for directory in &changes.directories {
+        if replaced(directory) {
+            match live.metadata(directory) {
+                Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),
+                Ok(_) => {}
+                Err(error) if missing(&error) => {}
+                Err(error) => return Err(error),
+            }
+            continue;
+        }
         match live.metadata(directory) {
             Ok(metadata) if linked(&metadata) || !metadata.is_dir() => {
                 return Err(bound_fs::changed());
