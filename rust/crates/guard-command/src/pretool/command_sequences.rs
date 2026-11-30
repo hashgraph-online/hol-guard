@@ -28,9 +28,15 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 #[path = "command_sequences_cd_walk.rs"]
 mod cd_walk;
 
-// Each step is proved where it runs, so only the parser bounds the length;
-// an unrolled `for` loop easily passes a dozen steps.
+// The flat proof after one leading `cd` checks each step once where it runs,
+// so only the parser bounds its length; an unrolled `for` loop easily passes
+// a dozen steps.
 const MAX_SEGMENTS: usize = crate::MAX_COMMAND_SEGMENTS;
+
+// The proofs that split a chain at a later `cd` prove each part again as a
+// whole command, in every directory it can start in. That work grows fast
+// with the length of the chain, so they keep a short bound.
+const MAX_NESTED_SEGMENTS: usize = 12;
 
 fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
     model
@@ -81,11 +87,28 @@ fn plain_segment(segment: &CommandSegmentV1) -> bool {
         && !segment.path_overridden
 }
 
-fn exact_model(model: &CanonicalCommandV1) -> bool {
+fn exact_model_within(model: &CanonicalCommandV1, max: usize) -> bool {
     model.confidence == "exact"
         && !model.path_overridden
         && model.wrapper_chain.is_empty()
-        && (2..=MAX_SEGMENTS).contains(&model.segments.len())
+        && (2..=max).contains(&model.segments.len())
+}
+
+/// A chain with a later directory change is split at it and each part proved
+/// again, so it keeps the short bound; a flat chain is read once.
+fn exact_model(model: &CanonicalCommandV1) -> bool {
+    let later_cd = model
+        .segments
+        .get(1..)
+        .is_some_and(|rest| rest.iter().any(changes_directory));
+    exact_model_within(
+        model,
+        if later_cd {
+            MAX_NESTED_SEGMENTS
+        } else {
+            MAX_SEGMENTS
+        },
+    )
 }
 
 pub(in crate::pretool) fn exact_safe_sequence(

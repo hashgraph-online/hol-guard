@@ -162,6 +162,25 @@ fn long_read_sequences_after_cd_are_allowed() {
 }
 
 #[test]
+fn a_long_chain_of_later_cds_is_answered_quickly() {
+    // Each later `cd` splits the chain and proves the rest again, so these
+    // proofs keep a short bound while the flat one-`cd` proof does not.
+    let (space, _cleanup) = space("nested");
+    for separator in ["; ", " && "] {
+        let command = format!("{}{separator}ls | head -1", repeated("cd .", 40, separator));
+        for harness in ["codex", "claude-code"] {
+            let started = std::time::Instant::now();
+            decide(&space, harness, &command);
+            let spent = started.elapsed();
+            assert!(
+                spent < std::time::Duration::from_secs(10),
+                "{harness} `{command}` took {spent:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn long_read_sequences_without_cd_stay_allowed() {
     let (space, _cleanup) = space("baseline");
     let allowed = vec![
