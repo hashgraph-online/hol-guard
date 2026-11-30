@@ -7,7 +7,6 @@
 //! nor pathname expansion to an assignment's value, so a pattern in one is
 //! the text the program would have read and nothing more.
 
-#[cfg(unix)]
 use super::plain_data;
 
 /// `DEBUG=app:*` is how the `debug` package's own namespaces are written, and
@@ -74,4 +73,20 @@ fn only_a_real_port_number_is_data_under_an_endpoint_name() {
     assert!(!plain_data("PORT", "db.example.test:5432"));
     assert!(!plain_data("PGHOST", "db.example.test"));
     assert!(!plain_data("NPM_CONFIG_REGISTRY", "https:"));
+}
+
+/// The Windows sink keeps a closed list of the caller's settings, so a
+/// pattern setting it drops is data there as well, while a name it hands to
+/// the run is not. Windows names ignore case.
+#[cfg(windows)]
+#[test]
+fn the_windows_sink_decides_which_settings_are_data() {
+    assert!(plain_data("DEBUG", "app:*"));
+    assert!(plain_data("NPM_CONFIG_LOGLEVEL", "error"));
+    for name in ["FORCE_COLOR", "force_color", "CI", "NO_COLOR", "TZ"] {
+        assert!(!plain_data(name, "app:*"), "{name}");
+    }
+    assert!(!plain_data("FORCE_COLOR", "app:*"));
+    assert!(!plain_data("force_color", "app:*"));
+    assert!(!plain_data("NODE_PATH", "app:*"));
 }

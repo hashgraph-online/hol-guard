@@ -48,7 +48,17 @@ UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
 BROWSER_BINARY = "chromium"
 CALL_JOURNAL = "browser-calls.jsonl"
 LAUNCH_JOURNAL = "browser-launches.jsonl"
-PAGE_NAMES = ("shop-basket", "shop-login", "docs-article", "partner-landing", "public-docs", "local-dev")
+PAGE_NAMES = (
+    "shop-basket",
+    "shop-login",
+    "docs-article",
+    "partner-landing",
+    "public-docs",
+    "public-handbook",
+    "public-reference",
+    "public-changelog",
+    "local-dev",
+)
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")
 PROVIDER_FIXTURE_ORIGIN_ENV = "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"
@@ -245,7 +255,7 @@ def start_provider_stub(output: Path, script: dict[str, Any], *, timeout: float 
     journal = output / PROVIDER_JOURNAL
     port_file = output / "provider-stub.port"
     port_file.unlink(missing_ok=True)
-    process = subprocess.Popen(  # noqa: S603 - fixed interpreter and repository script
+    process = subprocess.Popen(
         [sys.executable, str(PROVIDER_STUB_SOURCE), str(script_path), str(journal), str(port_file)],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

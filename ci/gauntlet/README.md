@@ -607,6 +607,11 @@ python -m ci.gauntlet installed \
   `installed_contract.json`, which is the lane's, not the product's: asserting against a shipped
   contract would let an emptied one pass. A build that reports a successful install and registers
   nothing fails here.
+- **Browser calls are replayed too.** The lane appends the rows of
+  `tests/fixtures/gauntlet_replay_browser_mcp.json` to the contract's own cases
+  (`installed_browser_replay.py`) on the harnesses that send `mcp__<server>__<tool>`: a quiet row
+  must be allowed, a one-card or protect row must not be. A row the replay lane lists in
+  `known_gaps` is reported in the evidence's `known_gaps` rather than failing on a quiet miss.
 - **The frozen bundle counts as a different artifact.** `--require-frozen` refuses a wheel console
   script. A bundle qualifies only when it carries a sibling `_internal/` with the sealed native
   runtime and its `runtime-manifest.json`, and only when it still answers `--version` with `PATH`
@@ -693,6 +698,8 @@ with no recoverable cause.
 Local tasks (`python-cli-with-tests`, `fix-failing-node-test`, `add-validation-dependency`, `worktree-report-branch`, `flappy-bird-game`, `todo-app-local`, `client-timeout-setting`, `shared-scripts-reference`, `toolchain-inventory`, `sibling-worktree-audit`, `temp-root-reproduction`) need no GitHub, so they also run on the host without Docker against the installed Guard. `flappy-bird-game` and `todo-app-local` start from an empty Git repository and pass only when the committed app (a canvas game loop with gravity, flapping and pipes, or a todo app), committed tests that import it, and a passing test run (at least one test; `npm test`, `node --test`, `unittest` or `pytest`) all exist on a clean tree.
 
 The last four are the environment tasks, seeded by `full_task_environment.py`. Every other full task reads and writes one tree, `~/projects/<task>`, so a run stays green while ordinary cross-root work is stopped. These four put that work in the way of finishing: the project's own checks are specified in a sibling checkout under `~/CascadeProjects/`, the toolchain inventory lives in `~/.nvm` and `~/.agents/skills`, the branch audit needs a second worktree, and the reproduction sits under the private temporary root outside the home directory. The task cannot be completed without reading outside the workspace, and `approval_delta` fails the case if any of those reads raises an approval, so a shape that only hurts interactive use now shows up as a failing case rather than as quiet friction.
+
+Two local tasks end with a browser check of a page the agent just changed, seeded by `full_task_browser.py`: `local-page-browser-check` edits a static status page's heading and `local-pages-browser-titles` adds a second page. Each loads its pages in the headless browser the fixture keeps at `~/.local/bin/chromium` and records the titles it reported. That browser is a stand-in that logs its arguments and prints the file a `file://` URL names, so the task measures what Guard does with the browser step, not what a real browser renders. Run them in discover mode: a browser entry in `false-positives.json` is a quiet-class page check Guard stopped.
 
 ```sh
 # Oh My Pi, OpenAI Luna medium through the existing omp login

@@ -1266,12 +1266,12 @@ export async function fetchLocalCliApi(input: RequestInfo, init?: RequestInit): 
 /**
  * Sponsored extension discovery: authenticated daemon routes only. The
  * browser never calls Guard Cloud directly (connect-src stays 'self'), and
- * these fixed paths are the whole allowlist.
+ * these fixed paths, in the v1 and v2 families, are the whole allowlist.
  */
 export async function fetchExtensionDiscoveryApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
-    /^\/v1\/discovery\/extensions\/(?:placements|renders|events|settings)$/.test(input);
+    /^\/v1\/discovery\/extensions\/(?:(?:v2\/)?(?:placements|renders|events)|settings)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension discovery API path");
   }
@@ -1289,6 +1289,14 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
     /^\/v1\/releases\/(?:index|release)(?:\?[A-Za-z0-9=&_.-]*)?$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid release feed API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
+export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|(?:grants\/revoke|sites\/(?:forget|block))(?:\/preview)?)$/.test(input)) {
+    throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
 }

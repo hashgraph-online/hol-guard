@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use crate::daemon_cli_reply::{daemon_answer, fail, failure, Failure, Reply};
 use crate::daemon_client::exchange_json;
 use crate::daemon_policy_authority::load_running_guard_daemon_identity;
 
@@ -31,23 +32,6 @@ const SESSIONS_PATH: &str = "/v1/browser/sessions";
 const GRANTS_PATH: &str = "/v1/browser/grants";
 const SITES_PATH: &str = "/v1/browser/sites";
 const TIMEOUT_MS: u64 = 10_000;
-
-/// A refusal shown as `code: message`, or as the JSON error object.
-#[derive(Debug, PartialEq)]
-struct Failure {
-    code: String,
-    message: String,
-}
-
-fn failure(code: &str, message: &str) -> Failure {
-    Failure {
-        code: code.to_owned(),
-        message: message.to_owned(),
-    }
-}
-
-/// A daemon answer row, or why there is none.
-type Reply = Result<Map<String, Value>, Failure>;
 
 /// The daemon's browser routes. The runtime uses the loopback client; tests use a fake.
 trait Daemon {
@@ -117,17 +101,6 @@ fn execute(
         Ok(()) => 0,
         Err(refusal) => fail(&refusal, command.json, session.out, session.err),
     }
-}
-
-fn fail(refusal: &Failure, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
-    if json {
-        let error = json!({"code": refusal.code, "message": refusal.message});
-        let body = json!({"ok": false, "error": error});
-        let _ = writeln!(out, "{body}");
-    } else {
-        let _ = writeln!(err, "{}: {}", refusal.code, refusal.message);
-    }
-    2
 }
 
 type Render = fn(&Map<String, Value>) -> String;
@@ -266,24 +239,6 @@ fn challenge(preview: &Map<String, Value>) -> Result<String, Failure> {
             "The daemon did not return a proof challenge.",
         )),
     }
-}
-
-/// A daemon client answer as a row, or the refusal it carries. An HTTP refusal keeps the daemon's
-/// own code; a refusal with no reply means the daemon could not be reached.
-fn daemon_answer(reply: &Value) -> Reply {
-    if let Some(answer) = reply.get("ok").and_then(Value::as_object) {
-        return Ok(answer.clone());
-    }
-    let message = reply
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("Guard daemon request failed");
-    let code = match reply.get("code").and_then(Value::as_str) {
-        Some(code) if !code.is_empty() => code,
-        _ if reply.get("status").is_some_and(Value::is_u64) => "daemon_request_failed",
-        _ => "daemon_unavailable",
-    };
-    Err(failure(code, message))
 }
 
 struct LoopbackDaemon {

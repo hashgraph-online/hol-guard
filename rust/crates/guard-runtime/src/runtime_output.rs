@@ -178,6 +178,7 @@ pub(crate) fn safe_label(value: &str) -> String {
 pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "archive-inspect",
     "bounded-hook-bridge",
+    "browser",
     "browser-explain",
     "browser-state",
     "capabilities",
@@ -201,6 +202,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "forget-provider-integrations",
     "hook",
     "hook-client",
+    "integrations-providers",
     "mcp-config-assess",
     "mcp-relay",
     "migrate-policy",

@@ -355,7 +355,7 @@ fn exception_clause(clause: &str) -> bool {
 
 /// `{"name": <server>, "source": "sdk"}`: the server the app runs in its
 /// own process, named exactly as the tool's namespace.
-fn in_process_server(value: &Value, server: &str) -> bool {
+pub(super) fn in_process_server(value: &Value, server: &str) -> bool {
     let Some(record) = value.as_object() else {
         return false;
     };

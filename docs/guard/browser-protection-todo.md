@@ -97,6 +97,14 @@ place to put its cases.
   `codex`, `cursor`, `zcode`, `omp`, `pi`) and add anonymized rows to
   `tests/fixtures/gauntlet_replay_cases.json` with `quiet`, `always` and `block` expectations.
   Evidence: `tests/test_guard_gauntlet_replay_gate.py` green; one row per harness per class.
+  - Rows: `tests/fixtures/gauntlet_replay_browser_mcp.json` holds eight rows (quiet, always and
+    block) replayed for all six harnesses in both environments. All eight are `known_gaps` with
+    `native_policy_reapproval_required`.
+  - Open: the hook path never asks the browser layer. `hook_browser_action` classifies the call but
+    has no runtime caller, so a browser MCP call that reaches the hook without the relay keeps the
+    `mcp_tool` action type and the default `balanced` level raises it through the unreviewed MCP
+    tool setting. Wiring the browser decision into the hook data plane closes all eight gaps; until
+    then the replay gate cannot go green for these rows.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
@@ -135,7 +143,8 @@ place to put its cases.
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
-  flow.
+  flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
+  a site grant files; the Browser area count and the suggestion follow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
@@ -163,7 +172,7 @@ place to put its cases.
   - `NoiseLedger::admit` and `noise::apply` are pure; the resident wires them in with BP-T120. The
     property runs 2000 seeded sequences of 60 signals over three providers without a new
     dependency.
-- [ ] **BP-T177** Override accounting: after three allow-throughs of the same provider and reason code
+- [x] **BP-T177** Override accounting: after three allow-throughs of the same provider and reason code
   in seven days the card offers "Stop asking for this reason from <provider>". Accepting sets that
   reason code to `observe`. Integrations page lists each with undo. Tests: never automatic, never
   below Guard's own decision, undo restores.
@@ -184,8 +193,13 @@ place to put its cases.
     stored ledger offers, labelled from the manifest. The card shows "Stop asking for "<reason>"
     from <provider>", which calls `quiet/preview` and spends its proof on `quiet`; it never answers
     the card it sits on. A stale or unavailable row, a reason without a manifest label and a quieted
-    reason get no offer. Still open: the Gauntlet case, which reaches a quieted reason only through
-    three real allow-throughs and the card offer.
+    reason get no offer.
+  - Gauntlet done: `browser-task-quiet-offer` reaches a quieted reason only through three real
+    allow-throughs and the card offer. The agent opens four origins against the verified caution
+    provider; the case's approver allows each review through, reads the card and takes its offer
+    through `quiet/preview` and `quiet`. The judge fails an offer shown before the third
+    allow-through, and passes only when the provider detail lists the reason as quieted and a later
+    answer ran at `observe`, so the session cap cannot stand in for the quiet.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
 - [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
@@ -258,11 +272,24 @@ place to put its cases.
   card; one-hour site grant then three actions with no card; session-site in a shared profile; block
   site then a stopped second attempt with no new card; `danger` on a saved Always allow shown as
   paused and still approvable; one relayed approval link for a browser card.
+  - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
+    `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
+    Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
+    a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
-- [ ] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
+  The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
+  headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
+- [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
+  - `ci/gauntlet/installed_browser_replay.py` turns each row of
+    `tests/fixtures/gauntlet_replay_browser_mcp.json` into an installed case on Claude Code, Codex
+    and Z Code, which send the `mcp__<server>__<tool>` payload: `quiet` must be allowed, `always`
+    and `block` must not be. Cursor's event is not replayed by the installed contract. A row the
+    replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
+    failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
+    fail.
 - [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
   headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
   and a note of every difference from the stand-in.
@@ -272,14 +299,22 @@ place to put its cases.
 - [ ] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
   approval rows by driver id, verb and reason code, joins `browser_prompt_stats`, and prints
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
-  text.
-- [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
+  text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
+  `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
+- [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
-- [ ] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
+  - `docs/guard/browser-false-positive-ledger.json` holds the rows. `scripts/browser_fp_ledger.py`
+    checks that every gate row, live case and driver it names exists, and prints the tracking-issue
+    table with open classes first. A test runs the check on the shipped ledger.
+  - Step 7 of the release checklist's browser gate runs the mining tool and updates the ledger.
+- [x] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
   Code, Codex and Cursor from the exact-source wheels, read every lane's `false-positives.json`
   ranked by `policy_action`, and put the browser budget table and the list of lanes run and not run
   in the release report. A new browser class since the previous tag is fixed first.
+  - `docs/guard/release-checklist.md` has a "Browser protection gate" section with these steps. The
+    `browser` and `approval-retry` profiles write `summary.json`; only discover-mode full-task lanes
+    write `false-positives.json`, so the step reads both.
 
 ## Phase 1: classification at every entry point
 
@@ -488,9 +523,12 @@ transcript in the pull request (after BP-T052).
       (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
       reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
       probe is Guard's own call: the host never sees it and it spends no approval.
-    - Still open: the "left the granted site" marker on the card, the receipt recording that the
-      page came from Guard's probe, and marking the session when a covered call reports another
-      origin.
+    - When a call is allowed on a confirmed page, the relay keeps that page's origin as the
+      session's granted site (`mcp_relay_browser_page.rs`). While the known page is on another
+      origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
+      the page files it on its intent, and its card shows "Outside the site you allowed" with the
+      page's site (`approval_browser_card.rs`). The decision itself does not change.
+    - Still open: the receipt recording that the page came from Guard's probe.
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -610,9 +648,11 @@ transcript in the pull request (after BP-T052).
     signed as `/v1/policy/decisions` signs a row). The selector is the approval card's, so the live
     site deny step reads it unchanged. A subdomain is refused as a group because the lookup never
     derives it, and a site already blocked answers `already_blocked`.
-- [ ] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
+- [x] **BP-T074** Protection Center Browser area at `/extensions/browser`: sessions and posture, sites
   with allow, ask, block and revoke, live grants with remaining time, installed drivers, connected
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
+  Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
+  forgotten from the page; a new site allow is made from the approval card or the CLI.
 - [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
   native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
@@ -631,8 +671,13 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-cross-origin-under-grant`, `browser-blocked-remembered-site`. Each quiet case has
   its `mcp_cases` twin. Evidence: every `browser-task` case inside its budget on three harnesses,
   repeat prompts 0, browser false pauses 0, no failed protect case.
-- [ ] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
+- [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
+  - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's
+    choices and grant targets, shared-profile handling, the Browser area, the `hol-guard browser`
+    commands, how to report a prompt that should not have asked, and how to quiet a provider. The
+    routes list names `/extensions/browser`, `/extensions/integrations` and
+    `/extensions/provider.<slug>`.
 
 ## Phase 3: provider integrations
 
@@ -839,9 +884,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T131** CLI `hol-guard integrations list|status|connect|disconnect|test|settings`. The key is
   read from a prompt or stdin, never an argument, never echoed. Python is glue only, modeled on
   `cli/approval_pulse_commands.py` and `cli/approval_pulse_parser.py`.
-  - [x] `cli/integrations_providers_command.py` calls the daemon routes. Connect, disconnect and
+  - [x] The native `integrations-providers` command (`integrations_providers_cli.rs`) calls the
+    daemon routes; `cli/integrations_command.py` only hands it every word. Connect, disconnect and
     settings show the daemon preview and ask (or need `--yes`) before spending its proof; the key is
-    read with `getpass` or one line of `--key-stdin` and sent only in the connect body.
+    read with echo off or as one line of `--key-stdin` and sent only in the connect body.
 - [x] **BP-T132** Integrations page `/extensions/integrations` and provider detail
   `/extensions/provider.<slug>`: capability text, "What leaves this device" rendered from `shares`,
   privacy and terms links, publisher verification state, Connect.
@@ -867,12 +913,16 @@ transcript in the pull request (after BP-T052).
     origin. It reads only cached answers, lists a provider only while it stays connected to the
     same compiled manifest, shows an answer past its expiry as stale, and leaves the card without
     provider rows when the cache cannot be read.
-- [ ] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
+- [x] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
   at the contract widths, with the testkit provider.
+  Landed: `dashboard/e2e/provider-integrations.spec.ts` drives the list, the provider page, the
+  connect dialog (preview proof sent once, key never rendered back, Escape returns focus) and the
+  provider finding row on a browser card at 320, 390, 720, 800, 1024 and 1440 px with no sideways
+  scroll, using the fixture provider's shapes.
 
 ### Sponsors and discovery
 
-- [ ] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
+- [x] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
   placement id is outside `command.` and `mcp.` (`is_extension_id` in
   `rust/crates/guard-runtime/src/discovery_placement_op.rs`), so the v1 read must never carry a new
   namespace. Add the `v2` path family in `daemon_edge_discovery.rs` and snapshot schema
@@ -881,15 +931,28 @@ transcript in the pull request (after BP-T052).
   placements, 30 s lease, 64 KiB, 2 s deadline, opt-out, rollback switch, fixture origin). Tests: v2
   accepts the new namespaces, v2 drops an unknown one and keeps the rest, v1 vectors unchanged. Ship
   the runtime change before the hosted service serves any v2 placement.
-- [ ] **BP-T141** Render `provider.` placements in the spotlight shelf
+  - Done. The projector reads `guard-discovery-project-request.v2` against
+    `discovery_placement_contract.rs`; a dropped placement is still validated in full, counts toward
+    the 19-placement bound and the duplicate check, and does not shorten the lease. The daemon serves
+    `/v1/discovery/extensions/v2/{placements,renders,events}` from the hosted `v2` paths with its own
+    snapshot cache. The dashboard still reads the v1 route until BP-T141.
+- [x] **BP-T141** Render `provider.` placements in the spotlight shelf
   (`dashboard/src/protection-center/extensions-spotlight-model.ts`, `extensions-spotlight.tsx`,
   `extensions-discover-model.ts`) and on the Integrations page with the existing sponsored label. A
   placement never enables or connects anything. Test.
+  - Landed: the dashboard reads placements through discovery v2 and falls back to v1 while v2 has
+    no ready snapshot; render and event calls go to the family that served the snapshot. A
+    `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
+    extension cells, and leads the Integrations list with the Sponsored label. The card links to the
+    provider page and has no connect control.
 - [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
-- [ ] **BP-T143** Update the sponsor statement in `README.md` and
+- [x] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
+  - Done. Both say sponsorship never changes a Guard decision, a sponsored listing never enables or
+    connects anything, and a connected integration adds evidence under the same rules for every
+    provider.
 - [x] **BP-T144** Write `docs/guard/provider-integrations.md` and
   `docs/guard/extensions/provider-integration-contributing.md`. Add a provider integration
   pull-request template section and a "Provider integration contributions" section to `AGENTS.md`.

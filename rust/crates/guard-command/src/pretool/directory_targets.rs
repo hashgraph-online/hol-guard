@@ -87,7 +87,7 @@ fn verified_cwd_target_with(
     // only when that HOME is the declared one.
     let expanded;
     let value = if value == "~" || value.starts_with("~/") {
-        if cfg!(windows) || !context.shell_home_matches {
+        if !context.shell_home_matches {
             return None;
         }
         expanded = super::read_paths::expand_home_read_path(value, context.home_dir)?;

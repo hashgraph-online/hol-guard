@@ -128,11 +128,12 @@ pub(crate) struct McpRelayDecideRequestV1 {
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserPageV1 {
     pub(crate) url: String,
-    /// Set when the relay read this page from the driver's page probe just
-    /// before this decide, rather than from the last answered call
-    /// (`mcp_relay_decide_page.rs`).
+    /// Read from the page probe just before this decide (`mcp_relay_decide_page.rs`).
     #[serde(default)]
     pub(crate) confirmed: bool,
+    /// On a site other than the one a grant last covered (`mcp_relay_browser_page.rs`).
+    #[serde(default)]
+    pub(crate) left_granted_site: bool,
 }
 
 /// What the relay knows about the client's inline elicitation prompt.

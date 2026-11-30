@@ -1,0 +1,229 @@
+//! The arguments of `hol-guard browser explain|report-prompt`: the subcommand first, then its
+//! options in any order. `--guard-home` and `-h/--help` go anywhere.
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Parsed {
+    Help(String),
+    Run(Command),
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Command {
+    pub(super) guard_home: Option<String>,
+    pub(super) json: bool,
+    pub(super) action: Action,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Action {
+    Explain {
+        driver: String,
+        tool: String,
+        /// The `--args` text as given; `{}` when it was not.
+        arguments: String,
+    },
+    ReportPrompt {
+        request_id: String,
+    },
+}
+
+const USAGE: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants} ...";
+const EXPLAIN_USAGE: &str =
+    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
+const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
+
+const HELP: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants} ...
+
+Inspect browser tool calls, sessions, remembered sites and grants.
+
+commands:
+  explain        Show the browser action, default decision and grant eligibility for one tool call
+  report-prompt  Print an anonymized case skeleton for a browser review that should not have asked
+  status         Show live browser sessions and how many grants are live
+  sites          List, block or forget what Guard remembers for a site
+  grants         List or revoke live browser grants
+
+Run hol-guard browser COMMAND --help for one command's options.
+";
+
+const EXPLAIN_HELP: &str =
+    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]
+
+Show the browser action, default decision and grant eligibility for one tool call. Nothing is
+written, and no saved approval, grant or setting is read.
+
+options:
+  -h, --help            show this help message and exit
+  --driver DRIVER       Driver profile id, for example browser.playwright-mcp
+  --tool TOOL           Tool name as the driver lists it
+  --args TOOL_ARGUMENTS Tool arguments as a JSON object
+  --json                Print the native answer as JSON
+";
+
+const REPORT_HELP: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]
+
+Print an anonymized case skeleton for a browser review that should not have asked. Every argument
+value is a placeholder and every site is synthetic. Nothing is written or sent.
+
+positional arguments:
+  REQUEST_ID  The approval request id from the approval card
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print the native answer as JSON
+";
+
+/// The words of one command line, with `--name=value` split into two.
+struct Words<'a> {
+    items: std::slice::Iter<'a, String>,
+    pending: Option<String>,
+}
+
+impl Words<'_> {
+    fn next(&mut self) -> Option<String> {
+        self.pending.take().or_else(|| self.items.next().cloned())
+    }
+
+    /// The value after an option. `--args` may hold any text, so only a missing value fails.
+    fn value(&mut self, option: &str) -> Result<String, String> {
+        match self.next() {
+            Some(value) if option == "--args" || !(value.starts_with('-') && value.len() > 1) => {
+                Ok(value)
+            }
+            _ => Err(format!("argument {option}: expected one argument")),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    guard_home: Option<String>,
+    json: bool,
+    driver: Option<String>,
+    tool: Option<String>,
+    arguments: Option<String>,
+    positionals: Vec<String>,
+}
+
+fn allowed(command: &str, option: &str) -> bool {
+    match option {
+        "--json" | "--guard-home" => true,
+        "--driver" | "--tool" | "--args" => command == "explain",
+        _ => false,
+    }
+}
+
+/// Read `argv`, the arguments after `browser`. An error carries the usage line to print with it.
+pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
+    let mut seen = Seen::default();
+    let mut command: Option<String> = None;
+    let mut help = false;
+    let mut words = Words {
+        items: argv.iter(),
+        pending: None,
+    };
+    while let Some(word) = words.next() {
+        if word == "-h" || word == "--help" {
+            help = true;
+            continue;
+        }
+        let (option, inline) = match word.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name.to_owned(), Some(value)),
+            _ => (word.clone(), None),
+        };
+        if !(option.starts_with('-') && option.len() > 1) {
+            if command.is_none() {
+                command = Some(word);
+            } else {
+                seen.positionals.push(word);
+            }
+            continue;
+        }
+        let name = command.as_deref().unwrap_or("");
+        if !allowed(name, &option) {
+            return Err((usage(name), format!("unrecognized arguments: {word}")));
+        }
+        if let Some(value) = inline {
+            words.pending = Some(value.to_owned());
+        }
+        let usage = usage(name);
+        match option.as_str() {
+            "--json" => seen.json = true,
+            "--guard-home" => seen.guard_home = Some(words.value(&option).map_err(|e| (usage, e))?),
+            "--driver" => seen.driver = Some(words.value(&option).map_err(|e| (usage, e))?),
+            "--tool" => seen.tool = Some(words.value(&option).map_err(|e| (usage, e))?),
+            _ => seen.arguments = Some(words.value(&option).map_err(|e| (usage, e))?),
+        }
+    }
+    if help {
+        let text = match command.as_deref() {
+            Some("explain") => EXPLAIN_HELP,
+            Some("report-prompt") => REPORT_HELP,
+            _ => HELP,
+        };
+        return Ok(Parsed::Help(text.to_owned()));
+    }
+    match command.as_deref() {
+        None => Err((
+            USAGE,
+            "the following arguments are required: command".to_owned(),
+        )),
+        Some("explain") => explain(seen),
+        Some("report-prompt") => report(seen),
+        Some(other) => Err((
+            USAGE,
+            format!("argument command: invalid choice: '{other}'"),
+        )),
+    }
+}
+
+fn usage(command: &str) -> &'static str {
+    match command {
+        "explain" => EXPLAIN_USAGE,
+        "report-prompt" => REPORT_USAGE,
+        _ => USAGE,
+    }
+}
+
+fn explain(seen: Seen) -> Result<Parsed, (&'static str, String)> {
+    if let Some(extra) = seen.positionals.first() {
+        return Err((EXPLAIN_USAGE, format!("unrecognized arguments: {extra}")));
+    }
+    let missing: Vec<&str> = [("--driver", &seen.driver), ("--tool", &seen.tool)]
+        .iter()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| *name)
+        .collect();
+    if !missing.is_empty() {
+        let message = format!(
+            "the following arguments are required: {}",
+            missing.join(", ")
+        );
+        return Err((EXPLAIN_USAGE, message));
+    }
+    Ok(Parsed::Run(Command {
+        guard_home: seen.guard_home,
+        json: seen.json,
+        action: Action::Explain {
+            driver: seen.driver.unwrap_or_default(),
+            tool: seen.tool.unwrap_or_default(),
+            arguments: seen.arguments.unwrap_or_else(|| "{}".to_owned()),
+        },
+    }))
+}
+
+fn report(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
+    if seen.positionals.len() > 1 {
+        let extra = seen.positionals[1..].join(" ");
+        return Err((REPORT_USAGE, format!("unrecognized arguments: {extra}")));
+    }
+    let Some(request_id) = seen.positionals.pop() else {
+        let message = "the following arguments are required: request_id".to_owned();
+        return Err((REPORT_USAGE, message));
+    };
+    Ok(Parsed::Run(Command {
+        guard_home: seen.guard_home,
+        json: seen.json,
+        action: Action::ReportPrompt { request_id },
+    }))
+}

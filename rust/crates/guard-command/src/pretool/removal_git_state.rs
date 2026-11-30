@@ -54,6 +54,7 @@ pub(super) fn temporary_removal_leaves_git_config(
         return false;
     };
     removal_operands(&segment.arguments).all(|operand| {
+        let operand = &*super::chain_temporary::host_temporary_spelling(operand, context.home_dir);
         let path = Path::new(operand);
         let metadata = match path.symlink_metadata() {
             Err(error) => return error.kind() == std::io::ErrorKind::NotFound,

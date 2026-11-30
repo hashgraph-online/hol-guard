@@ -35,18 +35,51 @@ fn only_a_known_page_travels_with_the_decide_request() {
         "params": {"name": "browser_click", "arguments": {"ref": "e3"}}});
     let (_, unknown, _) = prepare(&facts, &message, None, &catalog, &no_prompt(), None).unwrap();
     assert!(unknown.get("browser_page").is_none());
-    let page = Some(("https://shop.example.test/cart", false));
-    let (_, known, _) = prepare(&facts, &message, None, &catalog, &no_prompt(), page).unwrap();
+    let sent = |confirmed, left_granted_site| {
+        Some(crate::mcp_relay_browser_page::SentPage {
+            url: "https://shop.example.test/cart",
+            confirmed,
+            left_granted_site,
+        })
+    };
+    let (_, known, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        sent(false, false),
+    )
+    .unwrap();
     assert_eq!(
         known["browser_page"],
         json!({"url": "https://shop.example.test/cart"})
     );
-    let probed = Some(("https://shop.example.test/cart", true));
-    let (_, confirmed, _) =
-        prepare(&facts, &message, None, &catalog, &no_prompt(), probed).unwrap();
+    let (_, confirmed, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        sent(true, false),
+    )
+    .unwrap();
     assert_eq!(
         confirmed["browser_page"],
         json!({"url": "https://shop.example.test/cart", "confirmed": true})
+    );
+    let (_, left, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        sent(false, true),
+    )
+    .unwrap();
+    assert_eq!(
+        left["browser_page"],
+        json!({"url": "https://shop.example.test/cart", "left_granted_site": true})
     );
 }
 

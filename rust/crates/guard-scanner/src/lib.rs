@@ -15,6 +15,8 @@ mod command_value;
 mod continuation;
 mod escaped_line_break;
 mod field_copy;
+mod finding_location;
+mod fixture_token;
 mod format_placeholder;
 mod guard_link;
 mod masked_value;
@@ -393,6 +395,7 @@ fn is_sample(
             || code_value::is_block_header(matched, preceding)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
+            || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
@@ -418,7 +421,10 @@ fn is_sample(
         if sample_regex().is_match(token) && !has_long_alphanumeric_run(token) {
             return true;
         }
-        return documentation_sample_context && doc_sample_regex().is_match(token);
+        return documentation_sample_context
+            && (doc_sample_regex().is_match(token)
+                || fixture_token::is_fixture_token(token.trim_matches(['\'', '"', ';', ',']))
+                    && fixture_token::ends_the_value(rest_of_line));
     }
     if sample_regex().is_match(matched) {
         return true;
@@ -429,6 +435,7 @@ fn is_sample(
     !continued
         && assignment_value(matched).is_some_and(|value| {
             doc_sample_regex().is_match(value)
+                || fixture_token::is_fixture_token(value)
                 || (declared_sample_value_regex().is_match(value)
                     && !interpolates(value)
                     && !deployed_value_marker_regex().is_match(value)
