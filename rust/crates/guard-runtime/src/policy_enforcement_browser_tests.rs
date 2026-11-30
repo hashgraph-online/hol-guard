@@ -120,6 +120,32 @@ fn a_block_setting_for_unreviewed_tools_still_blocks_routine_browser_calls() {
 }
 
 #[test]
+fn the_users_own_unreviewed_tool_setting_keeps_the_mcp_review() {
+    // `require-reapproval` is the balanced default; `review` is a choice the user made, globally
+    // or for this harness, and the relay keeps its review for routine page work too.
+    for (tool, input) in routine_calls() {
+        let name = format!("mcp__playwright__{tool}");
+        let global = decide("review", "claude-code", &name, input.clone(), |_, _| {});
+        assert_eq!(global.minimum_action, "review", "{tool}");
+        assert_ne!(global.reason_code, "native_browser_routine");
+        let scoped = decide(
+            "require-reapproval",
+            "claude-code",
+            &name,
+            input,
+            |policy, _| {
+                policy.harness_risk_actions.insert(
+                    "claude-code".into(),
+                    [("mcp_dangerous_tool".to_owned(), "review".to_owned())].into(),
+                );
+            },
+        );
+        assert_ne!(scoped.minimum_action, "allow", "{tool}");
+        assert_ne!(scoped.reason_code, "native_browser_routine");
+    }
+}
+
+#[test]
 fn a_custom_tool_setting_wins_over_the_browser_decision() {
     let name = "mcp__playwright__browser_snapshot";
     // A custom `review` setting keeps the stricter unreviewed-tool setting; `block` blocks.

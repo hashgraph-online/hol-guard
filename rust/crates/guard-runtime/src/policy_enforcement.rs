@@ -327,7 +327,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             }
             // BP-T163: routine page work the shipped browser policy runs with no card is the
             // review the unreviewed-tool setting asks for, as on the relay. A custom tool
-            // setting, a block setting and every other floor still apply.
+            // setting, the user's own unreviewed-tool setting, a block setting and every other
+            // floor still apply.
             if !operator_allowed_mcp_tool
                 && !composio_execution
                 && choice.is_none()
@@ -338,6 +339,10 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     evidence.binding.observation_count == 0 && evidence.evaluation_error.is_none()
                 })
                 && browser::liftable(&result)
+                && browser::shipped_mcp_tool_setting(
+                    &snapshot.effective_policy,
+                    snapshot.compiled.harness_risk_actions.get(&harness),
+                )
                 && browser::routine_browser_call(
                     payload,
                     &result.action.harness,

@@ -7,14 +7,23 @@
 //! not on the other. [`routine_browser_call`] asks the same profile and policy
 //! (`guard_command::hook_adapter_browser::hook_browser_routine`); the caller then lifts only the
 //! generic MCP review. A user's block setting, a custom tool setting, a sensitive target and
-//! every other floor still apply.
+//! every other floor still apply. So does a setting of the user's own for unreviewed MCP tools
+//! (`mcp_dangerous_tool`): the lift applies only while that setting is the shipped default for
+//! the posture or security level, as the relay gives routine page work its allow only when the
+//! user set nothing ([`shipped_mcp_tool_setting`]).
 
 use guard_command::hook_adapter_browser::hook_browser_routine;
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
 use guard_command::hook_adapter_value::parse_python_json;
+use std::collections::BTreeMap;
+
+use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use guard_contracts::PreToolResultV1;
+use guard_policy_snapshot::EffectiveNativePolicyV3;
 use serde_json::Value;
+
+const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
 
 /// The reason code a hook browser call the shipped browser policy allows is reported with.
 pub(super) const BROWSER_ROUTINE_REASON: &str = "native_browser_routine";
@@ -40,6 +49,28 @@ pub(super) fn routine_browser_call(payload: &Value, harness: &str, event: &str) 
         env: PathEnv::default(),
     };
     hook_browser_routine(&request).unwrap_or(false)
+}
+
+/// Whether the unreviewed-MCP-tool setting, global and for `harness_risks` (this harness's
+/// own settings), is the shipped default for the snapshot's posture or security level. A value
+/// the user chose instead, such as `review` where the default is `require-reapproval`, is the
+/// user's own review choice and keeps the generic MCP review on the hook, as on the relay.
+pub(super) fn shipped_mcp_tool_setting(
+    policy: &EffectiveNativePolicyV3,
+    harness_risks: Option<&BTreeMap<String, String>>,
+) -> bool {
+    let level = security_level_risk_actions(&policy.security_level);
+    let posture = posture_risk_actions(&policy.protection_posture);
+    let shipped = |action: &String| {
+        level.get(MCP_TOOL_RISK) == Some(action)
+            || posture
+                .as_ref()
+                .is_some_and(|table| table.get(MCP_TOOL_RISK) == Some(action))
+    };
+    policy.risk_actions.get(MCP_TOOL_RISK).is_none_or(shipped)
+        && harness_risks
+            .and_then(|map| map.get(MCP_TOOL_RISK))
+            .is_none_or(shipped)
 }
 
 /// Whether the native result is the generic MCP review (or an allow) that a routine browser call
