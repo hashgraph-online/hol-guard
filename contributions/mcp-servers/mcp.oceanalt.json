@@ -1,0 +1,104 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.oceanalt",
+  "version": "1.0.0",
+  "name": "OceanAlt",
+  "description": "Hosted OceanAlt MCP server at https://oceanalt.com/api/mcp. Checks an agent runs before it pays: payee address screening, payment endpoint and payment request checks, signed x402 quote verification and calldata-versus-intent decoding. No tool on this server sends a payment or moves funds. check_payment_request sends message text to OceanAlt and attest_control_baseline publishes a statement, so both stay on review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "com.oceanalt",
+    "displayName": "OceanAlt",
+    "url": "https://oceanalt.com"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://oceanalt.com/en/api-docs",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://oceanalt.com/api/mcp",
+    "serverNames": [
+      "oceanalt"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "financial-data-read",
+    "external-data-egress",
+    "external-shared-state-write",
+    "external-public-listing"
+  ],
+  "tools": [
+    {
+      "name": "payment_decision",
+      "state": "inherit"
+    },
+    {
+      "name": "screen_address",
+      "state": "inherit"
+    },
+    {
+      "name": "screen_endpoint",
+      "state": "inherit"
+    },
+    {
+      "name": "check_payment_request",
+      "state": "review"
+    },
+    {
+      "name": "counterparty_control_baseline",
+      "state": "inherit"
+    },
+    {
+      "name": "attest_control_baseline",
+      "state": "review"
+    },
+    {
+      "name": "baseline_controls",
+      "state": "inherit"
+    },
+    {
+      "name": "resolve_agent_identity",
+      "state": "inherit"
+    },
+    {
+      "name": "recent_flagged",
+      "state": "inherit"
+    },
+    {
+      "name": "verify_payment_requirements",
+      "state": "inherit"
+    },
+    {
+      "name": "check_calldata_intent",
+      "state": "inherit"
+    },
+    {
+      "name": "payee_decide",
+      "state": "inherit"
+    },
+    {
+      "name": "evidence_bundle",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://oceanalt.com/en/api-docs",
+    "https://oceanalt.com/.well-known/mcp/server-card.json",
+    "https://github.com/OceanAlt666/oceanalt-aml-mcp",
+    "https://github.com/OceanAlt666/oceanalt-aml-mcp/blob/main/llms-install.md",
+    "https://github.com/OceanAlt666/oceanalt-aml-mcp/blob/main/server.json",
+    "https://www.npmjs.com/package/oceanalt-aml-mcp"
+  ],
+  "saferAlternatives": [
+    "payment_decision needs only the payee address and network. Leave task, reasoning and purpose empty unless you mean to share that text with OceanAlt.",
+    "Pass check_payment_request only messages you may share with a third party: the headers and body you give it are sent to OceanAlt to be checked.",
+    "Treat only an explicit allow as passing. A review, decline, error or used-up free allowance is not permission to pay, and a clear screen does not prove an address is safe.",
+    "File attest_control_baseline only for an organization you are authorized to speak for. Anyone who looks that organization up can see the filing."
+  ]
+}
