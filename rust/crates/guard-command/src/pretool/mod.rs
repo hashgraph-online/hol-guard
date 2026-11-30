@@ -259,6 +259,7 @@ mod data_heredocs;
 mod install_script_writes;
 mod literal_secrets;
 mod literal_ssn_echo;
+mod literal_text_args;
 mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;

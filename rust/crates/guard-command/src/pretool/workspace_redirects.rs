@@ -70,7 +70,7 @@ pub(crate) fn project_naming_files(raw: &str) -> Option<(String, bool)> {
 /// The projection of `raw` with, for each byte of the projection, the index of the raw
 /// character it came from. Bytes the projection inserts take the index of the
 /// redirect they replace.
-fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
+pub(crate) fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
     project_scan(raw).map(|(projected, map, _, _)| (projected, map))
 }
 

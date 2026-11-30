@@ -1,0 +1,259 @@
+//! Text a command only writes out: the words `echo` or `printf` prints, and
+//! the title, body or notes `gh` sends with a pull request, issue or release.
+//! None of these programs opens a word it is given here, so a credential word
+//! in one (`echo "rotate the signing secret"`, `gh pr create --title "redact
+//! the token field"`) describes something and reads nothing. The
+//! whole-command screen sets that text aside the way it sets aside a search
+//! pattern or a commit message; every other token, redirect targets and
+//! `--body-file` paths included, still meets it.
+//!
+//! Printed text can still become a path or a program when something reads it
+//! back, so `echo` and `printf` text is set aside only when what it writes
+//! stays data:
+//!
+//! - every later stage of its pipeline is a plain filter that treats its input
+//!   as lines of text (`wc`, `head`, `grep`, …), never as file names or code
+//!   (`xargs`, `sh`, `sed e`, `--files0-from=-`);
+//! - a write to a file happens only when that pipeline is the whole command,
+//!   so no later step of the same command can read the file back as a list of
+//!   paths or a script. The parser does not model a file redirect, so such a
+//!   command is read with its literal-path redirects projected out
+//!   ([`redirected_command_rest`]), and every target the projection removed
+//!   still meets the screen;
+//! - `printf -v`, which stores the text in a shell variable a later step can
+//!   expand, keeps its screen.
+//!
+//! Only a literal word is set aside. A word holding `$`, a backtick, a glob or
+//! a brace can expand into a command, a variable or file names when the shell
+//! reads it, and a word holding `<` or `>` is a redirect the shell opens, so
+//! each stays under the screen.
+
+use crate::{CanonicalCommandV1, CommandSegmentV1};
+
+/// Shell text that makes a word more than the literal text it spells.
+const EXPANDABLE: [char; 9] = ['$', '`', '{', '}', '*', '?', '[', '<', '>'];
+
+/// Later pipeline stages that read their input as lines of data. None of them
+/// opens or runs a line it is handed, apart from the `--files0-from` reader
+/// [`data_consumer`] refuses.
+const DATA_FILTERS: [&str; 14] = [
+    "cat", "column", "cut", "egrep", "fgrep", "fold", "grep", "head", "nl", "rg", "sort", "tail",
+    "tr", "wc",
+];
+
+/// One segment's tokens with its literal printed or posted text left out, or
+/// `None` when the segment writes no such text.
+pub(super) fn segment_without_text(model: &CanonicalCommandV1, index: usize) -> Option<String> {
+    let segment = model.segments.get(index)?;
+    if !plain_segment(segment) {
+        return None;
+    }
+    let executable = super::executable_basename(segment.executable.as_deref()?);
+    let positions = match executable {
+        "echo" | "printf" => output_positions(model, index, executable == "printf")?,
+        "gh" => gh_text_positions(&segment.arguments)?,
+        _ => return None,
+    };
+    if positions.is_empty() {
+        return None;
+    }
+    let mut words = vec![segment.executable.as_deref()?];
+    words.extend(
+        segment
+            .arguments
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| !positions.contains(position))
+            .map(|(_, word)| word.as_str()),
+    );
+    Some(words.join(" "))
+}
+
+/// The screened text of a command whose file redirects keep the parser from
+/// modelling it: the command with those redirects projected out and its
+/// printed or posted text set aside, followed by every character the
+/// projection removed, so each redirect target still meets the screen.
+///
+/// When a removed redirect names a file, the command must be a single
+/// pipeline. Otherwise a later step could read that file back as a list of
+/// paths or as a script. `None` when there is no projection, the projected
+/// command is not modelled exactly, or nothing was set aside.
+pub(super) fn redirected_command_rest(command: &str) -> Option<String> {
+    use super::generic::workspace_redirects::{project_mapped, project_naming_files};
+    let (projected, names_files) = project_naming_files(command)?;
+    let (_, map) = project_mapped(command)?;
+    let kept: std::collections::HashSet<usize> = map.into_iter().collect();
+    let removed: String = command
+        .chars()
+        .enumerate()
+        .map(|(index, character)| {
+            if kept.contains(&index) {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let model = super::parse_command(&crate::CommandModelRequestV1 {
+        command: projected,
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    })
+    .ok()?;
+    if model.confidence != "exact" || model.segments.is_empty() || !model.wrapper_chain.is_empty() {
+        return None;
+    }
+    let single_pipeline = model.segments.iter().enumerate().all(|(index, segment)| {
+        segment.pipeline_index == index
+            && segment.execution_context == model.segments[0].execution_context
+    });
+    if names_files && !single_pipeline {
+        return None;
+    }
+    let rest = super::search_pattern_text::command_without_patterns(&model)?;
+    Some(format!("{rest} {removed}"))
+}
+
+/// The argument positions of an `echo` or `printf` segment whose literal text
+/// stays data. `None` when anything can read the text back.
+fn output_positions(model: &CanonicalCommandV1, index: usize, printf: bool) -> Option<Vec<usize>> {
+    let segment = &model.segments[index];
+    if !plain_segment(segment) || segment.pipeline_index != 0 {
+        return None;
+    }
+    if printf && segment.arguments.iter().any(|word| word.starts_with("-v")) {
+        return None;
+    }
+    let mut stage = index;
+    let mut writes_file = false;
+    for later in &model.segments[index + 1..] {
+        if later.execution_context != segment.execution_context
+            || later.pipeline_index != model.segments[stage].pipeline_index + 1
+        {
+            break;
+        }
+        if !data_consumer(later) {
+            return None;
+        }
+        writes_file |= has_redirect(later);
+        stage += 1;
+    }
+    writes_file |= has_redirect(segment);
+    if writes_file && model.segments.len() != stage + 1 - index {
+        return None;
+    }
+    Some(literal_positions(&segment.arguments))
+}
+
+/// A top-level segment the parser read as one program and its own words:
+/// no wrapper, no environment assignment, no rewritten `PATH`.
+fn plain_segment(segment: &CommandSegmentV1) -> bool {
+    segment.execution_context.starts_with("top:")
+        && segment.wrapper_chain.is_empty()
+        && segment.environment_names.is_empty()
+        && !segment.path_overridden
+        && segment.tokens.len() == segment.arguments.len() + 1
+}
+
+/// A later pipeline stage that reads what it is handed as lines of data.
+fn data_consumer(segment: &CommandSegmentV1) -> bool {
+    plain_segment(segment)
+        && segment.executable.as_deref().is_some_and(|executable| {
+            DATA_FILTERS.contains(&super::executable_basename(executable))
+        })
+        && !segment
+            .arguments
+            .iter()
+            .any(|word| word.contains("files0") || word.starts_with("--pre"))
+}
+
+/// Whether a segment's words hold a redirect. The model keeps a redirect
+/// operator and its target among the arguments.
+fn has_redirect(segment: &CommandSegmentV1) -> bool {
+    segment
+        .arguments
+        .iter()
+        .any(|word| word.contains(['<', '>']))
+}
+
+/// The positions of literal words, leaving every redirect operator and the
+/// target that follows it in view.
+fn literal_positions(arguments: &[String]) -> Vec<usize> {
+    let mut positions = Vec::new();
+    let mut after_operator = false;
+    for (position, word) in arguments.iter().enumerate() {
+        let operator = !word.is_empty()
+            && word.contains(['<', '>'])
+            && word
+                .chars()
+                .all(|character| "0123456789<>&|".contains(character));
+        if !after_operator && !word.contains(EXPANDABLE) {
+            positions.push(position);
+        }
+        after_operator = operator;
+    }
+    positions
+}
+
+/// `gh` subcommands whose title, body and notes values are text sent to
+/// GitHub, with the short flags that carry them.
+fn gh_text_flags(arguments: &[String]) -> Option<&'static [&'static str]> {
+    let mut words = arguments.iter().map(String::as_str);
+    match (words.next()?, words.next()?) {
+        ("pr", "create" | "edit" | "comment" | "review" | "merge" | "close")
+        | ("issue", "create" | "edit" | "comment" | "close") => Some(&["-t", "-b"]),
+        ("release", "create" | "edit") => Some(&["-t", "-n"]),
+        _ => None,
+    }
+}
+
+/// Positions in a `gh` segment's arguments that hold a literal title, body,
+/// subject, comment or notes value. `None` when the segment is not such a
+/// `gh` command or a value could expand.
+fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
+    let short_flags = gh_text_flags(arguments)?;
+    let mut positions = Vec::new();
+    let mut index = 2;
+    while let Some(word) = arguments.get(index) {
+        let word = word.as_str();
+        if word == "--" {
+            break;
+        }
+        let long = matches!(
+            word,
+            "--title" | "--body" | "--notes" | "--subject" | "--comment"
+        );
+        if long || short_flags.contains(&word) {
+            if index + 1 < arguments.len() {
+                positions.push(index + 1);
+            }
+            index += 2;
+            continue;
+        }
+        if [
+            "--title=",
+            "--body=",
+            "--notes=",
+            "--subject=",
+            "--comment=",
+        ]
+        .iter()
+        .any(|prefix| word.starts_with(prefix))
+        {
+            positions.push(index);
+        }
+        index += 1;
+    }
+    if positions
+        .iter()
+        .any(|position| arguments[*position].contains(EXPANDABLE))
+    {
+        return None;
+    }
+    Some(positions)
+}
+
+#[cfg(test)]
+#[path = "literal_text_args_tests.rs"]
+mod tests;
