@@ -301,10 +301,34 @@ fn rooted(
             action,
         });
     }
-    (runs > 0).then(|| Chain {
+    (runs > 0 && directories_follow_the_plan(&steps)).then(|| Chain {
         root: python_resolved(root, root.to_path_buf()),
         steps,
     })
+}
+
+/// Whether every step starts in the directory it was planned in.
+///
+/// The plan moves through every `cd`, as the shell does when each step
+/// succeeds. A `cd` after `&&` is left out when an earlier run failed, which
+/// would leave a later step in a directory the plan did not give it; only a
+/// `cd` no step follows is harmless.
+fn directories_follow_the_plan(steps: &[Step]) -> bool {
+    let mut ran = false;
+    for (index, step) in steps.iter().enumerate() {
+        match step.action {
+            Action::Enter { .. } => {
+                let steps_follow = steps[index + 1..]
+                    .iter()
+                    .any(|later| !matches!(later.action, Action::Enter { .. }));
+                if ran && step.link == Link::And && steps_follow {
+                    return false;
+                }
+            }
+            _ => ran = true,
+        }
+    }
+    true
 }
 
 /// A Git step of plain words only: nothing the sandbox could not read back

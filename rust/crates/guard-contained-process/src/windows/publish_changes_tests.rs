@@ -273,3 +273,41 @@ fn a_file_the_live_tree_gained_with_other_contents_blocks_the_copy_back() {
     publish(&trees, &before, &budget(1000, 1024 * 1024)).unwrap_err();
     assert_eq!(read(trees.workspace.path(), "new.txt"), "already there");
 }
+
+#[test]
+fn a_file_replaced_by_a_directory_and_the_other_way_round_are_published() {
+    let trees = trees();
+    let before = started(
+        &trees,
+        &[
+            ("swap-a", "was a file"),
+            ("swap-b/inner.txt", "was a directory"),
+        ],
+    );
+    let snapshot = trees.snapshot.path();
+    fs::remove_file(snapshot.join("swap-a")).unwrap();
+    write(snapshot, "swap-a/now.txt", "now a directory");
+    fs::remove_file(snapshot.join("swap-b/inner.txt")).unwrap();
+    fs::remove_dir(snapshot.join("swap-b")).unwrap();
+    write(snapshot, "swap-b", "now a file");
+    publish(&trees, &before, &budget(1000, 1024 * 1024)).unwrap();
+    let live = trees.workspace.path();
+    assert_eq!(read(live, "swap-a/now.txt"), "now a directory");
+    assert_eq!(read(live, "swap-b"), "now a file");
+}
+
+#[test]
+fn a_directory_replaced_by_a_file_keeps_its_name_when_the_live_one_still_holds_files() {
+    let trees = trees();
+    let before = started(&trees, &[("swap/inner.txt", "inner")]);
+    let snapshot = trees.snapshot.path();
+    fs::remove_file(snapshot.join("swap/inner.txt")).unwrap();
+    fs::remove_dir(snapshot.join("swap")).unwrap();
+    write(snapshot, "swap", "now a file");
+    write(trees.workspace.path(), "swap/extra.txt", "added meanwhile");
+    publish(&trees, &before, &budget(1000, 1024 * 1024)).unwrap_err();
+    assert_eq!(
+        read(trees.workspace.path(), "swap/extra.txt"),
+        "added meanwhile"
+    );
+}

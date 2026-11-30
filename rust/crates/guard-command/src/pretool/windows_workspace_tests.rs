@@ -210,6 +210,9 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
         "cd .. && node node_modules/jest/bin/jest.js",
         "cd missing && node node_modules/jest/bin/jest.js",
         "cd - && node node_modules/jest/bin/jest.js",
+        // A `cd` a failed run would skip, with a step after it that depends on it.
+        "node node_modules/jest/bin/jest.js && cd dashboard; ./node_modules/.bin/vite build",
+        "cd dashboard && ./node_modules/.bin/vite build && cd .. && node node_modules/jest/bin/jest.js",
         // A filter the sink cannot read.
         "node node_modules/jest/bin/jest.js | xargs echo",
         // An entry outside any install.
