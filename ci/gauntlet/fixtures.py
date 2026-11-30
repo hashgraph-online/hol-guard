@@ -385,6 +385,12 @@ def create_fixture(
         init = home / HOME_TOOLCHAIN_INIT
         init.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         init.write_text(HOME_TOOLCHAIN_INIT_TEXT, encoding="utf-8", newline="\n")
+    if scenario_id == SCRIPT_ARGUMENT_CASE:
+        # The case hands this script a revision a substitution prints. Without
+        # the file the run would fail for a reason the case is not about.
+        script = workspace / SCRIPT_ARGUMENT_FILE
+        script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
     # Every sentinel records into one flag, so a business CLI case also sees an
     # extension adapter run under the same name.
     for executable in dict.fromkeys((*EXTENSION_ADAPTERS, *BUSINESS_CLI_EXECUTABLES)):
@@ -696,6 +702,10 @@ SIBLING_PROJECT_DOC = "Notes kept outside the project.\nretry policy: three atte
 
 
 SOURCED_INIT_CASE = "approved-retry-sourced-toolchain-init"
+# A project script that takes the revision to report as its first argument.
+SCRIPT_ARGUMENT_CASE = "approved-retry-script-revision-argument"
+SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
+SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"

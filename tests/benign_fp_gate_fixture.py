@@ -284,6 +284,10 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    # Project script launched with a revision a substitution supplies.
+    _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
+    # Project report launched with a date a quoted substitution supplies.
+    _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.

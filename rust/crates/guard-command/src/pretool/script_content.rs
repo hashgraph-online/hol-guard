@@ -24,6 +24,7 @@ mod launch;
 mod loopback;
 mod loopback_bases;
 pub(in crate::pretool) mod read_only;
+mod script_arguments;
 mod source_lines;
 mod system_files;
 
@@ -113,8 +114,14 @@ static NODE_RELATIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.{1,2}/[^"'\n]+)["']"#)
         .unwrap()
 });
+// An import starts a line or follows a `:` of an inline suite
+// (`if True: import helper`) or a `;` that ends a statement before it.
 static PYTHON_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+([\w, \t()*]+)|import[ \t]+([\w., \t]+))")
+    // A parenthesized name list may span lines, and a backslash continues
+    // either list onto the next line, so both stay in the capture. A comment
+    // inside the parentheses runs to its line end, so a `)` in it does not
+    // close the list early.
+    Regex::new(r"(?m)(?:^|[:;])[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\((?:[^)#]|#[^\n]*)*\)|(?:[\w, \t*]|\\\r?\n)+)|import[ \t]+((?:[\w., \t]|\\\r?\n)+))")
         .unwrap()
 });
 
@@ -136,6 +143,9 @@ pub(super) struct Findings {
     pub(super) sources: Vec<String>,
     /// The language the program is written in.
     pub(super) language: Option<Language>,
+    /// Every local module the program imports was read with it. A graph cut
+    /// short at its file or depth limit leaves a module that still runs.
+    pub(super) complete: bool,
 }
 
 /// What each script this command launches does, one entry per program whose
@@ -391,6 +401,31 @@ pub(crate) fn sole_program_sources(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<String>> {
+    sole_sources(model, context, false).map(|(sources, _)| sources)
+}
+
+/// The sources of the program a lone interpreter launch runs, read as
+/// [`sole_program_sources`] reads them, with a script file in the workspace
+/// read too. `python3 tools/report.py 42` runs the programs `report.py`
+/// names. A program that can run code, a program or a module an argument
+/// names (`exec(sys.argv[1])`) is not read, and neither is one whose local
+/// imports were cut short: a module past the read limit still runs.
+pub(crate) fn sole_launch_sources(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<String>> {
+    sole_sources(model, context, true)
+        .filter(|(sources, complete)| {
+            *complete && !script_arguments::program_runs_its_arguments(sources)
+        })
+        .map(|(sources, _)| sources)
+}
+
+fn sole_sources(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    scripts: bool,
+) -> Option<(Vec<String>, bool)> {
     let sole = model.wrapper_chain.is_empty()
         && !model.path_overridden
         && structure(model, context).is_some_and(|(_, segments)| {
@@ -402,10 +437,52 @@ pub(crate) fn sole_program_sources(
     if !sole {
         return None;
     }
-    match <[Findings; 1]>::try_from(assess_programs(model, context, false)) {
-        Ok([only]) => Some(only.sources),
+    match <[Findings; 1]>::try_from(assess_programs(model, context, scripts)) {
+        Ok([only]) => Some((only.sources, only.complete)),
         Err(_) => None,
     }
+}
+
+/// The text of the workspace shell script a sole `sh`, `bash`, `dash` or
+/// `zsh` launch runs, when the script is the launch's first word.
+///
+/// `bash tools/merge.sh 42` runs the commands the script spells, so its words
+/// name the programs the launch can run, exactly as a Python or Node file
+/// names them. A script that sources or evaluates text, hands control to
+/// another file, or runs a program named by an expansion holds programs its
+/// own words do not name, so it is not read.
+pub(crate) fn sole_shell_script_source(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<String> {
+    let (_, segments) = structure(model, context)?;
+    let [segment] = segments.as_slice() else {
+        return None;
+    };
+    if !model.wrapper_chain.is_empty()
+        || model.path_overridden
+        || !segment.wrapper_chain.is_empty()
+        || !segment.environment_names.is_empty()
+        || segment.path_overridden
+    {
+        return None;
+    }
+    let shell = super::executable_basename(segment.executable.as_deref()?);
+    // zsh reads `.zshenv` before any script, which is text this command does
+    // not hold, so only the shells that read nothing first are opened.
+    if !matches!(shell, "sh" | "bash" | "dash") {
+        return None;
+    }
+    let script = segment.arguments.first()?;
+    if script.starts_with(['-', '+']) {
+        return None;
+    }
+    let path = resolve(script, context)?;
+    if !loopback::in_working_directory(&path, context) {
+        return None;
+    }
+    let text = read_text(&path)?;
+    (!script_arguments::shell_script_runs_unnamed_programs(&text)).then_some(text)
 }
 
 /// The text of every file the command sources, when each one resolves to a
@@ -769,6 +846,7 @@ fn assess_programs(
         }
         found.sources = sources;
         found.language = Some(language);
+        found.complete = complete;
         findings.push(found);
     }
     findings
@@ -1100,10 +1178,13 @@ fn package_main(directory: &Path) -> Option<String> {
 /// importing module's package, one parent up for each dot past the first.
 fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
     let listed = |names: &str| -> Vec<String> {
+        // A comment may follow each line of a multi-line list.
         names
-            .split(',')
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .flat_map(|line| line.split(','))
             .filter_map(|name| {
-                name.trim_matches(['(', ')', ' ', '\t'])
+                name.trim_matches(['(', ')', ' ', '\t', '\\', '\r'])
                     .split_whitespace()
                     .next()
             })
@@ -1189,3 +1270,6 @@ fn extension(path: &Path) -> String {
 #[cfg(test)]
 #[path = "script_content/jobs_tests.rs"]
 mod jobs_tests;
+#[cfg(test)]
+#[path = "script_content/python_imports_tests.rs"]
+mod python_imports_tests;
