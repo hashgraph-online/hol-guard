@@ -23,7 +23,18 @@ EXTERNAL_ROOTS = (
     ".cargo",
     ".github/actions/setup-rust",
     ".github/actions/restore-runtime-tests",
-    "scripts",
+)
+# These files affect the archive producer or the exact-input calculation. Keep
+# the list explicit so an unrelated helper or report script cannot evict the
+# shared archive and put a cold Rust build back on the PR critical path.
+ARCHIVE_CONTROL_FILES = (
+    "scripts/ci/archive_rust_tests.sh",
+    "scripts/ci/detect_pending_extension_regen.py",
+    "scripts/ci/install_nextest.py",
+    "scripts/ci/native_cache_environment.py",
+    "scripts/ci/rust_test_archive_inputs.py",
+    "scripts/ci/rust_test_compiler.sh",
+    "scripts/refresh_extension_artifacts.py",
 )
 IGNORED = frozenset({"__pycache__", ".git"})
 REFERENCES = re.compile(
@@ -159,10 +170,8 @@ class Inputs:
                 self.files.add(self.checked(path))
         for name in EXTERNAL_ROOTS:
             self.tree(self.root / name)
-        self.files.add(self.root / ".github/workflows/ci.yml")
-        # Bind the retired producer's absence too: deleting or reintroducing its
-        # build recipe must invalidate archives rather than silently reuse them.
-        self.files.add(self.root / ".github/workflows/rust-test-cache-warm.yml")
+        for name in ARCHIVE_CONTROL_FILES:
+            self.files.add(self.checked(self.root / name))
         # #[path] can reach production code outside the declared Cargo graph.
         scanned: set[Path] = set()
         while pending := self.files - scanned:
@@ -182,7 +191,10 @@ class Inputs:
 
 def fingerprint(root: Path, partition: str) -> str:
     inputs = Inputs(root)
-    digest = hashlib.sha256(b"hol-guard.rust-test-archive-inputs.v1\0")
+    # Bump the contract when archive flags or producer semantics change. The
+    # workflow itself is intentionally outside the input set so unrelated CI
+    # edits do not invalidate a compatible compiled archive.
+    digest = hashlib.sha256(b"hol-guard.rust-test-archive-inputs.v2\0")
     for path in sorted(inputs.collect(partition)):
         name = path.relative_to(inputs.root).as_posix().encode()
         present = path.is_file()

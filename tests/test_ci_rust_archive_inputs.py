@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.rust_test_archive_inputs import Inputs, fingerprint
+from scripts.ci.rust_test_archive_inputs import ARCHIVE_CONTROL_FILES, Inputs, fingerprint
 
 
 def write(root: Path, name: str, value: str = "input") -> Path:
@@ -143,7 +143,7 @@ def test_workspace_build_metadata_stays_global(workspace, name):
     assert all(keys(workspace)[group] != original for group, original in before.items())
 
 
-@pytest.mark.parametrize("name", [".github/workflows/rust-test-cache-warm.yml", "scripts/ci/archive_rust_tests.sh"])
+@pytest.mark.parametrize("name", ARCHIVE_CONTROL_FILES)
 def test_archive_recipe_or_retired_producer_changes_invalidate_every_archive(workspace, name):
     before = keys(workspace)
     write(workspace, name, "changed build recipe")
@@ -156,9 +156,9 @@ def test_retiring_the_warmer_invalidates_its_archives_and_keeps_absence_bound(wo
     before = keys(workspace)
     producer.unlink()
     after = keys(workspace)
-    assert all(after[group] != original for group, original in before.items())
+    assert after == before
     for partition in before:
-        assert producer in Inputs(workspace).collect(partition)
+        assert producer not in Inputs(workspace).collect(partition)
     write(workspace, name, "previous producer recipe")
     assert keys(workspace) == before
 
@@ -169,14 +169,19 @@ def test_retiring_the_warmer_invalidates_its_archives_and_keeps_absence_bound(wo
         "contributions/command-sources/item.json",
         "contracts/trust.json",
         "tests/fixtures/case.json",
-        "scripts/tool.py",
-        ".github/workflows/ci.yml",
     ],
 )
 def test_existing_external_input_roots_stay_global(workspace, name):
     before = keys(workspace)
     write(workspace, name, "changed")
     assert all(keys(workspace)[group] != original for group, original in before.items())
+
+
+@pytest.mark.parametrize("name", ["scripts/tool.py", ".github/workflows/ci.yml"])
+def test_unrelated_ci_and_script_edits_do_not_evict_archive(workspace, name):
+    before = keys(workspace)
+    write(workspace, name, "unrelated change")
+    assert keys(workspace) == before
 
 
 def test_added_sources_and_external_literal_fixtures_change_the_key(workspace):
