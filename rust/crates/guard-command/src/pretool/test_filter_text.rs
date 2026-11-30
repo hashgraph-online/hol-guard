@@ -316,18 +316,23 @@ fn go_name_values(arguments: &[String]) -> Option<Vec<usize>> {
 }
 
 /// A value that reads only as a name or a pattern over names, never as a
-/// path or response file: no separator, and no leading `.`, `~`, `-` or `@`.
+/// path or response file: no separator, no brace a shell could expand into
+/// an option, and no leading `.`, `~`, `-` or `@`.
 fn name(value: &str) -> Option<()> {
-    (!value.is_empty() && !value.starts_with(['.', '~', '-', '@']) && !value.contains(['/', '\\']))
-        .then_some(())
+    (!value.is_empty()
+        && !value.starts_with(['.', '~', '-', '@'])
+        && !value.contains(['/', '\\', '{', '}']))
+    .then_some(())
 }
 
 /// A `go test` name pattern. Go matches each `/`-separated element against
 /// one level of subtests, so a separator belongs to the pattern; the value
-/// still never starts like a path or an option.
+/// still never starts like a path or an option, nor holds a brace.
 fn go_pattern(value: &str) -> Option<()> {
-    (!value.is_empty() && !value.starts_with(['.', '~', '-']) && !value.contains('\\'))
-        .then_some(())
+    (!value.is_empty()
+        && !value.starts_with(['.', '~', '-'])
+        && !value.contains(['\\', '{', '}']))
+    .then_some(())
 }
 
 #[cfg(test)]

@@ -51,6 +51,11 @@ fn a_test_run_word_that_can_reach_a_file_keeps_its_screen() {
         "cargo test secrets/scan",
         "cargo test --test ../secrets",
         "cargo test --unknown-option secret_scan",
+        // A shell expands an unquoted brace word into separate words, so
+        // one could become an option that reads a file.
+        "cargo test {row_parse,--config=secrets}",
+        "cargo test secret_{scan,--config=.env}",
+        "go test -run {TestScan,-exec=./password-wrapper} ./...",
         "cargo test secret_scan | xargs cat",
         "cargo test secret_scan 2>.env",
         "cargo test secret_scan 2>&1 > .env",
