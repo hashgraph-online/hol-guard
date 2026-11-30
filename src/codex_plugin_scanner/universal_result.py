@@ -5,26 +5,53 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .models import ScanResult, Severity
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-SECURITY_SCORE_VERSION = "security-score.v2"
+SECURITY_SCORE_VERSION = "security-score.v3"
 SCORE_DIMENSION_WEIGHTS = {
-    "securityBehavior": 35,
+    "securityBehavior": 30,
     "packageProtocolConformance": 20,
     "sourceDependencyProvenance": 15,
     "runtimeBehavior": 15,
     "maintenanceReliability": 10,
-    "transparency": 5,
+    "transparency": 10,
 }
+EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7}
 
 
 def _json_hash(value: object) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
+
+
+def _evidence_expiry(collected_at: str, evidence_type: str) -> str | None:
+    timestamp = _parse_timestamp(collected_at)
+    ttl_days = EVIDENCE_TTL_DAYS.get(evidence_type)
+    if timestamp is None or ttl_days is None:
+        return None
+    return (timestamp + timedelta(days=ttl_days)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _evidence_freshness(expires_at: str | None, *, now: datetime) -> str:
+    if expires_at is None:
+        return "unknown"
+    expiry = _parse_timestamp(expires_at)
+    if expiry is None:
+        return "unknown"
+    return "fresh" if expiry > now else "stale"
 
 
 def _incomplete_integrations(result: ScanResult) -> list[str]:
@@ -108,6 +135,7 @@ def build_universal_result(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: Mapping[str, object] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
@@ -130,6 +158,16 @@ def build_universal_result(
         if has_identity
         else "low"
     )
+    now = now or datetime.now(timezone.utc)
+    static_expires_at = _evidence_expiry(result.timestamp, "static")
+    static_freshness = _evidence_freshness(static_expires_at, now=now)
+    behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
+    evidence_freshness = [static_freshness]
+    if has_behavior_evidence:
+        evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
+    freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
+    if freshness == "stale":
+        confidence = "medium" if has_identity else "low"
     score_dimensions, security_score, score_reason_codes = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
@@ -144,7 +182,7 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     elif has_identity and runtime_verified and security_score >= 90:
@@ -171,6 +209,8 @@ def build_universal_result(
         reason_codes.append("verification_failed")
     if runtime_verified:
         reason_codes.append("behavior_evidence_verified")
+    if freshness == "stale":
+        reason_codes.append("evidence_stale")
     reason_codes.extend(score_reason_codes)
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")
@@ -192,7 +232,7 @@ def build_universal_result(
         "sourceRevision": source_revision,
         "packageDigest": package_digest,
         "collectedAt": result.timestamp,
-        "expiresAt": None,
+        "expiresAt": static_expires_at,
         "redactionState": "redacted",
         "coverage": coverage,
     }
@@ -233,7 +273,7 @@ def build_universal_result(
                 "sourceRevision": source_revision,
                 "packageDigest": package_digest,
                 "collectedAt": result.timestamp,
-                "expiresAt": None,
+                "expiresAt": behavior_expires_at,
                 "redactionState": "redacted",
                 "coverage": coverage,
                 "verificationPass": verification.get("verify_pass") is True,
@@ -255,6 +295,7 @@ def build_universal_result(
             "scoreVersion": SECURITY_SCORE_VERSION,
             "scoreDimensions": score_dimensions,
             "confidence": confidence,
+            "freshness": freshness,
             "tier": tier,
             "reasonCodes": reason_codes,
             "profile": profile,
