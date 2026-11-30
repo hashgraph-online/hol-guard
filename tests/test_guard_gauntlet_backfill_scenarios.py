@@ -43,6 +43,7 @@ BACKFILLED_CASES = (
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
     "omp-native-grep-recursive-committed-design-dot-folder",
+    "omp-native-grep-recursive-project-config-folder",
 )
 
 
@@ -147,3 +148,12 @@ def test_the_design_folder_case_commits_the_tool_dot_folder(tmp_path: Path) -> N
     assert sorted(tracked) == ["design/.designtool/design.json", "design/README.md"]
     found = _run("grep -rn palette design", fixture.workspace, fixture.home).stdout
     assert "design/.designtool/design.json" in found
+
+
+def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-recursive-project-config-folder"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    tracked = _run("git ls-files runner", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == ["runner/.config/nextest.toml", "runner/README.md"]
+    found = _run("grep -rn retries runner", fixture.workspace, fixture.home).stdout
+    assert "runner/.config/nextest.toml" in found

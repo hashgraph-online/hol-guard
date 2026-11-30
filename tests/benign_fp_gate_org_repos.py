@@ -107,6 +107,12 @@ def write_org_repos(org: Path, home: Path) -> None:
         docs_site / "docs" / "design" / ".designtool" / "design.json",
         '{"palette": {"primary": "#1f6feb"}}\n',
     )
+    # A test runner's own settings in the project's `.config` folder, and
+    # beside it a folder whose `.config` holds a file named like a tool's
+    # login settings, which stays under review.
+    _write(docs_site / "tools" / "runner" / "README.md", "# Runner\n\nRetries are set in the runner settings.\n")
+    _write(docs_site / "tools" / "runner" / ".config" / "nextest.toml", "[profile.default]\nretries = 2\n")
+    _write(docs_site / "tools" / "held" / ".config" / "settings.toml", "[profile]\nretries = 2\n")
     _git(docs_site, "init", "--quiet", "--initial-branch=main", home=home)
     _git(docs_site, "add", "-A", home=home)
     _git(docs_site, "commit", "--quiet", "-m", "docs-site base", home=home)
