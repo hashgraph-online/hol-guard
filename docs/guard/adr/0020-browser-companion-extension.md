@@ -6,8 +6,8 @@ only: phase 5 code still starts only after phases 1 to 4 have shipped and been m
 
 ## Context
 
-Guard sees browser work at three layers: the shell launch (L1), the MCP tool call (L2) and the
-DevTools protocol relay (L3, [ADR 0017](0017-browser-cdp-relay.md)). None of them sees
+Guard sees browser work at three layers: the shell launch (L1), the MCP tool call (L2) and, once
+[ADR 0017](0017-browser-cdp-relay.md) is accepted, the DevTools protocol relay (L3). None of them sees
 the page itself. A tool call names a selector, not that the selector is a password field. A relayed
 `Input.insertText` has an origin, not the knowledge that a payment form is on screen. Provider signals
 (phase 3) answer some of these questions from outside the page, keyed by origin, but they cannot see
@@ -78,8 +78,9 @@ so that fact is left out of this list until a design that needs no main-world sc
 permission exists.
 
 Origins are scheme, host and port only. Inline scripts are hashed, never sent. Frames and inventories
-are bounded: a `script_inventory` carries at most 256 entries and at most 64 KiB once serialized, the
-extension tracks at most 64 frames per tab, and any single fact message is at most 64 KiB. A page over
+are bounded: a `script_inventory` carries at most 256 entries, the extension tracks at most 64 frames
+per tab, and any single fact message, envelope included, is at most 64 KiB once serialized. The
+extension truncates an inventory so that its whole message fits that cap. A page over
 a bound reports `script_inventory` as truncated, and a truncated inventory never counts as a complete
 list when a provider is asked about it.
 Adding a fact means a new schema version and a new revision of this record. Guard rejects any message
@@ -140,9 +141,15 @@ measured evidence from phases 1 to 4.
   extension.
 - **Session matching.** The browser starts the native messaging host as its own child, so the host
   knows which browser process it serves. A fact is used only when that browser process is one Guard
-  already tracks for the agent's session (a launch it saw at L1 or a relay upstream at L3). When the
-  agent drives a different profile or browser instance than the one with the extension, nothing
-  matches and the facts are dropped, which is the same as no extension.
+  already tracks for the agent's session: a launch it saw at L1, or, once ADR 0017 is accepted, a
+  relay upstream at L3. Until then only L1 launches match. When the agent drives a different browser
+  instance than the one with the extension, nothing matches and the facts are dropped, which is the
+  same as no extension.
+- **Profile matching.** A Chromium browser process can run several profiles, and the host cannot
+  tell from the process alone which profile a fact came from. L1 tracking therefore records the
+  launch's user data directory, and a fact counts only when that directory holds a single profile.
+  The host drops any fact it cannot tie to the agent's profile this way, so a fact from another
+  profile in the same process never counts, and the decision is the same as with no extension.
 - **Inventory bounds** are the ones in the closed fact list above.
 - **Permission prompt and `showOpenFilePicker()` facts** are not worth a main-world script or an added
   permission now. Both stay out of the fact list; adding either needs a revision of this record.
