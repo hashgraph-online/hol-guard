@@ -68,7 +68,10 @@ pub(in crate::pretool) fn listable_spelling(
         return false;
     };
     match std::fs::symlink_metadata(path) {
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Err(error) => {
+            error.kind() == std::io::ErrorKind::NotFound
+                || windows_wildcard_name_error(value, &error)
+        }
         Ok(_) => {
             !recursive
                 && crate::pretool::read_paths::bounded_literal_bracket_target(
@@ -79,6 +82,21 @@ pub(in crate::pretool) fn listable_spelling(
                 )
         }
     }
+}
+
+/// Whether `error` is Windows rejecting a name that holds `*` or `?`. Neither
+/// character can be part of a Windows file name, so the lookup of such a
+/// spelling fails with `ERROR_INVALID_NAME` instead of `NotFound`, and the
+/// answer is the same: no entry carries that literal name.
+#[cfg(windows)]
+fn windows_wildcard_name_error(value: &str, error: &std::io::Error) -> bool {
+    const ERROR_INVALID_NAME: i32 = 123;
+    value.contains(['*', '?']) && error.raw_os_error() == Some(ERROR_INVALID_NAME)
+}
+
+#[cfg(not(windows))]
+fn windows_wildcard_name_error(_value: &str, _error: &std::io::Error) -> bool {
+    false
 }
 
 /// A content search of a path whose bracket class matches nothing.

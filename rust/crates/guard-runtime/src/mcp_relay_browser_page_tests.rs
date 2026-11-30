@@ -219,3 +219,67 @@ fn the_next_answered_call_spends_an_unasked_confirmation() {
     answered(&mut page, &state("https://shop.example.test/cart"));
     assert!(!page.take_confirmed());
 }
+
+/// A grant allowed a call on the confirmed page `url`, and the driver
+/// answered it on `next`.
+fn granted_then(page: &mut BrowserPage, url: &str, next: &str) {
+    page.probed(Some(&text_response(&state(url))));
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed && !sent.left_granted_site);
+    page.forwarding_on_confirmed(url);
+    page.answered(&text_response(&state(next)));
+}
+
+#[test]
+fn a_page_on_another_site_after_a_granted_call_has_left_the_granted_site() {
+    let mut page = BrowserPage::default();
+    granted_then(
+        &mut page,
+        "https://shop.example.test/cart",
+        "https://pay.example.invalid/checkout",
+    );
+    let sent = page.for_decide().expect("the answered page is known");
+    assert_eq!(sent.url, "https://pay.example.invalid/checkout");
+    assert!(sent.left_granted_site && !sent.confirmed);
+}
+
+#[test]
+fn a_page_on_the_granted_site_has_not_left_it() {
+    let mut page = BrowserPage::default();
+    granted_then(
+        &mut page,
+        "https://shop.example.test/cart",
+        "https://shop.example.test/orders",
+    );
+    assert!(!page.left_granted_site());
+    // Coming back after leaving clears the mark.
+    answered(&mut page, &state("https://pay.example.invalid/"));
+    assert!(page.left_granted_site());
+    answered(&mut page, &state("https://shop.example.test/"));
+    assert!(!page.left_granted_site());
+}
+
+#[test]
+fn no_grant_and_an_unknown_page_never_mark_the_session() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://pay.example.invalid/"));
+    assert!(!page.left_granted_site(), "no grant covered a call yet");
+    granted_then(&mut page, "https://shop.example.test/", "about:blank");
+    assert_eq!(page.current(), None);
+    assert!(
+        !page.left_granted_site(),
+        "an unknown page is not another site"
+    );
+    assert!(page.for_decide().is_none());
+}
+
+#[test]
+fn a_call_allowed_on_an_unconfirmed_page_names_no_granted_site() {
+    let mut page = BrowserPage::default();
+    answered(&mut page, &state("https://shop.example.test/"));
+    let sent = page.for_decide().expect("known");
+    assert!(!sent.confirmed);
+    page.forwarding();
+    page.answered(&text_response(&state("https://pay.example.invalid/")));
+    assert!(!page.left_granted_site());
+}

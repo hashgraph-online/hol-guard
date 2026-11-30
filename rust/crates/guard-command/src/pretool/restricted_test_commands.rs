@@ -621,7 +621,16 @@ pub(super) fn readonly_test_reason(
     } else {
         arguments
     };
-    match (super::executable_basename(executable), arguments) {
+    // Windows hands over the resolved image, `bun.exe` for `bun`.
+    let bun = crate::program_basename(executable) == "bun";
+    match (
+        if bun {
+            "bun"
+        } else {
+            super::executable_basename(executable)
+        },
+        arguments,
+    ) {
         (name, args)
             if python_runtime_name(name)
                 && (python_inline_eval_args(args)

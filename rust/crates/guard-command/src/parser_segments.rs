@@ -3,6 +3,12 @@ use super::*;
 #[path = "parser_ansi_c.rs"]
 mod ansi_c;
 
+/// The word an ANSI-C quote `$'…'` spells, read from its `$`, and the
+/// position of its closing quote, as a POSIX shell spells it.
+pub(crate) fn ansi_c_word(chars: &[char], dollar: usize) -> Option<(String, usize)> {
+    ansi_c::word(chars, dollar, false).ok()
+}
+
 #[path = "parser_shell_tokens.rs"]
 mod tokens;
 

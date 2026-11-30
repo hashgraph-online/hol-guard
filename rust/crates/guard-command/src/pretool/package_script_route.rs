@@ -24,9 +24,10 @@ use crate::CanonicalCommandV1;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-use super::super::contained_wrapper::{contained_core, package_dir};
 #[cfg(unix)]
-use super::super::contained_wrapper::{contained_core_in, project_root, ProjectRoots};
+use super::super::contained_wrapper::contained_core_in;
+use super::super::contained_wrapper::{contained_core, package_dir};
+use super::super::contained_wrapper::{project_root, ProjectRoots};
 #[cfg(unix)]
 use super::super::executable_basename;
 use super::super::PathContext;
@@ -179,8 +180,9 @@ fn resolved(
 /// Whether a Node test runner call is one the Windows sink plans: the
 /// runner's own spelling, `npx`, a manager's `exec` spelling or Node started
 /// on the runner's entry, run inside the session from a flat install the
-/// snapshot can stage. A tsx loader run, a Bun run and a package script have
-/// no Windows plan, so they keep the review prompt.
+/// snapshot can stage. Bun is planned only when handed an installed runner
+/// entry; any other Bun run and a package script have no Windows plan, so they
+/// keep the review prompt.
 #[cfg(not(unix))]
 fn staged_runner(
     model: &CanonicalCommandV1,
@@ -193,17 +195,25 @@ fn staged_runner(
     let Some(executable) = segment.executable.as_deref() else {
         return false;
     };
-    if matches!(crate::program_basename(executable), "bun" | "bunx") {
-        return false;
-    }
     let argv: Vec<String> = std::iter::once(executable.to_owned())
         .chain(segment.arguments.iter().cloned())
         .collect();
-    if !matches!(crate::contained_argv::tsx_test_invocation(&argv), Ok(None)) {
+    // Bun handed an installed runner entry is planned as Node on that entry;
+    // any other Bun run has no plan.
+    if matches!(crate::program_basename(executable), "bun" | "bunx")
+        && !crate::contained_argv::bun_runs_runner_entry(&argv)
+    {
         return false;
     }
-    let Ok((tool, _)) = crate::contained_argv::contained_runner_invocation(&argv) else {
-        return false;
+    // A tsx test run starts tsx's own launcher; every other call names the
+    // runner's entry.
+    let tool = match crate::contained_argv::tsx_test_invocation(&argv) {
+        Ok(Some(_)) => "tsx",
+        Ok(None) => match crate::contained_argv::contained_runner_invocation(&argv) {
+            Ok((tool, _)) => tool,
+            Err(_) => return false,
+        },
+        Err(_) => return false,
     };
     // The sink takes one runtime option, the heap bound.
     let heap = |argument: &String| {
@@ -221,12 +231,35 @@ fn staged_runner(
         context
             .cwd
             .and_then(|path| std::fs::canonicalize(path).ok()),
-        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.as_ref()
+            .and_then(|path| std::fs::canonicalize(path).ok()),
     ) else {
         return false;
     };
+    let Some(session) = staged_session(session, &directory, cwd.as_deref(), context) else {
+        return false;
+    };
     let (_, entries) = crate::contained_argv::runner_package_entries(tool);
-    directory.starts_with(&session) && staged_install(&directory, &session, entries)
+    staged_install(&directory, &session, entries)
+}
+
+/// The root a staged run copies: the session directory, or the sibling
+/// repository a `cd` stepped into. The sink rebases its approved root to that
+/// repository (`sibling_project_root`), so a run there is staged from the
+/// checkout itself, exactly as from a session started inside it.
+#[cfg(not(unix))]
+fn staged_session(
+    session: PathBuf,
+    directory: &Path,
+    spelled: Option<&Path>,
+    context: PathContext<'_>,
+) -> Option<PathBuf> {
+    if directory.starts_with(&session) {
+        return Some(session);
+    }
+    let root = project_root(spelled?, context.home_dir?, ProjectRoots::Repository)?;
+    let root = std::fs::canonicalize(root).ok()?;
+    directory.starts_with(&root).then_some(root)
 }
 
 /// The entrypoints a read-only tool run stages, for the invocation forms the
