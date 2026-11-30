@@ -160,7 +160,8 @@ pub(super) fn decide_package_leg(
         request.inline.remembered.is_some(),
         // The proxy's second resolution, which reads the store the decide
         // path still holds open: the fresh tool authority, then the fresh
-        // package policy.
+        // package policy. Its noise session is the first resolution's again,
+        // so it writes none.
         || {
             Ok((
                 run_policy(
@@ -169,7 +170,8 @@ pub(super) fn decide_package_leg(
                     Some(inputs.saved.connection),
                     catalog,
                     None,
-                )?,
+                )?
+                .0,
                 inputs.resolve()?,
             ))
         },

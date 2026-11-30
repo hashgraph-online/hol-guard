@@ -6,6 +6,16 @@ use guard_contracts::{McpInlineApprovalV1, McpToolPolicyProxyInputV1};
 use rusqlite::Connection;
 use std::time::Instant;
 
+impl Resolved {
+    /// Counts this call's provider review in its noise session, now that the
+    /// call is answered with one (`provider_noise_session.rs`).
+    fn count_review(&mut self) {
+        if let Some(noise) = self.noise.take() {
+            noise.commit();
+        }
+    }
+}
+
 /// The evaluation leg of a package call, when this decide is one.
 ///
 /// The package lane decides from an evaluation whose archive and registry
@@ -124,13 +134,14 @@ fn decide_once(
         }
         match request.inline.answer.map(inline::Reply::contract) {
             None => {
+                resolved.count_review();
                 return Ok(Answer::Elicit {
                     params: inline::prompt(
                         &request.build.server_name,
                         &request.build.tool_name,
                         &resolved.decision.summary,
                     ),
-                })
+                });
             }
             Some(McpInlineApprovalV1::Fallthrough) => {
                 return settle_package(request, &admitted, &resolved, packaged, policy_store)
@@ -211,13 +222,18 @@ fn decide_once(
         // Phase one of the inline prompt: the relay raises it and decides the
         // call again with the answer. No evidence is written for this pass,
         // so the second decide is an ordinary full decide of the same call.
-        Routed::Elicit => Ok(Answer::Elicit {
-            params: inline::prompt(
-                &request.build.server_name,
-                &request.build.tool_name,
-                &resolved.decision.summary,
-            ),
-        }),
+        // The prompt is the review this call counts; the second decide, which
+        // carries its answer, routes elsewhere and counts nothing.
+        Routed::Elicit => {
+            resolved.count_review();
+            Ok(Answer::Elicit {
+                params: inline::prompt(
+                    &request.build.server_name,
+                    &request.build.tool_name,
+                    &resolved.decision.summary,
+                ),
+            })
+        }
         Routed::Forward {
             source,
             policy_action,
@@ -273,7 +289,13 @@ fn decide_once(
                     policy_action,
                 )?,
             };
-            settle(request, &resolved, routed, None, policy_store)
+            let answer = settle(request, &resolved, routed, None, policy_store);
+            // Counted only once the review is the call's answer: a call
+            // deferred here never showed one.
+            if answer.is_ok() {
+                resolved.count_review();
+            }
+            answer
         }
         routed => settle(request, &resolved, routed, None, policy_store),
     }

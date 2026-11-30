@@ -187,7 +187,7 @@ fn the_purge_forgets_the_record() {
     assert_eq!(recorded(&connection), 0);
 }
 
-fn run_in(connection: &Connection, call: &NoiseCall) -> Current {
+fn run_in(connection: &Connection, call: NoiseCall) -> Current {
     let mut shield = provider();
     shield.verified = true;
     let providers = [shield];
@@ -198,7 +198,7 @@ fn run_in(connection: &Connection, call: &NoiseCall) -> Current {
         origin: SITE,
         now_ms: NOW,
         current: current(GuardAction::Allow),
-        noise: Some(call),
+        noise: Some(&call),
     });
     call.commit();
     result
@@ -212,13 +212,13 @@ fn a_session_stops_asking_about_caution_at_the_cap() {
     let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
     for _ in 0..cap {
         let call = NoiseCall::open(Some(&session)).unwrap();
-        assert_eq!(run_in(&connection, &call).action, GuardAction::Review);
+        assert_eq!(run_in(&connection, call).action, GuardAction::Review);
     }
     let call = NoiseCall::open(Some(&session)).unwrap();
-    unchanged(&run_in(&connection, &call), GuardAction::Allow);
+    unchanged(&run_in(&connection, call), GuardAction::Allow);
     // Another session, and a call with no session, still ask.
     let other = NoiseCall::open(Some(&format!("{:032x}", 0xca07_0002_u64))).unwrap();
-    assert_eq!(run_in(&connection, &other).action, GuardAction::Review);
+    assert_eq!(run_in(&connection, other).action, GuardAction::Review);
     assert_eq!(run_as(&connection, true).action, GuardAction::Review);
 }
 
@@ -228,7 +228,7 @@ fn a_session_never_caps_danger() {
     let session = format!("{:032x}", 0xda90_0001_u64);
     for _ in 0..guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION + 2 {
         let call = NoiseCall::open(Some(&session)).unwrap();
-        assert_eq!(run_in(&connection, &call).source, PROVIDER_REVIEW_SOURCE);
+        assert_eq!(run_in(&connection, call).source, PROVIDER_REVIEW_SOURCE);
     }
 }
 

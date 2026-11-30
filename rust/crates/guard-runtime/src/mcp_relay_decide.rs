@@ -242,6 +242,8 @@ struct Resolved {
     mode: String,
     /// The bound `receipt_redaction_level`, which the inbox row is written with.
     redaction_level: Option<String>,
+    /// The call's provider noise session, written once the call is answered with a review.
+    noise: Option<crate::provider_noise_session::NoiseCall>,
 }
 
 /// What one resolve does with the package request the gate found.

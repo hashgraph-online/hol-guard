@@ -45,6 +45,31 @@ fn a_call_writes_its_last_pass_once() {
 }
 
 #[test]
+fn a_last_pass_that_keeps_nothing_drops_an_earlier_pass() {
+    let id = session(0x5e55_0003);
+    let call = NoiseCall::open(Some(&id)).unwrap();
+    let mut ledger = call.ledger();
+    ledger.restore_session(SHIELD, 1, false);
+    call.keep(&ledger, [SHIELD]);
+    // The next pass returns before the provider floor keeps anything.
+    call.reset();
+    call.commit();
+    assert_eq!(session_noise(&id, SHIELD), ProviderNoise::default());
+}
+
+#[test]
+fn a_call_never_answered_with_its_review_writes_nothing() {
+    // A deferred call, or a claim or spend re-resolve, drops its call without committing it.
+    let id = session(0x5e55_0004);
+    let call = NoiseCall::open(Some(&id)).unwrap();
+    let mut ledger = call.ledger();
+    ledger.restore_session(SHIELD, 1, false);
+    call.keep(&ledger, [SHIELD]);
+    drop(call);
+    assert_eq!(session_noise(&id, SHIELD), ProviderNoise::default());
+}
+
+#[test]
 fn a_call_that_kept_nothing_writes_nothing() {
     let id = session(0x5e55_0002);
     NoiseCall::open(Some(&id)).unwrap().commit();

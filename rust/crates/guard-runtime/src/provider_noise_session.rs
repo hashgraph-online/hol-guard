@@ -8,8 +8,13 @@
 //! - Only counts are kept. A review the user did not allow through covers no subject, so the next
 //!   call on that subject still asks until the cap is reached. Allowed-through reviews come from
 //!   the noise record, as before.
-//! - A call reads its session once and writes it once, after its last policy pass. Each pass starts
-//!   from the same counts, so a call that needs several passes counts its review once.
+//! - A call reads its session once and writes it at most once, after its last policy pass. Each
+//!   pass starts from the same counts and drops what an earlier pass kept, so a call that needs
+//!   several passes counts its review once.
+//! - Only a call the relay answers with a review writes its session: the decide path's queue,
+//!   approval-center and inline-prompt routes. A call deferred or answered otherwise, and the
+//!   re-resolves of a claim or a package spend, write nothing, so a review the user never saw
+//!   does not use up the cap.
 //! - A call with no session, or one this resident no longer holds, starts from zero. Losing a
 //!   session can only add reviews, never remove one.
 //! - At most [`MAX_SESSIONS`] sessions are kept; the least recently written is dropped first.
@@ -130,9 +135,18 @@ impl NoiseCall {
         }
     }
 
-    /// Writes what the call's last pass kept. A call whose passes kept nothing writes nothing.
-    pub(crate) fn commit(&self) {
-        let kept = self.latest.lock().ok().and_then(|mut latest| latest.take());
+    /// Drops what an earlier pass kept, so the call's count follows its last pass alone: a pass
+    /// that returns before the provider floor keeps nothing.
+    pub(crate) fn reset(&self) {
+        if let Ok(mut latest) = self.latest.lock() {
+            *latest = None;
+        }
+    }
+
+    /// Writes what the call's last pass kept. A call whose last pass kept nothing writes nothing.
+    /// It takes the call, so one call writes its session at most once.
+    pub(crate) fn commit(self) {
+        let kept = self.latest.into_inner().ok().flatten();
         if let Some(noise) = kept {
             write_session(&self.session, noise);
         }

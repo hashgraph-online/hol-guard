@@ -105,7 +105,9 @@ pub(super) fn relay_facts(
             .as_ref()
             .and_then(|cwd| cwd.to_str())
             .map(str::to_owned),
-        noise_session: noise_session()?,
+        // A failed draw leaves the session unset: the resident then counts
+        // this relay's calls from zero, which can only add reviews.
+        noise_session: noise_session(),
     })
 }
 
@@ -243,11 +245,14 @@ pub(super) fn decide_request(
     }
     // BP-T127: only a browser call names the session, so every other request still reads the same
     // to a resident that predates it.
-    if classify_operation(name, &facts.server_name).is_some() {
-        request.as_object_mut()?.insert(
-            "noise_session".to_owned(),
-            Value::String(facts.noise_session.clone()),
-        );
+    if let Some(session) = facts
+        .noise_session
+        .as_ref()
+        .filter(|_| classify_operation(name, &facts.server_name).is_some())
+    {
+        request
+            .as_object_mut()?
+            .insert("noise_session".to_owned(), Value::String(session.clone()));
     }
     Some((request, expected))
 }

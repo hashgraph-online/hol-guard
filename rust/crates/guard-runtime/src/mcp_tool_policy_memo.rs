@@ -41,12 +41,18 @@ impl<'s> PassMemo<'s> {
         }
     }
 
-    /// Writes what the call's last provider floor left in its noise session. The caller calls it
-    /// once, after the pass that decided the call.
-    pub(crate) fn commit_noise(&self) {
+    /// Drops what an earlier pass kept in the call's noise session. The caller calls it before
+    /// each pass, so what the call writes follows its last pass alone.
+    pub(crate) fn reset_noise(&self) {
         if let Some(noise) = &self.noise {
-            noise.commit();
+            noise.reset();
         }
+    }
+
+    /// The call's noise session with what its last pass kept, for the caller to write once the
+    /// call is answered with a review (`NoiseCall::commit`).
+    pub(crate) fn into_noise(self) -> Option<NoiseCall> {
+        self.noise
     }
 
     pub(crate) fn with_catalog(
