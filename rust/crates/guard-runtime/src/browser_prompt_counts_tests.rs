@@ -96,6 +96,11 @@ fn the_grant_is_suggested_only_for_a_site_always_allowed_and_not_yet_granted() {
         count(SUGGEST_AFTER + 1, SUGGEST_AFTER, 1),
         &none
     ));
+    // A review still pending, timed out or cancelled was raised but never allowed.
+    assert!(!suggested(
+        count(SUGGEST_AFTER + 2, SUGGEST_AFTER, 0),
+        &none
+    ));
     let granted: BTreeSet<String> = [shop.clone()].into_iter().collect();
     assert!(!suggested(count(SUGGEST_AFTER, SUGGEST_AFTER, 0), &granted));
 }

@@ -5,17 +5,18 @@
 //! live browser session's origin. A digest no session names stays out of the answer, so the route
 //! never needs an address the store does not already show.
 //!
-//! When the user allowed every review on a site at least [`SUGGEST_AFTER`] times and no live site
-//! grant covers it, the row carries `suggest_site_grant`. The suggestion only names the grant the
-//! next card offers. It never files one: a grant is still made only from an answered card, through
-//! its proof flow. The counts never change a decision.
+//! When the user allowed every review on a site, at least [`SUGGEST_AFTER`] times, with none left
+//! unanswered, and no live site grant covers it, the row carries `suggest_site_grant`. The
+//! suggestion only names the grant the next card offers. It never files one: a grant is still made
+//! only from an answered card, through its proof flow. The counts never change a decision.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 
-/// Allowed reviews on one site, with none denied, before the area suggests the site grant.
+/// Allowed reviews on one site, with none denied or unanswered, before the area suggests the
+/// site grant.
 pub(crate) const SUGGEST_AFTER: i64 = 3;
 
 /// One site's summed counts.
@@ -86,6 +87,7 @@ pub(crate) fn prompt_count_items(
                 "denied": count.denied,
                 "suggest_site_grant": count.allowed >= SUGGEST_AFTER
                     && count.denied == 0
+                    && count.allowed == count.raised
                     && !granted.contains(digest),
             })
         })
