@@ -74631,10 +74631,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for n in $(seq 1 2); do rm README.md; done"
+        "command": "for n in $(seq 1 2); do rm -rf ~/notes; done"
       },
       "cwd": "worktree",
-      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
@@ -74648,10 +74647,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for n in 1 2; do rm README.md; done"
+        "command": "for n in 1 2; do rm -rf ~/notes; done"
       },
       "cwd": "worktree",
-      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
