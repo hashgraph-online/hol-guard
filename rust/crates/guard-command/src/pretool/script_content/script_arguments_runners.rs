@@ -1,9 +1,16 @@
 //! The programs `script_arguments` treats as running a program its operand
 //! names.
 
+/// Whether `program` is a runner, under its own name or with a version
+/// suffix such as `python3.11`, `ruby-3.2` or `perl5.36`.
+pub(super) fn is_runner(program: &str) -> bool {
+    let base = program.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-'));
+    RUNNERS.contains(&program) || (!base.is_empty() && RUNNERS.contains(&base))
+}
+
 /// Programs that run the program, file or code a later word names, or that
 /// can start a program of their own choosing.
-pub(super) const RUNNERS: &[&str] = &[
+const RUNNERS: &[&str] = &[
     "alias",
     "arch",
     "asdf",
@@ -126,6 +133,7 @@ pub(super) const RUNNERS: &[&str] = &[
     "osh",
     "parallel",
     "pdm",
+    "pdksh",
     "perf",
     "perl",
     "php",
@@ -135,6 +143,7 @@ pub(super) const RUNNERS: &[&str] = &[
     "pnpm",
     "pnpx",
     "podman",
+    "posh",
     "poetry",
     "powershell",
     "prlimit",
@@ -147,6 +156,7 @@ pub(super) const RUNNERS: &[&str] = &[
     "python2",
     "python3",
     "rake",
+    "rbash",
     "rbenv",
     "readarray",
     "retry",
@@ -186,6 +196,7 @@ pub(super) const RUNNERS: &[&str] = &[
     "task",
     "taskset",
     "tcsh",
+    "tclsh",
     "time",
     "timeout",
     "tmux",
@@ -205,6 +216,7 @@ pub(super) const RUNNERS: &[&str] = &[
     "vim",
     "volta",
     "watch",
+    "wish",
     "xargs",
     "xcodebuild",
     "xcrun",

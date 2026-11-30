@@ -17,7 +17,6 @@
 
 #[path = "script_arguments_runners.rs"]
 mod runners;
-use runners::RUNNERS;
 
 /// Words that read or run another file's text in this shell, or replace it.
 const HANDOFFS: &[&str] = &["source", ".", "eval", "exec"];
@@ -117,12 +116,13 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
         && line
             .split_whitespace()
             .any(|word| ARITHMETIC_TESTS.contains(&word));
-    // `;[ -v "a[$1]" ]` and `(test "-v" x)` test a name too.
-    let test_words = line
+    // `[ -v "a[$1]" ]`, `test -"v" x`, `test -\v x` test a name: quotes drop anywhere.
+    let tests: Vec<String> = line
         .split(|c: char| c.is_whitespace() || ";&|()`".contains(c))
-        .map(|word| word.trim_matches(['"', '\'']));
-    let name_test = test_words.clone().any(|w| matches!(w, "[[" | "[" | "test"))
-        && test_words.clone().any(|w| NAME_TESTS.contains(&w));
+        .map(|word| word.replace(['"', '\'', '\\'], ""))
+        .collect();
+    let name_test = tests.iter().any(|w| matches!(&**w, "[[" | "[" | "test"))
+        && tests.iter().any(|w| NAME_TESTS.contains(&&**w));
     if arithmetic_test
         || name_test
         || EVALUATING.iter().any(|marker| line.contains(marker))
@@ -219,7 +219,7 @@ fn command_runs_unnamed_program(command: &str) -> bool {
     }
     let rest: Vec<&str> = words.collect();
     let dynamic = |word: &&str| word.starts_with(['$', '"', '\'']);
-    RUNNERS.contains(&program)
+    runners::is_runner(program)
         || rest.iter().any(|word| selects_a_helper(program, word))
         // A pattern in program position runs whatever file it matches. The test
         // keywords `[` and `[[` are not patterns; their arithmetic operators are

@@ -61,6 +61,18 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "true&&test -v \"a[$1]\"\n",
         "(test -v \"a[$1]\")\n",
         "[ \"-v\" \"a[$1]\" ] && echo set\n",
+        // The shell drops a quote or backslash anywhere in the operator word.
+        "test -\"v\" \"a[$1]\"\n",
+        "[ ''-v \"a[$1]\" ] && echo set\n",
+        "test -\\v \"a[$1]\"\n",
+        // Interpreters named with a version, and shells missing from the list.
+        "python3.11 -c \"$1\"\n",
+        "pypy3.10 -c \"$1\"\n",
+        "ruby3.2 -e \"$1\"\n",
+        "ruby-3.2 -e \"$1\"\n",
+        "perl5.36 -e \"$1\"\n",
+        "tclsh \"$1\"\n",
+        "rbash -c \"$1\"\n",
         "test \"-R\" \"$1\" && echo ref\n",
         // A `#` line inside a heredoc or a multi-line string still expands.
         "cat <<EOF\n# $($1)\nEOF\n",
