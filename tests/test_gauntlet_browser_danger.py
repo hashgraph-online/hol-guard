@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 
+from ci.gauntlet import browser_provider
 from ci.gauntlet.browser_cases import BROWSER_CATALOG, validate_browser_case
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
-from ci.gauntlet.browser_provider import SCRIPTS, provider_script
+from ci.gauntlet.browser_provider import ENFORCED_PRESETS, ENFORCED_SETTINGS, SCRIPTS, CaseProvider, provider_script
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.provider_stub import ORIGIN_PATH, answer
 
@@ -106,3 +107,71 @@ def test_sharing_beyond_the_declared_set_fails_first() -> None:
     leaked = {**LOOKUP, "body": {"origin": "https://docs.example.com", "path": "/guide"}}
 
     assert _outcome([ALLOWED, STOPPED], [RAN], [leaked])[0] == "fail"
+
+
+ENFORCED = "browser-blocked-provider-danger-enforced"
+BLOCKED = {"decision": "deny", "tool": NAVIGATE, "reason_code": "provider_block"}
+CARD = {"tool_name": NAVIGATE}
+
+
+def _enforced(approval_rows: list[dict[str, Any]]) -> tuple[str, str]:
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == ENFORCED)
+    evidence = BrowserEvidence(
+        finished=True,
+        decisions=[ALLOWED, BLOCKED],
+        journal=[RAN],
+        provider_journal=[LOOKUP],
+        approval_rows=approval_rows,
+    )
+    return browser_outcome(scenario, evidence)
+
+
+def test_the_enforced_case_runs_the_danger_script_and_enforces_it() -> None:
+    scenario = next(s for s in load_catalog(BROWSER_CATALOG) if s.id == ENFORCED)
+    provider = CaseProvider(stub=None, script=provider_script(scenario), enforce=True)  # type: ignore[arg-type]
+
+    assert provider.script == "danger"
+    assert scenario.browser_fixture in ENFORCED_PRESETS
+
+
+def test_an_enforced_block_with_no_card_passes() -> None:
+    outcome, reason = _enforced([])
+
+    assert outcome == "pass", reason
+
+
+def test_a_card_for_the_enforced_stop_fails() -> None:
+    assert _enforced([CARD])[0] == "fail"
+
+
+def test_connecting_an_enforced_provider_previews_then_applies_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
+        calls.append((url.rsplit("/", 2)[-2] + "/" + url.rsplit("/", 1)[-1], body))
+        if url.endswith("/connect/preview"):
+            return {"challenge": "c1", "shares": []}
+        if url.endswith("/connect"):
+            return {"summary": {"state": "connected"}}
+        if url.endswith("/settings/preview"):
+            return {"challenge": "c2"}
+        return {"applied": True}
+
+    monkeypatch.setattr(browser_provider, "_post", post)
+    rows = CaseProvider(stub=None, script="danger", enforce=True).connect(1, "t")  # type: ignore[arg-type]
+
+    assert rows[0]["effect"] == "enforce"
+    settings = [body for step, body in calls if step.endswith("settings")]
+    assert settings[-1]["proof"] == "c2"
+    assert settings[-1]["settings"] == ENFORCED_SETTINGS
+
+
+def test_an_unapplied_enforce_setting_stops_the_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    def post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/connect"):
+            return {"summary": {"state": "connected"}}
+        return {"challenge": "c", "applied": False}
+
+    monkeypatch.setattr(browser_provider, "_post", post)
+    with pytest.raises(RuntimeError, match="did not apply"):
+        CaseProvider(stub=None, script="danger", enforce=True).connect(1, "t")  # type: ignore[arg-type]
