@@ -74895,10 +74895,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "(until test -d .; do sleep 1; done; rm -rf src)"
+        "command": "(until test -d .; do sleep 1; done; rm -rf ~/notes)"
       },
       "cwd": "worktree",
-      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
