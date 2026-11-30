@@ -96,9 +96,9 @@ def run_git_on_host(
             "pytest_restricted_sandbox_unavailable",
             "Git could not be found outside the workspace for the Git steps.",
         )
-    # The arguments were proved by Guard as given, and no shell reads them.
-    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
     process = subprocess.Popen(
+        # The arguments were proved by Guard as given, and no shell reads them.
+        # nosemgrep: dangerous-subprocess-use-tainted-env-args
         [git, *arguments],
         cwd=cwd,
         env=environment,
