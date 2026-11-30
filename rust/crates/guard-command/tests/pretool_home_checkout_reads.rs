@@ -313,7 +313,11 @@ fn tracked_build_output_keeps_review() {
     );
     let home = std::fs::canonicalize(home).unwrap();
     for harness in ["claude-code", "codex", "omp"] {
-        for target in ["dist/bundle.js", "build/output.txt", "nested/out/report.txt"] {
+        for target in [
+            "dist/bundle.js",
+            "build/output.txt",
+            "nested/out/report.txt",
+        ] {
             let command = format!("cat ~/{CACHE_CHECKOUT}/{target}");
             assert_ne!(
                 action(&home, harness, &command),
@@ -331,7 +335,11 @@ fn tracked_build_output_keeps_review() {
             "{harness}"
         );
     }
-    for target in ["dist/bundle.js", "build/output.txt", "nested/out/report.txt"] {
+    for target in [
+        "dist/bundle.js",
+        "build/output.txt",
+        "nested/out/report.txt",
+    ] {
         let path = format!("{CACHE_CHECKOUT}/{target}");
         assert_ne!(native_action(&home, "claude-code", "Read", &path), "allow");
         assert_ne!(native_action(&home, "omp", "read", &path), "allow");
