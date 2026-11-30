@@ -75,7 +75,12 @@ impl TrackedFiles {
     }
 
     pub(super) fn classify(&mut self, path: &Path) -> Tracked {
-        let Some((length, rendered)) = self.tracked(path, MAX_FILE_BYTES) else {
+        self.classify_within(path, MAX_FILE_BYTES)
+    }
+
+    /// [`Self::classify`] for a file of at most `limit` bytes.
+    pub(super) fn classify_within(&mut self, path: &Path, limit: u64) -> Tracked {
+        let Some((length, rendered)) = self.tracked(path, limit) else {
             return Tracked::Unproven;
         };
         // Past the budget the scope stays unproven and the search is reviewed.

@@ -240,6 +240,44 @@ fn a_dotfiles_repository_below_a_hidden_folder_keeps_review_for_a_profile_holdin
 }
 
 #[test]
+fn a_large_tracked_file_is_scanned_whole_and_one_past_the_cap_keeps_review() {
+    let home = root("large-dotfiles").join("home");
+    // Assembled at run time so the source holds no token-shaped literal.
+    let token = ["gh", "p_", "Q7mZr2Lx9VbN", "4cTe8WkPy1Hs", "6DfJa3Ug5RoM"].concat();
+    let filler = "echo one two three four five six seven\n".repeat(8_000);
+    // A shell history past the small-document budget with a token after
+    // the first 256 KiB, kept under a name no other screen flags.
+    let history = format!("{filler}export GH_TOKEN={token}\n");
+    let clean = format!("{filler}echo done\n");
+    let oversized = "echo one two three four five six seven\n".repeat(30_000);
+    checkout(
+        &home,
+        ".local/share/dotkit",
+        &[
+            ("dot_history", &history),
+            ("dot_aliases", &clean),
+            ("dot_archive", &oversized),
+        ],
+        &[],
+    );
+    let home = std::fs::canonicalize(home).unwrap();
+    for harness in ["claude-code", "codex", "omp"] {
+        for (file, expected) in [
+            ("dot_history", false),
+            ("dot_aliases", true),
+            ("dot_archive", false),
+        ] {
+            let command = format!("cat ~/.local/share/dotkit/{file}");
+            assert_eq!(
+                action(&home, harness, &command) == "allow",
+                expected,
+                "{harness} {file}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_tracked_file_with_a_second_hard_link_keeps_review() {
     let home = home("hard-link");
     let repository = home.join(CACHE_CHECKOUT);
