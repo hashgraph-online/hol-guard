@@ -211,7 +211,7 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
         "cd missing && node node_modules/jest/bin/jest.js",
         "cd - && node node_modules/jest/bin/jest.js",
         // A filter the sink cannot read.
-        "node node_modules/jest/bin/jest.js | sort",
+        "node node_modules/jest/bin/jest.js | xargs echo",
         // An entry outside any install.
         "node jest.config.js",
         // A heap option outside the bounds.
