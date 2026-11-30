@@ -126,12 +126,30 @@ fn free_arguments(arguments: &[String]) -> bool {
     !repeating || counted
 }
 
-/// `pmset -g` with at most one report name. Every `-g` report only reads
-/// power settings and state; any other first word changes them.
+/// `pmset -g` with an explicitly recognized, one-shot status report.
+/// Streaming reports and unknown getters keep their review.
 fn pmset_query(arguments: &[String]) -> bool {
     match arguments {
         [flag] => flag == "-g",
-        [flag, report] => flag == "-g" && account_name(report) && !report.starts_with('-'),
+        [flag, report] => {
+            flag == "-g"
+                && matches!(
+                    report.as_str(),
+                    "live"
+                        | "custom"
+                        | "cap"
+                        | "sched"
+                        | "ups"
+                        | "ps"
+                        | "batt"
+                        | "therm"
+                        | "assertions"
+                        | "sysload"
+                        | "ac"
+                        | "adapter"
+                        | "uuid"
+                )
+        }
         _ => false,
     }
 }
