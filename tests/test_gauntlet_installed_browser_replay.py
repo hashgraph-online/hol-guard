@@ -118,8 +118,8 @@ def test_a_known_gap_quiet_row_that_is_reviewed_is_reported_not_failed(tmp_path:
 
 
 def test_a_known_gap_never_excuses_a_hook_that_does_not_answer(tmp_path: Path) -> None:
-    script = tmp_path / "silent_hook.py"
-    script.write_text("import sys\nsys.stdin.read()\n", encoding="utf-8")
+    script = tmp_path / "crashing_hook.py"
+    script.write_text("import sys\nsys.stdin.read()\nsys.exit(3)\n", encoding="utf-8")
     result = replay_case(
         [sys.executable, str(script)],
         _case("allow", gap="native_policy_reapproval_required"),
@@ -129,7 +129,7 @@ def test_a_known_gap_never_excuses_a_hook_that_does_not_answer(tmp_path: Path) -
         repeat=2,
     )
     assert result["known_gap"] is None
-    assert any("not allowed quietly" in failure for failure in result["failures"])
+    assert any("not allowed quietly (no-envelope)" in failure for failure in result["failures"])
 
 
 def test_a_known_gap_never_excuses_a_different_reason(tmp_path: Path) -> None:
