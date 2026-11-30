@@ -574,6 +574,10 @@
         "reason": "Reviewed: module is a decision, parser/scanner, transport, process-dispatch or containment component invoked by a runtime route."
       },
       {
+        "path": "src/codex_plugin_scanner/guard/blocked_request_mode.py",
+        "reason": "Reviewed shared deny-presentation adapter: native hook decisions own the verdict and reason code, while this module only carries bounded approval hints and safe-alternative text for legacy Python callers. It is retained in runtime scope until those callers are retired."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/cli/commands.py",
           "src/codex_plugin_scanner/guard/cli/commands_lifecycle_gate.py",

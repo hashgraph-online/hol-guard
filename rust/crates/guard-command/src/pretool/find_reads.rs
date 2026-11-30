@@ -501,10 +501,14 @@ fn newer_time_test(token: &str) -> Option<bool> {
 }
 
 /// A date `find` parses itself, such as `2026-11-18 17:11` or `1 hour ago`.
+/// A leading `-` is allowed only before a digit, as in the relative date
+/// `-60 minutes`; `-delete` or `-exec` in that place stays refused.
 fn written_date(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && !value.starts_with('-')
+        && value
+            .strip_prefix('-')
+            .is_none_or(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         && value
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " -:/+.,T".contains(c))

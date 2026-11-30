@@ -312,18 +312,14 @@ def test_silent_block_fallback_drops_a_raw_approval_url(monkeypatch: pytest.Monk
     }
     rendered = render_silent_review_block("pi", inputs, guard_home=_HOME)
     assert rendered["policy_action"] == "block"
+    assert rendered["reason"] == hook_fail_closed.RENDER_UNAVAILABLE_REASON
     assert rendered["prompted"] is False
     assert rendered["approval_resume"] == {"request_id": "r", "poll_path": "/v1/requests/r"}
     assert url not in str(rendered)
 
 
-def test_silent_block_fallback_keeps_the_safe_alternative_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An outage must not hand the agent the bare native reason.
-
-    The native text says what Guard stopped and offers an inbox approval. On its
-    own it never tells the agent to stop retrying, and here no approval is waiting
-    at all, so the fallback composes the same reason the resident would have.
-    """
+def test_silent_block_fallback_uses_the_native_fail_closed_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unavailable resident returns the generic native fail-closed reason."""
 
     monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     inputs = {
@@ -332,11 +328,10 @@ def test_silent_block_fallback_keeps_the_safe_alternative_guidance(monkeypatch: 
         "queued": False,
         "retry_reuses_approval": False,
     }
-    reason = str(render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"])
-    assert reason.startswith("HOL Guard requires review before this action.")
-    assert "This makes a network request that Guard has not seen before." in reason
-    assert "No approval is waiting in HOL Guard for this action." in reason
-    assert "Do not retry the same action" in reason
+    assert (
+        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
+        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
+    )
 
 
 def test_silent_block_fallback_does_not_send_the_agent_to_an_approval_that_cannot_help(
@@ -360,13 +355,14 @@ def test_silent_block_fallback_does_not_send_the_agent_to_an_approval_that_canno
         "retry_reuses_approval": False,
         "exact_action_allowable": False,
     }
-    reason = str(render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"])
-    assert "Approve it in the HOL Guard inbox" not in reason
-    assert "approving it there will not let you run it" in reason
+    assert (
+        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
+        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
+    )
 
 
 def test_silent_block_fallback_uses_the_connector_setup_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A queued setup review reads as a setup review, not as the raw native reason."""
+    """A queued setup review still uses the generic outage reason."""
 
     monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     setup_reason = "HOL Guard has not been set up for `ripgrep` (local CLI) on this device."
@@ -381,7 +377,10 @@ def test_silent_block_fallback_uses_the_connector_setup_text(monkeypatch: pytest
         "request_id": "r",
         "retry_reuses_approval": True,
     }
-    assert render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"] == setup_reason
+    assert (
+        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
+        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
+    )
 
 
 def test_silent_block_fallback_drops_the_setup_text_when_nothing_was_queued(
@@ -397,17 +396,20 @@ def test_silent_block_fallback_drops_the_setup_text_when_nothing_was_queued(
         "queued": False,
         "retry_reuses_approval": True,
     }
-    reason = str(render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"])
-    assert "has not been set up" not in reason
-    assert "No approval is waiting in HOL Guard for this action." in reason
+    assert (
+        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
+        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
+    )
 
 
 def test_silent_block_fallback_falls_back_to_the_shared_blocked_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A native result with no reason of its own still reads as a block."""
+    """A native result with no reason of its own still fails closed."""
 
     monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     inputs = {"harness": "pi", "result": {"reason": "", "reason_code": ""}, "queued": False}
-    reason = str(render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"])
-    assert reason.startswith("HOL Guard blocked this action.")
+    assert (
+        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
+        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
+    )

@@ -20,7 +20,6 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
-from ..blocked_request_mode import BLOCKED_REASON, safe_alternative_reason
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
     native_render_accepted_allow,
@@ -263,34 +262,6 @@ def render_pre_tool_review(
     )
 
 
-def _silent_block_reason(inputs: Mapping[str, Any]) -> str:
-    """The agent text for a silent block the resident could not compose.
-
-    The native reason alone says what Guard stopped, not what the agent should do
-    instead, and it still offers an inbox approval that may not be able to release
-    this row. So the fallback builds the text from the same shared formatter the
-    resident reads, ``hook_decision_review_response::respond``: the connector setup
-    copy once the review reached the inbox, otherwise the safe-alternative reason
-    whose wait note matches what approving this row can actually do. The resident's
-    read-only wait hint is left out, because the resident is what is unavailable here.
-    """
-
-    result = inputs["result"]
-    queued = bool(inputs.get("queued"))
-    setup_reason = inputs.get("setup_reason")
-    if queued and isinstance(setup_reason, str) and setup_reason:
-        return setup_reason
-    reason = result.get("reason")
-    reason_code = result.get("reason_code")
-    return safe_alternative_reason(
-        reason if isinstance(reason, str) and reason else BLOCKED_REASON,
-        reason_code=reason_code if isinstance(reason_code, str) and reason_code else "unknown",
-        approval_queued=queued,
-        retry_reuses_approval=bool(inputs.get("retry_reuses_approval")),
-        exact_action_allowable=bool(inputs.get("exact_action_allowable")),
-    )
-
-
 def render_silent_review_block(
     harness: str, inputs: Mapping[str, Any], *, guard_home: Path, deadline: float | None = None
 ) -> dict[str, object]:
@@ -301,19 +272,7 @@ def render_silent_review_block(
 
     with suppress(NativeHookDecisionError):
         return native_review_response("silent_review_block", inputs, guard_home=guard_home, deadline=deadline)
-    blocked = {
-        **inputs["result"],
-        "decision": "deny",
-        "minimum_action": "block",
-        "policy_action": "block",
-        "reason": _silent_block_reason(inputs),
-    }
-    response = _verdict_deny(
-        harness,
-        _without_approval_url(blocked, inputs.get("approval_url")),
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    response = fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
     response.update(prompted=False, blocked_request_mode="safe-alternative")
     request_id = inputs.get("request_id")
     if inputs.get("retry_reuses_approval") and isinstance(request_id, str) and request_id:

@@ -281,8 +281,15 @@ place to put its cases.
   lane's `false-positives.json`.
   The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
   headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
-- [ ] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
+- [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
+  - `ci/gauntlet/installed_browser_replay.py` turns each row of
+    `tests/fixtures/gauntlet_replay_browser_mcp.json` into an installed case on Claude Code, Codex
+    and Z Code, which send the `mcp__<server>__<tool>` payload: `quiet` must be allowed, `always`
+    and `block` must not be. Cursor's event is not replayed by the installed contract. A row the
+    replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
+    failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
+    fail.
 - [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
   headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
   and a note of every difference from the stand-in.
@@ -294,9 +301,13 @@ place to put its cases.
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
   text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
   `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
-- [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
+- [x] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
+  - `docs/guard/browser-false-positive-ledger.json` holds the rows. `scripts/browser_fp_ledger.py`
+    checks that every gate row, live case and driver it names exists, and prints the tracking-issue
+    table with open classes first. A test runs the check on the shipped ledger.
+  - Step 7 of the release checklist's browser gate runs the mining tool and updates the ledger.
 - [x] **BP-T189** Release checklist entry: run the `browser` and `approval-retry` profiles on Claude
   Code, Codex and Cursor from the exact-source wheels, read every lane's `false-positives.json`
   ranked by `policy_action`, and put the browser budget table and the list of lanes run and not run
@@ -925,10 +936,15 @@ transcript in the pull request (after BP-T052).
     the 19-placement bound and the duplicate check, and does not shorten the lease. The daemon serves
     `/v1/discovery/extensions/v2/{placements,renders,events}` from the hosted `v2` paths with its own
     snapshot cache. The dashboard still reads the v1 route until BP-T141.
-- [ ] **BP-T141** Render `provider.` placements in the spotlight shelf
+- [x] **BP-T141** Render `provider.` placements in the spotlight shelf
   (`dashboard/src/protection-center/extensions-spotlight-model.ts`, `extensions-spotlight.tsx`,
   `extensions-discover-model.ts`) and on the Integrations page with the existing sponsored label. A
   placement never enables or connects anything. Test.
+  - Landed: the dashboard reads placements through discovery v2 and falls back to v1 while v2 has
+    no ready snapshot; render and event calls go to the family that served the snapshot. A
+    `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
+    extension cells, and leads the Integrations list with the Sponsored label. The card links to the
+    provider page and has no connect control.
 - [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.

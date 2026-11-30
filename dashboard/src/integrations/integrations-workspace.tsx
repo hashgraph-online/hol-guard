@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HiMiniArrowLeft, HiMiniArrowTopRightOnSquare, HiMiniCheckBadge } from "react-icons/hi2";
 
+import { fetchDiscoveryPlacements } from "../protection-center/discovery-family";
+import { sponsoredCardLabel } from "../protection-center/extensions-discover-model";
+import { useDiscoveryFeed } from "../protection-center/extensions-discovery-feed";
+import { joinProviderPlacements, sponsoredProviderIds } from "../protection-center/provider-placements";
 import { EXTENSION_CHIP_CLASS, EXTENSION_PANEL_CLASS, EXTENSION_ROW_CLASS } from "../protection-center/protection-surface";
 import { ExtensionsLoadError, ExtensionsLoadingState, ExtensionsNotFound } from "../protection-center/protection-workspace-states";
 import {
@@ -26,6 +30,8 @@ import {
   type ProviderState,
   type ProviderSummary,
 } from "./provider-integrations-api";
+
+const NO_SPONSORS: ReadonlySet<string> = new Set();
 
 type Load<T> = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; value: T };
 
@@ -97,7 +103,23 @@ export function VerificationLabel(props: { verified: boolean; publisher?: string
   );
 }
 
-export function ProviderListView(props: { providers: ProviderSummary[] }) {
+/** A provider with a live paid placement. The label changes its place in the list, never what Guard does. */
+function SponsoredChip(props: { sponsored: boolean }) {
+  if (!props.sponsored) return null;
+  return (
+    <span className="guard-sponsor-label" data-sponsored-label title="Paid placement. Nothing connects until you add your own key.">
+      {sponsoredCardLabel(false)}
+    </span>
+  );
+}
+
+/** Sponsored providers lead; the rest keep the order Guard ships them in. */
+export function orderProviders(providers: readonly ProviderSummary[], sponsoredIds: ReadonlySet<string>): ProviderSummary[] {
+  return [...providers.filter((p) => sponsoredIds.has(p.id)), ...providers.filter((p) => !sponsoredIds.has(p.id))];
+}
+
+export function ProviderListView(props: { providers: ProviderSummary[]; sponsoredIds?: ReadonlySet<string> }) {
+  const sponsoredIds = props.sponsoredIds ?? NO_SPONSORS;
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <BackLink href="/extensions" label="Extensions" />
@@ -117,7 +139,7 @@ export function ProviderListView(props: { providers: ProviderSummary[] }) {
             {surfaceLabel("browser")}
           </h2>
           <ul className="mt-3 space-y-2">
-            {props.providers.map((provider) => (
+            {orderProviders(props.providers, sponsoredIds).map((provider) => (
               <li key={provider.id}>
                 <a
                   href={providerHref(provider.id)}
@@ -132,6 +154,7 @@ export function ProviderListView(props: { providers: ProviderSummary[] }) {
                     </span>
                   </span>
                   <span className="flex items-center gap-2">
+                    <SponsoredChip sponsored={sponsoredIds.has(provider.id)} />
                     <FixtureChip fixture={provider.fixture} />
                     <ProviderStateChip state={provider.state} />
                   </span>
@@ -242,11 +265,16 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
 
 function IntegrationsListPage() {
   const [state, retry] = useLoad(fetchProviderList);
+  // The paid label comes only from a live placement in the discovery feed, never from a manifest.
+  const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
+  const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
+  const providers = state.kind === "ready" ? state.value : [];
+  const sponsored = useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
   if (state.kind === "loading") return <ExtensionsLoadingState label="Loading integrations" />;
   if (state.kind === "error") {
     return <ExtensionsLoadError title="Integrations unavailable" detail={providerErrorMessage(state.code)} onRetry={retry} />;
   }
-  return <ProviderListView providers={state.value} />;
+  return <ProviderListView providers={state.value} sponsoredIds={sponsored} />;
 }
 
 function ProviderDetailPage(props: { providerId: string }) {
