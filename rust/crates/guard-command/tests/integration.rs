@@ -244,6 +244,7 @@ pub mod pretool_hidden_listing_globs;
 pub mod pretool_hidden_root_globs;
 pub mod pretool_home_aliases;
 pub mod pretool_home_cd;
+pub mod pretool_home_checkout_reads;
 pub mod pretool_home_dotdir_content_reads;
 pub mod pretool_home_dotdir_listing;
 pub mod pretool_home_layout_reads;

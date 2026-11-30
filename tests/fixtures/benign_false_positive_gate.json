@@ -38482,6 +38482,242 @@
       "expect": "allow"
     },
     {
+      "id": "home-tool-checkout-jq-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq '.scenarios|length' ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-jq-cached-catalog-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -r '.scenarios[0].id' ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json | head -1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-wc-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-cached-readme",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.cache/suite-runner/trusted-main/ci/suite/README.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-framework-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.shellkit/shellkit.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-plugin-clone",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.local/share/editor/lazy/outline/lua/outline/init.lua"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-jq-cached-catalog-tilde",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq '.scenarios|length' ~/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-head-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -3 ~/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-sed-cached-source",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sed -n '1,20p' ~/.cache/suite-runner/trusted-main/src/lib.rs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-grep-cached-source",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n run ~/.cache/suite-runner/trusted-main/src/lib.rs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-head-framework-library",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head ~/.shellkit/lib/prompt.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-plugin-clone-tilde",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ~/.local/share/editor/lazy/outline/lua/outline/init.lua"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-read-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-read-framework-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.shellkit/shellkit.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
       "id": "session-ls-codex-home",
       "fix_area": "shell",
       "harnesses": [

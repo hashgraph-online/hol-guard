@@ -1,0 +1,87 @@
+//! A committed file of a Git checkout a tool keeps below a hidden home
+//! directory.
+//!
+//! Tools clone repositories into their own dot-directories: a test harness or
+//! hook runner caches a checkout under `~/.cache`, a plugin manager clones
+//! into `~/.local/share`, and a shell framework or version manager is itself
+//! the checkout (`~/.oh-my-zsh`, `~/.nvm`). The hidden-content screen reads
+//! such a path by its names alone, so it refuses a whole download cache and
+//! any file in a tool's top slot, and a `jq` over a catalog the checkout
+//! commits collected an approval nobody answered. The checkout's own index is
+//! the better witness: a file Git tracks is the repository's content, not a
+//! token a tool wrote beside it.
+//!
+//! What keeps its review:
+//! - a checkout at or above the home directory, which is a dotfiles
+//!   repository, and one inside a harness directory, whose skills and plugins
+//!   have rules of their own;
+//! - anything inside a credential store at any depth, or inside a store
+//!   directory the tracked-file proof refuses (`.config`, `.npm`, `.ssh`);
+//! - a hidden name anywhere below the checkout, its `.git` tree included, and
+//!   whatever a `.git` pointer names as the administrative directory;
+//! - a file the index does not list: untracked, ignored or built output;
+//! - a name the sensitive-path or credential-name screens flag;
+//! - a name a secret is conventionally written under (`config.json`,
+//!   `settings.toml`) unless the file is small and the secret detector finds
+//!   it clean.
+
+use std::path::{Component, Path};
+
+use crate::credential_store_names::{
+    names_hold_credential_store, secret_bearing_file_name, HARNESS_DIRECTORIES,
+};
+use crate::pretool::search_scope_tracked::TrackedFiles;
+
+/// Whether `canonical`, a resolved file whose lowercased names below the home
+/// directory are `lowered`, is a committed file of a checkout kept below a
+/// hidden home directory.
+pub(super) fn committed_file(canonical: &Path, lowered: &[String], home_dir: Option<&str>) -> bool {
+    let Some((leaf, parents)) = lowered.split_last() else {
+        return false;
+    };
+    let Some(first) = parents.first() else {
+        return false;
+    };
+    if !first.starts_with('.')
+        || HARNESS_DIRECTORIES.contains(&first.as_str())
+        || names_hold_credential_store(lowered)
+    {
+        return false;
+    }
+    let Some(home) = home_dir.and_then(|value| std::fs::canonicalize(value).ok()) else {
+        return false;
+    };
+    let Some(repository) = canonical
+        .parent()
+        .and_then(|directory| super::super::work_tree_from(directory, home_dir))
+    else {
+        return false;
+    };
+    // The search for the work tree may climb a temporary root; the checkout
+    // this rule reads has to sit strictly inside the home directory.
+    if !repository.starts_with(&home) || repository == home.as_path() {
+        return false;
+    }
+    if super::super::administrative_tree_holds(repository, canonical) {
+        return false;
+    }
+    let Ok(inside) = canonical.strip_prefix(repository) else {
+        return false;
+    };
+    let plain = inside.components().all(|component| match component {
+        Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
+        _ => false,
+    });
+    if !plain
+        || guard_secure_fs::sensitive_path_family(canonical).is_some()
+        || guard_secure_fs::credential_named_path(canonical)
+    {
+        return false;
+    }
+    let mut tracked = TrackedFiles::default();
+    if secret_bearing_file_name(leaf) {
+        tracked.non_secret(canonical)
+    } else {
+        tracked.committed(canonical)
+    }
+}
