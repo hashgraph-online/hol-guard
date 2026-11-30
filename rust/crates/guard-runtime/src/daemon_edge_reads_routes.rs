@@ -72,6 +72,10 @@ pub(super) fn respond(
         let (status, body) = crate::agent_network_local::status(config.guard_home());
         return Some((status, body, caller.cors_origin, true));
     }
+    if request.path == "/v1/agent-network/capability" {
+        let (status, body) = crate::agent_network_local::capability(config.guard_home());
+        return Some((status, body, caller.cors_origin, true));
+    }
     if composed::routed(request.path) {
         let dashboard_session =
             super::session_allows(request, &config.token, caller.cors_origin.as_deref());

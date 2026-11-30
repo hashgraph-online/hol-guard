@@ -2526,6 +2526,10 @@ export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus
   return readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
 }
 
+export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>("/v1/agent-network/capability");
+}
+
 export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",

@@ -207,6 +207,26 @@ pub(super) fn status(home: &Path) -> (u16, Value) {
         json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
     )
 }
+
+/// Return the release-signed capability provisioned by the alpha artifact.
+/// The runtime never manufactures a release assertion or private signing key.
+pub(super) fn capability(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let Some(encoded) = std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY").ok() else {
+        return (503, json!({"error":"alpha_capability_unavailable"}));
+    };
+    let capability: guard_contracts::AgentNetworkAlphaCapabilityV1 =
+        match serde_json::from_str(&encoded) {
+            Ok(value) => value,
+            Err(_) => return (503, json!({"error":"alpha_capability_invalid"})),
+        };
+    if capability.validate().is_err() {
+        return (503, json!({"error":"alpha_capability_invalid"}));
+    }
+    (200, serde_json::to_value(capability).unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})))
+}
 pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
