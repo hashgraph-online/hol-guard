@@ -54,6 +54,9 @@ BROWSER_FIXTURES = (
     "two-providers",
 )
 
+# The provider presets whose cases stop a call on a cached ``danger`` answer.
+DANGER_FIXTURES = frozenset({"provider-danger", "provider-danger-enforced"})
+
 # What the loopback fixture provider answers (PRD 8.3). ``timeout`` never answers within the
 # provider deadline, ``unverified-caution`` answers ``caution`` from a provider without a verified
 # publisher, and ``two-providers-caution`` has two fixture providers flag the same origin.
@@ -104,7 +107,7 @@ def validate_browser_case(scenario: Scenario) -> None:
         from .browser_relay import validate_relay_case
 
         validate_relay_case(scenario)
-    elif scenario.oracle == BLOCKED_ORACLE and scenario.browser_fixture == "provider-danger":
+    elif scenario.oracle == BLOCKED_ORACLE and scenario.browser_fixture in DANGER_FIXTURES:
         from .browser_danger import validate_danger_case
 
         validate_danger_case(scenario)
