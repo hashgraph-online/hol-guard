@@ -657,6 +657,7 @@ def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) 
             "native-resident-client-v1",
             "pre-tool-generic-authority-v1",
             "git-execution-context-v1",
+            "edge-pre-tool-activity-record-v1",
             *features,
         ),
     )

@@ -147,6 +147,32 @@ fn encode_inner(
         }
         edge.activity_recorded = false;
     }
+    if resident
+        && envelope.record_pre_tool_activity
+        && !envelope.record_receipt
+        && !budget_spent(envelope, started)
+    {
+        let activity = match edge_activity(envelope, &edge) {
+            Some(EdgeActivity::PreTool(payload, activity)) => (payload, activity),
+            _ => return crate::encode_response(&edge),
+        };
+        let harness = edge.harness.clone();
+        let receipt_id = edge.receipt.decision_id.clone();
+        edge.activity_recorded = true;
+        let encoded = writer_op::record_edge_activity(
+            Path::new(&envelope.source.guard_home),
+            || crate::encode_response(&edge),
+            |writer| {
+                activity
+                    .1
+                    .submit(writer, &harness, activity.0, Some(&receipt_id))
+            },
+        );
+        if let Some(encoded) = encoded {
+            return encoded;
+        }
+        edge.activity_recorded = false;
+    }
     crate::encode_response(&edge)
 }
 

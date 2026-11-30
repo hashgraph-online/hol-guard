@@ -380,6 +380,9 @@ def review_raw_hook_native(
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
     record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    record_pre_tool_activity = (
+        record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
+    )
     # Bind this call's answer to this call. Without an id of its own a review
     # can only trust the stream it borrowed to have carried one request at a
     # time; with one, an answer naming a different request -- or naming none --

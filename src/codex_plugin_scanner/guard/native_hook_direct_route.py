@@ -27,7 +27,6 @@ def native_or_daemon_edge(
     recording_only: bool,
     defer_accepted_recording: bool,
     claim_saved_approval: bool,
-    record_pre_tool_activity: bool,
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
 
@@ -66,7 +65,9 @@ def native_or_daemon_edge(
             not defer_accepted_recording
             and callable(getattr(worker.activity_writer, "submit_post_tool_activity", None))
         ),
-        record_pre_tool_activity=record_pre_tool_activity,
+        # This is a capability request for every settled PreToolUse. Rust owns
+        # the decision to record only an answer it rendered and a writer took.
+        record_pre_tool_activity=event_name == "PreToolUse" and not defer_accepted_recording,
         containment_sink=True,
     )
     return edge, False
