@@ -62,7 +62,7 @@ pub(super) fn shell_script_runs_unnamed_programs(text: &str) -> bool {
     text.lines().any(|line| {
         let comment = line.trim_start().starts_with('#');
         if heredoc {
-            return !(comment && !line.contains(['$', '`', '"', '\'', '\\']))
+            return (!comment || line.contains(['$', '`', '"', '\'', '\\']))
                 && shell_line_runs_unnamed_programs(line, labels);
         }
         if comment && open.is_none() {
