@@ -306,6 +306,7 @@
       "src/parser_shell_tokens.rs",
       "src/parser_wrappers.rs",
       "src/parser_wrappers_shell_options.rs",
+      "src/parser_xargs_signal.rs",
       "src/pep440.rs",
       "src/powershell_command.rs",
       "src/powershell_effects.rs",
