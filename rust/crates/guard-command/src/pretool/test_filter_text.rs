@@ -329,10 +329,8 @@ fn name(value: &str) -> Option<()> {
 /// one level of subtests, so a separator belongs to the pattern; the value
 /// still never starts like a path or an option, nor holds a brace.
 fn go_pattern(value: &str) -> Option<()> {
-    (!value.is_empty()
-        && !value.starts_with(['.', '~', '-'])
-        && !value.contains(['\\', '{', '}']))
-    .then_some(())
+    (!value.is_empty() && !value.starts_with(['.', '~', '-']) && !value.contains(['\\', '{', '}']))
+        .then_some(())
 }
 
 #[cfg(test)]
