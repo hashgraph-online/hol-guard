@@ -1,40 +1,34 @@
 //! Decide one native MCP relay `tools/call` in a single resident round trip.
 //!
-//! The Python proxy builds the tool-call identity, evaluates the tool policy,
-//! applies the saved-allow gate, routes the call and records the outcome. This
-//! operation repeats that path for the calls whose answer needs nothing the
-//! resident cannot read itself: a workspace the current snapshot settled while
-//! the publisher's ACK holds, a harness the binding's MCP view covers, and a
-//! store whose saved lookups the resident reads as the proxy would: none at
-//! all, or only local rows the daemon's published integrity key verifies (see
-//! `mcp_relay_decide_store.rs` and `mcp_relay_decide_saved.rs`).
-//! Such a call is forwarded (an allow or warn) or blocked (a terminal or
-//! stored block). A block's evidence is queued for the daemon's drain first.
-//! The proxy records a forward only after the child answered it, so a
-//! forward's evidence is held under a ticket the relay commits once the child
-//! responded; a forward the relay never completes (a catalog boundary change,
-//! a lost answer) leaves no allow receipt.
+//! The Python proxy builds the tool-call identity, evaluates the tool policy, applies the
+//! saved-allow gate, routes the call and records the outcome. This operation repeats that path for
+//! the calls whose answer needs nothing the resident cannot read itself: a workspace the current
+//! snapshot settled while the publisher's ACK holds, a harness the binding's MCP view covers, and a
+//! store whose saved lookups the resident reads as the proxy would: none at all, or only local rows
+//! the daemon's published integrity key verifies (see `mcp_relay_decide_store.rs` and
+//! `mcp_relay_decide_saved.rs`). Such a call is forwarded (an allow or warn) or blocked (a terminal
+//! or stored block). A block's evidence is queued for the daemon's drain first. The proxy records a
+//! forward only after the child answered it, so a forward's evidence is held under a ticket the
+//! relay commits once the child responded; a forward the relay never completes (a catalog boundary
+//! change, a lost answer) leaves no allow receipt.
 //!
-//! A call that installs or runs a package goes through the package lane
-//! instead (`mcp_relay_decide_package.rs`), which decides it from an
-//! evaluation the relay cannot perform inside one round trip: the first decide
-//! of such a call answers `evaluate`, and the relay sends the same call again
-//! with the evaluation attached (`mcp_relay_decide_package_leg.rs`). Its
+//! A call that installs or runs a package goes through the package lane instead
+//! (`mcp_relay_decide_package.rs`), which decides it from an evaluation the relay cannot perform
+//! inside one round trip: the first decide of such a call answers `evaluate`, and the relay sends
+//! the same call again with the evaluation attached (`mcp_relay_decide_package_leg.rs`). Its
 //! receipt is the package request's own (`mcp_relay_decide_package_receipt.rs`).
 //!
-//! A call the proxy forwards only after claiming its saved allow or one-shot
-//! approval is held for the relay to claim (see `mcp_relay_decide_claim.rs`).
+//! A call the proxy forwards only after claiming its saved allow or one-shot approval is held for
+//! the relay to claim (see `mcp_relay_decide_claim.rs`).
 //!
-//! A call queued under `safe-alternative` blocks (`mcp_relay_decide_queue.rs`).
-//! A call queued under `ask` writes its approval request and blocks on it
-//! (`mcp_relay_decide_ask.rs`), for the harnesses whose native prompt is a
-//! pure function of the decision.
-//! Under `mode = "observe"` a call that needs approval forwards and records
-//! what Guard would have done (`mcp_relay_decide_observe.rs`).
-//! Every other call defers, and the relay answers it with the proxy's
-//! fail-closed "no native decision" response: remote, bundle or unverifiable
-//! saved policy, a call that needs an inline elicitation the resident cannot
-//! raise, and any binding, lane or evidence failure.
+//! A call queued under `safe-alternative` blocks (`mcp_relay_decide_queue.rs`). A call queued under
+//! `ask` writes its approval request and blocks on it (`mcp_relay_decide_ask.rs`), for the
+//! harnesses whose native prompt is a pure function of the decision. Under `mode = "observe"` a
+//! call that needs approval forwards and records what Guard would have done
+//! (`mcp_relay_decide_observe.rs`). Every other call defers, and the relay answers it with the
+//! proxy's fail-closed "no native decision" response: remote, bundle or unverifiable saved policy,
+//! a call that needs an inline elicitation the resident cannot raise, and any binding, lane or
+//! evidence failure.
 
 use crate::approval_proof_op::Disposition;
 use crate::mcp_tool_policy_decision::Decision;
@@ -121,6 +115,10 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// the call fails closed until the resident is restarted.
     #[serde(default)]
     pub(crate) browser_page: Option<BrowserPageV1>,
+    /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
+    /// resident that predates it rejects the field, so the call fails closed until it restarts.
+    #[serde(default)]
+    pub(crate) noise_session: Option<String>,
 }
 
 /// The page a relayed browser session is on, as its driver last reported it.

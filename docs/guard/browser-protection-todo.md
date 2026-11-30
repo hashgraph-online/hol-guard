@@ -836,9 +836,13 @@ transcript in the pull request (after BP-T052).
       through from the noise record, so the same answer does not ask again for that subject. A
       new answer, another subject, another provider and `danger` still ask, and Guard's own review
       stays.
-    - Open: the per-provider session cap. The MCP decide request carries no session identity, so
-      the floor cannot count reviews per session; the callers must pass one first. The
-      `browser-task-caution-storm` case waits on it.
+    - Landed: the per-provider session cap for relayed browser calls. The relay mints a random
+      session id and sends it on each browser call; the resident counts each session's
+      provider-caused `caution` reviews in memory (`provider_noise_session.rs`) and the floor stops
+      asking past `PROVIDER_CAUTION_REVIEWS_PER_SESSION`, with one quiet cap notice. `danger` is
+      never capped, and a call with no session still asks.
+    - Open: the hook path and the Python MCP proxy send no session yet, so their calls still ask on
+      every `caution`. The `browser-task-caution-storm` case waits on the hook path.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and

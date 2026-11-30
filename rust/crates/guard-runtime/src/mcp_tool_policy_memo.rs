@@ -17,6 +17,7 @@ use serde_json::Value;
 use super::{evaluate_current, Flow};
 use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_extension::extension_decision_with_catalog;
+use crate::provider_noise_session::NoiseCall;
 
 /// The memo of one call's passes over `subject`.
 pub(crate) struct PassMemo<'s> {
@@ -25,6 +26,8 @@ pub(crate) struct PassMemo<'s> {
     /// `extension_decision` answers, by the action each refined.
     extension: Mutex<Vec<(String, Value)>>,
     catalog: Option<&'s crate::contributed_mcp_decision_op::Catalog<'s>>,
+    /// The subject's provider noise session, read once for the call (`provider_noise_session.rs`).
+    noise: Option<NoiseCall>,
 }
 
 impl<'s> PassMemo<'s> {
@@ -34,6 +37,15 @@ impl<'s> PassMemo<'s> {
             current: OnceLock::new(),
             extension: Mutex::new(Vec::new()),
             catalog: None,
+            noise: NoiseCall::open(subject.noise_session.as_deref()),
+        }
+    }
+
+    /// Writes what the call's last provider floor left in its noise session. The caller calls it
+    /// once, after the pass that decided the call.
+    pub(crate) fn commit_noise(&self) {
+        if let Some(noise) = &self.noise {
+            noise.commit();
         }
     }
 
@@ -44,6 +56,12 @@ impl<'s> PassMemo<'s> {
         let mut memo = Self::new(subject);
         memo.catalog = Some(catalog);
         memo
+    }
+
+    /// The noise session of a memo made for `subject` itself. A pass over another subject, such
+    /// as a revalidation's refreshed one, has none and starts from zero.
+    pub(crate) fn noise_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&NoiseCall> {
+        self.noise.as_ref().filter(|_| self.covers(subject))
     }
 
     /// Whether this memo was made for `subject` itself. An equal copy does

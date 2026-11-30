@@ -42,7 +42,10 @@ pub(super) fn run_policy(
             page_url,
         };
         match evaluate_pass(&ctx, subject, Phase::Initial, false) {
-            Ok(Pass::Final(decision)) => return Ok(*decision),
+            Ok(Pass::Final(decision)) => {
+                memo.commit_noise();
+                return Ok(*decision);
+            }
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
                 let scope = crate::browser_grant_scope::answer(connection, None, &need);

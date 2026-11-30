@@ -7,6 +7,9 @@ use super::request::{arguments, launcher_home, launcher_path, provider_catalog_t
 use super::*;
 use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 
+#[path = "mcp_relay_resident_noise_tests.rs"]
+mod noise;
+
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "mcp_relay_resident_{}_{}_{}",

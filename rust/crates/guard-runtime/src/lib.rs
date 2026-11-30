@@ -1237,6 +1237,7 @@ mod provider_integration_hot_path_tests;
 pub mod provider_integration_lookup;
 pub mod provider_integration_managed;
 pub mod provider_integration_noise;
+mod provider_noise_session;
 pub mod provider_integration_proof;
 pub mod provider_integration_purge;
 pub mod provider_integration_queue;
