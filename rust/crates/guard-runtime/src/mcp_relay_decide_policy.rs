@@ -49,7 +49,6 @@ pub(super) fn run_policy(
             page_url,
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
-        drop(ctx);
         match pass {
             Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
