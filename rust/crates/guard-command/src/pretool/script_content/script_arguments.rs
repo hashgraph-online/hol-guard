@@ -1,5 +1,4 @@
-//! Whether a script a substituted launch runs keeps the argument it receives
-//! an argument.
+//! Whether a script a substituted launch runs keeps its argument an argument.
 //!
 //! `bash tools/merge.sh $(git rev-parse HEAD)` hands the printed word to the
 //! script as `$1`. The script's own words name every program the launch can
@@ -11,9 +10,8 @@
 //! `PS4`, `IFS`), or by handing control to another file, runs text this
 //! command does not hold, so it is not read and the launch keeps its failure.
 //!
-//! The screens are word lists, not a shell or Python parser: a script they
-//! refuse falls back to the evaluation failure the launch had before it was
-//! read, never to a looser decision.
+//! The screens are word lists, not a parser: a script they refuse keeps the
+//! launch's earlier evaluation failure, never a looser decision.
 
 #[path = "script_arguments_runners.rs"]
 mod runners;
@@ -116,13 +114,16 @@ fn shell_line_runs_unnamed_programs(line: &str, labels: bool) -> bool {
         && line
             .split_whitespace()
             .any(|word| ARITHMETIC_TESTS.contains(&word));
-    // `[ -v "a[$1]" ]`, `test -"v" x`, `test -\v x` test a name: quotes drop anywhere.
+    // `test -"v" x` and `test -\v x` test a name: quotes drop anywhere, and an
+    // ANSI-C or locale string (`$'-v'`, `$'\x2dv'`) can spell any operator.
     let tests: Vec<String> = line
         .split(|c: char| c.is_whitespace() || ";&|()`".contains(c))
         .map(|word| word.replace(['"', '\'', '\\'], ""))
         .collect();
     let name_test = tests.iter().any(|w| matches!(&**w, "[[" | "[" | "test"))
-        && tests.iter().any(|w| NAME_TESTS.contains(&&**w));
+        && (tests.iter().any(|w| NAME_TESTS.contains(&&**w))
+            || line.contains("$'")
+            || line.contains("$\""));
     if arithmetic_test
         || name_test
         || EVALUATING.iter().any(|marker| line.contains(marker))

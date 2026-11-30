@@ -65,6 +65,9 @@ fn a_script_that_could_run_its_argument_is_not_read() {
         "test -\"v\" \"a[$1]\"\n",
         "[ ''-v \"a[$1]\" ] && echo set\n",
         "test -\\v \"a[$1]\"\n",
+        "test $'-v' \"a[$1]\"\n",
+        "[ $\"-v\" \"a[$1]\" ] && echo set\n",
+        "test $'\\x2dv' \"a[$1]\"\n",
         // Interpreters named with a version, and shells missing from the list.
         "python3.11 -c \"$1\"\n",
         "pypy3.10 -c \"$1\"\n",
