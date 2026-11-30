@@ -249,7 +249,7 @@ def test_universal_result_marks_expired_evidence_for_review() -> None:
 
 
 def test_static_only_result_uses_static_expiry_without_behavior_evidence() -> None:
-    collected_at = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat().replace("+00:00", "Z")
+    collected_at = (TEST_NOW - timedelta(days=8)).isoformat().replace("+00:00", "Z")
     result = ScanResult(
         score=100,
         grade="A",
