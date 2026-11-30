@@ -11,11 +11,14 @@ and authorizes again.
 from __future__ import annotations
 
 import shlex
+import sys
 from pathlib import Path
 
 from .restricted_pytest import RestrictedPytestError
 
 _OTHER_INPUT_KEYS = ("toolInput", "arguments")
+# A backslash separates the parts of a Windows path; elsewhere the host rewrites it.
+_WINDOWS = sys.platform == "win32"
 
 
 def _reject() -> RestrictedPytestError:
@@ -39,7 +42,7 @@ def requested_directory(value: object, *, workspace: Path, home: Path | None) ->
         return None
     if (
         not value.isascii()
-        or any(character < " " or character in "\x7f\\" for character in value)
+        or any(character < " " or character == "\x7f" or (character == "\\" and not _WINDOWS) for character in value)
         or value.startswith(("@", ":", "file:"))
         or "://" in value
     ):
