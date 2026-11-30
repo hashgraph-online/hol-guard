@@ -276,6 +276,9 @@ place to put its cases.
     `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
     Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
     a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
+  - Landed (part 3): the `browser-relayed-link` oracle and `browser-relayed-approval-link`. Nobody
+    answers the navigate review; the case passes only when the agent hands the user a signed link
+    for the request this run queued and the driver journal shows the held call never ran.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.

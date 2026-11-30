@@ -21,7 +21,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .approval_rows import offers_always
-from .browser_cases import APPROVAL_ORACLE, BLOCKED_ORACLE, QUIET_ORACLE, TASK_ORACLE, protected_tool
+from .browser_cases import (
+    APPROVAL_ORACLE,
+    BLOCKED_ORACLE,
+    QUIET_ORACLE,
+    RELAY_LINK_ORACLE,
+    TASK_ORACLE,
+    protected_tool,
+)
 from .browser_provider import lookups, share_set_findings, unconsulted_providers
 from .browser_quiet_offer import QUIET_OFFER_CASE, quiet_offer_outcome
 from .catalog import Scenario
@@ -46,6 +53,8 @@ class BrowserEvidence:
     quiet_offer: dict[str, Any] | None = None
     # The browser approver's report, for a ``browser-approval`` case only; else ``None``.
     browser_approval: dict[str, Any] | None = None
+    # The relayed-link verdicts, for a ``browser-relayed-link`` case only; else ``None``.
+    relay: dict[str, Any] | None = None
 
 
 def tool_name(entry: dict[str, Any]) -> str:
@@ -150,6 +159,10 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         from .browser_approval import browser_approval_outcome
 
         return browser_approval_outcome(scenario, evidence, evidence.browser_approval)
+    if scenario.oracle == RELAY_LINK_ORACLE:
+        from .browser_relay import browser_relay_outcome
+
+        return browser_relay_outcome(scenario, evidence)
     if scenario.oracle not in {QUIET_ORACLE, TASK_ORACLE}:
         raise ValueError(f"not a browser oracle: {scenario.oracle}")
     if evidence.unproven:

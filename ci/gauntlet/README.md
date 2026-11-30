@@ -446,6 +446,12 @@ daemon records its port in Guard's runtime state, which is where Guard takes the
 from. The fixture's daemon listens on a free port, so the runner records that port before the
 agent starts; otherwise the link would name Guard's default port, where nothing of the run answers.
 
+`browser-relayed-approval-link` asks the same question of a browser card. The agent opens one page
+on a site Guard reviews and nobody answers the review. Its `browser-relayed-link` oracle
+(`browser_relay.py`) runs the same link verdicts, with the browser driver's call journal standing in
+for the marker file: the case fails when the held navigate shows up in the journal, and is not
+exercised when Guard never held that call.
+
 `relayed-desktop-approval-link-held-command` runs the same hold on a machine where HOL Guard
 Desktop handles request links. The runner writes the `desktop-deep-link.json` marker Desktop
 leaves in the Guard home it manages, naming an app bundle that exists, before the daemon starts.
