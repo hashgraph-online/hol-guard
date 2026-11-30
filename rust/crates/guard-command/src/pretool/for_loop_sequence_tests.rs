@@ -141,3 +141,41 @@ fn other_brace_words_keep_their_review() {
         assert_eq!(super::for_loop_unroll::unroll(looped), None, "{looped}");
     }
 }
+
+/// `$(seq 1 17)` names the same run of numbers as `{1..17}`, so a wait loop
+/// over it is decided the same way.
+#[test]
+fn a_wait_loop_over_seq_is_allowed() {
+    for command in [
+        "for i in $(seq 1 17); do sleep 10; done; echo waited",
+        "for i in $(seq 1 3); do echo $i; done",
+        "for i in $(seq 5); do sleep 2; done",
+    ] {
+        let (action, reason) = decide(command);
+        assert_eq!(action, "allow", "{command}: {reason}");
+    }
+}
+
+#[test]
+fn a_seq_header_keeps_the_body_verdict() {
+    for (looped, written) in [
+        (
+            "for n in $(seq 1 3); do rm -rf build$n; done",
+            "for n in 1 2 3; do rm -rf build$n; done",
+        ),
+        (
+            "for n in $(seq 3); do cat .env; done",
+            "for n in 1 2 3; do cat .env; done",
+        ),
+    ] {
+        assert_eq!(decide(looped), decide(written), "{looped}");
+        assert_ne!(decide(looped).0, "allow", "{looped}");
+    }
+    for command in [
+        "for n in $(seq 3 1); do sleep 1; done",
+        "for n in $(seq 1 3; rm -rf x); do sleep 1; done",
+        "for n in $(seq -w 1 3); do sleep 1; done",
+    ] {
+        assert_ne!(decide(command).0, "allow", "{command}");
+    }
+}
