@@ -77,6 +77,27 @@ fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
 }
 
 #[test]
+fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
+    let (home, work, other) = project();
+    let other = other.to_str().unwrap().replace('\\', "/");
+    let run = "node node_modules/jest/bin/jest.js 2>&1 | grep -E \"jest-cli\"";
+    for harness in ["codex", "claude-code", "omp"] {
+        let verdict = weighed(
+            &home,
+            &work,
+            harness,
+            &format!("cd {other} && git status --short && {run}"),
+        );
+        assert!(contained(&verdict), "{harness}: {verdict:?}");
+    }
+    // A Git step Guard does not allow on its own keeps the whole list in review.
+    for step in ["git push", "git push origin main", "git -c core.pager=x log"] {
+        let verdict = weighed(&home, &work, "omp", &format!("cd {other} && {step} && {run}"));
+        assert!(!contained(&verdict), "{step}: {verdict:?}");
+    }
+}
+
+#[test]
 fn other_shapes_and_harnesses_keep_their_review() {
     let (home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");

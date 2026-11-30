@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -68,6 +69,49 @@ def run_on_host(
             exit_code=124,
         ) from error
     return return_code if return_code >= 0 else 128 + abs(return_code)
+
+
+def run_git_on_host(
+    arguments: list[str],
+    *,
+    cwd: Path,
+    workspace: Path,
+    timeout_seconds: int,
+    excluded: tuple[Path, ...] = (),
+) -> int:
+    """Run `git <arguments>` in `cwd` without a shell and return its exit status.
+
+    The Windows workspace sandbox has no shell for its Git steps. `git` is found
+    on a search path that drops every entry inside `workspace`, as `run_on_host`
+    does, and starts with the arguments Guard already proved as given.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    environment = {name: value for name, value in os.environ.items() if name not in _GIT_LOCATION}
+    search_path = outside_search_path(os.environ.get("PATH", ""), workspace, *excluded)
+    environment["PATH"] = search_path
+    git = shutil.which("git", path=search_path)
+    if git is None:
+        raise RestrictedPytestError(
+            "pytest_restricted_sandbox_unavailable",
+            "Git could not be found outside the workspace for the Git steps.",
+        )
+    process = subprocess.Popen(
+        [git, *arguments],
+        cwd=cwd,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        return process.wait(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired as error:
+        process.kill()
+        process.wait()
+        raise RestrictedPytestError(
+            "pytest_restricted_timeout",
+            f"The Git steps exceeded the {timeout_seconds}-second execution deadline.",
+            exit_code=124,
+        ) from error
 
 
 def outside_search_path(search_path: str, workspace: Path, *excluded: Path) -> str:

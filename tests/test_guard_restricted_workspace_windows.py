@@ -211,3 +211,67 @@ def test_other_platforms_and_receipts_are_not_this_sinks(windows_sink, monkeypat
     monkeypatch.setattr(windows.sys, "platform", "linux")
     assert call() is None
     assert launches == []
+
+
+def _host(root: Path, name: str, *words: str, link: str = "and") -> dict[str, object]:
+    directory = (root / name).as_posix()
+    return {
+        "link": link,
+        "kind": "host",
+        "cwd": str(root / name),
+        "arguments": list(words),
+        "text": f"cd '{directory}' && git {' '.join(words)}",
+    }
+
+
+def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows_sink, monkeypatch):
+    state, launches, call, root = windows_sink
+    ran: list[dict[str, object]] = []
+    judged: list[str] = []
+
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=()):
+        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded})
+        return 0
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", git)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        _enter(root, "", link="first"),
+        _host(root, "", "status", "--short"),
+        _run(root, "", link="and"),
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,)}]
+    assert judged[1] == f"cd '{root.as_posix()}' && git status --short"
+    assert len(launches) == 1
+
+
+def test_a_git_step_guard_does_not_prove_never_runs(windows_sink, monkeypatch):
+    state, launches, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    state["steps"] = [_host(root, "", "push", link="first"), _run(root, "", link="and")]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert ran == []
+    assert launches == []
+
+
+def test_a_git_step_outside_the_root_is_refused(windows_sink, monkeypatch, tmp_path):
+    state, launches, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    monkeypatch.setattr(
+        windows, "settled_authority", lambda authorize, payload: {**RECEIPT, "decision": "allow", "policy_action": "allow"}
+    )
+    step = _host(root, "", "status", link="first")
+    step["cwd"] = str(root.parent)
+    state["steps"] = [step]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert ran == []

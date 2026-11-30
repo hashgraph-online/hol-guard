@@ -8,6 +8,8 @@ pub(crate) mod chain_literals;
 mod command_rewrite;
 #[path = "contained_publish.rs"]
 pub(crate) mod contained_publish;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 #[path = "generic_cursor_compaction_writes.rs"]
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
@@ -379,7 +381,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 )
             };
             let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            contained_publish::rejudge(judged, payload, context, evaluate)
+            let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+            windows_host_steps::rejudge(judged, payload, context, evaluate)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
