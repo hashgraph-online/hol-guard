@@ -1,0 +1,156 @@
+//! Windows planner for the workspace sandbox.
+//!
+//! macOS and Linux run the whole command text in a shell inside the sandbox. An
+//! AppContainer has no shell, so the pre-tool hook admits only the command
+//! lists `guard_command::pretool::windows_workspace::split` reads, and this
+//! planner reads the same list again and gives each local tool run its own
+//! `workspace-contained-v1` plan for the snapshot runner. The sink steps the
+//! list: `cd` moves the next run's directory, each run is one runner launch
+//! with its own private copy of the root, and whatever a run changed there is
+//! copied back after it ends.
+use crate::windows_node_build::{
+    dependencies, node_executable, runtime_option, staged_entry, tool_entry,
+};
+use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
+use guard_command::pretool::windows_workspace::{split, Action, Link, Program, Run, Stderr};
+use guard_command::restricted_command::RestrictedPytestError;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+pub(crate) const PROFILE: &str = "workspace-contained-v1";
+const INVALID: &str = "pytest_restricted_invalid_command";
+const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
+
+fn error(reason_code: &str, message: &str) -> RestrictedPytestError {
+    RestrictedPytestError {
+        reason_code: reason_code.to_owned(),
+        message: message.to_owned(),
+    }
+}
+
+fn unavailable() -> RestrictedPytestError {
+    error(
+        UNAVAILABLE,
+        "The local install cannot be staged for protected execution on Windows.",
+    )
+}
+
+fn text<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
+    input.get(key).and_then(Value::as_str)
+}
+
+fn run_plan(
+    run: &Run,
+    root: &Path,
+    backend: &Path,
+    node: &Path,
+) -> Result<Value, RestrictedPytestError> {
+    let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
+    let staged = dependencies(&workspace, &cwd)?;
+    let (runtime, entry) = match &run.program {
+        Program::Node {
+            runtime_arguments,
+            entry,
+        } => {
+            if runtime_arguments.len() > 1
+                || !runtime_arguments
+                    .iter()
+                    .all(|argument| runtime_option(argument))
+            {
+                return Err(error(INVALID, "Protected runs require direct local-tool argv."));
+            }
+            (
+                runtime_arguments.clone(),
+                canonical(entry).ok_or_else(unavailable)?,
+            )
+        }
+        Program::Shim { tool } => (Vec::new(), tool_entry(tool, &workspace, &cwd)?),
+        // Bun has no snapshot runtime here, so the list keeps its review.
+        Program::Bun { .. } => return Err(unavailable()),
+    };
+    if staged_entry(
+        &entry,
+        &staged,
+        cwd.strip_prefix(&workspace).unwrap_or(&cwd),
+    )
+    .is_none()
+    {
+        return Err(unavailable());
+    }
+    let mut command = vec![node.to_string_lossy().into_owned()];
+    command.extend(runtime);
+    command.push(entry.to_string_lossy().replace('\\', "/"));
+    command.extend(run.arguments.iter().cloned());
+    Ok(json!({
+        "profile_version": PROFILE,
+        "backend": BACKEND,
+        "backend_executable": backend,
+        "workspace": workspace,
+        "cwd": cwd,
+        "executable": node,
+        "command": command,
+        "allowed_executables": [node],
+        "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+    }))
+}
+
+fn link(link: Link) -> &'static str {
+    match link {
+        Link::First => "first",
+        Link::And => "and",
+        Link::Then => "then",
+    }
+}
+
+fn stderr(stderr: Stderr) -> &'static str {
+    match stderr {
+        Stderr::Keep => "keep",
+        Stderr::Merge => "merge",
+        Stderr::Discard => "discard",
+    }
+}
+
+fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+    let invalid = || error(INVALID, "Protected runs require a local command list.");
+    let command = text(input, "text").ok_or_else(invalid)?;
+    let workspace = text(input, "workspace").ok_or_else(invalid)?;
+    let chain = split(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
+    let search_path = text(input, "search_path").unwrap_or_default();
+    let node = first_on_path(&["node.exe".to_owned()], search_path)
+        .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
+    let node = node_executable(&node)?;
+    let backend: PathBuf = std::env::current_exe()
+        .ok()
+        .and_then(|path| canonical(&path))
+        .ok_or_else(|| error(UNAVAILABLE, "The Guard runtime path is unavailable."))?;
+    let mut steps = Vec::new();
+    for step in &chain.steps {
+        steps.push(match &step.action {
+            Action::Enter {
+                directory,
+                announce,
+            } => json!({
+                "link": link(step.link),
+                "kind": "enter",
+                "directory": directory,
+                "announce": announce,
+            }),
+            Action::Run(run) => json!({
+                "link": link(step.link),
+                "kind": "run",
+                "plan": run_plan(run, &chain.root, &backend, &node)?,
+                "stderr": stderr(run.stderr),
+                "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
+            }),
+        });
+    }
+    Ok(json!({ "root": chain.root, "steps": steps }))
+}
+
+/// Resident `prepare_workspace_contained` on Windows.
+pub(crate) fn prepare(input: &Value) -> Value {
+    match plan(input) {
+        Ok(plan) => json!({ "value": plan }),
+        Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
+    }
+}

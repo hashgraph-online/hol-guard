@@ -84,7 +84,7 @@ fn encode(plan: &ContainedWrapperPlan) -> Value {
     })
 }
 
-fn encode_output(output: &ContainedOutput) -> Value {
+pub(crate) fn encode_output(output: &ContainedOutput) -> Value {
     json!({
         "kind": output.kind,
         "count": output.count,

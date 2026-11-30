@@ -1398,6 +1398,8 @@ mod windows_pytest;
 #[cfg(windows)]
 mod windows_readonly;
 mod windows_trusted_directories;
+#[cfg(windows)]
+mod windows_workspace;
 mod workspace_assessment_sync;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
