@@ -1,4 +1,4 @@
-import { a as resolveFeedStaleness } from "./feed-health-workspace-C5sutYwR.js";
+import { a as resolveFeedStaleness } from "./feed-health-workspace-BRAo7hPT.js";
 import { r as resolveHomeProtectionStatus } from "./home-protection-module-phzIx3YY.js";
 import { b as buildSupplyChainStats, r as resolveManagerCoverageManagers, a as resolveManagerCoverageStatus, c as resolveSupplyChainCloudDegradedState } from "./supply-chain-protection-stats-B9mxsS1U.js";
 function resolveSupplyChainIssues(snapshot) {

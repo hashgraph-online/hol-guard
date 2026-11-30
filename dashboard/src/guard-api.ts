@@ -1266,12 +1266,12 @@ export async function fetchLocalCliApi(input: RequestInfo, init?: RequestInit): 
 /**
  * Sponsored extension discovery: authenticated daemon routes only. The
  * browser never calls Guard Cloud directly (connect-src stays 'self'), and
- * these fixed paths are the whole allowlist.
+ * these fixed paths, in the v1 and v2 families, are the whole allowlist.
  */
 export async function fetchExtensionDiscoveryApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
-    /^\/v1\/discovery\/extensions\/(?:placements|renders|events|settings)$/.test(input);
+    /^\/v1\/discovery\/extensions\/(?:(?:v2\/)?(?:placements|renders|events)|settings)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension discovery API path");
   }
