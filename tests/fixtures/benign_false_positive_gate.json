@@ -40032,6 +40032,75 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-retry-loop-saving-exit-status-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; echo rc=$rc"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "copy-loop-after-uppercase-path-setting-reviews",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "H=${HOME}/other-project/copies; mkdir -p $H && for f in notes; do cp ${HOME}/other-project/$f.md $H/; done"
+      },
+      "cwd": "parent",
+      "expect": "review"
+    },
+    {
+      "id": "loop-command-word-from-setting-not-allowed",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "X=rm; for f in notes.md; do $X $f; done"
+      },
+      "cwd": "worktree",
+      "sandbox_does_not_protect": true,
+      "expect": "not_allow"
+    },
+    {
+      "id": "loop-after-expanded-setting-not-allowed",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "H=$NOTES_DIR; for f in a b; do cp $f $H/; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-ln-s-sibling-wt-modules-then-test",
       "fix_area": "queue",
       "harnesses": [

@@ -1680,18 +1680,35 @@ fn command_pieces(literal: &str) -> Vec<&str> {
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
-/// `kill $server` stops it. A number moves no data, unless the name is one the
-/// shell or loader reads.
+/// `kill $server` stops it. `rc=$?` saves the exit status of the command just
+/// run, so a polling loop can test it: `until gh pr checks 1; rc=$?; [ $rc
+/// -ne 8 ]; do sleep 60; done` blocked outright, with no approval left to give
+/// it, while the same loop without the saved status reached review. A number
+/// moves no data, unless the name is one the shell or loader reads. A saved
+/// status also refuses every name `ordinary_name` refuses, except the
+/// lowercase `status` zsh itself ties to `$?`, which no program reads.
 fn saves_job_pid(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, value)| {
-        value == "$!"
-            && !matches!(
-                name,
-                "PATH" | "IFS" | "HOME" | "CDPATH" | "ENV" | "BASH_ENV" | "PS4" | "PROMPT_COMMAND"
-            )
-            && !name.starts_with("LD_")
-            && !name.starts_with("DYLD_")
-    })
+    word.split_once('=')
+        .is_some_and(|(name, value)| match value {
+            "$!" => {
+                !matches!(
+                    name,
+                    "PATH"
+                        | "IFS"
+                        | "HOME"
+                        | "CDPATH"
+                        | "ENV"
+                        | "BASH_ENV"
+                        | "PS4"
+                        | "PROMPT_COMMAND"
+                ) && !name.starts_with("LD_")
+                    && !name.starts_with("DYLD_")
+            }
+            "$?" => {
+                name == "status" || crate::pretool::generic::chain_literals::ordinary_name(name)
+            }
+            _ => false,
+        })
 }
 
 /// `IFS= read -r line`: an assignment that names a value of nothing at all.
