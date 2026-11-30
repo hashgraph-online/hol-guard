@@ -287,7 +287,13 @@ fn a_git_step_with_a_pipe_a_redirect_or_a_quoted_word_is_not_read() {
         "git log --format='%h %s' && node node_modules/jest/bin/jest.js",
         "git && node node_modules/jest/bin/jest.js",
         "git status",
-    ] {
+    ]
+    .into_iter()
+    // A POSIX re-reading drops the backslashes the Windows lexer keeps.
+    .chain(
+        cfg!(windows)
+            .then_some(r"git -C C:\Users\me\other status && node node_modules/jest/bin/jest.js"),
+    ) {
         assert!(
             super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
             "{command}"
@@ -303,6 +309,14 @@ fn the_sandboxed_part_of_a_list_keeps_everything_but_its_git_steps() {
         Some("cd other-project && node node_modules/jest/bin/jest.js 2>&1 | grep -E jest-cli")
     );
     assert_eq!(super::without_hosts("git status && git log"), None);
+    // The Windows lexer keeps a backslash, so the word is quoted whole for the
+    // POSIX shell that runs the sandboxed part.
+    if cfg!(windows) {
+        assert_eq!(
+            super::without_hosts(r"git status && node C:\tools\a.js").as_deref(),
+            Some(r"node 'C:\tools\a.js'")
+        );
+    }
     assert_eq!(
         super::without_hosts("git status && node a.js").as_deref(),
         Some("node a.js")

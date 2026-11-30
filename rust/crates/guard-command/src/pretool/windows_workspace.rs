@@ -164,11 +164,14 @@ fn render(tokens: &[Token]) -> String {
         .join(" ")
 }
 
+/// A word a POSIX shell reads back byte for byte. A backslash is not one: the
+/// Windows lexer keeps it, but a POSIX shell drops it unquoted, so a word
+/// holding one is quoted by `render` and keeps `host` from running the step.
 fn plain(word: &str) -> bool {
     !word.is_empty()
         && word
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-\\".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-".contains(c))
 }
 
 fn is_git(tokens: &[Token]) -> bool {
