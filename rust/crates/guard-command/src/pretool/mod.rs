@@ -107,6 +107,7 @@ pub fn workspace_sandbox_available() -> bool {
 #[cfg(unix)]
 mod contained_exact_shape;
 pub(crate) mod dd_reads;
+mod digest_check_list;
 mod digest_reads;
 pub(crate) mod docker_reads;
 mod docker_start;

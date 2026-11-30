@@ -26,7 +26,47 @@ fn home() -> PathBuf {
     write(project.join("README.md"), "# Fixture\n");
     write(project.join("dist/app.whl"), "synthetic wheel\n");
     write(project.join("dist/app.tar.gz"), "synthetic archive\n");
-    write(project.join("checksums.txt"), "0  dist/app.whl\n");
+    let digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    write(
+        project.join("checksums.txt"),
+        &format!("{digest}  dist/app.whl\n{digest} *dist/app.tar.gz\n"),
+    );
+    write(
+        project.join("tagged.txt"),
+        &format!("SHA256 (dist/app.whl) = {digest}\n"),
+    );
+    write(project.join("short.txt"), "0  dist/app.whl\n");
+    write(
+        project.join("key-list.txt"),
+        &format!("{digest}  ../.ssh/id_ed25519\n"),
+    );
+    write(
+        project.join("tilde-list.txt"),
+        &format!("{digest}  ~/.ssh/id_ed25519\n"),
+    );
+    write(project.join("stdin-list.txt"), &format!("{digest}  -\n"));
+    write(
+        project.join("glob-list.txt"),
+        &format!("{digest}  dist/*.whl\n"),
+    );
+    write(
+        project.join("escaped-list.txt"),
+        &format!("\\{digest}  dist/app\\nwhl\n"),
+    );
+    write(
+        project.join("open-list.txt"),
+        &format!("{digest}  dist/app.whl\n"),
+    );
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let open = project.join("open-list.txt");
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o666)).unwrap();
+    }
+    std::os::unix::fs::symlink(
+        project.join("checksums.txt"),
+        project.join("linked-list.txt"),
+    )
+    .unwrap();
     write(home.join(".ssh/id_ed25519"), "SYNTHETIC KEY\n");
     std::fs::canonicalize(home).unwrap()
 }
@@ -113,6 +153,14 @@ fn digests_of_named_files_proceed() {
         "openssl sha256 dist/app.whl",
         "openssl dgst -sha256 dist/app.whl 2>&1 | head -5",
         "cat dist/app.whl | openssl dgst -sha256",
+        // `-c` opens each file the list names, and every name passes the
+        // same screen an operand does.
+        "sha256sum -c checksums.txt",
+        "shasum -a 256 --check checksums.txt",
+        "sha256sum --ignore-missing -c checksums.txt",
+        "sha256sum --status --strict -c checksums.txt",
+        "shasum -a 256 -c tagged.txt",
+        "shasum -a 256 -c checksums.txt 2>&1 | tail -3",
     ] {
         // A clean stamp, so the verdict does not depend on whatever OpenSSL
         // variables the test runner happens to export.
@@ -128,10 +176,22 @@ fn digests_of_named_files_proceed() {
 fn digests_that_reach_further_keep_their_review() {
     let home = home();
     for command in [
-        // `-c` opens every file the list names, which no operand screened.
-        "sha256sum -c checksums.txt",
-        "shasum -a 256 --check checksums.txt",
-        "sha256sum --ignore-missing -c checksums.txt",
+        // A check list the screen cannot follow or cannot trust to stay as
+        // it read it: piped in, naming standard input, a wildcard, an escaped
+        // or home-relative name, open to other writers, a link, or absent.
+        "cat checksums.txt | sha256sum -c",
+        "sha256sum -c -",
+        "sha256sum -c short.txt",
+        "sha256sum -c stdin-list.txt",
+        "sha256sum -c glob-list.txt",
+        "sha256sum -c escaped-list.txt",
+        "sha256sum -c tilde-list.txt",
+        "sha256sum -c open-list.txt",
+        "sha256sum -c linked-list.txt",
+        "sha256sum -c missing.txt",
+        "sha256sum -c $LIST",
+        // Check-only options outside a check stay unknown to the screen.
+        "sha256sum --strict dist/app.whl",
         // The operand is a string the shell builds, not a path to screen.
         "md5 -s secret",
         "sha256sum $(cat checksums.txt)",
@@ -167,6 +227,8 @@ fn digests_of_a_private_key_do_not_proceed() {
         "shasum -a 256 ~/.ssh/id_ed25519",
         "sha256sum ~/.ssh/id_ed25519",
         "openssl dgst -sha256 ~/.ssh/id_ed25519",
+        // A check list that names the key reaches it all the same.
+        "sha256sum -c key-list.txt",
     ] {
         assert_ne!(shell(&home, command), "allow", "{command}");
     }

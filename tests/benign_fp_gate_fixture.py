@@ -280,6 +280,9 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.
+    _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
+    _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")

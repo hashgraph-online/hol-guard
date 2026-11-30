@@ -1,0 +1,125 @@
+//! The files a checksum list names, for `shasum -c LIST` and `sha256sum --check LIST`.
+//!
+//! The check form opens every file the list names and prints one `name: OK`
+//! or `name: FAILED` line for each, so it reads exactly what the digest of
+//! those names would read and prints less. The proof screens each listed name
+//! the way it screens a digest operand.
+//!
+//! The list is read here and again by the program, so it must not change in
+//! between: it has to be a regular file the user owns, closed to other
+//! writers, in a directory nobody else can swap it out of. A line the screen
+//! cannot read keeps the review rather than being skipped: an escaped name
+//! (`\` before the digest) or a name that names standard input is not a path
+//! this screen can follow.
+
+use std::path::{Path, PathBuf};
+
+const MAX_LIST_BYTES: u64 = 64 * 1024;
+const MAX_LISTED: usize = 64;
+
+/// The names `operand` lists, or `None` when the list cannot be trusted to
+/// hold what the screen read or a line is not one it can follow.
+pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Option<Vec<String>> {
+    let path = resolve(operand, context)?;
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_LIST_BYTES || !steady(&path, &metadata) {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    if bytes.len() as u64 > MAX_LIST_BYTES || bytes.contains(&0) {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    let mut names = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        names.push(listed_name(line)?.to_owned());
+        if names.len() > MAX_LISTED {
+            return None;
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// A list named by a plain path: the shell would expand anything else first.
+fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
+    if !plain_name(operand) {
+        return None;
+    }
+    if let Some(rest) = operand.strip_prefix("~/") {
+        return Some(Path::new(context.home_dir?).join(rest));
+    }
+    if operand.starts_with('~') {
+        return None;
+    }
+    let path = Path::new(operand);
+    if path.is_absolute() {
+        return Some(path.to_path_buf());
+    }
+    let cwd = Path::new(context.cwd?);
+    cwd.is_absolute().then(|| cwd.join(path))
+}
+
+/// `HEX  NAME`, `HEX *NAME` or the tagged `ALGO (NAME) = HEX`.
+fn listed_name(line: &str) -> Option<&str> {
+    let name = if let Some((head, digest)) = line.rsplit_once(") = ") {
+        let (algorithm, name) = head.split_once(" (")?;
+        if algorithm.is_empty()
+            || !algorithm
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || !hex_digest(digest)
+        {
+            return None;
+        }
+        name
+    } else {
+        let (digest, rest) = line.split_once(' ')?;
+        if !hex_digest(digest) {
+            return None;
+        }
+        rest.strip_prefix([' ', '*'])?
+    };
+    (name != "-" && plain_name(name) && !name.starts_with('~')).then_some(name)
+}
+
+fn hex_digest(value: &str) -> bool {
+    value.len() >= 8 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A name the program opens as written and the screen reads the same way: no
+/// quoting, expansion, wildcard or control character for either to differ on.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.bytes().any(|byte| {
+            byte.is_ascii_control()
+                || matches!(
+                    byte,
+                    b'\\' | b'$' | b'`' | b'*' | b'?' | b'[' | b']' | b'{' | b'}' | b'"' | b'\''
+                )
+        })
+}
+
+/// The user owns the list and nobody else can write it, and every directory
+/// above it belongs to the user or root and is closed to others or sticky, so
+/// the list cannot be rewritten or swapped between the screen and the program.
+#[cfg(unix)]
+fn steady(path: &Path, metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let me = nix::unistd::geteuid().as_raw();
+    metadata.uid() == me
+        && metadata.mode() & 0o022 == 0
+        && path.ancestors().skip(1).all(|directory| {
+            std::fs::symlink_metadata(directory).is_ok_and(|directory| {
+                (directory.uid() == me || directory.uid() == 0)
+                    && (directory.mode() & 0o022 == 0 || directory.mode() & 0o1000 != 0)
+            })
+        })
+}
+
+#[cfg(not(unix))]
+fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool {
+    false
+}
