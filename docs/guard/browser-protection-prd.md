@@ -521,7 +521,8 @@ first-party companion browser extension, gated by its own ADR
 - Manifest V3, no remote code, native messaging to a Guard host binary, no page content leaves the
   device.
 - Emits closed facts only: `password_field_focused`, `payment_form_present`, `cross_origin_frame`,
-  `file_chooser_open`, `permission_prompt`, plus a script inventory as `(origin, sha256, size)` tuples.
+  `file_chooser_open`, plus a script inventory as `(origin, sha256, size)` tuples. The accepted ADR
+  leaves out `permission_prompt`, because no isolated-world script can observe it.
 - Renders an in-page, non-interactive banner that says an agent action is waiting for approval and
   where to answer it. It never renders approval buttons inside the page, because the agent controls
   that page (I11).

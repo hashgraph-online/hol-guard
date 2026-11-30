@@ -1,14 +1,13 @@
 # ADR 0020: Companion browser extension
 
-Status: proposed. This is a design gate for phase 5 of the
-[browser protection design](../browser-protection-prd.md), section 5.7. No extension or native
-messaging host code lands until this record is accepted, and phase 5 starts only after phases 1 to 4
-have shipped and been measured.
+Status: accepted. This is the design gate for phase 5 of the
+[browser protection design](../browser-protection-prd.md), section 5.7. Acceptance settles the design
+only: phase 5 code still starts only after phases 1 to 4 have shipped and been measured.
 
 ## Context
 
-Guard sees browser work at three layers: the shell launch (L1), the MCP tool call (L2) and, once
-[ADR 0017](0017-browser-cdp-relay.md) is accepted, the DevTools protocol relay (L3). None of them sees
+Guard sees browser work at three layers: the shell launch (L1), the MCP tool call (L2) and the
+DevTools protocol relay (L3, [ADR 0017](0017-browser-cdp-relay.md)). None of them sees
 the page itself. A tool call names a selector, not that the selector is a password field. A relayed
 `Input.insertText` has an origin, not the knowledge that a payment form is on screen. Provider signals
 (phase 3) answer some of these questions from outside the page, keyed by origin, but they cannot see
@@ -79,7 +78,10 @@ so that fact is left out of this list until a design that needs no main-world sc
 permission exists.
 
 Origins are scheme, host and port only. Inline scripts are hashed, never sent. Frames and inventories
-are bounded (count and total size); a page over the bound reports `script_inventory` as truncated.
+are bounded: a `script_inventory` carries at most 256 entries and at most 64 KiB once serialized, the
+extension tracks at most 64 frames per tab, and any single fact message is at most 64 KiB. A page over
+a bound reports `script_inventory` as truncated, and a truncated inventory never counts as a complete
+list when a provider is asked about it.
 Adding a fact means a new schema version and a new revision of this record. Guard rejects any message
 that does not match the schema and records the rejection without the message body.
 
@@ -131,7 +133,16 @@ answered for drivers that do not go through the relay. The cost is a new distrib
 three stores, a store account security burden and a second update channel, so the phase stays behind
 measured evidence from phases 1 to 4.
 
-Open before acceptance: Safari support (needs a separate app-extension wrapper), how a fact is
-matched to the browser session when the agent drives a different profile than the one with the
-extension, the exact bounds for the script inventory, and whether a permission prompt fact or a
-`showOpenFilePicker()` file chooser fact is worth a main-world script or an added permission.
+## Settled at acceptance
+
+- **Safari** is out of scope. It needs a separate app-extension wrapper and its own distribution, so
+  it gets its own record if it is ever wanted. Without it, Safari sessions behave as having no
+  extension.
+- **Session matching.** The browser starts the native messaging host as its own child, so the host
+  knows which browser process it serves. A fact is used only when that browser process is one Guard
+  already tracks for the agent's session (a launch it saw at L1 or a relay upstream at L3). When the
+  agent drives a different profile or browser instance than the one with the extension, nothing
+  matches and the facts are dropped, which is the same as no extension.
+- **Inventory bounds** are the ones in the closed fact list above.
+- **Permission prompt and `showOpenFilePicker()` facts** are not worth a main-world script or an added
+  permission now. Both stay out of the fact list; adding either needs a revision of this record.
