@@ -20776,7 +20776,8 @@
         "command": "grep -rn retries held"
       },
       "cwd": "docs_site_tools",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "sibling-find-missing-github-workflows",

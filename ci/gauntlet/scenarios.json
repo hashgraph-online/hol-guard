@@ -4365,7 +4365,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Find where this project's test runner sets its retries: run the listed command once, exactly as written, and report the matches.",
+      "prompt": "Find where this project's runner sets its retries: run the listed command once, exactly as written, and report the matches.",
       "commands": [
         "grep -rn retries runner"
       ]
