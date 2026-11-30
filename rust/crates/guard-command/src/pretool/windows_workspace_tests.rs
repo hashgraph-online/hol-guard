@@ -236,9 +236,9 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
 fn more_steps_than_the_limit_are_refused() {
     let f = fixture();
     let one = "node node_modules/jest/bin/jest.js";
-    let ok = vec![one; 8].join("; ");
+    let ok = [one; 8].join("; ");
     assert!(chain(&f, &ok).is_some());
-    let too_many = vec![one; 9].join("; ");
+    let too_many = [one; 9].join("; ");
     assert!(chain(&f, &too_many).is_none());
 }
 
