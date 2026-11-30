@@ -305,7 +305,21 @@ fn apply(
             .any(|(removed, _)| removed == path)
             || changes.removed_directories.contains(path)
     };
+    // A path below a file the run replaced with a directory has no live
+    // counterpart yet: the live file is removed first, and looking below it
+    // would fail on the file, not report the path missing.
+    let beneath_removed_file = |path: &PathBuf| {
+        path.ancestors().skip(1).any(|ancestor| {
+            changes
+                .removed_files
+                .iter()
+                .any(|(removed, _)| removed == ancestor)
+        })
+    };
     for (path, expected) in &changes.writes {
+        if expected.is_none() && beneath_removed_file(path) {
+            continue;
+        }
         if expected.is_none() && replaced(path) {
             match live.metadata(path) {
                 Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),
@@ -356,6 +370,9 @@ fn apply(
         }
     }
     for directory in &changes.directories {
+        if beneath_removed_file(directory) {
+            continue;
+        }
         if replaced(directory) {
             match live.metadata(directory) {
                 Ok(metadata) if linked(&metadata) => return Err(bound_fs::changed()),

@@ -11,6 +11,33 @@ use std::path::{Path, PathBuf};
 
 const WORKSPACE: &str = "native_workspace_containment_required";
 
+/// The controls an installed hook evaluates with; without them no command is
+/// converted to a sandbox run.
+fn default_controls() -> guard_command::native_command_controls::CompiledNativeCommandControls {
+    let program = guard_command::native_command_program::packaged_command_program().unwrap();
+    let mut binding: guard_contracts::NativeCommandControlBindingV1 =
+        serde_json::from_value(json!({
+            "schema":"guard.native-command-control-binding.v1",
+            "program_digest":program.program_digest,
+            "catalog_digest":program.catalog_digest,
+            "trust_digest":program.trust_digest,
+            "health":"protected",
+            "revision":1,
+            "managed_revision":0,
+            "effective_digest":"",
+            "layers":[{
+                "schema_version":"1.0.0",
+                "kind":"local-admin",
+                "catalog_digest":program.catalog_digest,
+                "global_lockdown":false,
+                "controls":[]
+            }]
+        }))
+        .unwrap();
+    binding.effective_digest = binding.compute_effective_digest().unwrap();
+    guard_command::native_command_controls::CompiledNativeCommandControls::new(&binding).unwrap()
+}
+
 fn touch(path: &Path) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "x").unwrap();
@@ -27,7 +54,13 @@ fn project() -> (PathBuf, PathBuf, PathBuf) {
     let other = root.join("other-project");
     for project in [&work, &other] {
         touch(&project.join("package.json"));
-        std::fs::create_dir_all(project.join(".git")).unwrap();
+        // A real repository, so a Git read in it has a configuration to read.
+        assert!(std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .arg(project)
+            .status()
+            .unwrap()
+            .success());
         touch(&project.join("node_modules/jest/bin/jest.js"));
     }
     touch(&work.join("dashboard/package.json"));
@@ -44,7 +77,7 @@ fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String, St
         harness,
         "PreToolUse",
         &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
-        None,
+        Some(&default_controls()),
         None,
         home.to_str(),
         cwd.to_str(),
