@@ -108,6 +108,8 @@ fn package_scripts_disabled(payload: &Value, result: &PreToolResultV1) -> bool {
 /// The native allow for a frozen install whose lockfile pins every package
 /// and integrity hash and whose lifecycle scripts are off.
 const LOCKFILE_INSTALL_REASON: &str = "native_exact_safe_lockfile_install";
+/// The pretool reason for a routine browser MCP call (`generic_browser_mcp.rs`).
+const BROWSER_ROUTINE_REASON: &str = "native_browser_routine";
 
 /// Whether `payload` runs Guard's own approval inspection on the Guard home
 /// the hook reports, the wait Guard tells the agent to run after a review
@@ -319,6 +321,28 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                 // The explicit operator choice satisfies the generic unknown
                 // publisher review for this namespace. Stronger publisher
                 // actions and independent MCP risk policies remain floors.
+                if facts.publisher.is_none()
+                    && snapshot.effective_policy.unknown_publisher_action == "review"
+                {
+                    facts.publisher_relevant = false;
+                }
+            }
+            // BP-T163: a routine browser call is the review the unreviewed-tool
+            // setting asks for, as the relay decides the same call
+            // (`browser_hook_mcp.rs`). A block setting, a stronger publisher
+            // action and every configured artifact or harness action still
+            // apply; a custom extension's review or block already replaced the
+            // reason above.
+            let routine_browser = result.reason_code == BROWSER_ROUTINE_REASON
+                && result.minimum_action == "allow"
+                && result.action.bounded
+                && !facts.sensitive_target
+                && !facts.changed_hash
+                && result.command_extensions.as_ref().is_none_or(|evidence| {
+                    evidence.binding.observation_count == 0 && evidence.evaluation_error.is_none()
+                });
+            if routine_browser {
+                operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
                     && snapshot.effective_policy.unknown_publisher_action == "review"
                 {

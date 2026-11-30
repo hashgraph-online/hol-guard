@@ -245,6 +245,16 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
     Ok(false)
 }
 
+/// True when an argument of a browser navigation is a `javascript:` URL.
+fn navigates_to_script(arguments: &Value) -> bool {
+    arguments.as_object().is_some_and(|fields| {
+        fields
+            .values()
+            .filter_map(Value::as_str)
+            .any(crate::browser_action_target::url_runs_script)
+    })
+}
+
 pub fn evaluate_tool_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
@@ -355,6 +365,11 @@ pub fn evaluate_tool_risk(
                 if browser.external_domain {
                     bits |= 1 << 12;
                 }
+                // A `javascript:` URL runs script in the open page instead of
+                // navigating, so it is the privileged script evaluation it acts as.
+                if navigates_to_script(arguments) {
+                    bits |= 1 << 11;
+                }
             }
             Inspect => bits |= 1 << 8,
             Interact => bits |= 1 << 9,
@@ -400,5 +415,24 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn script_url_navigation_is_privileged() {
+        let artifact = BrowserMcpArtifactV1 {
+            name: "playwright:browser_navigate".to_owned(),
+            command: Some("browser_navigate".to_owned()),
+            metadata: serde_json::from_value(serde_json::json!({
+                "server_name": "playwright",
+                "mcp_tool_identity": {"tool_name": "browser_navigate"},
+            }))
+            .unwrap(),
+        };
+        let script = serde_json::json!({"url": " java\tscript:void(document.title)"});
+        let categories = evaluate_tool_risk(&artifact, &script).unwrap();
+        assert!(categories.iter().any(|name| name == "browser_privileged"));
+        let page = serde_json::json!({"url": "https://docs.example.test/guide"});
+        let categories = evaluate_tool_risk(&artifact, &page).unwrap();
+        assert!(!categories.iter().any(|name| name == "browser_privileged"));
     }
 }

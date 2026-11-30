@@ -419,6 +419,7 @@
       "src/pretool/for_loop_unroll_seq.rs",
       "src/pretool/gem_reads.rs",
       "src/pretool/generic.rs",
+      "src/pretool/generic_browser_mcp.rs",
       "src/pretool/generic_build_review.rs",
       "src/pretool/generic_claude_host_tools.rs",
       "src/pretool/generic_cline_view.rs",

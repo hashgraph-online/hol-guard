@@ -93,18 +93,21 @@ place to put its cases.
   closed lists, with the presets from PRD 8.2, and the extra assertions for `allow` (no row, no
   rendered text) and `review` (both choices, exact-action token, eligible grant). Evidence: the gate
   runner rejects an unknown preset; rows green on main.
-- [ ] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
+- [x] **BP-T163** Replay lane: record the browser hook payload each harness sends (`claude-code`,
   `codex`, `cursor`, `zcode`, `omp`, `pi`) and add anonymized rows to
   `tests/fixtures/gauntlet_replay_cases.json` with `quiet`, `always` and `block` expectations.
   Evidence: `tests/test_guard_gauntlet_replay_gate.py` green; one row per harness per class.
   - Rows: `tests/fixtures/gauntlet_replay_browser_mcp.json` holds eight rows (quiet, always and
     block) replayed for all six harnesses in both environments. All eight are `known_gaps` with
     `native_policy_reapproval_required`.
-  - Open: the hook path never asks the browser layer. `hook_browser_action` classifies the call but
-    has no runtime caller, so a browser MCP call that reaches the hook without the relay keeps the
-    `mcp_tool` action type and the default `balanced` level raises it through the unreviewed MCP
-    tool setting. Wiring the browser decision into the hook data plane closes all eight gaps; until
-    then the replay gate cannot go green for these rows.
+  - Landed: the hook data plane asks the relay's browser rule (`browser_hook_mcp.rs`, read from
+    `pretool/generic_browser_mcp.rs`). Guard's approval center is blocked; navigation and inspection,
+    and a routine call on a loopback development page, are allowed under `native_browser_routine`,
+    which the runtime floor reads like an operator allow for the unreviewed MCP tool setting (a block
+    setting still blocks). Every other browser call keeps the MCP review, and a row bound to its
+    exact-action token files the browser intent (`hook_direct_review_browser.rs`). A `javascript:`
+    navigation now scores `browser_privileged` on both routes. The three quiet rows left
+    `known_gaps`; a click outside a loopback page stays an interaction review, as on the relay.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
