@@ -171,7 +171,44 @@ fn file_script(command: &str) -> Option<String> {
         .split_whitespace()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    super::file_shell_script(Some(&words[0]), &words[1..]).map(str::to_owned)
+    super::file_shell_script(command, Some(&words[0]), &words[1..]).map(str::to_owned)
+}
+
+/// A quoted or escaped `~` is not expanded, so the word names a path under
+/// the working directory even though quote removal leaves `~/bin/run.sh`.
+/// Only the bare spelling is read as the home script.
+#[test]
+fn a_quoted_home_script_is_not_the_home_file() {
+    for command in [
+        "bash '~/bin/run.sh'",
+        "bash -e \"~/bin/run.sh\"",
+        "bash \\~/bin/run.sh",
+        "bash ~'/bin/run.sh'",
+        "bash ~\"/bin/run.sh\"",
+        "sh -x '~/bin/run.sh' arg",
+        "bash '~/bin/run.sh' ~/bin/run.sh",
+    ] {
+        let model = parse(command);
+        let segment = model.segments.first();
+        let script = segment.and_then(|segment| {
+            super::file_shell_script(
+                &segment.text,
+                segment.executable.as_deref(),
+                &segment.arguments,
+            )
+        });
+        assert_eq!(script, None, "{command}");
+    }
+    let model = parse("bash -e ~/bin/run.sh");
+    let segment = &model.segments[0];
+    assert_eq!(
+        super::file_shell_script(
+            &segment.text,
+            segment.executable.as_deref(),
+            &segment.arguments
+        ),
+        Some("~/bin/run.sh")
+    );
 }
 
 #[test]

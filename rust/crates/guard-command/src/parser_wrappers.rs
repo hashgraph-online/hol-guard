@@ -239,8 +239,12 @@ pub(super) fn is_command_lookup(executable: Option<&str>, arguments: &[String]) 
         && options.iter().any(|option| option.contains(['v', 'V']))
 }
 
-pub(super) fn is_file_shell_invocation(executable: Option<&str>, arguments: &[String]) -> bool {
-    file_shell_script(executable, arguments).is_some()
+pub(super) fn is_file_shell_invocation(
+    text: &str,
+    executable: Option<&str>,
+    arguments: &[String],
+) -> bool {
+    file_shell_script(text, executable, arguments).is_some()
 }
 
 /// The script file a shell launch runs, when the launch runs one.
@@ -253,8 +257,10 @@ pub(super) fn is_file_shell_invocation(executable: Option<&str>, arguments: &[St
 /// refuses `-c`, `-s`, `-i`, `-l`, `-n` and anything it does not know. fish
 /// spells its options differently, so it takes only a bare script. A home
 /// script `~/bin/run.sh` names one file once the shell expands `~/`, unlike
-/// `~name/`, which looks up another account's home.
+/// `~name/`, which looks up another account's home. `text` is the segment as
+/// written: only a bare `~/` expands, so a quoted one is not a home script.
 pub(crate) fn file_shell_script<'a>(
+    text: &str,
     executable: Option<&str>,
     arguments: &'a [String],
 ) -> Option<&'a str> {
@@ -264,7 +270,8 @@ pub(crate) fn file_shell_script<'a>(
         _ => return None,
     };
     let script = arguments.get(index)?;
-    let home_script = script.strip_prefix("~/").is_some_and(names_a_script_file);
+    let home_script = script.strip_prefix("~/").is_some_and(names_a_script_file)
+        && shell_options::bare_home_word(text, script);
     (names_a_script_file(script) || home_script).then_some(script.as_str())
 }
 

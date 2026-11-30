@@ -17,19 +17,22 @@ pub(super) fn contains_credential_post(
     }
     model.segments.iter().enumerate().any(|(index, segment)| {
         let Some(script) = crate::parser_wrappers::file_shell_script(
+            &segment.text,
             segment.executable.as_deref(),
             &segment.arguments,
         ) else {
             return false;
         };
         // Only earlier cwd changes make a relative target uncertain. Absolute
-        // targets retain their identity regardless of sibling cwd changes.
+        // targets, and a bare `~/` the shell expands to the home directory,
+        // retain their identity regardless of sibling cwd changes.
         let prior_directory_change = model.segments[..index].iter().any(|prior| {
             prior.executable.as_deref().is_some_and(|value| {
                 matches!(value.rsplit('/').next(), Some("cd" | "pushd" | "popd"))
             })
         });
-        if prior_directory_change && !Path::new(script).is_absolute() {
+        let cwd_relative = !Path::new(script).is_absolute() && !script.starts_with("~/");
+        if prior_directory_change && cwd_relative {
             return false;
         }
         if !read_paths::bounded_file_read_target(script, context.home_dir, context.cwd) {

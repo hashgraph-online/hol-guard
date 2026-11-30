@@ -357,7 +357,7 @@ pub(crate) fn parse_posix_command(
                 &raw_segment,
                 segments.last(),
             )
-            && !parser_wrappers::is_file_shell_invocation(executable.as_deref(), &arguments)
+            && !parser_wrappers::is_file_shell_invocation(&text, executable.as_deref(), &arguments)
             && parser_wrappers::syntax_check_script(executable.as_deref(), &arguments).is_none()
             && !parser_wrappers::is_command_lookup(executable.as_deref(), &arguments)
         {

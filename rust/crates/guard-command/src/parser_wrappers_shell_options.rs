@@ -161,3 +161,20 @@ const INERT_SHOPT_OPTIONS: &[&str] = &[
 
 /// The bash long options that only stop it reading a startup file.
 const INERT_LONG_OPTIONS: &[&str] = &["norc", "noprofile"];
+
+/// Whether the segment spells `script` as a bare word the shell expands.
+///
+/// Quote removal leaves `'~/bin/run.sh'`, `"~/bin/run.sh"`, `\~/bin/run.sh`
+/// and `~'/bin/run.sh'` as the same argument `~/bin/run.sh`, but the shell
+/// expands only the bare spelling: every quoted one names `./~/bin/run.sh`
+/// under the working directory. The argument alone cannot tell them apart,
+/// so a home script is read only when no `~` in the text sits beside a quote
+/// or backslash and the text carries the script as one bare word.
+pub(super) fn bare_home_word(text: &str, script: &str) -> bool {
+    let quoted_tilde = text.char_indices().any(|(index, letter)| {
+        letter == '~'
+            && (text[..index].ends_with(['\'', '"', '\\'])
+                || text[index + 1..].starts_with(['\'', '"', '\\']))
+    });
+    !quoted_tilde && text.split_whitespace().any(|word| word == script)
+}

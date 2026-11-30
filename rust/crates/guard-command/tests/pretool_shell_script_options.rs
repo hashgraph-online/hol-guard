@@ -91,6 +91,9 @@ fn the_credential_posting_check_reads_the_script_after_the_options() {
             "dash ./scripts/posting.sh",
             "bash ~/bin/posting.sh",
             "bash -e ~/bin/posting.sh",
+            // `~/` names the home directory wherever an earlier step moved.
+            "cd scripts && bash ~/bin/posting.sh",
+            "cd scripts && bash -e ~/bin/posting.sh",
         ] {
             let result = evaluate("posting", harness, command);
             assert_eq!(result.minimum_action, "block", "{harness}: {command}");
