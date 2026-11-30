@@ -17,6 +17,8 @@ use super::*;
 /// Input spellings other hosts use. A call carrying one is not an Oh My Pi
 /// call, so its `cwd` argument is not read.
 const OTHER_INPUT_KEYS: [&str; 2] = ["toolInput", "arguments"];
+/// A backslash separates the parts of a Windows path; elsewhere the host rewrites it.
+const WINDOWS: bool = cfg!(windows);
 
 /// Run the call `receipt` authorized for `payload`, which names its own
 /// `cwd`, from that directory.
@@ -98,28 +100,30 @@ fn split(
 /// An empty value or a root of only slashes keeps the session directory, as
 /// on the host. `~` and `~/x` expand to home and any other text is joined to
 /// the session directory. Forms the host rewrites before resolving (`@` and
-/// `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
-/// refused, as native authority sends them to review.
+/// `:` prefixes, `file:` and other URLs, non-ASCII text, and backslashes except
+/// on Windows, where they separate path parts) are refused, as native
+/// authority sends them to review.
 fn requested(value: &Value, workspace: &Path, home: &Path) -> Option<Option<PathBuf>> {
     let value = value.as_str()?;
     if value.chars().all(|character| character == '/') {
         return Some(None);
     }
     if !value.is_ascii()
-        || value
-            .chars()
-            .any(|character| character < ' ' || matches!(character, '\x7f' | '\\'))
+        || value.chars().any(|character| {
+            character < ' ' || character == '\x7f' || (character == '\\' && !WINDOWS)
+        })
         || value.starts_with(['@', ':'])
         || value.starts_with("file:")
         || value.contains("://")
     {
         return None;
     }
+    let separators: &[char] = if WINDOWS { &['/', '\\'] } else { &['/'] };
     let path = if let Some(rest) = value.strip_prefix('~') {
-        if !rest.is_empty() && !rest.starts_with('/') {
+        if !rest.is_empty() && !rest.starts_with(separators) {
             return None;
         }
-        home.join(rest.trim_start_matches('/'))
+        home.join(rest.trim_start_matches(separators))
     } else {
         workspace.join(value)
     };
