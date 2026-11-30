@@ -40170,6 +40170,86 @@
       "expect": "allow"
     },
     {
+      "id": "shell-cd-subfolder-then-pipeline-loop-over-three-words",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for k in retryLimit timeoutSeconds settings; do printf '%s: ' $k; grep -oE \"$k: [0-9]+\" settings.ts | sed \"s/$k: //\" | tr '\\n' ' ' | cut -c1-40; echo; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-then-thirteen-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && head -2 settings.ts; tail -2 settings.ts; wc -l settings.ts; grep -c retryLimit settings.ts; grep -c timeoutSeconds settings.ts; head -1 settings.ts; tail -1 settings.ts; wc -c settings.ts; grep -n export settings.ts; grep -n retryLimit settings.ts; grep -n timeoutSeconds settings.ts; head -3 settings.ts; tail -3 settings.ts"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-semicolon-then-pipeline-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src; for k in retryLimit timeoutSeconds export; do grep -n \"$k\" settings.ts | head -1 | cut -c1-60; echo; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-linked-parent-then-pipeline-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT} && for d in export const one; do printf '%s: ' $d; grep -oE \"$d [a-z]+\" src/one.ts | sed \"s/$d //\" | tr '\\n' ' ' | cut -c1-40; echo; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-package-then-four-word-count-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd dashboard && for k in name private scripts version; do printf '%s: ' $k; grep -c \"\\\"$k\\\"\" package.json; echo; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-ln-s-relative-dot-git-into-sibling-wt",
       "fix_area": "queue",
       "harnesses": [

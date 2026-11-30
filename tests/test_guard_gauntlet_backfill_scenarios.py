@@ -36,6 +36,7 @@ BACKFILLED_CASES = (
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-cd-then-long-read-loops",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",
