@@ -1871,6 +1871,7 @@ dependencies = [
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",
+ "openmls_traits",
  "pbkdf2",
  "pep440_rs",
  "percent-encoding",

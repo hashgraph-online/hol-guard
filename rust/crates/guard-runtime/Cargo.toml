@@ -80,6 +80,7 @@ guard-archive = { version = "0.1.0", path = "../guard-archive" }
 openmls = { version = "0.8.3", optional = true }
 openmls_basic_credential = { version = "0.5.0", optional = true }
 openmls_rust_crypto = { version = "0.5.1", optional = true }
+openmls_traits = { version = "0.5.0", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["time"] }
@@ -109,7 +110,7 @@ zbus = { version = "=5.19.0", default-features = false }
 fuzzing = []
 # Alpha-only MLS group state. This is intentionally opt-in so stable builds
 # cannot accidentally advertise or execute Agent Networks.
-agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto"]
+agent_network_mls = ["dep:openmls", "dep:openmls_basic_credential", "dep:openmls_rust_crypto", "dep:openmls_traits"]
 
 [dev-dependencies]
 guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }

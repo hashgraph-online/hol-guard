@@ -233,7 +233,7 @@ The workspace is a single lazy route with `/networks`, `/networks/new`, `/networ
 
 Every page has a trust strip, alpha capability status, Broker metadata explanation, local secure-storage health, and one primary action. Remote content is labeled **Unverified** until local admission. Error copy includes one safe next action and a retry class. No UI renders private keys, bearer tokens, raw fingerprints, prompts, plaintext Network content, or decrypted CIGAR content from the Broker.
 
-Desktop accepts only `hol-guard-desktop://networks/join`, transfers the route through the authenticated loopback session, and rejects alternate hosts, paths, query parameters, and stable builds. Tray counts are coarse and notification previews contain no content.
+Desktop accepts only `hol-guard-desktop://networks/join`, transfers the route through the authenticated loopback session, and rejects alternate hosts, paths, query parameters, and stable builds. The create flow renders a QR for that opaque handoff URI and displays the device fingerprint separately for out-of-band comparison. Tray counts are coarse and notification previews contain no content.
 
 Accessibility requires keyboard-complete flows, visible focus, screen-reader labels for trust state and review actions, reduced-motion behavior, contrast-compliant status colors, and narrow-window layouts that preserve the primary action.
 

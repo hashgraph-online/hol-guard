@@ -179,9 +179,16 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
     }
+    let mut fingerprint = Sha256::new();
+    fingerprint.update(state.device_key_id.as_bytes());
     (
         201,
-        json!({"network_id":id,"device_key_id":state.device_key_id}),
+        json!({
+            "network_id": id,
+            "device_key_id": state.device_key_id,
+            "device_fingerprint": hex::encode(fingerprint.finalize()),
+            "join_uri": "hol-guard-desktop://networks/join"
+        }),
     )
 }
 pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
@@ -373,7 +380,7 @@ pub(super) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
     )
 }
 
-fn effect_digest(effect: &guard_contracts::AgentNetworkHookEffectV1) -> String {
+pub(super) fn effect_digest(effect: &guard_contracts::AgentNetworkHookEffectV1) -> String {
     let bytes = serde_json::to_vec(effect).unwrap_or_default();
     let mut digest = Sha256::new();
     digest.update(b"hol-agent-network-hook-effect|v1|");
@@ -394,19 +401,9 @@ pub(super) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
         _ => return (404, json!({"error":"not_found"})),
     };
     let mut state = load(home);
-    let Some(receipt) = state
-        .hook_effects
-        .iter_mut()
-        .find(|receipt| receipt.effect_digest == effect_digest)
-    else {
-        return (404, json!({"error":"not_found"}));
-    };
-    if !matches!(receipt.state.as_str(), "prepared" | "submitted")
-        || (next_state == "submitted" && receipt.state != "prepared")
-    {
-        return (409, json!({"error":"hook_effect_state_conflict"}));
+    if let Err(error) = transition_hook_effect(&mut state, effect_digest, next_state) {
+        return error;
     }
-    receipt.state = next_state.into();
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
     }
@@ -414,6 +411,27 @@ pub(super) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
         200,
         json!({"effect_digest":effect_digest,"state":next_state,"plaintext":false}),
     )
+}
+
+fn transition_hook_effect(
+    state: &mut State,
+    effect_digest: &str,
+    next_state: &str,
+) -> Result<(), (u16, Value)> {
+    let Some(receipt) = state
+        .hook_effects
+        .iter_mut()
+        .find(|receipt| receipt.effect_digest == effect_digest)
+    else {
+        return Err((404, json!({"error":"not_found"})));
+    };
+    if !matches!(receipt.state.as_str(), "prepared" | "submitted")
+        || (next_state == "submitted" && receipt.state != "prepared")
+    {
+        return Err((409, json!({"error":"hook_effect_state_conflict"})));
+    }
+    receipt.state = next_state.into();
+    Ok(())
 }
 
 pub(super) fn work_request(home: &Path, body: &Value) -> (u16, Value) {
@@ -753,5 +771,29 @@ mod tests {
         assert!(!serde_json::to_string(&effect)
             .unwrap()
             .contains("plaintext"));
+    }
+
+    #[test]
+    fn hook_effect_submit_receive_handoff_is_restart_safe_and_terminal() {
+        let dir = tempdir().unwrap();
+        let mut state = fresh();
+        state.hook_effects.push(HookEffectReceipt {
+            effect_digest: "a".repeat(64),
+            state: "prepared".into(),
+            created_at: now(),
+        });
+        transition_hook_effect(&mut state, &"a".repeat(64), "submitted").unwrap();
+        save(dir.path(), &state).unwrap();
+        let mut restored = load(dir.path());
+        transition_hook_effect(&mut restored, &"a".repeat(64), "received").unwrap();
+        assert_eq!(restored.hook_effects[0].state, "received");
+        assert_eq!(
+            transition_hook_effect(&mut restored, &"a".repeat(64), "submit")
+                .unwrap_err()
+                .0,
+            409
+        );
+        save(dir.path(), &restored).unwrap();
+        assert_eq!(load(dir.path()).hook_effects[0].state, "received");
     }
 }

@@ -20,7 +20,7 @@ The suite gives X25519 key establishment, AES-128-GCM HPKE, SHA-256 HKDF, and Ed
 ## Required proof before enabling group messaging
 
 1. Two-member create, add, Welcome, application message, self-update, remove, restart, stale epoch, replay, delayed delivery, malformed message, and forked membership history.
-2. Persistence survives restart without restoring skipped message keys after deletion. The current alpha slice covers encrypted Guard local state and an OpenMLS `MlsGroup::load` round trip through `LocalMlsGroup::reload_from_storage`. A production adapter still must serialize the provider state into the existing authenticated encrypted secret store and prove deletion of skipped keys across a real process restart before distribution.
+2. Persistence survives restart without restoring skipped message keys after deletion. The alpha provider serializes the complete OpenMLS storage map into the existing authenticated encrypted secret store, restores the original signing key and group state across a process-style reload, and persists an explicit fork-paused decision. The provider snapshot is bounded and never enters a Broker envelope.
 3. Removal invalidates the removed member at the next epoch.
 4. A broker row, log, webhook, admin projection, or A2A response contains no application plaintext.
 5. The provider and ciphersuite are pinned in the Rust lockfile and reviewed before the alpha artifact is built.
