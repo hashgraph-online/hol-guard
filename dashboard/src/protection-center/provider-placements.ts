@@ -107,34 +107,51 @@ export function liveProviderPlacementIds(placements: readonly DiscoveryPlacement
   return ids;
 }
 
-/** How long one placements read answers for every card on the page: the snapshot lease. */
+/** The longest one placements read answers for every card on the page. */
 const SPONSOR_READ_TTL_MS = 30_000;
-let sponsorRead: { at: number; placements: Promise<DiscoveryPlacement[]> } | null = null;
+/** One read's placements and how long the daemon vouches for them. */
+interface LiveRead {
+  placements: DiscoveryPlacement[];
+  remainingLeaseMs: number;
+}
+let sponsorRead: { at: number; read: Promise<LiveRead> } | null = null;
+
+const NO_READ: LiveRead = { placements: [], remainingLeaseMs: 0 };
+
+/** Reads that label findings never move the family the shown snapshot's renders go to. */
+function fetchSponsorPlacements(): Promise<Response> {
+  return fetchDiscoveryPlacements(undefined, { recordFamily: false });
+}
 
 /**
  * Live placements, read through the daemon's projector, which validates them. Opt-out, an
  * unavailable feed, a session the daemon refuses and any failure read as none.
  */
-async function readLivePlacements(fetchPlacements: () => Promise<Response>): Promise<DiscoveryPlacement[]> {
+async function readLivePlacements(fetchPlacements: () => Promise<Response>): Promise<LiveRead> {
   try {
     const response = await fetchPlacements();
-    if (!response.ok) return [];
+    if (!response.ok) return NO_READ;
     const parsed = parseDiscoveryProjection(await response.json().catch(() => null));
-    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return [];
-    return parsed.snapshot.placements;
+    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return NO_READ;
+    return { placements: parsed.snapshot.placements, remainingLeaseMs: Math.max(0, parsed.remainingLeaseMs) };
   } catch {
-    return [];
+    return NO_READ;
   }
 }
 
+/**
+ * The placements every card on the page shares. One read answers for at most 30 seconds and never
+ * past its snapshot lease: once the daemon stops vouching for the placements, none are live.
+ */
 export function sharedLivePlacements(
   nowMs: number,
-  fetchPlacements: () => Promise<Response> = fetchDiscoveryPlacements,
+  fetchPlacements: () => Promise<Response> = fetchSponsorPlacements,
 ): Promise<DiscoveryPlacement[]> {
   if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
-    sponsorRead = { at: nowMs, placements: readLivePlacements(fetchPlacements) };
+    sponsorRead = { at: nowMs, read: readLivePlacements(fetchPlacements) };
   }
-  return sponsorRead.placements;
+  const at = sponsorRead.at;
+  return sponsorRead.read.then((read) => (nowMs - at < read.remainingLeaseMs ? read.placements : []));
 }
 
 export function resetSharedLivePlacements(): void {
@@ -150,7 +167,12 @@ export function useLiveSponsoredProviders(enabled: boolean): ReadonlySet<string>
   const [placements, setPlacements] = useState<readonly DiscoveryPlacement[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // A label never survives a disable: re-enabling starts from no placements, not from an
+      // earlier read whose placements may have ended meanwhile.
+      setPlacements(NO_PLACEMENTS);
+      return;
+    }
     let live = true;
     let latest = 0;
     const refresh = () => {
@@ -195,3 +217,4 @@ export function nextPlacementEnd(placements: readonly DiscoveryPlacement[], nowM
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_PLACEMENTS: readonly DiscoveryPlacement[] = [];

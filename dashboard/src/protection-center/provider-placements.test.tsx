@@ -135,6 +135,11 @@ async function familyChecks() {
   assert.equal(discoveryFamily(), "v1");
   assert.equal(discoveryMeasurementPath("events"), "/v1/discovery/extensions/events");
 
+  // A read that only labels findings leaves the shown snapshot's family alone.
+  await fetchDiscoveryPlacements(answering({ [V2]: json(200, ready), [V1]: json(200, ready) }), { recordFamily: false });
+  assert.deepEqual(asked.splice(0), [V2]);
+  assert.equal(discoveryFamily(), "v1");
+
   await fetchDiscoveryPlacements(answering({ [V2]: json(503, { error: "unavailable" }), [V1]: json(200, ready) }));
   assert.deepEqual(asked.splice(0), [V2, V1]);
 
@@ -180,6 +185,13 @@ async function sponsorReadChecks() {
   assert.deepEqual(liveProviderPlacementIds(ready, NOW), new Set([SHIELD.id]));
   await sharedLivePlacements(NOW + 1_000, reading(() => projection({ placements: [] })));
   assert.equal(reads, 1, "one read answers every card for the lease");
+
+  // A read never answers past its snapshot lease, even inside the 30-second bound.
+  resetSharedLivePlacements();
+  const leased = () =>
+    new Response(JSON.stringify({ policyAllowed: true, remainingLeaseMs: 1_000, snapshot: { snapshotId: "s-2", enabled: true, state: "ready", placements: live } }));
+  assert.equal((await sharedLivePlacements(NOW, reading(leased))).length, 1);
+  assert.deepEqual(await sharedLivePlacements(NOW + 1_000, reading(leased)), [], "the lease ended");
 
   for (const off of [
     () => projection({ placements: live, enabled: false }),

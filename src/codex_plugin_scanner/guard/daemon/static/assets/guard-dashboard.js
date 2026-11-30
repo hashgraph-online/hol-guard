@@ -36226,17 +36226,17 @@ async function readyV2(response) {
   const snapshot = body.snapshot;
   return snapshot?.state === "ready";
 }
-async function fetchDiscoveryPlacements(fetchApi = fetchExtensionDiscoveryApi) {
+async function fetchDiscoveryPlacements(fetchApi = fetchExtensionDiscoveryApi, { recordFamily = true } = {}) {
   try {
     const v2 = await fetchApi("/v1/discovery/extensions/v2/placements");
     if (v2.status === 403 || await readyV2(v2)) {
-      lastFamily = "v2";
+      if (recordFamily) lastFamily = "v2";
       return v2;
     }
   } catch {
   }
   const v1 = await fetchApi("/v1/discovery/extensions/placements");
-  lastFamily = "v1";
+  if (recordFamily) lastFamily = "v1";
   return v1;
 }
 const GUARD_DISCOVERY_CLOUD_ORIGIN = "https://hol.org";
@@ -36421,28 +36421,36 @@ function liveProviderPlacementIds(placements, nowMs) {
 }
 const SPONSOR_READ_TTL_MS = 3e4;
 let sponsorRead = null;
+const NO_READ = { placements: [], remainingLeaseMs: 0 };
+function fetchSponsorPlacements() {
+  return fetchDiscoveryPlacements(void 0, { recordFamily: false });
+}
 async function readLivePlacements(fetchPlacements) {
   try {
     const response = await fetchPlacements();
-    if (!response.ok) return [];
+    if (!response.ok) return NO_READ;
     const parsed = parseDiscoveryProjection(await response.json().catch(() => null));
-    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return [];
-    return parsed.snapshot.placements;
+    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return NO_READ;
+    return { placements: parsed.snapshot.placements, remainingLeaseMs: Math.max(0, parsed.remainingLeaseMs) };
   } catch {
-    return [];
+    return NO_READ;
   }
 }
-function sharedLivePlacements(nowMs, fetchPlacements = fetchDiscoveryPlacements) {
+function sharedLivePlacements(nowMs, fetchPlacements = fetchSponsorPlacements) {
   if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
-    sponsorRead = { at: nowMs, placements: readLivePlacements(fetchPlacements) };
+    sponsorRead = { at: nowMs, read: readLivePlacements(fetchPlacements) };
   }
-  return sponsorRead.placements;
+  const at = sponsorRead.at;
+  return sponsorRead.read.then((read) => nowMs - at < read.remainingLeaseMs ? read.placements : []);
 }
 function useLiveSponsoredProviders(enabled) {
   const [placements, setPlacements] = reactExports.useState([]);
   const [nowMs, setNowMs] = reactExports.useState(() => Date.now());
   reactExports.useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setPlacements(NO_PLACEMENTS);
+      return;
+    }
     let live = true;
     let latest = 0;
     const refresh = () => {
@@ -36481,6 +36489,7 @@ function nextPlacementEnd(placements, nowMs) {
   return next;
 }
 const NO_IDS = /* @__PURE__ */ new Set();
+const NO_PLACEMENTS = [];
 const OFFER_BUTTON = "rounded-md text-xs font-medium text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-60";
 function ProviderQuietOffer(props) {
   const [state, setState] = reactExports.useState("idle");
