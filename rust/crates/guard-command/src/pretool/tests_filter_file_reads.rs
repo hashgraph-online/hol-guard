@@ -251,6 +251,72 @@ fn a_filter_that_could_write_or_reach_further_still_takes_review() {
     }
 }
 
+/// `uniq` skips fields or characters, compares a prefix, prints every repeat
+/// or groups them, and none of those options names a file. The second
+/// operand does, so each spelling still proves exactly one input.
+#[test]
+fn uniq_reads_every_option_that_names_no_file() {
+    for command in [
+        "uniq -f2 Cargo.toml",
+        "uniq -f 2 Cargo.toml",
+        "uniq -s 4 Cargo.toml",
+        "uniq -w 10 Cargo.toml",
+        "uniq -D Cargo.toml",
+        "uniq -z Cargo.toml",
+        "uniq -cf2 Cargo.toml",
+        "uniq -c -f2 -s1 Cargo.toml",
+        "uniq --count Cargo.toml",
+        "uniq --repeated --ignore-case Cargo.toml",
+        "uniq --unique --zero-terminated Cargo.toml",
+        "uniq --skip-fields=2 Cargo.toml",
+        "uniq --skip-chars 4 --check-chars=8 Cargo.toml",
+        "uniq --all-repeated Cargo.toml",
+        "uniq --all-repeated=separate Cargo.toml",
+        "uniq --group Cargo.toml",
+        "uniq --group=both Cargo.toml",
+        "uniq -c -- Cargo.toml",
+        "sort Cargo.toml | uniq -f 1",
+        "sort Cargo.toml | uniq -c -f2 | sort -rn",
+        "sort Cargo.toml | uniq --skip-fields=1 --count",
+        "sort Cargo.toml | uniq --all-repeated=prepend",
+        "sort Cargo.toml | uniq --ignore-case --unique",
+    ] {
+        assert!(allowed(command), "{command}");
+    }
+    for command in [
+        // The second operand is the file `uniq` truncates, however the
+        // options before it are spelled.
+        "uniq -f2 Cargo.toml counted.txt",
+        "uniq --count -- Cargo.toml counted.txt",
+        "uniq -- --group counted.txt",
+        // `--all-repeated` takes its style attached; a separate word is an
+        // input, which makes the file after it the output.
+        "uniq --all-repeated separate Cargo.toml",
+        "uniq --group=everything Cargo.toml",
+        "uniq --count=2 Cargo.toml",
+        // A value-taking option with nothing after it, and a value the shell
+        // has not written out.
+        "uniq Cargo.toml -f",
+        "uniq --skip-fields",
+        "uniq -f $FIELDS Cargo.toml",
+        "sort Cargo.toml | uniq -f1 Cargo.toml counted.txt",
+        "sort Cargo.toml | uniq --output=counted.txt",
+        "uniq -c /nonexistent-guard-fixture/secret.key",
+        // Apple `uniq`, and GNU `uniq` under POSIXLY_CORRECT, stop reading
+        // options at the input, so every word after it names the output.
+        "uniq Cargo.toml --group",
+        "uniq Cargo.toml -c",
+        "uniq Cargo.toml --group=both",
+        "uniq Cargo.toml -f 1",
+        "uniq Cargo.toml -f1",
+        "uniq Cargo.toml --skip-fields=1",
+        "uniq Cargo.toml --",
+        "uniq -c Cargo.toml -",
+    ] {
+        assert!(!allowed(command), "{command}");
+    }
+}
+
 fn allowed_without_context(command: &str) -> bool {
     evaluate_pre_tool_with_context(&request(command), None, None)
         .is_ok_and(|decision| decision.minimum_action == "allow")
