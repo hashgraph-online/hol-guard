@@ -270,11 +270,16 @@ pub(crate) fn parse_posix_command(
     let mut total_tokens = 0usize;
     for raw_segment in raw_segments {
         let mut text = String::new();
-        for index in raw_segment.start..raw_segment.end {
+        for (index, character) in chars
+            .iter()
+            .enumerate()
+            .take(raw_segment.end)
+            .skip(raw_segment.start)
+        {
             if compares.contains(&index) {
                 text.push('\\');
             }
-            text.push(chars[index]);
+            text.push(*character);
         }
         let tokens = match shell_tokens(&text, preserve_unquoted_backslash) {
             Ok(value) => value,
