@@ -6,10 +6,10 @@ function assert(condition: boolean, message: string): void {
   }
 }
 
-assert(localSettingsNavItems.length === 7, "settings should expose six machine sections and one Guard Cloud section");
+assert(localSettingsNavItems.length === 8, "settings should expose seven machine sections and one Guard Cloud section");
 assert(
-  localSettingsNavItems.filter((item) => item.group === "local").length === 6,
-  "machine settings should keep six focused sections",
+  localSettingsNavItems.filter((item) => item.group === "local").length === 7,
+  "machine settings should keep seven focused sections",
 );
 assert(
   localSettingsNavGroups.map((group) => group.key).join(",") === "local,cloud",
@@ -43,6 +43,7 @@ assert(isLocalSettingsTabKey("apps"), "per-app protection should be a valid tab 
 assert(!isLocalSettingsTabKey("risk"), "legacy fine-tuning should not remain a separate tab");
 assert(!isLocalSettingsTabKey("defaults"), "legacy fallback rules should not remain a separate tab");
 assert(isLocalSettingsTabKey("maintenance"), "maintenance tab should be a valid tab key");
+assert(isLocalSettingsTabKey("experimental"), "experimental tab should be a valid tab key");
 assert(!isLocalSettingsTabKey("billing"), "cloud-only tabs should not validate locally");
 assert(!isLocalSettingsTabKey("advanced"), "legacy advanced tab key should not validate locally");
 

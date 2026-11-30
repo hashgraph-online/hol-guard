@@ -156,7 +156,7 @@ export function NavigationDrawer(
             <section key={group.id} aria-labelledby={`guard-navigation-group-${group.id}`}>
               <h3 id={`guard-navigation-group-${group.id}`}>{group.label}</h3>
               <nav aria-label={`${group.label} sections`}>
-                {SHELL_NAV_ITEMS.filter((item) => item.group === group.id).map((item) => (
+                {SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => (
                   <NavigationLink
                     key={item.href}
                     item={item}

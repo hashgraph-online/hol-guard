@@ -78,6 +78,8 @@ type LayoutProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
   swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
   vaultContent?: ReactNode;
@@ -231,6 +233,7 @@ function renderViewContent(props: LayoutProps): ReactNode {
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
   }
+  if (props.view === "networks") return props.networkContent ?? null;
   if (props.view === "vault") {
     return props.vaultContent ?? null;
   }
@@ -344,6 +347,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
             : null
         }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"

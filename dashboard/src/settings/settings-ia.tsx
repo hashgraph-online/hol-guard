@@ -4,6 +4,7 @@ import {
   HiMiniBellAlert,
   HiMiniCircleStack,
   HiMiniCloud,
+  HiMiniBeaker,
   HiMiniLockClosed,
   HiMiniShieldCheck,
   HiMiniSquares2X2,
@@ -16,7 +17,8 @@ export type LocalSettingsTabKey =
   | "notifications"
   | "rules"
   | "maintenance"
-  | "cloud-actions";
+  | "cloud-actions"
+  | "experimental";
 
 export type LocalSettingsNavGroupKey = "local" | "cloud";
 
@@ -55,8 +57,17 @@ const ICON_NOTIFICATIONS = <HiMiniBellAlert className="h-4 w-4" aria-hidden="tru
 const ICON_RISK = <HiMiniAdjustmentsHorizontal className="h-4 w-4" aria-hidden="true" />;
 const ICON_MAINTENANCE = <HiMiniCircleStack className="h-4 w-4" aria-hidden="true" />;
 const ICON_CLOUD_ACTIONS = <HiMiniCloud className="h-4 w-4" aria-hidden="true" />;
+const ICON_EXPERIMENTAL = <HiMiniBeaker className="h-4 w-4" aria-hidden="true" />;
 
 export const localSettingsNavItems: readonly LocalSettingsNavItem[] = [
+  {
+    key: "experimental",
+    label: "Experimental features",
+    mobileLabel: "Experimental",
+    summary: "Try alpha Guard capabilities before general release.",
+    group: "local",
+    icon: ICON_EXPERIMENTAL,
+  },
   {
     key: "protection",
     label: "Protection",
@@ -128,6 +139,7 @@ export const localSettingsTabLabels: Record<LocalSettingsTabKey, string> = {
   rules: "Protection rules",
   maintenance: "Data & repair",
   "cloud-actions": "Cloud actions",
+  experimental: "Experimental features",
 };
 
 export function isLocalSettingsTabKey(value: string): value is LocalSettingsTabKey {
@@ -139,5 +151,6 @@ export function isLocalSettingsTabKey(value: string): value is LocalSettingsTabK
     || value === "rules"
     || value === "maintenance"
     || value === "cloud-actions"
+    || value === "experimental"
   );
 }

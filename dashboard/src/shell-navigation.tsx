@@ -155,7 +155,7 @@ function PersistentSidebar(
               <p className="guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only">
                 {group.label}
               </p>
-              {SHELL_NAV_ITEMS.filter((item) => item.group === group.id).map((item) => (
+              {SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => (
                 <NavigationLink
                   key={item.href}
                   item={item}
@@ -250,7 +250,7 @@ function MobileBottomNavigation(
       data-testid="mobile-bottom-navigation"
       data-navigation-surface="persistent"
     >
-      {mobilePrimaryNavigationItems().map((item) => (
+      {mobilePrimaryNavigationItems().filter((item) => item.view !== "networks" || props.networkAvailable === true).map((item) => (
         <NavigationLink
           key={item.href}
           item={item}
