@@ -1256,6 +1256,31 @@ mod tests {
     }
 
     #[test]
+    fn invite_signature_round_trips_with_owner_public_key() {
+        let state = fresh();
+        let public_key = invite_public_key(&state.device_secret).expect("public key");
+        let signature = invite_signature(
+            &state.device_secret,
+            "network-1",
+            "Example",
+            "invite-1",
+            "2099-01-01T00:00:00Z",
+        );
+        let public_key = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(public_key)
+            .unwrap();
+        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(signature)
+            .unwrap();
+        UnparsedPublicKey::new(&ED25519, public_key)
+            .verify(
+                &invite_signing_bytes("network-1", "Example", "invite-1", "2099-01-01T00:00:00Z"),
+                &signature,
+            )
+            .expect("invite signature");
+    }
+
+    #[test]
     fn hook_effect_submit_receive_handoff_is_restart_safe_and_terminal() {
         let dir = tempdir().unwrap();
         let mut state = fresh();
