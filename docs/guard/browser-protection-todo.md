@@ -418,8 +418,13 @@ transcript in the pull request (after BP-T052).
   real-profile launch, WebDriver server, automation CLI, and the safe headless temporary-profile
   variant, on POSIX and Windows command shapes.
   Landed: #8641.
-- [ ] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
+- [x] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
   **Installed Guard check** section of the command extension pull-request template.
+  - Landed: checked against installed Guard 3.62.0a31. `google-chrome --remote-debugging-port=9222
+    --profile-directory=Default` is `REVIEW` under
+    `command.browser-automation.remote-debugging-launch` (browser real profile launch). The safe
+    counterpart from the fixture, `google-chrome --headless=new --user-data-dir=/tmp/guard-run
+    --dump-dom` on a local page, is `NO_MATCH` with a native `allow` floor.
 - [x] **BP-T032** Session-scoped debugging ports: when a reviewed launch names a remote debugging
   port, record it on the browser session (BP-T040) and treat a loopback request to that port like the
   entries in `LOCAL_ADMIN_PORTS` (`rust/crates/guard-command/src/pretool/curl_reads.rs`,
