@@ -74631,7 +74631,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for n in $(seq 1 2); do rm -rf build; done"
+        "command": "for n in $(seq 1 2); do rm README.md; done"
       },
       "cwd": "worktree",
       "sandbox_does_not_protect": true,
@@ -74648,7 +74648,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for n in 1 2; do rm -rf build; done"
+        "command": "for n in 1 2; do rm README.md; done"
       },
       "cwd": "worktree",
       "sandbox_does_not_protect": true,

@@ -160,8 +160,8 @@ fn a_wait_loop_over_seq_is_allowed() {
 /// loop variable is unused and the unroller collapses repeated passes.
 #[test]
 fn a_seq_header_keeps_the_constant_delete_verdict() {
-    let looped = "for n in $(seq 1 2); do rm -rf build; done";
-    let written = "for n in 1 2; do rm -rf build; done";
+    let looped = "for n in $(seq 1 2); do rm README.md; done";
+    let written = "for n in 1 2; do rm README.md; done";
     assert_eq!(decide(looped), decide(written), "{looped}");
     for command in [looped, written] {
         let (action, reason) = decide(command);
