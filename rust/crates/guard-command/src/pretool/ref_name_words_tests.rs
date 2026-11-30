@@ -200,6 +200,11 @@ fn only_a_plain_revision_read_counts_as_creating_nothing() {
         ("git diff --output=out.txt main", false),
         ("git diff --ext-diff main", false),
         ("git log --textconv -p main", false),
+        // Git takes any unambiguous prefix of a long option.
+        ("git diff --out=out.txt main", false),
+        ("git log --textc -p main", false),
+        ("git diff --ext-d main", false),
+        ("git diff -o out.txt main", false),
         ("./git log -1 feat/a", false),
     ] {
         // A spelling the parser leaves with no step proves nothing either.

@@ -37,7 +37,7 @@ const REFUSED_LONG_OPTIONS: &[&str] = &["--ext-diff", "--output", "--textconv"];
 /// of the containment route. It is kept separate because it answers per verb
 /// from that route's own table, and the verbs admitted here -- `status`,
 /// `ls-files`, `remote`, `rev-parse` -- are not in it.
-fn names_refused_option(word: &str) -> bool {
+pub(in crate::pretool) fn names_refused_option(word: &str) -> bool {
     let name = word.split('=').next().unwrap_or(word);
     if name == "-o" {
         return true;

@@ -265,11 +265,10 @@ fn git_revision_read_creates_nothing(segment: &CommandSegmentV1) -> bool {
             .arguments
             .first()
             .is_some_and(|verb| REVISION_VERBS.contains(&verb.as_str()))
-        && !segment.arguments.iter().any(|argument| {
-            ["--output", "--ext-diff", "--textconv"]
-                .iter()
-                .any(|option| argument == option || argument.starts_with(&format!("{option}=")))
-        })
+        && !segment
+            .arguments
+            .iter()
+            .any(|argument| crate::pretool::git_reads::names_refused_option(argument))
 }
 
 /// The ref names one `git` or `gh` step spells.
