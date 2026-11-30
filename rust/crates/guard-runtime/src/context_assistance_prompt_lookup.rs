@@ -319,7 +319,8 @@ fn anchored(prompt: &str) -> bool {
 /// walk matched is a document or data (a brand guide, a CRM export, a price
 /// list, meeting notes), the request is about those files, not about code a
 /// guess would crowd out, so two of the prompt's words are enough: "write
-/// the launch email for the Burr Pro 2" in a marketing folder.
+/// the launch email for the Burr Pro 2" in a marketing folder, even when it
+/// names the new file to save.
 pub(super) fn pointed(
     prompt: &str,
     root: &Path,
@@ -327,10 +328,16 @@ pub(super) fn pointed(
     found: &[String],
     words: &[String],
 ) -> bool {
-    if anchored(prompt) {
-        return !points_nowhere(prompt, root, quoting, complete);
+    if anchored(prompt) && !points_nowhere(prompt, root, quoting, complete) {
+        return true;
     }
-    words.len() >= 2 && !found.is_empty() && found.iter().all(|file| document(file))
+    // A quote no file holds points nowhere. A named file that does not exist
+    // yet is where the work goes ("save it as outbox/follow-up.md").
+    let quotes = crate::context_assistance_prompt_files::phrases(prompt);
+    quotes.is_empty()
+        && words.len() >= 2
+        && !found.is_empty()
+        && found.iter().all(|file| document(file))
 }
 
 /// Prose and data files people write and keep, not code.

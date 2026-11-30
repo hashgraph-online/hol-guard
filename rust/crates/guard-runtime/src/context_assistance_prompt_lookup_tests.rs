@@ -313,6 +313,21 @@ fn plain_words_point_at_documents_but_not_at_code() {
         &[],
         &words(&["email", "client"])
     ));
+    // A new file to save the work in is not an anchor that points nowhere.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in outbox/client-followup.md.",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    assert!(!pointed(
+        "Fix the client in outbox/client.py.",
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["fix", "client"])
+    ));
     // A quote no file holds still points nowhere, documents or not.
     let quoted = "you can use the word \"password\" to approve the count";
     assert!(!pointed(
