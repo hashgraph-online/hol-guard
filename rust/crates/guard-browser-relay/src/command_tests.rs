@@ -1,0 +1,153 @@
+use serde_json::{json, Value};
+
+use crate::command::{
+    facts, hold_reply, note_forwarded, parse_command, CommandError, CommandFacts, RelayDecider,
+    RelayDecision,
+};
+use crate::targets::Tracker;
+
+fn page_on(url: &str) -> Tracker {
+    let mut tracker = Tracker::for_page("P1");
+    tracker.observe(
+        "Page.frameNavigated",
+        &json!({"frame": {"id": "F1", "url": url}}),
+        None,
+    );
+    tracker
+}
+
+#[test]
+fn a_command_is_parsed_with_its_session_and_params() {
+    let command =
+        parse_command(r#"{"id":4,"method":"Network.getCookies","sessionId":"S1","params":{"urls":["https://a.test"]}}"#)
+            .unwrap();
+    assert_eq!(
+        (
+            command.id,
+            command.method.as_str(),
+            command.session_id.as_deref()
+        ),
+        (4, "Network.getCookies", Some("S1"))
+    );
+    assert_eq!(command.params["urls"][0], "https://a.test");
+    assert!(parse_command(r#"{"id":5,"method":"Page.enable"}"#)
+        .unwrap()
+        .params
+        .is_empty());
+}
+
+#[test]
+fn a_message_that_cannot_be_answered_is_refused() {
+    for (text, error) in [
+        ("nope", CommandError::NotJson),
+        ("[1]", CommandError::NotObject),
+        (r#"{"method":"Page.enable"}"#, CommandError::MissingId),
+        (
+            r#"{"id":-1,"method":"Page.enable"}"#,
+            CommandError::MissingId,
+        ),
+        (
+            r#"{"id":"1","method":"Page.enable"}"#,
+            CommandError::MissingId,
+        ),
+        (r#"{"id":1}"#, CommandError::InvalidMethod),
+        (r#"{"id":1,"method":"enable"}"#, CommandError::InvalidMethod),
+        (
+            r#"{"id":1,"method":"Page.en able"}"#,
+            CommandError::InvalidMethod,
+        ),
+        (
+            r#"{"id":1,"method":"Page.enable","sessionId":7}"#,
+            CommandError::InvalidSession,
+        ),
+        (
+            r#"{"id":1,"method":"Page.enable","params":[]}"#,
+            CommandError::InvalidParams,
+        ),
+    ] {
+        assert_eq!(parse_command(text), Err(error), "{text}");
+    }
+}
+
+#[test]
+fn a_url_bearing_command_is_decided_on_its_destination() {
+    let tracker = page_on("https://docs.example.com/");
+    let navigate = parse_command(
+        r#"{"id":1,"method":"Page.navigate","params":{"url":"https://Shop.Example.com/x"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        facts(&navigate, &tracker),
+        CommandFacts {
+            method: "Page.navigate".to_owned(),
+            site: Some("https://shop.example.com".to_owned()),
+            url_bearing: true
+        }
+    );
+    let blank =
+        parse_command(r#"{"id":2,"method":"Target.createTarget","params":{"url":"about:blank"}}"#)
+            .unwrap();
+    assert_eq!(facts(&blank, &tracker).site, None);
+}
+
+#[test]
+fn other_commands_use_the_current_origin_until_a_forwarded_navigation() {
+    let mut tracker = page_on("https://docs.example.com/");
+    let shot = parse_command(r#"{"id":1,"method":"Page.captureScreenshot"}"#).unwrap();
+    assert_eq!(
+        facts(&shot, &tracker).site.as_deref(),
+        Some("https://docs.example.com")
+    );
+    let navigate = parse_command(
+        r#"{"id":2,"method":"Page.navigate","params":{"url":"https://shop.example.com/"}}"#,
+    )
+    .unwrap();
+    note_forwarded(&navigate, &mut tracker);
+    assert_eq!(facts(&shot, &tracker).site, None);
+    let reload = parse_command(r#"{"id":3,"method":"Page.reload"}"#).unwrap();
+    let mut tracker = page_on("https://docs.example.com/");
+    note_forwarded(&reload, &mut tracker);
+    assert_eq!(facts(&shot, &tracker).site, None);
+}
+
+#[test]
+fn the_hold_reply_is_the_protocol_error_with_the_session_and_no_control_characters() {
+    let command =
+        parse_command(r#"{"id":9,"method":"Network.getCookies","sessionId":"S1"}"#).unwrap();
+    let reply: Value =
+        serde_json::from_str(&hold_reply(&command, "cookie read\nneeds review")).unwrap();
+    assert_eq!(
+        reply,
+        json!({"id": 9, "sessionId": "S1", "error": {"code": -32000, "message": "Held by HOL Guard: cookie readneeds review"}})
+    );
+    let plain = parse_command(r#"{"id":1,"method":"Page.enable"}"#).unwrap();
+    let reply: Value = serde_json::from_str(&hold_reply(&plain, &"x".repeat(500))).unwrap();
+    assert!(reply.get("sessionId").is_none());
+    assert_eq!(
+        reply["error"]["message"].as_str().unwrap().len(),
+        "Held by HOL Guard: ".len() + 120
+    );
+}
+
+#[test]
+fn a_decider_sees_only_the_facts() {
+    struct HoldNoSite;
+    impl RelayDecider for HoldNoSite {
+        fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
+            match facts.site {
+                Some(_) => RelayDecision::Forward,
+                None => RelayDecision::Hold {
+                    reason: "no site".to_owned(),
+                },
+            }
+        }
+    }
+    let tracker = Tracker::for_browser();
+    let command = parse_command(r#"{"id":1,"method":"Storage.getCookies"}"#).unwrap();
+    assert_eq!(
+        HoldNoSite.decide(&facts(&command, &tracker)),
+        RelayDecision::Hold {
+            reason: "no site".to_owned()
+        }
+    );
+}

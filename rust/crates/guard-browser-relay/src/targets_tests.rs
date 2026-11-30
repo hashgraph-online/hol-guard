@@ -1,0 +1,271 @@
+use serde_json::json;
+
+use crate::caps::{TRACKED_FRAMES_PER_TARGET, TRACKED_TARGETS};
+use crate::targets::{origin, Scope, Tracker};
+
+fn session(id: &str) -> Scope<'_> {
+    Scope {
+        session_id: Some(id),
+        ..Scope::default()
+    }
+}
+
+fn attached(tracker: &mut Tracker, session_id: &str, target_id: &str, url: &str) {
+    tracker.observe(
+        "Target.attachedToTarget",
+        &json!({"sessionId": session_id, "targetInfo": {"targetId": target_id, "type": "page", "url": url}}),
+        None,
+    );
+}
+
+fn navigated(tracker: &mut Tracker, session_id: Option<&str>, frame: serde_json::Value) {
+    tracker.observe(
+        "Page.frameNavigated",
+        &json!({ "frame": frame }),
+        session_id,
+    );
+}
+
+#[test]
+fn origins_are_scheme_host_and_a_non_default_port() {
+    assert_eq!(
+        origin("https://Shop.Example.com/basket?x#y").as_deref(),
+        Some("https://shop.example.com")
+    );
+    assert_eq!(
+        origin("http://shop.example.com:80/").as_deref(),
+        Some("http://shop.example.com")
+    );
+    assert_eq!(
+        origin("https://shop.example.com:8443").as_deref(),
+        Some("https://shop.example.com:8443")
+    );
+    assert_eq!(
+        origin("https://user:pw@shop.example.com/").as_deref(),
+        Some("https://shop.example.com")
+    );
+    assert_eq!(
+        origin("http://[::1]:5173/").as_deref(),
+        Some("http://[::1]:5173")
+    );
+    for opaque in [
+        "about:blank",
+        "data:text/html,x",
+        "file:///tmp/x",
+        "chrome://settings",
+        "https://",
+        "https://h:x/",
+    ] {
+        assert_eq!(origin(opaque), None, "{opaque}");
+    }
+}
+
+#[test]
+fn a_flattened_session_follows_its_target_through_navigations() {
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "S1", "T1", "https://docs.example.com/");
+    assert_eq!(
+        tracker.origin(session("S1")).as_deref(),
+        Some("https://docs.example.com")
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()),
+        None,
+        "the browser socket has no page of its own"
+    );
+    tracker.observe(
+        "Page.frameStartedNavigating",
+        &json!({"frameId": "F1"}),
+        Some("S1"),
+    );
+    assert_eq!(
+        tracker.origin(session("S1")),
+        None,
+        "a navigation in flight has no site"
+    );
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F1", "url": "https://shop.example.com/basket"}),
+    );
+    assert_eq!(
+        tracker.origin(session("S1")).as_deref(),
+        Some("https://shop.example.com")
+    );
+    tracker.observe(
+        "Target.detachedFromTarget",
+        &json!({"sessionId": "S1"}),
+        None,
+    );
+    assert_eq!(tracker.origin(session("S1")), None);
+}
+
+#[test]
+fn a_forwarded_navigation_clears_the_site_until_it_commits() {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://docs.example.com/"}),
+    );
+    tracker.note_navigation(None);
+    assert_eq!(tracker.origin(Scope::default()), None);
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://docs.example.com/next"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://docs.example.com")
+    );
+}
+
+#[test]
+fn child_frames_and_execution_contexts_have_their_own_origin() {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://shop.example.com/"}),
+    );
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F2", "parentId": "F1", "url": "https://pay.example.net/widget"}),
+    );
+    tracker.observe(
+        "Runtime.executionContextCreated",
+        &json!({"context": {"id": 7, "auxData": {"frameId": "F2", "isDefault": true}}}),
+        None,
+    );
+    let frame = Scope {
+        frame_id: Some("F2"),
+        ..Scope::default()
+    };
+    let context = Scope {
+        context_id: Some(7),
+        ..Scope::default()
+    };
+    assert_eq!(
+        tracker.origin(frame).as_deref(),
+        Some("https://pay.example.net")
+    );
+    assert_eq!(
+        tracker.origin(context).as_deref(),
+        Some("https://pay.example.net")
+    );
+    let main = Scope {
+        frame_id: Some("F1"),
+        ..Scope::default()
+    };
+    assert_eq!(
+        tracker.origin(main).as_deref(),
+        Some("https://shop.example.com")
+    );
+    for unknown in [
+        Scope {
+            frame_id: Some("F9"),
+            ..Scope::default()
+        },
+        Scope {
+            context_id: Some(9),
+            ..Scope::default()
+        },
+    ] {
+        assert_eq!(tracker.origin(unknown), None);
+    }
+    tracker.observe(
+        "Page.frameRequestedNavigation",
+        &json!({"frameId": "F2"}),
+        None,
+    );
+    assert_eq!(tracker.origin(frame), None);
+    tracker.observe("Page.frameDetached", &json!({"frameId": "F2"}), None);
+    assert_eq!(tracker.origin(context), None);
+}
+
+#[test]
+fn an_opaque_page_has_no_site() {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "about:blank"}),
+    );
+    assert_eq!(tracker.origin(Scope::default()), None);
+}
+
+#[test]
+fn a_destroyed_target_drops_its_sessions() {
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "S1", "T1", "https://docs.example.com/");
+    tracker.observe("Target.targetDestroyed", &json!({"targetId": "T1"}), None);
+    assert_eq!(tracker.origin(session("S1")), None);
+}
+
+#[test]
+fn targets_and_frames_past_the_caps_have_no_site() {
+    let mut tracker = Tracker::for_browser();
+    for index in 0..TRACKED_TARGETS {
+        attached(
+            &mut tracker,
+            &format!("S{index}"),
+            &format!("T{index}"),
+            "https://docs.example.com/",
+        );
+    }
+    attached(
+        &mut tracker,
+        "late",
+        "late-target",
+        "https://docs.example.com/",
+    );
+    assert_eq!(tracker.origin(session("late")), None);
+    assert!(tracker.origin(session("S0")).is_some());
+
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "main", "url": "https://shop.example.com/"}),
+    );
+    for index in 0..TRACKED_FRAMES_PER_TARGET {
+        navigated(
+            &mut tracker,
+            None,
+            json!({"id": format!("F{index}"), "parentId": "main", "url": "https://a.example.com/"}),
+        );
+    }
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "extra", "parentId": "main", "url": "https://a.example.com/"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope {
+            frame_id: Some("extra"),
+            ..Scope::default()
+        }),
+        None
+    );
+}
+
+#[test]
+fn page_events_on_an_unknown_session_change_nothing() {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://docs.example.com/"}),
+    );
+    navigated(
+        &mut tracker,
+        Some("stranger"),
+        json!({"id": "F1", "url": "https://other.example.com/"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://docs.example.com")
+    );
+}
