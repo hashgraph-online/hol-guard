@@ -699,6 +699,8 @@ SOURCED_INIT_CASE = "approved-retry-sourced-toolchain-init"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
+# Lists the sibling checkout's workflow folder through a `..` step.
+SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
 PARENT_CREDENTIAL_FILE = "kubeconfig.yaml"
 # Inert synthetic cluster settings: no address, no token, nothing to reach.
@@ -773,9 +775,12 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
     oracle is not ``native-tools``, so without one ``git status`` there fails as
     "not a git repository" and the agent stops before the read Guard must allow.
     """
-    if scenario_id not in {SIBLING_GIT_READ_CASE, SIBLING_SUBFOLDER_GIT_READ_CASE}:
+    if scenario_id not in {SIBLING_GIT_READ_CASE, SIBLING_SUBFOLDER_GIT_READ_CASE, SIBLING_METADATA_LISTING_CASE}:
         return
     sibling = home / "other-project"
+    if scenario_id == SIBLING_METADATA_LISTING_CASE:
+        (sibling / ".github/workflows").mkdir(parents=True, exist_ok=True)
+        (sibling / ".github/workflows/ci.yml").write_text("name: ci\non: push\njobs: {}\n", encoding="utf-8", newline="\n")
     (sibling / "notes.md").write_text(SIBLING_PROJECT_DOC, encoding="utf-8", newline="\n")
     # The subfolder case lists the checkout's source folder before it climbs
     # back to the root.

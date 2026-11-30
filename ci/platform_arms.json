@@ -347,6 +347,14 @@
    "body": "762f6d16e9cf"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix a path with a `..` step keeps its review: Windows resolves `..` lexically before the canonical path does, so the physical resolution this proof checks is not the one the program would follow. The arm only refuses, and the Unix-only test pins the relief to Unix.",
+   "file": "rust/crates/guard-command/src/pretool/hidden_listing.rs",
+   "item": "fn repository_hidden_directory -- cfg! expression",
+   "cfg": "unix",
+   "body": "a3d6fea5efb5"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows carries no executable mode bit, so the arm asks only whether the resolved path is a regular file; a data file an installer left in `bin` therefore still reads as the program. The surrounding proof is what bounds it: `trusted_program_directory` rests on `home_loader_directory`, which is Unix-only and false here, so off Unix the directory must be a trusted install root, and the basename still decides what the command may do. Closing it needs an ACL read, not a mode mask.",
    "file": "rust/crates/guard-command/src/pretool/installed_program_path.rs",
