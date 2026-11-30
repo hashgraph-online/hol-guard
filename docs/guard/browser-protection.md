@@ -174,3 +174,15 @@ hol-guard integrations disconnect provider.<slug>
 ```
 
 See [provider-integrations.md](provider-integrations.md) for every setting.
+
+## Related
+
+- [Automatic approval pages](approval-browser-policy.md): stop Guard from opening a browser tab for
+  an approval.
+- [Approval invariant](approval-invariant.md): how Allow once and Always allow are honored. Site
+  grants are offered only for actions a site grant can cover; sensitive actions are asked every time.
+- Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
+  [provider integration authority](adr/0018-provider-integration-authority.md) and
+  [browser driver identity](adr/0019-browser-driver-identity.md).
+- Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
+  [provider integrations](extensions/provider-integration-contributing.md).

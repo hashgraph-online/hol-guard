@@ -1108,8 +1108,13 @@ transcript in the pull request (after BP-T052).
 
 - [ ] **BP-T200** Re-measure BP-T008. Evidence: approvals per scripted task at most 1 with a site
   grant; hook latency p95 within 5 ms of baseline.
-- [ ] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
+- [x] **BP-T201** Confirm every row in PRD section 9 is written, and that each new document is linked
   from `README.md` or from the existing guide that covers the same area.
+  - Landed: every file in PRD section 9 exists with its listed content. `README.md` now has a browser
+    row in "What HOL Guard Protects" and links the browser protection and provider integration
+    guides; the extension contribution guide lists browser driver profiles; and the browser
+    protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
+    0019 and both contribution guides.
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
