@@ -2646,6 +2646,22 @@ export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAg
   return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
 }
 
+export async function registerAgentNetworkAgent(input: {
+  network_id: string;
+  agent_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_sha256: string;
+  capability_digest: string;
+  public_key: string;
+}): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/agents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export async function updateAgentNetworkAgent(
   agentId: string,
   action: "approve" | "pause" | "revoke",
