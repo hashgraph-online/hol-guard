@@ -175,7 +175,7 @@ The Broker validates the signed alpha capability before parsing the request body
 ### 6.3 Create or join
 
 1. Create generates a local Network id and policy.
-2. Join validates bounded invite metadata, an unexpired RFC3339 expiry, and a detached signature digest. The UI renders the invite as explicit JSON for a first alpha, while the Desktop handoff remains an opaque exact deep link.
+2. Join validates bounded invite metadata, an unexpired RFC3339 expiry, and a detached Ed25519 signature against the invite's owner public key. The UI renders the invite as explicit JSON for a first alpha, while the Desktop handoff remains an opaque exact deep link.
 3. Join displays the peer display name and short fingerprint, and requires an out-of-band fingerprint comparison for a first trust decision.
 4. An authorized member sends an MLS Welcome or external-join material.
 5. Guard validates the Welcome, membership history, epoch, confirmation tag, and policy.
