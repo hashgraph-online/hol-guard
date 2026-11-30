@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 
-use super::{exec_request, execute, parse, render, respond, Action, Command, Parsed};
+use super::{
+    exec_request, execute, parse, parse_env_value, render, respond, Action, Command, Parsed,
+};
 
 fn words(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
@@ -40,6 +42,40 @@ fn a_reference_command_reads_its_flags_in_any_order() {
     let parsed = command(&["set", "guard-secret://native/app/example", "--value-stdin"]);
     assert_eq!(parsed.action, Action::Set { value_stdin: true });
     assert_eq!(command(&["delete", "r", "--json"]).action, Action::Delete);
+}
+
+#[test]
+fn dotenv_import_requires_a_local_file_and_scope_is_optional() {
+    let parsed = command(&["import-env", "--file", "fixture.env"]);
+    assert_eq!(
+        parsed.action,
+        Action::ImportEnv {
+            file: "fixture.env".to_owned(),
+            scope: "default".to_owned()
+        }
+    );
+    let parsed = command(&["import-env", "--file=fixture.env", "--scope", "demo"]);
+    assert_eq!(
+        parsed.action,
+        Action::ImportEnv {
+            file: "fixture.env".to_owned(),
+            scope: "demo".to_owned()
+        }
+    );
+}
+
+#[test]
+fn dotenv_values_keep_quoted_hashes_and_drop_unquoted_comments() {
+    assert_eq!(
+        parse_env_value("plain-value # note"),
+        Some("plain-value".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"value # kept\""),
+        Some("value # kept".to_owned())
+    );
+    assert_eq!(parse_env_value("'value'"), Some("value".to_owned()));
+    assert_eq!(parse_env_value("\"unmatched"), None);
 }
 
 #[test]

@@ -89,6 +89,8 @@ export function VaultWorkspace({
   const [copyError, setCopyError] = useState(false);
   const [saved, setSaved] = useState(false);
   const [storageError, setStorageError] = useState(false);
+  const [importCopied, setImportCopied] = useState(false);
+  const [importCopyError, setImportCopyError] = useState(false);
   const openerRef = useRef<HTMLElement | null>(null);
   const headerActionRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -108,6 +110,7 @@ export function VaultWorkspace({
     validSegment(draft.field, false);
   const reference = referenceFor(draft);
   const command = `hol-guard secrets set '${reference}' --value-stdin --json`;
+  const importCommand = "hol-guard secrets import-env --file '/path/to/.env' --scope default --json";
   const filteredReferences = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle
@@ -243,7 +246,7 @@ export function VaultWorkspace({
           Native vault · private by default
         </BrandHeroBadge>
         <h2 className="max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">
-          A calm boundary for credentials.
+          Store credentials locally. Share only references.
         </h2>
         <p className="max-w-2xl text-sm leading-6 text-white/75 sm:text-base">
           Guard keeps values in the operating system secure store. Agents
@@ -267,11 +270,61 @@ export function VaultWorkspace({
         <BrandHeroFacts
           facts={[
             `${references.length} saved reference${references.length === 1 ? "" : "s"}`,
-            "Values stay out of prompts",
+            "Values stay on this device",
             "Review before delivery",
           ]}
         />
       </BrandHero>
+      <section className="overflow-hidden rounded-2xl border border-brand-blue/20 bg-brand-blue/[0.04]">
+        <div className="flex flex-col gap-5 p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-blue shadow-sm">
+              <HiMiniCommandLine className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <SectionLabel>Quick import</SectionLabel>
+              <h2 className="mt-2 text-xl font-semibold tracking-tight text-brand-dark">
+                Bring in a local <code className="font-mono text-brand-blue">.env</code> file
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+                Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents.
+              </p>
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700">
+                  {importCommand}
+                </code>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setImportCopyError(false);
+                    try {
+                      await navigator.clipboard.writeText(importCommand);
+                      setImportCopied(true);
+                      window.setTimeout(() => setImportCopied(false), 1800);
+                    } catch {
+                      setImportCopied(false);
+                      setImportCopyError(true);
+                    }
+                  }}
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1"
+                >
+                  <HiMiniClipboardDocument className="h-4 w-4" aria-hidden="true" />
+                  {importCopied ? "Copied" : "Copy command"}
+                </button>
+              </div>
+              {importCopyError ? (
+                <p className="mt-2 text-xs text-red-700" role="alert">
+                  Copy unavailable. Select the command manually.
+                </p>
+              ) : null}
+              <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-slate-500">
+                <HiMiniInformationCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-blue" aria-hidden="true" />
+                Use a path you choose locally. Values are never placed in the command, clipboard, prompts, or network requests.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           [
@@ -320,11 +373,11 @@ export function VaultWorkspace({
           <div className="max-w-xl">
             <SectionLabel>How it works</SectionLabel>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-dark">
-              Three steps, one clear boundary.
+              Three steps, from file to reviewed reference.
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              The browser remembers a label. Guard handles the value and the
-              review boundary.
+              The dashboard remembers labels only. Guard reads local values and
+              keeps delivery behind review.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-3 lg:max-w-2xl">

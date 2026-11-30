@@ -5,11 +5,14 @@
 //! is read only from standard input, with echo off at a terminal, and never printed: every answer
 //! carries metadata and digests only.
 
-use std::io::{IsTerminal, Write};
+use std::collections::HashSet;
+use std::fs;
+use std::io::{IsTerminal, Read, Write};
+use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use crate::{secret_command, secret_exec};
+use crate::{secret_command, secret_exec, secret_store_platform};
 
 #[cfg(test)]
 #[path = "secrets_reference_cli_tests.rs"]
@@ -17,9 +20,9 @@ mod tests;
 
 pub(crate) const COMMAND: &str = "secrets";
 
-const USAGE: &str = "usage: hol-guard secrets {metadata,set,delete,exec} ...";
+const USAGE: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec} ...";
 
-const HELP: &str = "usage: hol-guard secrets {metadata,set,delete,exec} ...
+const HELP: &str = "usage: hol-guard secrets {metadata,set,delete,import-env,exec} ...
 
 Manage guarded secret references.
 
@@ -28,6 +31,8 @@ commands:
   set REFERENCE                Store a secret in the native secure store
       --value-stdin            Read the value from standard input without echoing it
   delete REFERENCE             Delete a native secret reference
+  import-env --file PATH       Import dotenv keys directly into the native store
+      --scope SCOPE            Scope for every imported key (default: default)
   exec REFERENCE PROGRAM [ARGS ...]
                                Run one child with a bound secret sink. Options go before PROGRAM:
       --sink {environment,stdin,file_descriptor}
@@ -61,6 +66,7 @@ enum Action {
     Metadata,
     Delete,
     Set { value_stdin: bool },
+    ImportEnv { file: String, scope: String },
     Exec(Box<Exec>),
 }
 
@@ -119,6 +125,8 @@ fn parse(argv: &[String]) -> Result<Parsed, String> {
     let mut options = Map::new();
     let mut command: Option<&str> = None;
     let mut rest: Vec<String> = Vec::new();
+    let mut import_file: Option<String> = None;
+    let mut import_scope = "default".to_owned();
     while let Some(word) = words.next() {
         let is_exec = command == Some("exec");
         // Everything after `exec REFERENCE PROGRAM` is the child's own arguments.
@@ -140,6 +148,7 @@ fn parse(argv: &[String]) -> Result<Parsed, String> {
                     "metadata" => "metadata",
                     "set" => "set",
                     "delete" => "delete",
+                    "import-env" => "import-env",
                     "exec" => "exec",
                     other => return Err(format!("argument command: invalid choice: '{other}'")),
                 });
@@ -151,6 +160,24 @@ fn parse(argv: &[String]) -> Result<Parsed, String> {
         match name {
             "--json" if inline.is_none() => json = true,
             "--value-stdin" if inline.is_none() && command == Some("set") => value_stdin = true,
+            "--file" if command == Some("import-env") => {
+                import_file = Some(match inline {
+                    Some(value) => value,
+                    None => words
+                        .next()
+                        .ok_or_else(|| "argument --file: expected one argument".to_owned())?
+                        .clone(),
+                });
+            }
+            "--scope" if command == Some("import-env") => {
+                import_scope = match inline {
+                    Some(value) => value,
+                    None => words
+                        .next()
+                        .ok_or_else(|| "argument --scope: expected one argument".to_owned())?
+                        .clone(),
+                };
+            }
             _ if is_exec && EXEC_OPTIONS.iter().any(|(option, _)| *option == name) => {
                 let value = match inline {
                     Some(value) => value,
@@ -169,6 +196,24 @@ fn parse(argv: &[String]) -> Result<Parsed, String> {
     let Some(command) = command else {
         return Err("the following arguments are required: command".to_owned());
     };
+    if command == "import-env" {
+        if !positionals.is_empty() {
+            return Err(format!("unrecognized arguments: {}", positionals.join(" ")));
+        }
+        let file =
+            import_file.ok_or_else(|| "the following arguments are required: --file".to_owned())?;
+        if import_scope.is_empty() {
+            return Err("argument --scope: value must not be empty".to_owned());
+        }
+        return Ok(Parsed::Run(Command {
+            json,
+            reference: String::new(),
+            action: Action::ImportEnv {
+                file,
+                scope: import_scope,
+            },
+        }));
+    }
     let wanted = if command == "exec" { 2 } else { 1 };
     if positionals.len() < wanted {
         let missing = if positionals.is_empty() {
@@ -240,12 +285,129 @@ fn execute(command: &Command, terminal: bool) -> Value {
             secret_command::run_prompt(reference)
         }
         Action::Set { .. } => secret_command::run_stdin_value(reference),
+        Action::ImportEnv { file, scope } => import_env(Path::new(file), scope),
         Action::Exec(exec) => {
             // The request is the reviewed binding; the resident refuses it until it holds one.
             let _request = exec_request(reference, exec);
             secret_exec::unavailable()
         }
     }
+}
+
+fn import_env(path: &Path, scope: &str) -> Value {
+    const MAX_ENV_FILE_BYTES: u64 = 1_048_576;
+    let Ok(mut file) = fs::File::open(path) else {
+        return json!({"ok": false, "error": "env_file_unreadable"});
+    };
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return json!({"ok": false, "error": "env_file_unreadable"});
+    }
+    let mut bytes = Vec::new();
+    if file
+        .by_ref()
+        .take(MAX_ENV_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return json!({"ok": false, "error": "env_file_unreadable"});
+    }
+    if bytes.len() as u64 > MAX_ENV_FILE_BYTES {
+        return json!({"ok": false, "error": "env_file_too_large"});
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return json!({"ok": false, "error": "env_file_not_utf8"});
+    };
+    let mut entries = Vec::new();
+    let mut names = HashSet::new();
+    for (line_number, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let Some((key, value)) = line.split_once('=') else {
+            return json!({"ok": false, "error": format!("env_file_invalid_line_{}", line_number + 1)});
+        };
+        let key = key.trim();
+        if !key
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            || !key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            || value.trim().is_empty()
+        {
+            return json!({"ok": false, "error": format!("env_file_invalid_line_{}", line_number + 1)});
+        }
+        if !names.insert(key.to_owned()) {
+            return json!({"ok": false, "error": format!("env_file_duplicate_key_{}", line_number + 1)});
+        }
+        let Some(value) = parse_env_value(value) else {
+            return json!({"ok": false, "error": format!("env_file_invalid_line_{}", line_number + 1)});
+        };
+        entries.push((key.to_owned(), value.to_owned()));
+    }
+    if entries.is_empty() {
+        return json!({"ok": false, "error": "env_file_empty"});
+    }
+    let mut prepared = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        let reference = format!("guard-secret://native/{scope}/{key}#value");
+        let Ok(reference) = crate::secret_reference::SecretReference::parse(&reference) else {
+            return json!({"ok": false, "error": "env_reference_invalid"});
+        };
+        let account = reference.canonical_digest();
+        let Ok(previous) = secret_store_platform::read(&account) else {
+            return json!({"ok": false, "error": "env_import_failed"});
+        };
+        prepared.push((key, reference, account, value, previous));
+    }
+    let mut written = Vec::with_capacity(prepared.len());
+    for (key, reference, account, value, previous) in &prepared {
+        if secret_store_platform::write(account, value).is_err() {
+            for (_, _, written_account, _, written_previous) in written.iter().rev() {
+                match written_previous {
+                    Some(previous) => {
+                        let _ = secret_store_platform::write(written_account, previous);
+                    }
+                    None => {
+                        let _ = secret_store_platform::delete(written_account);
+                    }
+                }
+            }
+            return json!({"ok": false, "error": "env_import_failed", "failed_key": key});
+        }
+        written.push((key, reference, account, value, previous));
+    }
+    let imported: Vec<Value> = prepared
+        .iter()
+        .map(|(key, reference, _, _, _)| json!({"name": key, "reference": reference.to_string()}))
+        .collect();
+    json!({"ok": true, "imported": imported, "count": imported.len()})
+}
+
+fn parse_env_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let value = match trimmed.as_bytes() {
+        [quote, .., last] if (*quote == b'\'' || *quote == b'"') && quote == last => {
+            &trimmed[1..trimmed.len() - 1]
+        }
+        [first, ..] if *first == b'\'' || *first == b'"' => return None,
+        _ => trimmed
+            .split_once(" #")
+            .map_or(trimmed, |(value, _)| value.trim_end()),
+    };
+    if value.is_empty()
+        || value.len() > secret_store_platform::MAX_SECRET_BYTES
+        || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(value.to_owned())
 }
 
 /// The `secret-exec` request an `exec` command names.
@@ -328,6 +490,12 @@ fn with_newline(value: &str) -> String {
 }
 
 fn render(answer: &Map<String, Value>) -> String {
+    if let Some(count) = answer.get("count").and_then(Value::as_u64) {
+        return format!(
+            "Imported {count} secret reference{} into the native store.\n",
+            if count == 1 { "" } else { "s" }
+        );
+    }
     if answer.contains_key("status") && answer.contains_key("stdout") {
         let mut shown = format!("Child exited with status {}.\n", text(answer.get("status")));
         for stream in ["stdout", "stderr"] {

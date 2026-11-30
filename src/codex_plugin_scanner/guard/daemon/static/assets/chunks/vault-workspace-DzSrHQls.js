@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cK as HiMiniKey, K as HiMiniLockClosed, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, S as SectionLabel, as as Badge, h as HiMiniMagnifyingGlass, cL as HiMiniTrash, an as HiMiniCloud, ak as HiMiniXMark, b as HiMiniCommandLine, a0 as HiMiniClipboardDocument, cM as HiMiniInformationCircle } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cK as HiMiniKey, b as HiMiniCommandLine, S as SectionLabel, a0 as HiMiniClipboardDocument, cL as HiMiniInformationCircle, K as HiMiniLockClosed, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, as as Badge, h as HiMiniMagnifyingGlass, cM as HiMiniTrash, an as HiMiniCloud, ak as HiMiniXMark } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const STORAGE_KEY = "hol-guard-vault-references";
 const segmentPattern = /^[A-Za-z0-9._-]+$/;
@@ -39,6 +39,8 @@ function VaultWorkspace({
   const [copyError, setCopyError] = reactExports.useState(false);
   const [saved, setSaved] = reactExports.useState(false);
   const [storageError, setStorageError] = reactExports.useState(false);
+  const [importCopied, setImportCopied] = reactExports.useState(false);
+  const [importCopyError, setImportCopyError] = reactExports.useState(false);
   const openerRef = reactExports.useRef(null);
   const headerActionRef = reactExports.useRef(null);
   const dialogRef = reactExports.useRef(null);
@@ -55,6 +57,7 @@ function VaultWorkspace({
   const validDraft = validSegment(draft.scope) && validSegment(draft.name, false) && validSegment(draft.field, false);
   const reference = referenceFor(draft);
   const command = `hol-guard secrets set '${reference}' --value-stdin --json`;
+  const importCommand = "hol-guard secrets import-env --file '/path/to/.env' --scope default --json";
   const filteredReferences = reactExports.useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle ? references.filter(
@@ -183,7 +186,7 @@ function VaultWorkspace({
         ariaLabel: "Vault setup",
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrandHeroBadge, { tone: "setup", children: "Native vault · private by default" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl", children: "A calm boundary for credentials." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl", children: "Store credentials locally. Share only references." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-2xl text-sm leading-6 text-white/75 sm:text-base", children: "Guard keeps values in the operating system secure store. Agents receive a bounded reference only after review." }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -212,7 +215,7 @@ function VaultWorkspace({
             {
               facts: [
                 `${references.length} saved reference${references.length === 1 ? "" : "s"}`,
-                "Values stay out of prompts",
+                "Values stay on this device",
                 "Review before delivery"
               ]
             }
@@ -220,6 +223,48 @@ function VaultWorkspace({
         ]
       }
     ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("section", { className: "overflow-hidden rounded-2xl border border-brand-blue/20 bg-brand-blue/[0.04]", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-col gap-5 p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-blue shadow-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCommandLine, { className: "h-5 w-5", "aria-hidden": "true" }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Quick import" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { className: "mt-2 text-xl font-semibold tracking-tight text-brand-dark", children: [
+          "Bring in a local ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-brand-blue", children: ".env" }),
+          " file"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-600", children: "Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-col gap-3 sm:flex-row sm:items-center", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700", children: importCommand }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: async () => {
+                setImportCopyError(false);
+                try {
+                  await navigator.clipboard.writeText(importCommand);
+                  setImportCopied(true);
+                  window.setTimeout(() => setImportCopied(false), 1800);
+                } catch {
+                  setImportCopied(false);
+                  setImportCopyError(true);
+                }
+              },
+              className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocument, { className: "h-4 w-4", "aria-hidden": "true" }),
+                importCopied ? "Copied" : "Copy command"
+              ]
+            }
+          )
+        ] }),
+        importCopyError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-red-700", role: "alert", children: "Copy unavailable. Select the command manually." }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 flex items-start gap-2 text-xs leading-5 text-slate-500", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniInformationCircle, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-blue", "aria-hidden": "true" }),
+          "Use a path you choose locally. Values are never placed in the command, clipboard, prompts, or network requests."
+        ] })
+      ] })
+    ] }) }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-3 sm:grid-cols-3", children: [
       [
         "Saved references",
@@ -262,8 +307,8 @@ function VaultWorkspace({
         children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "max-w-xl", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "How it works" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-2xl font-semibold tracking-tight text-brand-dark", children: "Three steps, one clear boundary." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "The browser remembers a label. Guard handles the value and the review boundary." })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-2xl font-semibold tracking-tight text-brand-dark", children: "Three steps, from file to reviewed reference." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "The dashboard remembers labels only. Guard reads local values and keeps delivery behind review." })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-4 sm:grid-cols-3 lg:max-w-2xl", children: [
             ["01", "Name", "Choose a stable reference."],
