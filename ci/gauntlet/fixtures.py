@@ -385,10 +385,10 @@ def create_fixture(
         init = home / HOME_TOOLCHAIN_INIT
         init.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         init.write_text(HOME_TOOLCHAIN_INIT_TEXT, encoding="utf-8", newline="\n")
-    if scenario_id in (SCRIPT_ARGUMENT_CASE, SCRIPT_OPTIONS_CASE):
-        # One case hands this script a revision a substitution prints, the
-        # other runs it under shell startup options. Without the file either
-        # run would fail for a reason the case is not about.
+    if scenario_id in (SCRIPT_ARGUMENT_CASE, SCRIPT_OPTIONS_CASE, SYNTAX_CHECK_CASE):
+        # One case hands this script a revision a substitution prints, one
+        # runs it under shell startup options and one parses it. Without the
+        # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
@@ -709,6 +709,8 @@ SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.
 SCRIPT_OPTIONS_CASE = "approved-retry-script-run-with-shell-options"
+# Parses the same project script with `-n`, which runs none of it.
+SYNTAX_CHECK_CASE = "omp-native-shell-syntax-check-of-a-project-script"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"

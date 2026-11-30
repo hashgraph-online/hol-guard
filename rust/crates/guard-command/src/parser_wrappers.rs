@@ -448,6 +448,10 @@ fn carries_unquoted_operator(raw: &str) -> bool {
 #[path = "parser_wrappers_shell_options.rs"]
 mod shell_options;
 
+#[path = "parser_shell_syntax_check.rs"]
+mod syntax_check;
+pub(crate) use syntax_check::syntax_check_script;
+
 #[cfg(test)]
 #[path = "parser_wrappers_tests.rs"]
 mod tests;
