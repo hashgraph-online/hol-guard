@@ -212,7 +212,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "non_ascii_operands_are_data": true
               }
             },
             {
@@ -242,7 +243,8 @@
                 "options_with_values": [],
                 "forbidden_flags": [],
                 "ignore_forbidden_flags_after_delimiter": true,
-                "required_delimiter_position": 1
+                "non_ascii_operands_are_data": true,
+                "required_delimiter_positions": [1, 2]
               }
             }
           ]
@@ -452,7 +454,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "non_ascii_operands_are_data": true
               }
             },
             {
@@ -510,7 +513,8 @@
                 "options_with_values": [],
                 "forbidden_flags": [],
                 "ignore_forbidden_flags_after_delimiter": true,
-                "required_delimiter_position": 1
+                "non_ascii_operands_are_data": true,
+                "required_delimiter_positions": [1, 2]
               }
             }
           ]
@@ -590,7 +594,8 @@
                     ],
                     "options_with_values": [],
                     "forbidden_flags": [],
-                    "ignore_forbidden_flags_after_delimiter": true
+                    "ignore_forbidden_flags_after_delimiter": true,
+                    "non_ascii_operands_are_data": true
                   }
                 },
                 {
@@ -623,7 +628,8 @@
                     ],
                     "options_with_values": [],
                     "forbidden_flags": [],
-                    "ignore_forbidden_flags_after_delimiter": true
+                    "ignore_forbidden_flags_after_delimiter": true,
+                    "non_ascii_operands_are_data": true
                   }
                 }
               ]
@@ -654,7 +660,8 @@
                     "options_with_values": [],
                     "forbidden_flags": [],
                     "ignore_forbidden_flags_after_delimiter": true,
-                    "required_delimiter_position": 1
+                    "non_ascii_operands_are_data": true,
+                    "required_delimiter_positions": [1, 2]
                   }
                 },
                 {
@@ -688,7 +695,8 @@
                     "options_with_values": [],
                     "forbidden_flags": [],
                     "ignore_forbidden_flags_after_delimiter": true,
-                    "required_delimiter_position": 1
+                    "non_ascii_operands_are_data": true,
+                    "required_delimiter_positions": [1, 2]
                   }
                 }
               ]
@@ -774,7 +782,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "non_ascii_operands_are_data": true
               }
             },
             {
@@ -808,7 +817,8 @@
                 "options_with_values": [],
                 "forbidden_flags": [],
                 "ignore_forbidden_flags_after_delimiter": true,
-                "required_delimiter_position": 1
+                "non_ascii_operands_are_data": true,
+                "required_delimiter_positions": [1, 2]
               }
             }
           ]

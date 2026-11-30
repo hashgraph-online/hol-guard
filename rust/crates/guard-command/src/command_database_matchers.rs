@@ -40,7 +40,9 @@ pub(crate) struct CommandSequenceConfig {
     #[serde(default)]
     ignore_forbidden_flags_after_delimiter: bool,
     #[serde(default)]
-    required_delimiter_position: Option<usize>,
+    required_delimiter_positions: Vec<usize>,
+    #[serde(default)]
+    non_ascii_operands_are_data: bool,
     #[serde(skip)]
     arities: BTreeMap<String, usize>,
 }
@@ -237,15 +239,22 @@ impl CommandSequenceConfig {
         }
         let (_, operands) =
             leading_flags_and_operands(&segment.arguments, &self.options_with_values)?;
-        if let Some(position) = self.required_delimiter_position {
-            if operands.get(position).map(String::as_str) != Some("--") {
-                return Ok(false);
-            }
+        if !self.required_delimiter_positions.is_empty()
+            && !self
+                .required_delimiter_positions
+                .iter()
+                .any(|position| operands.get(*position).map(String::as_str) == Some("--"))
+        {
+            return Ok(false);
         }
         let mut position = 0usize;
         while let Some(argument) = operands.get(position) {
             check_deadline(deadline)?;
-            let token = lowercase_for_ascii_comparison(python_trim(argument));
+            let token = if self.non_ascii_operands_are_data {
+                lowercase_for_ascii_comparison(python_trim(argument))
+            } else {
+                ascii_lower(python_trim(argument))?
+            };
             let mut candidates = self
                 .arities
                 .iter()
