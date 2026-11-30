@@ -825,8 +825,19 @@ fn probe(
             key if key.starts_with("diff.") && key.ends_with(".command") => {
                 renders_diff && !no_external && !value.is_empty()
             }
+            // Every Git for Windows install sets `diff.astextplain.textconv`
+            // to its own `astextplain` script in the system configuration.
+            // That script converts documents to text and is found on the same
+            // search path as Git itself, which this proof already trusts, so
+            // that exact pair is the installer's and not a program a
+            // repository chose. Any other driver, or another value for this
+            // one, still keeps the review.
             key if key.starts_with("diff.") && key.ends_with(".textconv") => {
-                textconv_runs && !value.is_empty()
+                textconv_runs
+                    && !value.is_empty()
+                    && !(cfg!(windows)
+                        && key == "diff.astextplain.textconv"
+                        && value == "astextplain")
             }
             key if key.starts_with("filter.") => filtered && !value.is_empty() && !filters_unused,
             "format.pretty" => {

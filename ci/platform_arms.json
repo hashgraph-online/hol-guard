@@ -219,19 +219,19 @@
    "body": "5c14a37d30fd"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "No owner or writer check is ported for a checksum list, so the list cannot be shown to stay as the screen read it. `shasum -c LIST` keeps its review on Windows, which is the closed answer.",
+   "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which walks owner and writer access from the profile down to the list. This arm covers platforms Guard does not ship for and returns false, so `shasum -c LIST` keeps its review there.",
    "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
    "item": "fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "a638843eb5d7"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The non-Unix arm cannot prove ownership and write permissions along the original checksum-list path. Returning false keeps the checksum verification under review; the existing non-Unix steady arm also returns false. No Windows allowance is introduced.",
+   "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which refuses a reparse point among the written path's ancestors. This arm covers platforms Guard does not ship for and returns false, so the checksum verification keeps its review there.",
    "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
    "item": "fn written_path_closed(_written: &Path) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "1e33d24bf245"
   },
   {
@@ -371,12 +371,12 @@
    "body": "762f6d16e9cf"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "Off Unix a path with a `..` step keeps its review: Windows resolves `..` lexically before the canonical path does, so the physical resolution this proof checks is not the one the program would follow. The arm only refuses, and the Unix-only test pins the relief to Unix.",
+   "verdict": "windows-equivalent",
+   "note": "Off Unix a `..` path is accepted only when the lexically joined path equals its own canonical spelling once the verbatim prefix is stripped. Windows resolves `..` by name, so that equality shows no junction, symbolic link, short name or case change sits on the way and the name-resolved path is the physical one. A `~` path with `..` is still refused everywhere, and the Windows-only sibling-checkout test keeps `../.ssh` listings and redirects under review.",
    "file": "rust/crates/guard-command/src/pretool/hidden_listing.rs",
    "item": "fn repository_hidden_directory -- cfg! expression",
    "cfg": "unix",
-   "body": "a3d6fea5efb5"
+   "body": "85ad3fdb6aa2"
   },
   {
    "verdict": "windows-permissive",
