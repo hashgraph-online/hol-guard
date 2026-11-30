@@ -656,7 +656,7 @@ fn tool_script(
         return None;
     }
     let script = scripts.get(task)?.as_str()?;
-    if !crate::windows_script_ops::shell_operator_free(script) {
+    if !crate::sfrs_shlex::shell_operator_free(script) {
         return None;
     }
     let tokens = split_with(PLAIN_LEXER, script).ok()?;

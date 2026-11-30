@@ -242,6 +242,14 @@ fn skip_line(chars: &[char], position: &mut usize) {
     }
 }
 
+/// Whether a script's text holds no shell operator. npm runs a script through
+/// a shell, where `src&&echo` is a chain, but the plain word split keeps it
+/// as one argument, so text carrying such a character is never read as a
+/// single tool call.
+pub(crate) fn shell_operator_free(script: &str) -> bool {
+    !script.contains(['&', '|', ';', '<', '>', '`', '$', '(', ')', '\n', '\r'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::split_punctuation;
