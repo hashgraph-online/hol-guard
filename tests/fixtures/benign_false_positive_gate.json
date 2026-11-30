@@ -74895,7 +74895,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "(until test -d .; do sleep 1; done; rm README.md)"
+        "command": "(until test -d .; do sleep 1; done; rm -rf src)"
       },
       "cwd": "worktree",
       "sandbox_does_not_protect": true,
