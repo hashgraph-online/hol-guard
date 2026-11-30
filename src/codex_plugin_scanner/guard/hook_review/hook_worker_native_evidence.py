@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from ..native_hook_availability import standalone_unavailable_event
 from ..native_hook_render import (
-    availability_harness_response,
     native_render_recording_only_pre_tool,
     native_unavailable_event_response,
 )
@@ -68,17 +67,20 @@ def _record_unavailable_native(
     default_reason = "HOL Guard could not identify this hook event safely."
     resolved_reason = reason or native_unavailable_reason(failure_code, default_reason)
     prompt_reason = resolved_reason if resolved_reason != default_reason else None
-    native = native_unavailable_event_response(
-        payload,
-        harness,
-        guard_home=guard_home,
-        deadline=deadline,
-        record_post_tool_activity=False,
-        record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
-        reason_code=reason_code,
-        reason=resolved_reason,
-        prompt_reason=prompt_reason,
-    )
+    try:
+        native = native_unavailable_event_response(
+            payload,
+            harness,
+            guard_home=guard_home,
+            deadline=deadline,
+            record_post_tool_activity=False,
+            record_pre_tool_activity=event_name == "PreToolUse" and callable(submit) and not watch_continue,
+            reason_code=reason_code,
+            reason=resolved_reason,
+            prompt_reason=prompt_reason,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        native = None
     native_response = native.get("response") if isinstance(native, dict) else None
     if native_response is None:
         try:
@@ -93,19 +95,9 @@ def _record_unavailable_native(
         except (OSError, RuntimeError, TypeError, ValueError):
             native = None
         native_response = native.get("response") if isinstance(native, dict) else None
-    response = (
-        dict(native_response)
-        if isinstance(native_response, Mapping)
-        else availability_harness_response(
-            harness=harness,
-            event_name=event_name,
-            reason_code=reason_code,
-            reason=resolved_reason,
-            prompt_reason=reason or native_unavailable_reason(failure_code, "") or None,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    )
+    if not isinstance(native_response, Mapping):
+        raise RuntimeError("native_hook_unavailable_event_render_failed")
+    response = dict(native_response)
     if watch_continue and event_name == "PreToolUse":
         # Only a superseded Watch snapshot (resident reachable) keeps recording,
         # through the resident-rendered continue; any render failure keeps the

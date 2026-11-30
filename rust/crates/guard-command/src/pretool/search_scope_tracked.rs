@@ -21,14 +21,12 @@ const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ANCESTORS: usize = 64;
-const STORE_DIRECTORIES: &[&str] = &[
-    ".aws", ".ssh", ".gnupg", ".kube", ".docker", ".azure", ".gcloud", ".config", ".npm",
-];
-
 #[path = "tracked_listing_names.rs"]
 pub(in crate::pretool) mod listing;
 #[path = "tracked_credential_names.rs"]
 pub(super) mod names;
+#[path = "tracked_store_directories.rs"]
+mod stores;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -170,18 +168,8 @@ impl TrackedFiles {
         // `api-tokens/` name a store and keep the review.
         // A repository kept inside a store, such as a dotfiles checkout under
         // `.config`, is a store too.
-        let store_part = |directory: &Path| {
-            directory.components().any(|part| {
-                part.as_os_str().to_str().is_none_or(|part| {
-                    STORE_DIRECTORIES.contains(&part.to_ascii_lowercase().as_str())
-                })
-            })
-        };
-        let in_store = relative.parent().is_some_and(|parent| {
-            store_part(parent) || guard_secure_fs::credential_directory_path(parent)
-        });
-        if in_store
-            || store_part(repository)
+        if stores::file_in_store(repository, relative)
+            || stores::store_part(repository)
             || guard_secure_fs::credential_directory_path(repository)
         {
             return None;
