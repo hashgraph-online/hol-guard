@@ -13,8 +13,9 @@
 //! a pipe, an opening parenthesis or a keyword that takes a command.
 //! `echo [[ > out ]]` and `x=1 [[ a > out ]]` hand `[[` to a program as a
 //! word, so their `>` still opens `out`. The conditional ends at its `]]`; a
-//! redirection after it is the command's own. Text in double quotes and
-//! escaped characters are never taken.
+//! redirection after it is the command's own, and a `[[` the text never
+//! closes counts for nothing. Quoted text and escaped characters are never
+//! taken, and a separator or `[[` inside quotes never opens a conditional.
 //!
 //! The same file holds the rewrite of a whole `[[ ... ]]` segment into the
 //! `[ ... ]` the model already reads.
@@ -32,9 +33,12 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
         return positions;
     }
     let chars: Vec<char> = text.chars().collect();
-    let (mut double, mut escaped) = (false, false);
+    let (mut double, mut single, mut ansi, mut escaped) = (false, false, false, false);
     let mut command_position = true;
     let mut conditional = false;
+    // Operators found inside conditionals that have closed. One found in a
+    // conditional the text never closes is dropped at the end.
+    let mut closed = 0usize;
     let mut word = String::new();
     for (index, &character) in chars.iter().enumerate() {
         if escaped {
@@ -45,6 +49,15 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
         if double {
             double = character != '"';
             escaped = character == '\\';
+            word.push(character);
+            continue;
+        }
+        // Single-quoted text is one literal word: a separator or `[[` in it
+        // never moves the command position, and only `$'...'` reads `\'`.
+        if single {
+            single = character != '\'';
+            ansi &= single;
+            escaped = ansi && character == '\\';
             word.push(character);
             continue;
         }
@@ -64,6 +77,11 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
                 double = true;
                 word.push(character);
             }
+            '\'' => {
+                single = true;
+                ansi = word.ends_with('$');
+                word.push(character);
+            }
             '\\' => {
                 escaped = true;
                 word.push(character);
@@ -75,6 +93,13 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
             c if c.is_whitespace() => finish(&mut word, &mut command_position, &mut conditional),
             _ => word.push(character),
         }
+        if !conditional {
+            closed = positions.len();
+        }
+    }
+    finish(&mut word, &mut command_position, &mut conditional);
+    if conditional {
+        positions.truncate(closed);
     }
     positions
 }
@@ -168,6 +193,8 @@ mod tests {
             ("true && [[ a < b ]]", "true && [[ a _ b ]]"),
             ("! [[ a > b ]]", "! [[ a _ b ]]"),
             ("[[ a < b ]] > out", "[[ a _ b ]] > out"),
+            ("[[ 'a' < 'b' ]]", "[[ 'a' _ 'b' ]]"),
+            ("echo 'a; b' && [[ x > y ]]", "echo 'a; b' && [[ x _ y ]]"),
         ] {
             assert_eq!(comparisons_as_words(text), read, "{text}");
         }
@@ -185,6 +212,14 @@ mod tests {
             r#"[[ "a > b" ]]"#,
             r"[[ a \> b ]]",
             "echo a > b",
+            // A separator and `[[` inside single quotes are one literal word.
+            "echo 'x ; [[ y' > out",
+            "echo 'a; [[ b' > /tmp/x",
+            r"echo $'x\' ; [[ y' > out",
+            "echo 'x' && echo '; [[ y' > out ]]",
+            // A conditional the text never closes is not one.
+            "[[ a > out",
+            "true; [[ a > out; cat out",
         ] {
             assert_eq!(comparison_positions(text), Vec::<usize>::new(), "{text}");
         }
