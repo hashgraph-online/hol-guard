@@ -1,6 +1,6 @@
 # ADR 0017: Browser DevTools protocol relay
 
-Status: proposed. This is a design gate. No relay code lands until this record is accepted.
+Status: accepted. Relay work (BP-T082 to BP-T087) may start. The relay stays behind a flag and is off by default.
 
 ## Context
 
@@ -65,7 +65,45 @@ and resource model. Options to review before acceptance:
 | A minimal in-tree implementation of the RFC 6455 subset the relay needs | No new dependency. Needs fuzz tests for the frame parser and a review of masking, fragmentation and close handling. |
 | An async library with its own runtime | Rejected unless the other two fail review: it adds a runtime to a process that has none. |
 
-The accepted version of this record names the chosen option and links its dependency review.
+Chosen: the minimal in-tree implementation. The relay adds no new third-party crate. The opening handshake uses
+the workspace's existing `httparse`, `sha1` and `base64` crates, and client masking keys come from the existing
+`getrandom`. The dependency review is therefore limited to those crates, which the workspace already ships. The crate
+declares `#![forbid(unsafe_code)]`.
+
+The subset is:
+
+- Server side, toward the driver: the HTTP/1.1 upgrade on the capability path, unmasked server frames, and client
+  frames that must be masked (an unmasked client frame closes the connection with status 1002).
+- Client side, toward the browser: the upgrade to the discovered debugging URL, masked client frames, and server frames
+  that must be unmasked.
+- Opcodes: text, binary, continuation, close, ping and pong. Fragmented messages are reassembled up to the message
+  cap. Control frames must be final and at most 125 bytes. A reserved bit, a reserved opcode or an extension in the
+  handshake (`permessage-deflate` included) is refused.
+- A non-UTF-8 text message closes the connection with status 1007.
+
+The frame parser is a pure function over a byte buffer and has property tests for split reads, every length encoding,
+masking, fragmentation, oversize headers and truncated input.
+
+### Caps
+
+| Cap | Value | On breach |
+| --- | --- | --- |
+| Message size, after reassembly | 64 MiB | Close with status 1009 |
+| Buffered bytes per connection, both directions | 128 MiB | Close the connection |
+| Commands awaiting a reply per connection | 256 | Answer the new command with the hold error, forward nothing |
+| Commands awaiting a decision per connection | 32 | Answer the new command with the hold error, forward nothing |
+| Tracked targets per connection | 512 | Untracked targets have no site, so their commands are reviewed |
+| Tracked frames per target | 256 | Same as above |
+
+The 64 MiB cap is sized for full-page screenshots, which the protocol returns as base64 in one message.
+
+### Hosted sessions with their own authentication
+
+Some hosted browsers require a header on the WebSocket upgrade. The relay accepts the header's name and the name of an
+environment variable that holds its value (`--upstream-header <name> --upstream-header-env <variable>`). It reads the
+value once at start, keeps it only in memory for the life of the listener, sends it only on the upstream upgrade, and
+never writes it to a log, receipt, approval row or crash report. The value is not accepted as a command-line argument,
+because other processes can read arguments. Managed mode passes it through the launched driver's environment.
 
 ## Consequences
 
@@ -75,5 +113,5 @@ fact for providers that answer `browser.script-integrity`.
 The relay adds a long-lived listener and a per-frame decision path. It must meet the frame budget, and its soak and
 latency evidence is part of the phase that ships it.
 
-Open before acceptance: the WebSocket option, the exact caps, and how a hosted browser session that requires its own
-authentication header is relayed without the relay ever storing that credential.
+An in-tree parser is code Guard must maintain. The subset above is small on purpose, and the relay closes the
+connection whenever a peer goes outside it.
