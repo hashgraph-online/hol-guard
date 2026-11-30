@@ -1,7 +1,7 @@
 # HOL Guard Agent Networks alpha PRD
 
-**Status**: implementation contract for the first alpha slice  
-**Audience**: Guard, Registry Broker, CIGAR, Desktop, and Points Portal implementers  
+**Status**: implementation contract for the first alpha slice
+**Audience**: Guard, Registry Broker, CIGAR, Desktop, and Points Portal implementers
 **Release boundary**: only a canonical `X.Y.ZaN` Guard artifact with a verified build SHA can use this feature. Stable, beta, release-candidate, development, malformed, missing, or unverified artifacts must remain inert.
 
 ## 1. Product promise
