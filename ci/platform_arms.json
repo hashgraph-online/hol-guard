@@ -420,11 +420,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Admits a quiet package test only when the manifest in the run's own directory names a test script that is a Node test runner (or `node --test`) staged in a flat node_modules inside the session, which is what the Windows sink can stage; a run from a folder below the package, any other script, a lifecycle hook or a pnpm layout keeps the review.",
+   "note": "Windows plans a contained package test only for a layout its sink stages: a `node --test` body needs stageable_layout and a tool body needs staged_install; any other layout keeps its review. Unix reads the run through the restricted-pytest planner. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_package_test( model: &CanonicalCommandV1, cwd: Option<PathBuf>, context: PathContext<'_>, ) -> bool",
    "cfg": "not(unix)",
-   "body": "43ea3b59054e"
+   "body": "2e436189240b"
   },
   {
    "verdict": "windows-equivalent",
@@ -460,19 +460,27 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "Windows-only helper: the Windows runner cannot stage pnpm's linked node_modules, so a pnpm layout keeps the review for a `node --test` body as staged_install does for tools; Unix reads the run through the restricted-pytest planner instead. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
+   "note": "Windows-only helper: mirrors the Windows sink's dependency walk (real node_modules, no pnpm markers, no linked package, no Plug'n'Play loader) so a layout the sink would refuse keeps its review instead of failing at preparation; Unix reads the run through the restricted-pytest planner instead. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
-   "item": "fn pnpm_layout(directory: &Path, session: &Path) -> bool",
+   "item": "fn stageable_layout(directory: &Path, session: &Path) -> bool",
    "cfg": "not(unix)",
-   "body": "6d0a4c6af9f7"
+   "body": "f2f82dd5b2b7"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows-only helper: the same linked-package check the Windows sink makes before staging node_modules, so a linked install keeps its review. Proven off Unix by a_layout_the_runner_cannot_stage_keeps_the_review_prompt in pretool_windows_node_tools.rs.",
+   "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
+   "item": "fn links_a_package(modules: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "a55c1f30748f"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows stages only a flat npm or Yarn classic install that stageable_layout accepts (no pnpm markers, linked packages or Plug'n'Play) and that holds the tool entry, where Unix reads the tool entries from the nearest node_modules. Proven off Unix by the Windows tests in pretool_windows_node_tools.rs.",
    "file": "rust/crates/guard-command/src/pretool/package_script_route.rs",
    "item": "fn staged_install(directory: &Path, session: &Path, entries: &[&str]) -> bool",
-   "verdict": "windows-equivalent",
-   "note": "Probes the installed `node_modules` tree by path. pnpm markers are rejected the same way; the only Unix-specific part (`symlink_metadata` on a linked package) reads reparse points on Windows.",
    "cfg": "not(unix)",
-   "body": "7483a30be05b"
+   "body": "1a4b79c6a259"
   },
   {
    "verdict": "windows-equivalent",

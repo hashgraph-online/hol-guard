@@ -294,6 +294,75 @@ fn a_node_test_script_on_a_pnpm_layout_keeps_the_review_prompt() {
 }
 
 #[test]
+fn a_layout_the_runner_cannot_stage_keeps_the_review_prompt() {
+    // The sink refuses a Plug'n'Play install and a linked package when it
+    // prepares the run, so neither layout is sent to it.
+    for layout in ["pnp", "linked"] {
+        for (script, command, contained) in [
+            ("node --test", "npm test --silent", PACKAGE_TEST),
+            ("eslint src", "npm run lint", NODE_TOOL),
+        ] {
+            let (project, home) = project(None);
+            std::fs::write(
+                project.join("package.json"),
+                json!({"name": "app", "scripts": {"test": script, "lint": script}}).to_string(),
+            )
+            .unwrap();
+            if layout == "pnp" {
+                std::fs::write(project.join(".pnp.cjs"), "").unwrap();
+            } else {
+                let target = project.parent().unwrap().join("shared");
+                std::fs::create_dir_all(&target).unwrap();
+                let status = std::process::Command::new("cmd")
+                    .args(["/c", "mklink", "/J"])
+                    .arg(project.join("node_modules").join("shared"))
+                    .arg(&target)
+                    .output()
+                    .unwrap()
+                    .status;
+                assert!(status.success(), "junction");
+            }
+            let (action, reason) = weighed(&project, &home, "omp", command);
+            assert_ne!(reason, contained, "{layout}: {command}");
+            assert_ne!(action, "allow", "{layout}: {command}");
+            let _ = std::fs::remove_dir_all(project.parent().unwrap());
+        }
+    }
+}
+
+#[test]
+fn a_script_with_an_attached_shell_operator_keeps_the_review_prompt() {
+    // npm runs `eslint src&&echo done` through a shell as a chain, while a
+    // plain word split would hand `src&&echo` to ESLint as one argument.
+    for script in [
+        "eslint src&&echo done",
+        "eslint src|more",
+        "eslint src>out.txt",
+    ] {
+        let (project, home) = project(None);
+        std::fs::write(
+            project.join("package.json"),
+            json!({"name": "app", "scripts": {"lint": script}}).to_string(),
+        )
+        .unwrap();
+        let (action, reason) = weighed(&project, &home, "omp", "npm run lint");
+        assert_ne!(reason, NODE_TOOL, "{script}");
+        assert_ne!(action, "allow", "{script}");
+        let reply = guard_command::windows_script_ops::evaluate(
+            "node_tool_route_resolved",
+            &json!({
+                "command": ["npm", "run", "lint"],
+                "workspace": project.to_str().unwrap(),
+                "cwd": project.to_str().unwrap(),
+            }),
+        )
+        .unwrap();
+        assert!(reply.get("value").is_none(), "{script}: {reply}");
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
+    }
+}
+
+#[test]
 fn a_script_is_read_only_from_the_directory_the_run_starts_in() {
     // A package manager starts a script in its package's directory, but the
     // sink starts the run where it was asked to. A run from a folder below

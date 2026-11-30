@@ -120,7 +120,20 @@ fn script_body(task: &str, request: &Request) -> Result<Vec<String>, RestrictedP
     else {
         return Err(invalid("The requested local script is unavailable."));
     };
+    if !shell_operator_free(script) {
+        return Err(invalid(
+            "This script uses shell operators that need separate evaluation.",
+        ));
+    }
     split_with(PLAIN_LEXER, script).map_err(|_| invalid("The local script could not be parsed."))
+}
+
+/// Whether a script's text holds no shell operator. npm runs a script through
+/// a shell, where `src&&echo` is a chain, but the plain word split keeps it
+/// as one argument, so text carrying such a character is never read as a
+/// single tool call.
+pub(crate) fn shell_operator_free(script: &str) -> bool {
+    !script.contains(['&', '|', ';', '<', '>', '`', '$', '(', ')', '\n', '\r'])
 }
 
 /// The tool route for a command, with a named package script read into the

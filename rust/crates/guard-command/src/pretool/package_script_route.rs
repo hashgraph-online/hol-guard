@@ -224,9 +224,10 @@ fn staged_package_test(
         "node" | "nodejs"
     ) && rest.first().is_some_and(|flag| flag == "--test")
     {
-        // The test files load the project's modules, so a pnpm layout, whose
-        // links the sink cannot stage, keeps its review as every tool does.
-        return !pnpm_layout(&directory, &session);
+        // The test files load the project's modules, so a layout the sink
+        // cannot stage (pnpm, linked packages, Plug'n'Play) keeps its review
+        // as every tool does.
+        return stageable_layout(&directory, &session);
     }
     // A read-only tool body is gated as that tool, installed where the sink
     // stages it from.
@@ -352,32 +353,76 @@ fn staged_tool_entries(program: &str, arguments: &[String]) -> Option<&'static [
     crate::contained_node_tool::node_tool_modes::tool_entries(tool).map(|(_, entries)| entries)
 }
 
-/// Whether the nearest `node_modules` is a pnpm layout.
+/// Whether every `node_modules` from `directory` up to the session is one the
+/// Windows sink stages: a real `node_modules` directory with no pnpm markers
+/// and no linked package, and no Plug'n'Play loader beside it. This mirrors
+/// the sink's own dependency walk, so a layout it would refuse keeps its
+/// review here instead of failing at preparation.
 #[cfg(not(unix))]
-fn pnpm_layout(directory: &Path, session: &Path) -> bool {
-    let modules = nearest(directory, session, "node_modules").join("node_modules");
-    std::fs::canonicalize(modules).is_ok_and(|installed| {
-        [".modules.yaml", ".pnpm"]
+fn stageable_layout(directory: &Path, session: &Path) -> bool {
+    let mut current = directory.to_path_buf();
+    while current.starts_with(session) {
+        if [".pnp.cjs", ".pnp.js"]
             .iter()
-            .any(|marker| std::fs::symlink_metadata(installed.join(marker)).is_ok())
+            .any(|loader| std::fs::symlink_metadata(current.join(loader)).is_ok())
+        {
+            return false;
+        }
+        let location = current.join("node_modules");
+        if std::fs::symlink_metadata(&location).is_ok() {
+            let Ok(installed) = std::fs::canonicalize(&location) else {
+                return false;
+            };
+            if !installed.is_dir()
+                || !installed
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("node_modules"))
+                || [".modules.yaml", ".pnpm"]
+                    .iter()
+                    .any(|marker| std::fs::symlink_metadata(installed.join(marker)).is_ok())
+                || links_a_package(&installed)
+            {
+                return false;
+            }
+        }
+        if current == session || !current.pop() {
+            break;
+        }
+    }
+    true
+}
+
+/// Whether `modules` holds a linked package, directly or in a scope folder.
+/// A folder this cannot read is one the sink cannot copy either.
+#[cfg(not(unix))]
+fn links_a_package(modules: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(modules) else {
+        return true;
+    };
+    entries.into_iter().any(|entry| {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let Ok(kind) = entry.file_type() else {
+            return true;
+        };
+        kind.is_symlink()
+            || kind.is_dir()
+                && entry.file_name().to_string_lossy().starts_with('@')
+                && links_a_package(&entry.path())
     })
 }
 
-/// Whether the nearest install carrying one of `entries` is a flat npm or
-/// Yarn classic `node_modules` the Windows runner can stage.
+/// Whether the nearest install carrying one of `entries` holds that entry in
+/// a layout the Windows runner can stage.
 #[cfg(not(unix))]
 fn staged_install(directory: &Path, session: &Path, entries: &[&str]) -> bool {
-    entries.iter().any(|entry| {
-        let relative = format!("node_modules/{entry}");
-        let modules = nearest(directory, session, &relative).join("node_modules");
-        let Ok(installed) = std::fs::canonicalize(modules) else {
-            return false;
-        };
-        [".modules.yaml", ".pnpm"]
-            .iter()
-            .all(|marker| std::fs::symlink_metadata(installed.join(marker)).is_err())
-            && installed.join(entry).is_file()
-    })
+    stageable_layout(directory, session)
+        && entries.iter().any(|entry| {
+            let relative = format!("node_modules/{entry}");
+            let modules = nearest(directory, session, &relative).join("node_modules");
+            std::fs::canonicalize(modules).is_ok_and(|installed| installed.join(entry).is_file())
+        })
 }
 
 #[cfg(unix)]
@@ -610,7 +655,11 @@ fn tool_script(
     if lifecycle(scripts, task) {
         return None;
     }
-    let tokens = split_with(PLAIN_LEXER, scripts.get(task)?.as_str()?).ok()?;
+    let script = scripts.get(task)?.as_str()?;
+    if !crate::windows_script_ops::shell_operator_free(script) {
+        return None;
+    }
+    let tokens = split_with(PLAIN_LEXER, script).ok()?;
     let (tool, body) = tokens.split_first()?;
     // The words after `--` are the run's own arguments, so the tool is gated
     // holding them: an `--outDir` or a redirection arriving that way is read
