@@ -738,7 +738,7 @@ transcript in the pull request (after BP-T052).
 
 ### Resident
 
-- [ ] **BP-T120** `provider_integration_secret.rs`: secret id `provider:<id>:api-key` in
+- [x] **BP-T120** `provider_integration_secret.rs`: secret id `provider:<id>:api-key` in
   `encrypted_secret_store`, format validation from the manifest before storing, `Zeroizing` copies
   only. Secret tests: the key never appears in a route response, a log line, a receipt, a store row
   outside the secret store, a panic message or `Debug` output.
@@ -746,9 +746,14 @@ transcript in the pull request (after BP-T052).
     written, a `ProviderKey` wrapper that zeroes on drop and prints as `redacted`, refusal codes with
     no key text, per-provider delete for disconnect and `delete_all_provider_keys` for uninstall and
     forget-device. Tests cover `Debug`, error text and every file under the Guard home.
-  - [ ] Route, log and receipt checks land with the routes (BP-T130) and the worker (BP-T122), which
+  - [x] Route, log and receipt checks land with the routes (BP-T130) and the worker (BP-T122), which
     are the first code that handles a key outside this module.
-- [ ] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
+    Landed: `provider_integration_key_leak_tests.rs` drives one provider through every route with a
+    known key (refused and accepted connects, list, detail, a settings change, a test lookup for each
+    verdict and failure, a key the provider later refuses, disconnect). No answer body or `Debug`
+    text, no store row outside the encrypted secret and no file under the Guard home carries the key.
+    Provider code writes no log line and no receipt, so those are the only places it could leave.
+- [x] **BP-T121** `provider_integration_store.rs`: connection rows and the `provider_signals` cache
   table keyed by `(provider_id, capability, subject_digest)`, through the native `ensure_schema`
   chain. Subjects are stored as digests.
   - [x] Store module: `provider_connections`, `provider_capability_settings` and `provider_signals`,
@@ -757,8 +762,11 @@ transcript in the pull request (after BP-T052).
     store error rather than a missing signal. The store numbers each change of verdict or reason
     codes per subject (`revision`), which is the signal version BP-T176 counts. The cache is bounded
     per provider, and expired rows are pruned after an hour.
-  - [ ] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
+  - [x] Callers: the worker (BP-T122) writes signals and connection state, the decide step (BP-T123)
     reads them, and the routes (BP-T130) own connections and settings.
+    Landed: `provider_integration_lookup.rs` and `provider_integration_worker.rs` write signals and
+    connection state, `provider_integration_decide.rs` and `mcp_tool_policy_provider.rs` read the
+    cache, and the `provider_integration_routes_*.rs` routes own connections and settings.
 - [x] **BP-T122** `provider_integration_worker.rs`: the only caller of the client. Token bucket,
   negative cache (60 s), jittered refresh, circuit breaker (five failures, 5 minutes), `401` and `403`
   to `key_invalid` with calls stopped.
