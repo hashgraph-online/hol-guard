@@ -591,6 +591,7 @@
       "src/pretool/literal_secret_oauth.rs",
       "src/pretool/literal_secret_pairs.rs",
       "src/pretool/literal_secret_strong.rs",
+      "src/pretool/literal_secret_tail.rs",
       "src/pretool/literal_secret_value.rs",
       "src/pretool/planted_instructions.rs",
       "src/pretool/liveness_probes.rs",
