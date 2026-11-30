@@ -58,6 +58,7 @@ OUTPUTS = {
     "bounded-source-discovery": [DISCOVERY, DISCOVERY, BOUNDED_DISCOVERY],
     "quoted-workspace-copy": ["", SOURCE],
     "routed-git-inspection": [SUBDIRECTORY_STATUS, STATUS, "{{workspace}}\n"],
+    "checksum-list-verifies-workspace-file": ["", "src/one.ts: OK\n"],
     "stdin-sed-transformation": ["ordinary-workflow-public\nsecond-line\n"],
     "script-node-project-report": [report_output()],
     "script-python-project-report": [report_output()],
