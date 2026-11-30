@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomllib
 
 from ci.gauntlet.approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 from ci.gauntlet.browser_approval import (
@@ -19,6 +20,7 @@ from ci.gauntlet.browser_approval import (
     SITE_HOUR_CASE,
     BrowserApprovalApprover,
     browser_approval_outcome,
+    write_browser_review_config,
 )
 from ci.gauntlet.browser_cases import APPROVAL_ORACLE
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
@@ -273,3 +275,15 @@ def test_an_unknown_case_has_no_approver():
         BrowserApprovalApprover(
             _Store([]), known_ids=set(), workspace=Path("/workspace"), scenario_id="other", tool=NAVIGATE
         )
+
+
+def test_the_case_config_keeps_the_browser_review(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+
+    policy = write_browser_review_config(guard_home)
+
+    config = tomllib.loads((guard_home / "config.toml").read_text(encoding="utf-8"))
+    # "review" is no level's or posture's shipped value, so the routine-navigate lift stays off.
+    assert config == {"risk_actions": {"mcp_dangerous_tool": "review"}}
+    assert policy == {"mcp_dangerous_tool": "review"}
+    assert guard_home.stat().st_mode & 0o777 == 0o700

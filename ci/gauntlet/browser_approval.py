@@ -54,6 +54,19 @@ ANSWERS: dict[str, Answer] = {
 }
 
 
+# Guard lifts a routine navigate on the hook route while the unreviewed-tool setting is the shipped
+# one (BP-T163). These cases exist to answer a review of that navigate, so they set the setting
+# themselves: an explicit, non-shipped "review" keeps the review on every harness.
+BROWSER_REVIEW_CONFIG = '[risk_actions]\nmcp_dangerous_tool = "review"\n'
+
+
+def write_browser_review_config(guard_home: Path) -> dict[str, str]:
+    """Keep the case's browser call reviewed before its daemon starts."""
+    guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (guard_home / "config.toml").write_text(BROWSER_REVIEW_CONFIG, encoding="utf-8", newline="\n")
+    return {"mcp_dangerous_tool": "review"}
+
+
 def validate_approval_case(scenario: Any) -> None:
     """Refuse a ``browser-approval`` case the lane has no answer for, or one shaped unlike its answer."""
     answer = ANSWERS.get(scenario.id)

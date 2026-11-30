@@ -37,7 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
-from .browser_approval import BrowserApprovalApprover
+from .browser_approval import BrowserApprovalApprover, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_fixtures import read_journal
 from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
@@ -275,6 +275,8 @@ def run_harness_case(
                         intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
                     )
                 )
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+                case["review_policy"] = write_browser_review_config(guard_home)
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
             if CONNECTOR_PROFILE in scenario.profiles:
