@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C1si5AhI.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-1cseGDeI.js","assets/chunks/home-protection-module-BEg0IxI5.js","assets/chunks/supply-chain-protection-stats-Cp8n7D73.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-Drezjer1.js","assets/chunks/harness-version-label-BBUvVuSL.js","assets/chunks/connect-guard-cloud-button-B7R3ewct.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DjZKidPQ.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-5acjnaZ6.js","assets/chunks/extensions-workspace-DKVpjEms.js","assets/chunks/app-detail-workspace-B4qm_hec.js","assets/chunks/harness-action-errors-MlDOIRPN.js","assets/chunks/supply-chain-hub-workspace-B4_f1iEG.js","assets/chunks/policy-workspace-page-QlJJqt6D.js","assets/chunks/about-workspace-C3Zx-99l.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-RBDgSU4I.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-BwwqxQki.js","assets/chunks/home-protection-module-D0N2GFLe.js","assets/chunks/supply-chain-protection-stats-BUZ0loR-.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-DwecQd-V.js","assets/chunks/harness-version-label-Cxmkwo1h.js","assets/chunks/connect-guard-cloud-button-DrMNh7rx.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-BmHOAD9y.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-5acjnaZ6.js","assets/chunks/extensions-workspace-BeOqbgrR.js","assets/chunks/app-detail-workspace-CzNoriMt.js","assets/chunks/harness-action-errors-BDmMqlqY.js","assets/chunks/supply-chain-hub-workspace-DsE5Dcl9.js","assets/chunks/policy-workspace-page-B9BZaZVX.js","assets/chunks/about-workspace-BEfUUIav.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -36225,6 +36225,298 @@ function BrowserProfileLine({ profile }) {
     reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) })
   ] });
 }
+let lastFamily = "v1";
+function discoveryFamily() {
+  return lastFamily;
+}
+function discoveryMeasurementPath(kind, family = lastFamily) {
+  return family === "v2" ? `/v1/discovery/extensions/v2/${kind}` : `/v1/discovery/extensions/${kind}`;
+}
+async function readyV2(response) {
+  if (!response.ok) return false;
+  const body = await response.clone().json().catch(() => null);
+  if (typeof body !== "object" || body === null) return false;
+  const snapshot = body.snapshot;
+  return snapshot?.state === "ready";
+}
+async function fetchDiscoveryPlacements(fetchApi = fetchExtensionDiscoveryApi, { recordFamily = true } = {}) {
+  try {
+    const v2 = await fetchApi("/v1/discovery/extensions/v2/placements");
+    if (v2.status === 403 || await readyV2(v2)) {
+      if (recordFamily) lastFamily = "v2";
+      return v2;
+    }
+  } catch {
+  }
+  const v1 = await fetchApi("/v1/discovery/extensions/placements");
+  if (recordFamily) lastFamily = "v1";
+  return v1;
+}
+const GUARD_DISCOVERY_CLOUD_ORIGIN = "https://hol.org";
+const GUARD_DISCOVERY_ADVERTISE_PATH = "/guard/extensions/advertise?source=guard_local&intent=extension-promotion";
+const MIN_ORGANIC_ROWS_BEFORE_IN_FEED = 8;
+const IN_FEED_SLOT_INTERVAL = 10;
+const FIRST_IN_FEED_SLOT_INDEX = 6;
+function integerOrNull(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+function parseDiscoveryOffers(value) {
+  if (!Array.isArray(value)) return [];
+  const offers = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const candidate = entry;
+    if (candidate.product !== "always" && candidate.product !== "time_slot" && candidate.product !== "sponsored") continue;
+    if (candidate.availability !== "open" && candidate.availability !== "sold_out" && candidate.availability !== "unknown") continue;
+    if (candidate.quoteRequired !== true) continue;
+    const open = integerOrNull(candidate.openSlots);
+    const total = integerOrNull(candidate.totalSlots);
+    const paired = open !== null && total !== null && total >= 1 && open <= total && candidate.availability !== "unknown" && (candidate.availability === "open" ? open >= 1 : open === 0);
+    offers.push({
+      product: candidate.product,
+      availability: candidate.availability,
+      indicativeAmountCents: typeof candidate.indicativeAmountCents === "number" && Number.isFinite(candidate.indicativeAmountCents) ? candidate.indicativeAmountCents : null,
+      currency: typeof candidate.currency === "string" ? candidate.currency : null,
+      checkedAt: typeof candidate.checkedAt === "string" ? candidate.checkedAt : null,
+      quoteRequired: true,
+      openSlots: paired ? open : null,
+      totalSlots: paired ? total : null
+    });
+  }
+  return offers;
+}
+function parseDiscoveryProjection(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const snapshot = record2.snapshot;
+  if (typeof record2.remainingLeaseMs !== "number" || typeof record2.policyAllowed !== "boolean") return null;
+  if (typeof snapshot !== "object" || snapshot === null) return null;
+  if (snapshot.state !== "ready" && snapshot.state !== "unavailable") return null;
+  if (!Array.isArray(snapshot.placements)) return null;
+  for (const placement of snapshot.placements) {
+    const candidate = placement;
+    if (typeof candidate.publicPlacementId !== "string" || typeof candidate.extensionId !== "string" || candidate.product !== "always" && candidate.product !== "time_slot" && candidate.product !== "sponsored" || typeof candidate.endsAt !== "string" || typeof candidate.creativeVersion !== "string" || typeof candidate.creative?.headline !== "string" || typeof candidate.creative?.body !== "string") {
+      return null;
+    }
+  }
+  return {
+    snapshot: {
+      schemaVersion: String(snapshot.schemaVersion ?? ""),
+      snapshotId: String(snapshot.snapshotId ?? ""),
+      state: snapshot.state,
+      enabled: snapshot.enabled === true,
+      reasonCode: typeof snapshot.reasonCode === "string" ? snapshot.reasonCode : null,
+      generatedAt: String(snapshot.generatedAt ?? ""),
+      leaseExpiresAt: String(snapshot.leaseExpiresAt ?? ""),
+      placements: snapshot.placements,
+      offers: parseDiscoveryOffers(snapshot.offers)
+    },
+    remainingLeaseMs: record2.remainingLeaseMs,
+    policyAllowed: record2.policyAllowed
+  };
+}
+function advertiseUrl(placement, extensionId, action) {
+  const url = new URL(GUARD_DISCOVERY_CLOUD_ORIGIN + GUARD_DISCOVERY_ADVERTISE_PATH);
+  url.searchParams.set("placement", placement);
+  if (action) {
+    url.searchParams.set("action", action);
+  }
+  return url.toString();
+}
+function joinDiscoveryPlacements(placements, catalogExtensions, nowMs) {
+  const catalogById = new Map(catalogExtensions.map((extension2) => [extension2.extension_id, extension2]));
+  const featured = [];
+  const sponsored = [];
+  for (const placement of placements) {
+    if (Date.parse(placement.endsAt) <= nowMs) continue;
+    const catalog = catalogById.get(placement.extensionId);
+    if (!catalog) continue;
+    if (placement.product === "sponsored") {
+      if (!sponsored.some((entry) => entry.placement.extensionId === placement.extensionId)) {
+        sponsored.push({ placement, catalog });
+      }
+    } else if (!featured.some((entry) => entry.placement.extensionId === placement.extensionId)) {
+      featured.push({ placement, catalog });
+    }
+  }
+  return { featured, sponsored };
+}
+function sponsoredCardLabel(featured) {
+  return featured ? "Sponsored · Featured" : "Sponsored";
+}
+function featuredWindowLabel(placement) {
+  if (placement.product !== "time_slot") return null;
+  const ends = Date.parse(placement.endsAt);
+  if (!Number.isFinite(ends)) return null;
+  return `Featured until ${new Date(ends).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" })}`;
+}
+function inFeedSlotIndexes(rowCount) {
+  if (rowCount < 2) return [];
+  const indexes = [];
+  for (let index = Math.min(FIRST_IN_FEED_SLOT_INDEX, rowCount - 1); index < rowCount; index += IN_FEED_SLOT_INTERVAL) {
+    indexes.push(index);
+  }
+  return indexes;
+}
+const TRUST_RANK = {
+  "first-party": 0,
+  "trusted-library": 1,
+  external: 2
+};
+function orderCatalogRows(extensions, sponsoredIds) {
+  const rank = (extension2) => {
+    if (sponsoredIds.has(extension2.extension_id)) return 0;
+    return 1 + (TRUST_RANK[extension2.trust_class] ?? TRUST_RANK.external);
+  };
+  return extensions.map((extension2, index) => ({ extension: extension2, index, rank: rank(extension2) })).sort((left, right) => left.rank - right.rank || left.index - right.index).map((entry) => entry.extension);
+}
+function isProviderPlacement(placement) {
+  return placement.extensionId.startsWith("provider.") && isProviderId(placement.extensionId);
+}
+function joinProviderPlacements(placements, providers, nowMs) {
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  const featured = [];
+  const sponsored = [];
+  const taken = /* @__PURE__ */ new Set();
+  const live = placements.filter((placement) => {
+    const ends = Date.parse(placement.endsAt);
+    return isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs;
+  });
+  for (const wantFeatured of [true, false]) {
+    for (const placement of live) {
+      if (placement.product !== "sponsored" !== wantFeatured || taken.has(placement.extensionId)) continue;
+      const provider = byId.get(placement.extensionId);
+      if (!provider) continue;
+      taken.add(provider.id);
+      (wantFeatured ? featured : sponsored).push({ placement, provider, featured: wantFeatured });
+    }
+  }
+  return [...featured, ...sponsored];
+}
+function sponsoredProviderIds(cards) {
+  return new Set(cards.map((card) => card.provider.id));
+}
+function shelfCells(cards, providerCards, cellCount) {
+  const paid = cards.filter((card) => card.placement);
+  const organic = cards.filter((card) => !card.placement);
+  return [
+    ...paid.map((card) => ({ kind: "extension", card })),
+    ...providerCards.map((card) => ({ kind: "provider", card })),
+    ...organic.map((card) => ({ kind: "extension", card }))
+  ].slice(0, cellCount);
+}
+function useProviderPlacements(placements) {
+  const wanted = placements.some(isProviderPlacement);
+  const [providers, setProviders] = reactExports.useState([]);
+  reactExports.useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    fetchProviderList().then(
+      (list) => live && setProviders(list),
+      () => live && setProviders([])
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return reactExports.useMemo(
+    () => wanted ? joinProviderPlacements(placements, providers, Date.now()) : [],
+    [placements, providers, wanted]
+  );
+}
+function liveProviderPlacementIds(placements, nowMs) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs) ids.add(placement.extensionId);
+  }
+  return ids;
+}
+const SPONSOR_READ_TTL_MS = 3e4;
+let sponsorRead = null;
+const NO_READ = { placements: [], remainingLeaseMs: 0 };
+function fetchSponsorPlacements() {
+  return fetchDiscoveryPlacements(void 0, { recordFamily: false });
+}
+async function readLivePlacements(fetchPlacements) {
+  try {
+    const response = await fetchPlacements();
+    if (!response.ok) return NO_READ;
+    const parsed = parseDiscoveryProjection(await response.json().catch(() => null));
+    if (!parsed || !parsed.policyAllowed || parsed.snapshot.state !== "ready" || !parsed.snapshot.enabled) return NO_READ;
+    return { placements: parsed.snapshot.placements, remainingLeaseMs: Math.max(0, parsed.remainingLeaseMs) };
+  } catch {
+    return NO_READ;
+  }
+}
+function sharedLiveRead(nowMs, fetchPlacements = fetchSponsorPlacements) {
+  if (!sponsorRead || nowMs - sponsorRead.at >= SPONSOR_READ_TTL_MS) {
+    sponsorRead = { at: nowMs, read: readLivePlacements(fetchPlacements) };
+  }
+  const at = sponsorRead.at;
+  return sponsorRead.read.then((read) => {
+    const leaseEndsAt = at + read.remainingLeaseMs;
+    return { placements: nowMs < leaseEndsAt ? read.placements : [], leaseEndsAt };
+  });
+}
+function useLiveSponsoredProviders(enabled) {
+  const [placements, setPlacements] = reactExports.useState([]);
+  const [leaseEndsAt, setLeaseEndsAt] = reactExports.useState(0);
+  const [nowMs, setNowMs] = reactExports.useState(() => Date.now());
+  reactExports.useEffect(() => {
+    if (!enabled) {
+      setPlacements(NO_PLACEMENTS);
+      setLeaseEndsAt(0);
+      return;
+    }
+    let live = true;
+    let latest = 0;
+    const refresh = () => {
+      const generation = ++latest;
+      void sharedLiveRead(Date.now()).then((next) => {
+        if (!live || generation !== latest) return;
+        setPlacements(next.placements);
+        setLeaseEndsAt(next.leaseEndsAt);
+        setNowMs(Date.now());
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, SPONSOR_READ_TTL_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled]);
+  reactExports.useEffect(() => {
+    if (!enabled) return;
+    const next = nextLabelChange(placements, nowMs, leaseEndsAt);
+    if (next === null) return;
+    const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, next - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [enabled, placements, nowMs, leaseEndsAt]);
+  const ids = reactExports.useMemo(() => leasedProviderIds(placements, nowMs, leaseEndsAt), [placements, nowMs, leaseEndsAt]);
+  return enabled ? ids : NO_IDS;
+}
+function leasedProviderIds(placements, nowMs, leaseEndsAt) {
+  return nowMs < leaseEndsAt ? liveProviderPlacementIds(placements, nowMs) : NO_IDS;
+}
+function nextLabelChange(placements, nowMs, leaseEndsAt) {
+  if (nowMs >= leaseEndsAt) return null;
+  const next = nextPlacementEnd(placements, nowMs);
+  return next === null ? null : Math.min(next, leaseEndsAt);
+}
+function nextPlacementEnd(placements, nowMs) {
+  let next = null;
+  for (const placement of placements) {
+    const ends = Date.parse(placement.endsAt);
+    if (isProviderPlacement(placement) && Number.isFinite(ends) && ends > nowMs && (next === null || ends < next)) {
+      next = ends;
+    }
+  }
+  return next;
+}
+const NO_IDS = /* @__PURE__ */ new Set();
+const NO_PLACEMENTS = [];
 const OFFER_BUTTON = "rounded-md text-xs font-medium text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-60";
 function ProviderQuietOffer(props) {
   const [state, setState] = reactExports.useState("idle");
@@ -36272,11 +36564,11 @@ function VerdictChip({ row }) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-provider-verdict": row.verdict, className: `${CHIP} ${VERDICT_TONE[row.verdict]}`, children: VERDICT_TEXT[row.verdict] });
 }
-function ProviderFindingRow({ row, nowMs, quiet }) {
+function ProviderFindingRow({ row, nowMs, quiet, sponsored = false }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-provider-finding": row.provider_id, className: "py-2 first:pt-0 last:pb-0", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-x-2 gap-y-1", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm font-semibold text-brand-dark", children: row.provider_name }),
-      row.sponsored && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-medium text-brand-dark/60", children: "Sponsor" }),
+      sponsored && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-provider-sponsor": true, className: "text-xs font-medium text-brand-dark/60", children: "Sponsor" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-brand-dark/60", children: providerCapabilityText(row.capability) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(VerdictChip, { row })
     ] }),
@@ -36305,13 +36597,24 @@ function useNow(intervalMs, enabled) {
 }
 function BrowserProviderFindings(props) {
   const labelId = reactExports.useId();
+  const live = useLiveSponsoredProviders(props.sponsoredIds === void 0 && props.findings.length > 0);
+  const sponsoredIds = props.sponsoredIds ?? live;
   const ticking = useNow(1e4, props.nowMs === void 0 && props.findings.length > 0);
   if (props.findings.length === 0) return null;
   const nowMs = props.nowMs ?? ticking;
   const more = props.more ?? 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: labelId, className: "text-xs font-medium text-brand-dark/60", children: "Provider findings" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderFindingRow, { row, nowMs, quiet: props.quiet }, `${row.provider_id}:${row.capability}`)) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": labelId, className: "mt-1.5 divide-y divide-slate-100", children: props.findings.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ProviderFindingRow,
+      {
+        row,
+        nowMs,
+        quiet: props.quiet,
+        sponsored: sponsoredIds.has(row.provider_id)
+      },
+      `${row.provider_id}:${row.capability}`
+    )) }),
     more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-provider-more": more, className: "mt-1.5 text-xs text-brand-dark/60", children: more === 1 ? "1 more provider" : `${more} more providers` })
   ] });
 }
@@ -43521,7 +43824,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-C3UJxfAS.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-XnfvHmkX.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -44264,36 +44567,36 @@ function PulseApprovalOverlay() {
   )) });
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-C1si5AhI.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-1cseGDeI.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-Drezjer1.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DjZKidPQ.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-RBDgSU4I.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BwwqxQki.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DwecQd-V.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BmHOAD9y.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-5acjnaZ6.js"), true ? __vite__mapDeps([16,7]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-DKVpjEms.js"), true ? __vite__mapDeps([17,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BeOqbgrR.js"), true ? __vite__mapDeps([17,15]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-B4qm_hec.js"), true ? __vite__mapDeps([18,19,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-CzNoriMt.js"), true ? __vite__mapDeps([18,19,11]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CtJlE48x.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-B4_f1iEG.js").then((n) => n.d), true ? __vite__mapDeps([20,19]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-DsE5Dcl9.js").then((n) => n.d), true ? __vite__mapDeps([20,19]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-QlJJqt6D.js"), true ? __vite__mapDeps([21,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-B9BZaZVX.js"), true ? __vite__mapDeps([21,12]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-C3Zx-99l.js"), true ? __vite__mapDeps([22,7,8,23]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-BEfUUIav.js"), true ? __vite__mapDeps([22,7,8,23]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-CPfloaeN.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-Ck6vd7ab.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-Bo08cLAM.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DRFbLj5G.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -45463,7 +45766,7 @@ export {
   repairApprovalCenter as cy,
   exportSettings as cz,
   HiMiniCircleStack as d,
-  isLocalCliId as d$,
+  isProviderId as d$,
   fetchEffectiveExtensionControls as d0,
   previewExtensionMutation as d1,
   isCurrentExtensionPolicyDraft as d2,
@@ -45495,12 +45798,12 @@ export {
   fetchExtensionControlApi as dS,
   permissionForRule as dT,
   refreshEffectiveExtensionControls as dU,
-  fetchExtensionDiscoveryApi as dV,
-  isProviderId as dW,
-  fetchProviderList as dX,
-  loadCurrentDashboardBuild as dY,
-  startCancelableDiscoveryJob as dZ,
-  waitForMcpDiscoveryJob as d_,
+  parseDiscoveryProjection as dV,
+  joinDiscoveryPlacements as dW,
+  discoveryFamily as dX,
+  fetchExtensionDiscoveryApi as dY,
+  discoveryMeasurementPath as dZ,
+  loadCurrentDashboardBuild as d_,
   LocalCliApiError as da,
   hasSuggestedRules as db,
   approvalProofRecentlySatisfied as dc,
@@ -45527,125 +45830,140 @@ export {
   filterExtensionSuggestions as dy,
   suggestedHarnessExtensions as dz,
   HiMiniSquares2X2 as e,
-  ActionResultPanel as e$,
-  localCliHref as e0,
-  fetchPluginUpdatesApi as e1,
-  filterCodexHostApps as e2,
-  connectorWorkspaceItems as e3,
-  customExtensionNeedsReview as e4,
-  profileSetupCommand as e5,
-  customExtensionBadge as e6,
-  extensionDisplayName as e7,
-  catalogRowSecondLine as e8,
-  extensionStateLabel as e9,
-  HiMiniRocketLaunch as eA,
-  fetchGuardApi as eB,
-  formatHarnessCommand as eC,
-  appModes as eD,
-  fetchApprovalPage as eE,
-  fetchPolicy as eF,
-  appSetupTarget as eG,
-  guardActionPresentation as eH,
-  DEFAULT_FILTER_STATE as eI,
-  filterEvidence as eJ,
-  sortEvidence as eK,
-  computeMetrics as eL,
-  CommandActivityWorkspace as eM,
-  EvidenceFilterBar as eN,
-  EvidenceInsightStrip as eO,
-  EvidenceActionList as eP,
-  EvidenceActionDetail as eQ,
-  policyIdentityKey as eR,
-  clearLabelForScope as eS,
-  HiMiniChartBar as eT,
-  isSupplyChainAuditIncomplete as eU,
-  isSupplyChainAuditEvidence as eV,
-  readString$1 as eW,
-  IconActionButton as eX,
-  HiMiniBeaker as eY,
-  HiMiniBugAnt as eZ,
-  ActivationSummary as e_,
-  HiMiniGlobeAlt as ea,
-  HiMiniFunnel as eb,
-  discoveryFailureMessage as ec,
-  refreshCodexHostInventory as ed,
-  CODEX_HOST_FALLBACK as ee,
-  CONFIGURED_CONNECTIONS_FALLBACK as ef,
-  readExtensionDetailUrlState as eg,
-  parseProtectionRoute as eh,
-  canonicalExtensionId as ei,
-  extensionDetailHref as ej,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as ek,
-  addCustomExtensionPrefillHref as el,
-  acknowledgeDegradedExtensionControlAuthority as em,
-  recoverExtensionControlAuthority as en,
-  connectorSetupLinkFromSearch as eo,
-  addCustomExtensionHref as ep,
-  fetchBrowserProtectionApi as eq,
-  ProviderIntegrationApiError as er,
-  safeHttpsUrl as es,
-  previewProviderConnect as et,
-  connectProvider as eu,
-  undoProviderQuiet as ev,
-  fetchProviderDetail as ew,
-  HiMiniCheckBadge as ex,
-  runHarnessAction as ey,
-  GuardHarnessActionError as ez,
+  CommandActivityWorkspace as e$,
+  featuredWindowLabel as e0,
+  sponsoredCardLabel as e1,
+  useProviderPlacements as e2,
+  shelfCells as e3,
+  advertiseUrl as e4,
+  startCancelableDiscoveryJob as e5,
+  waitForMcpDiscoveryJob as e6,
+  isLocalCliId as e7,
+  localCliHref as e8,
+  fetchPluginUpdatesApi as e9,
+  connectorSetupLinkFromSearch as eA,
+  addCustomExtensionHref as eB,
+  fetchBrowserProtectionApi as eC,
+  fetchProviderList as eD,
+  ProviderIntegrationApiError as eE,
+  safeHttpsUrl as eF,
+  previewProviderConnect as eG,
+  connectProvider as eH,
+  undoProviderQuiet as eI,
+  sponsoredProviderIds as eJ,
+  joinProviderPlacements as eK,
+  fetchProviderDetail as eL,
+  HiMiniCheckBadge as eM,
+  runHarnessAction as eN,
+  GuardHarnessActionError as eO,
+  HiMiniRocketLaunch as eP,
+  fetchGuardApi as eQ,
+  formatHarnessCommand as eR,
+  appModes as eS,
+  fetchApprovalPage as eT,
+  fetchPolicy as eU,
+  appSetupTarget as eV,
+  guardActionPresentation as eW,
+  DEFAULT_FILTER_STATE as eX,
+  filterEvidence as eY,
+  sortEvidence as eZ,
+  computeMetrics as e_,
+  filterCodexHostApps as ea,
+  connectorWorkspaceItems as eb,
+  customExtensionNeedsReview as ec,
+  profileSetupCommand as ed,
+  customExtensionBadge as ee,
+  extensionDisplayName as ef,
+  catalogRowSecondLine as eg,
+  extensionStateLabel as eh,
+  HiMiniGlobeAlt as ei,
+  HiMiniFunnel as ej,
+  discoveryFailureMessage as ek,
+  orderCatalogRows as el,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as em,
+  inFeedSlotIndexes as en,
+  fetchDiscoveryPlacements as eo,
+  refreshCodexHostInventory as ep,
+  CODEX_HOST_FALLBACK as eq,
+  CONFIGURED_CONNECTIONS_FALLBACK as er,
+  readExtensionDetailUrlState as es,
+  parseProtectionRoute as et,
+  canonicalExtensionId as eu,
+  extensionDetailHref as ev,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as ew,
+  addCustomExtensionPrefillHref as ex,
+  acknowledgeDegradedExtensionControlAuthority as ey,
+  recoverExtensionControlAuthority as ez,
   fetchWithGuardAuth as f,
-  fetchSupplyChainBundle as f0,
-  closeOnEscape as f1,
-  ConnectFlowCard as f2,
-  ApprovalProofInline as f3,
-  HiMiniCloudArrowDown as f4,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as f5,
-  fetchPackageFirewallStatus as f6,
-  runPackageAudit as f7,
-  resolveSupplyChainAuditFailure as f8,
-  runPackageSync as f9,
-  HiMiniEllipsisHorizontal as fA,
-  HiMiniMinus as fB,
-  HiMiniWrench as fC,
-  HiMiniArrowLongRight as fD,
-  HiMiniArrowUpCircle as fE,
-  fetchReleaseFeedApi as fF,
-  fetchMcpPolicyRequest as fG,
-  resolveMcpPolicyRequest as fH,
-  HiMiniDocumentPlus as fI,
-  HiMiniArrowUpRight as fJ,
-  HiMiniArrowUp as fK,
-  HiMiniChevronLeft as fL,
-  HiMiniArrowDown as fM,
-  runAuditRemediation as fN,
-  isBlockedGuardAction as fO,
-  isSupplyChainScannerEvidence as fP,
-  HiMiniSignal as fQ,
-  GuardOperationTimeoutError as fa,
-  startPackageFirewallConnect as fb,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fc,
-  repairSupplyChainProtection as fd,
-  runPackageFirewallAction as fe,
-  parseInterceptProofSnapshot as ff,
-  activatePackageFirewallRuntime as fg,
-  EntitlementNotice as fh,
-  chooseSupplyChainAuditFolder as fi,
-  fetchReceipts as fj,
-  lazyWorkspace as fk,
-  scopeLabel as fl,
-  HiMiniCloudArrowUp as fm,
-  HiMiniCodeBracket as fn,
-  HiMiniUsers as fo,
-  HiMiniIdentification as fp,
-  policyActionLabel as fq,
-  createCloudExceptionRequest as fr,
-  HiMiniPuzzlePiece as fs,
-  fetchCloudExceptions as ft,
-  fetchCloudExceptionRequests as fu,
-  PaginationControls as fv,
-  PolicyStatField as fw,
-  HiMiniInbox as fx,
-  HiMiniQueueList as fy,
-  Surface as fz,
+  HiMiniArrowDown as f$,
+  EvidenceFilterBar as f0,
+  EvidenceInsightStrip as f1,
+  EvidenceActionList as f2,
+  EvidenceActionDetail as f3,
+  policyIdentityKey as f4,
+  clearLabelForScope as f5,
+  HiMiniChartBar as f6,
+  isSupplyChainAuditIncomplete as f7,
+  isSupplyChainAuditEvidence as f8,
+  readString$1 as f9,
+  scopeLabel as fA,
+  HiMiniCloudArrowUp as fB,
+  HiMiniCodeBracket as fC,
+  HiMiniUsers as fD,
+  HiMiniIdentification as fE,
+  policyActionLabel as fF,
+  createCloudExceptionRequest as fG,
+  HiMiniPuzzlePiece as fH,
+  fetchCloudExceptions as fI,
+  fetchCloudExceptionRequests as fJ,
+  PaginationControls as fK,
+  PolicyStatField as fL,
+  HiMiniInbox as fM,
+  HiMiniQueueList as fN,
+  Surface as fO,
+  HiMiniEllipsisHorizontal as fP,
+  HiMiniMinus as fQ,
+  HiMiniWrench as fR,
+  HiMiniArrowLongRight as fS,
+  HiMiniArrowUpCircle as fT,
+  fetchReleaseFeedApi as fU,
+  fetchMcpPolicyRequest as fV,
+  resolveMcpPolicyRequest as fW,
+  HiMiniDocumentPlus as fX,
+  HiMiniArrowUpRight as fY,
+  HiMiniArrowUp as fZ,
+  HiMiniChevronLeft as f_,
+  IconActionButton as fa,
+  HiMiniBeaker as fb,
+  HiMiniBugAnt as fc,
+  ActivationSummary as fd,
+  ActionResultPanel as fe,
+  fetchSupplyChainBundle as ff,
+  closeOnEscape as fg,
+  ConnectFlowCard as fh,
+  ApprovalProofInline as fi,
+  HiMiniCloudArrowDown as fj,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fk,
+  fetchPackageFirewallStatus as fl,
+  runPackageAudit as fm,
+  resolveSupplyChainAuditFailure as fn,
+  runPackageSync as fo,
+  GuardOperationTimeoutError as fp,
+  startPackageFirewallConnect as fq,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fr,
+  repairSupplyChainProtection as fs,
+  runPackageFirewallAction as ft,
+  parseInterceptProofSnapshot as fu,
+  activatePackageFirewallRuntime as fv,
+  EntitlementNotice as fw,
+  chooseSupplyChainAuditFolder as fx,
+  fetchReceipts as fy,
+  lazyWorkspace as fz,
   HiMiniComputerDesktop as g,
+  runAuditRemediation as g0,
+  isBlockedGuardAction as g1,
+  isSupplyChainScannerEvidence as g2,
+  HiMiniSignal as g3,
   HiMiniMagnifyingGlass as h,
   HiMiniListBullet as i,
   jsxRuntimeExports as j,
