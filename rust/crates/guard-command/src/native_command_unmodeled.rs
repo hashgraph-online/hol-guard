@@ -246,8 +246,7 @@ impl CompiledNativeCommandControls {
         // |"` read its own operand as a command position holding a parameter,
         // and the markdown row an ordinary release note greps for blocked
         // outright with no approval left to give it.
-        let looked =
-            substitution::without_escaped_backticks(&without_lookups(&command.normalized_text));
+        let looked = substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
         let text = &looked;
         let heredocs = data_heredocs(text);
         let shell = match &heredocs {
@@ -438,30 +437,35 @@ impl CompiledNativeCommandControls {
                     .cloned()
                     .collect()
             });
+        // A substitution's output becomes arguments of the command around it,
+        // as the operands `xargs` reads become arguments of its program.
+        let bounded = bounded_substitutions(text).or_else(|| reviewable_substitutions(text));
+        let substituted = bounded
+            .as_ref()
+            .is_some_and(|bounded| !bounded.receivers.is_empty());
+        // An exported value is not an argument the review card shows in
+        // place: it reaches every later program through its environment,
+        // where a contributed program reads settings such as the host or
+        // repository it acts on. A contributed owner of one of those
+        // programs keeps the evaluation failure.
+        if bounded.as_ref().is_some_and(|bounded| {
+            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+        }) {
+            return None;
+        }
         // An active external command source that owns a program named here,
         // or whose names are unknown, judges arguments this text does not
         // hold, so the evaluation failure stays. Those extensions are
-        // inactive until enabled. A pipe such as `cat list.txt | xargs rm -f`,
-        // and a `find . -exec rm -f {} \;`, keep the review their built-in
-        // owner gives them. A literal input redirect is not read yet.
-        if delegated.is_some() && self.external_source_names_a_program(&named) {
-            return None;
-        }
-        // A substitution's output becomes arguments of the command around it.
-        // A contributed extension that owns that receiving command judges
-        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
-        // evaluation failure, as `xargs gh` does.
+        // inactive until enabled.
         //
-        // The command a substitution runs is different: every word of
-        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
-        // among the names the floor below reads, so the owner's strongest
-        // rule floor applies to it exactly as it does to a loop body. Refusing
-        // it left a block with no approval to give, while a blocked
-        // permission still blocks through that floor.
-        if bounded_substitutions(text)
-            .or_else(|| reviewable_substitutions(text))
-            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
-        {
+        // Any other owner of the receiving program reviews it at its
+        // strongest floor below, which is never less than review and is a
+        // block when the user turned one of its permissions off. That is
+        // what `while read id; do gh pr view $id; done < ids.txt` has always
+        // reached with the same unseen words, while `gh pr view "$(cat id)"`
+        // and `cat ids.txt | xargs gh pr view` blocked outright with no
+        // approval left to give.
+        if (delegated.is_some() || substituted) && self.external_source_names_a_program(&named) {
             return None;
         }
         let mut floor = "review";
@@ -475,20 +479,6 @@ impl CompiledNativeCommandControls {
             if !owns {
                 continue;
             }
-            // A contributed extension with a known program list is not read
-            // through when that list includes the program `xargs` or a
-            // `find -exec` names. `gh` is one, so `xargs gh pr merge` stays an
-            // evaluation failure. An unknown or empty name set is not that
-            // list: treating it as one refused `xargs rm` along with every
-            // other unmodeled command. The required owner of `rm` still
-            // reviews it.
-            if !extension.required {
-                if let (Some(programs), Some(names)) = (&delegated, &extension_names) {
-                    if !names.is_empty() && !names.is_disjoint(programs) {
-                        return None;
-                    }
-                }
-            }
             if rank(self.extension_floor(index)) > rank(floor) {
                 floor = self.extension_floor(index);
             }
@@ -499,8 +489,7 @@ impl CompiledNativeCommandControls {
     /// An active extension that is not required lists a program in
     /// `programs`. When some of its rules can match without naming a known
     /// program, the programs it declares and its other rules name still
-    /// count, so `agi-memory sync $(echo dedupe)` keeps the failure. An
-    /// extension that names none of them is not an owner here.
+    /// count. An extension that names none of them is not an owner here.
     fn contributed_owner_names_a_program(&self, programs: &BTreeSet<String>) -> bool {
         self.candidate_index
             .extension_indices()
@@ -795,7 +784,7 @@ fn reviewable_structure(
     // as the plain characters they spell first (see `quotes`), so a quoted
     // backtick in a process substitution's `sed` script is not taken for one
     // that runs a command.
-    let plain = substitution::without_escaped_backticks(&command.normalized_text);
+    let plain = substitution::with_plain_backticks(&command.normalized_text);
     let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
     let normalized = substituted
         .as_ref()
@@ -891,7 +880,7 @@ fn reviewable_structure(
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
             let looked =
-                substitution::without_escaped_backticks(&without_lookups(&command.normalized_text));
+                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
