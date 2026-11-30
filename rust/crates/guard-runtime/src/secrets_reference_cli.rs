@@ -303,8 +303,7 @@ fn import_env(path: &Path, scope: &str) -> Value {
         return json!({"ok": false, "error": "env_file_unreadable"});
     }
     let mut bytes = Vec::new();
-    if file
-        .by_ref()
+    if Read::by_ref(&mut file)
         .take(MAX_ENV_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .is_err()
@@ -361,12 +360,18 @@ fn import_env(path: &Path, scope: &str) -> Value {
         let Ok(previous) = secret_store_platform::read(&account) else {
             return json!({"ok": false, "error": "env_import_failed"});
         };
-        prepared.push((key, reference, account, value, previous));
+        prepared.push((
+            key,
+            reference,
+            account,
+            value,
+            previous.map(|secret| secret.expose().to_owned()),
+        ));
     }
-    let mut written = Vec::with_capacity(prepared.len());
-    for (key, reference, account, value, previous) in &prepared {
+    let mut written: Vec<(String, Option<String>)> = Vec::with_capacity(prepared.len());
+    for (key, _reference, account, value, previous) in &prepared {
         if secret_store_platform::write(account, value).is_err() {
-            for (_, _, written_account, _, written_previous) in written.iter().rev() {
+            for (written_account, written_previous) in written.iter().rev() {
                 match written_previous {
                     Some(previous) => {
                         let _ = secret_store_platform::write(written_account, previous);
@@ -378,7 +383,7 @@ fn import_env(path: &Path, scope: &str) -> Value {
             }
             return json!({"ok": false, "error": "env_import_failed", "failed_key": key});
         }
-        written.push((key, reference, account, value, previous));
+        written.push((account.clone(), previous.clone()));
     }
     let imported: Vec<Value> = prepared
         .iter()
