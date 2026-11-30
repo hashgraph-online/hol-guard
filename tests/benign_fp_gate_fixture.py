@@ -188,6 +188,8 @@ class BenignFixture:
             "org_app": self.org / "app-portal",
             # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
             "docs_site_docs": self.org / "docs-site" / "docs",
+            # The same checkout's tools, one with a project `.config` folder.
+            "docs_site_tools": self.org / "docs-site" / "tools",
             "org_wt": self.org.parent / "app-portal-fix",
             "org_clone": self.org.parent / "app-portal-clone",
             **hooked_cwds(self.org),

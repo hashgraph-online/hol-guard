@@ -20748,6 +20748,37 @@
       "expect": "allow"
     },
     {
+      "id": "grep-recursive-folder-holding-project-config-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn retries runner"
+      },
+      "cwd": "docs_site_tools",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-recursive-project-config-settings-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn retries held"
+      },
+      "cwd": "docs_site_tools",
+      "expect": "not_allow"
+    },
+    {
       "id": "sibling-find-missing-github-workflows",
       "fix_area": "shell",
       "harnesses": [
