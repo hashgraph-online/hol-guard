@@ -291,6 +291,7 @@ mod parser_brace_command;
 mod parser_executables;
 mod parser_segments;
 mod parser_wrappers;
+mod parser_xargs_signal;
 mod powershell_command;
 mod powershell_effects;
 mod powershell_floors;

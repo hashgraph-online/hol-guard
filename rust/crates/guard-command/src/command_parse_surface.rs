@@ -1,5 +1,6 @@
 use crate::parser_executables::*;
 use crate::parser_segments::*;
+use crate::parser_xargs_signal::xargs_signals_processes;
 use crate::{
     canonical_command, inline_shell_quoting, parser_wrappers, powershell_command, powershell_reads,
     read_only_fanout,
@@ -378,7 +379,12 @@ pub(crate) fn parse_posix_command(
                 &format!("top:{}", raw_segment.group_index),
                 &arguments,
             );
+        // `lsof -ti:3000 | xargs kill -9` meets the review any `kill` does.
+        let xargs_kill = environment_names.is_empty()
+            && wrapper_chain.is_empty()
+            && xargs_signals_processes(executable.as_deref(), &arguments);
         if !read_only_xargs
+            && !xargs_kill
             && executable
                 .as_deref()
                 .is_some_and(|value| is_nested_command_executor(value, &arguments))

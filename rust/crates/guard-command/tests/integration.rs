@@ -456,3 +456,4 @@ fn every_test_file_is_compiled() {
     );
 }
 pub mod pretool_for_loop_arithmetic;
+pub mod pretool_xargs_kill;

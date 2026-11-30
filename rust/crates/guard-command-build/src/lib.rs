@@ -233,6 +233,8 @@ mod parser_executables;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_signal.rs"]
+mod parser_xargs_signal;
 #[path = "../../guard-command/src/powershell_command.rs"]
 mod powershell_command;
 #[path = "../../guard-command/src/powershell_effects.rs"]
