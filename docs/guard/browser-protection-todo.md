@@ -1006,10 +1006,14 @@ transcript in the pull request (after BP-T052).
     each provider separately.
   - Landed: the stub routes and the lane connect for the sentinel (`provider-caution-verified`),
     and the `browser-task-verified-caution` case.
+  - Landed: the `two-providers` preset connects both fixture providers, which flag the same origin,
+    and the `browser-task-two-providers` case holds the verified case's budget of 2: the unverified
+    provider's finding rides on the verified provider's review. The judge reads the case as
+    `not-exercised` unless the stub saw a lookup from each provider.
   - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
     session identity (BP-T127). The danger cases need a warm-up call: the first call on an origin
     runs before any answer is cached, so the protected tool runs once. The enforced effect level
-    through the settings routes and the two-provider case are also open. No live run of the
+    through the settings routes is also open. No live run of the
     provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
