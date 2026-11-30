@@ -198,8 +198,16 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
-    let manifest = match run.build.as_ref().and_then(|build| build.workspace_writes.as_ref()) {
-        Some(writes) => Some(super::publish_changes::capture(&snapshot, run.withhold, writes)?),
+    let manifest = match run
+        .build
+        .as_ref()
+        .and_then(|build| build.workspace_writes.as_ref())
+    {
+        Some(writes) => Some(super::publish_changes::capture(
+            &snapshot,
+            run.withhold,
+            writes,
+        )?),
         None => None,
     };
     let command = PinnedCommand::new(&executable, &arguments, &snapshot.join(&cwd), &environment)?;
