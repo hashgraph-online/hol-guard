@@ -143,3 +143,24 @@ const ids = (items: GuardApprovalRequest[]) => items.map((item) => item.request_
   const alone = renderToStaticMarkup(<PrimaryActionCard item={row("z", 0, "k9")} />);
   assert(!alone.includes("data-browser-burst"), "T-BURST-16: a lone step has no step list");
 }
+
+// Unknown tools on one driver in one session (BP-T170): no browser card, one card listing the tools.
+{
+  const tool = (id: string, offsetMs: number, name: string | null, key: string | null) =>
+    row(id, offsetMs, key, { browser_card: null, ...(name === null ? {} : { unknown_tool_name: name }) });
+  const queue = [tool("u1", 0, "open_url", "t1"), tool("u2", 1_000, "read_page", "t1"), row("s", 2_000, "k1")];
+  const { items, bursts } = coalesceBrowserBursts(queue);
+  assert(ids(items) === "u1,s", `T-BURST-17: unknown tools fold into one card (${ids(items)})`);
+  const burst = bursts.get("u1");
+  assert(burst?.kind === "tools", "T-BURST-18: the burst is an unknown-tools burst");
+  assert(burst?.steps.map((step) => step.text).join(",") === "open_url,read_page", "T-BURST-19: the card lists each tool");
+  const markup = renderToStaticMarkup(
+    <BrowserBurstContext.Provider value={bursts}>
+      <PrimaryActionCard item={items[0]} />
+    </BrowserBurstContext.Provider>,
+  );
+  assert(markup.includes('data-browser-burst="2"'), "T-BURST-20: the generic MCP card shows the tool list");
+  assert(markup.includes("2 waiting calls to this MCP server"), "T-BURST-21: the card names the count");
+  const unnamed = coalesceBrowserBursts([tool("n1", 0, null, "t2"), tool("n2", 1_000, null, "t2")]);
+  assert(unnamed.bursts.size === 0, "T-BURST-22: an uncarded row without a tool name never coalesces");
+}

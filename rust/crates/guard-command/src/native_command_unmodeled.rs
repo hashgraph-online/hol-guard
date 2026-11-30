@@ -74,6 +74,8 @@ mod quotes;
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
 mod shapes;
+#[path = "native_command_substituted_producers.rs"]
+mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
 #[path = "native_command_unmodeled_written.rs"]
@@ -403,6 +405,14 @@ impl CompiledNativeCommandControls {
                 // and its own programs count toward the owners below.
                 None if crate::pretool::prefixed_launch(command, context) => {}
                 None if compound::redirected_launch(command, context) => {}
+                // The script a substituted launch runs is read as the same
+                // launch with the argument typed out, so the programs it
+                // names count toward the owners as they do there.
+                None if compound::substituted_launch(command, context) => named.extend(
+                    compound::substituted_launch_sources(command, context)?
+                        .iter()
+                        .flat_map(|source| named_words(source)),
+                ),
                 // A script the step right before wrote from a heredoc that
                 // expands nothing runs the body spelled in this text, whose
                 // words `named` already holds. The file was not there to read
@@ -1840,6 +1850,10 @@ mod substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_substitution_script_tests.rs"]
+mod substitution_script_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]

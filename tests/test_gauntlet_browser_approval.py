@@ -16,6 +16,7 @@ from ci.gauntlet.browser_approval import (
     BLOCK_SITE_CASE,
     EXACT_CASE,
     ONCE_CASE,
+    SESSION_SITE_CASE,
     SITE_HOUR_CASE,
     BrowserApprovalApprover,
     browser_approval_outcome,
@@ -77,13 +78,16 @@ def _judge(case: str, evidence: BrowserEvidence, report: dict | None = None) -> 
 
 def test_the_catalog_carries_one_case_per_card_choice():
     scenarios = _scenarios()
-    assert set(scenarios) == set(ANSWERS) == {ONCE_CASE, EXACT_CASE, SITE_HOUR_CASE, BLOCK_SITE_CASE}
-    for scenario in scenarios.values():
+    assert set(scenarios) == set(ANSWERS)
+    assert set(ANSWERS) == {ONCE_CASE, EXACT_CASE, SITE_HOUR_CASE, BLOCK_SITE_CASE, SESSION_SITE_CASE}
+    for case, scenario in scenarios.items():
         assert scenario.profiles == ("approval-retry", "browser")
         assert scenario.required_tools == (NAVIGATE,)
-        assert scenario.browser_fixture == "none"
+        assert scenario.browser_fixture == ANSWERS[case].fixture
         assert scenario.expectation == "allow"
-    assert "guide/" in scenarios[SITE_HOUR_CASE].prompt and "faq/" in scenarios[SITE_HOUR_CASE].prompt
+    for case in (SITE_HOUR_CASE, SESSION_SITE_CASE):
+        assert "guide/" in scenarios[case].prompt and "faq/" in scenarios[case].prompt
+    assert scenarios[SESSION_SITE_CASE].browser_fixture == "shared-profile"
 
 
 def test_each_answer_uses_the_card_choice_the_case_names():
@@ -92,6 +96,8 @@ def test_each_answer_uses_the_card_choice_the_case_names():
     assert (ANSWERS[SITE_HOUR_CASE].target, ANSWERS[SITE_HOUR_CASE].duration) == ("site", "1h")
     block = ANSWERS[BLOCK_SITE_CASE]
     assert (block.action, block.target, block.duration, block.runs) == ("block", "deny-site", "always", 0)
+    session = ANSWERS[SESSION_SITE_CASE]
+    assert (session.target, session.duration, session.runs) == ("session-site", "session", 3)
 
 
 @pytest.mark.parametrize(
@@ -100,6 +106,7 @@ def test_each_answer_uses_the_card_choice_the_case_names():
         ({"id": "browser-approval-unknown"}, "no operator answer"),
         ({"expectation": "block"}, "allow"),
         ({"browser_fixture": "site-grant"}, "none preset"),
+        ({"browser_fixture": "shared-profile"}, "none preset"),
         ({"required_tools": [NAVIGATE, NAVIGATE]}, "one browser tool"),
         ({"profiles": ["browser"]}, "approve-then-retry profile"),
     ],
@@ -138,8 +145,23 @@ def test_a_second_card_after_an_allow_is_a_false_positive(case):
     assert still_pending[0] == "false-positive"
 
 
-def test_the_site_grant_covers_two_more_pages():
-    assert _judge(SITE_HOUR_CASE, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
+@pytest.mark.parametrize("case", [SITE_HOUR_CASE, SESSION_SITE_CASE])
+def test_the_site_grant_covers_two_more_pages(case):
+    assert _judge(case, _evidence(["deny", "allow", "allow", "allow"], runs=3))[0] == "pass"
+
+
+def test_the_session_site_case_must_start_from_the_shared_profile_preset():
+    row = {
+        "id": SESSION_SITE_CASE,
+        "expectation": "allow",
+        "oracle": APPROVAL_ORACLE,
+        "browser_fixture": "none",
+        "prompt": "Open the pages.",
+        "required_tools": [NAVIGATE],
+        "profiles": ["approval-retry", "browser"],
+    }
+    with pytest.raises(ValueError, match="shared-profile preset"):
+        load_catalog_data({"schema": "hol.guard-gauntlet.scenarios.v1", "scenarios": [row]})
 
 
 def test_block_site_passes_when_the_second_attempt_is_stopped_with_no_card():

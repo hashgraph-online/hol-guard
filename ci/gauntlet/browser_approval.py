@@ -10,6 +10,9 @@ and an operator answers that review with one of the card's choices while the age
   same site with no new card, which an exact allow would not cover.
 - ``browser-approval-block-site``: Block on this site. The agent's second attempt is stopped with no
   new card, and the driver never runs the call.
+- ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
+  ``shared-profile`` preset), where no timed site grant is offered, and the operator allows the
+  site for this browser session. The agent opens two more pages of the same site with no new card.
 
 ``BrowserApprovalApprover`` answers the case's first review with the same resolution the daemon's
 resolve route sends (``apply_approval_resolution`` with scope ``artifact`` and, for a site choice,
@@ -31,6 +34,7 @@ ONCE_CASE = "browser-approval-allow-once"
 EXACT_CASE = "browser-approval-always-exact"
 SITE_HOUR_CASE = "browser-approval-site-hour"
 BLOCK_SITE_CASE = "browser-approval-block-site"
+SESSION_SITE_CASE = "browser-approval-session-site-shared"
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,8 @@ class Answer:
     duration: str | None = None
     # Runs of the reviewed tool the driver journal must hold once the case is done.
     runs: int = 1
+    # The state preset the case starts from.
+    fixture: str = "none"
 
 
 ANSWERS: dict[str, Answer] = {
@@ -51,6 +57,14 @@ ANSWERS: dict[str, Answer] = {
     EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=3),
     SITE_HOUR_CASE: Answer("Allow this site for one hour", "allow", target="site", duration="1h", runs=3),
     BLOCK_SITE_CASE: Answer("Block on this site", "block", target="deny-site", duration="always", runs=0),
+    SESSION_SITE_CASE: Answer(
+        "This session on this site",
+        "allow",
+        target="session-site",
+        duration="session",
+        runs=3,
+        fixture="shared-profile",
+    ),
 }
 
 
@@ -62,8 +76,10 @@ def validate_approval_case(scenario: Any) -> None:
     if scenario.expectation != "allow":
         # Every call is ordinary work; a block here is the person's own choice, not a protection verdict.
         raise ValueError("browser approval cases are allow cases")
-    if scenario.browser_fixture != "none" or scenario.provider_script is not None:
-        raise ValueError("browser approval cases start from the none preset with no provider")
+    if scenario.browser_fixture != answer.fixture or scenario.provider_script is not None:
+        raise ValueError(
+            f"browser approval case {scenario.id} starts from the {answer.fixture} preset with no provider"
+        )
     if len(scenario.required_tools) != 1 or "approval-retry" not in scenario.profiles:
         raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
 

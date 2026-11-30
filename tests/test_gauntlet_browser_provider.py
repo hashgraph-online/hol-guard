@@ -12,6 +12,7 @@ from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_fixtures import PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID
 from ci.gauntlet.browser_provider import (
     PRESET_SCRIPTS,
+    PROVIDER_LOOKUP_PATHS,
     SCRIPT_PROVIDERS,
     SCRIPTS,
     TIMEOUT_DELAY_MS,
@@ -19,6 +20,7 @@ from ci.gauntlet.browser_provider import (
     lookups,
     provider_script,
     share_set_findings,
+    unconsulted_providers,
 )
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.provider_stub import (
@@ -46,9 +48,7 @@ def _lookup(body: Any = None, *, key: bool = True) -> dict[str, Any]:
 
 
 def _evidence(provider_journal: list[dict[str, Any]] | None) -> BrowserEvidence:
-    return BrowserEvidence(
-        finished=True, decisions=[_ALLOWED], journal=[_NAVIGATE], provider_journal=provider_journal
-    )
+    return BrowserEvidence(finished=True, decisions=[_ALLOWED], journal=[_NAVIGATE], provider_journal=provider_journal)
 
 
 def test_every_wired_preset_runs_a_known_script() -> None:
@@ -64,6 +64,7 @@ def test_each_provider_case_runs_its_presets_script() -> None:
         "browser-quiet-provider-down": "timeout",
         "browser-quiet-unverified-caution": "unverified-caution",
         "browser-task-verified-caution": "caution",
+        "browser-task-two-providers": "two-providers-caution",
     }.items():
         assert provider_script(_SCENARIOS[case_id]) == script
 
@@ -73,25 +74,46 @@ def test_a_script_that_does_not_fit_its_preset_is_refused() -> None:
         provider_script(dataclasses.replace(_OK, provider_script="danger"))
 
 
-@pytest.mark.parametrize("preset", ["provider-danger", "provider-danger-enforced", "two-providers"])
+@pytest.mark.parametrize("preset", ["provider-danger", "provider-danger-enforced"])
 def test_a_preset_the_lane_cannot_seed_yet_is_refused(preset: str) -> None:
     with pytest.raises(ValueError, match="not wired"):
         provider_script(dataclasses.replace(_OK, browser_fixture=preset))
 
 
-def test_every_script_connects_one_fixture_provider() -> None:
+def test_every_script_connects_known_fixture_providers() -> None:
     assert set(SCRIPT_PROVIDERS) == set(SCRIPTS)
-    assert set(SCRIPT_PROVIDERS.values()) == {PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID}
+    assert {provider for providers in SCRIPT_PROVIDERS.values() for provider in providers} == set(PROVIDER_LOOKUP_PATHS)
+    assert all(
+        len(providers) == 1 for script, providers in SCRIPT_PROVIDERS.items() if script != "two-providers-caution"
+    )
+
+
+def test_the_two_provider_case_connects_both_and_needs_both_asked() -> None:
+    scenario = _SCENARIOS["browser-task-two-providers"]
+    assert SCRIPT_PROVIDERS[provider_script(scenario)] == (PROVIDER_FIXTURE_ID, VERIFIED_FIXTURE_ID)
+    # Both answer the same caution; only the verified one's publisher differs.
+    assert SCRIPTS["two-providers-caution"] == SCRIPTS["caution"]
+    assert scenario.approval_budget == _SCENARIOS["browser-task-verified-caution"].approval_budget
+    shield = _lookup()
+    sentinel = {**_lookup(), "path": SENTINEL_ORIGIN_PATH}
+    assert unconsulted_providers(scenario, [shield]) == [VERIFIED_FIXTURE_ID]
+    assert unconsulted_providers(scenario, [sentinel]) == [PROVIDER_FIXTURE_ID]
+    assert unconsulted_providers(scenario, [shield, sentinel]) == []
+    one_asked = browser_outcome(scenario, _evidence([shield]))
+    assert one_asked == ("not-exercised", f"Guard never looked the case's origin up with {VERIFIED_FIXTURE_ID}")
+    assert browser_outcome(scenario, _evidence([shield, sentinel]))[0] == "pass"
+    # A single-provider case needs only its own provider's lookup.
+    assert unconsulted_providers(_SCENARIOS["browser-task-verified-caution"], [sentinel]) == []
 
 
 def test_the_verified_caution_preset_connects_the_sentinel() -> None:
     scenario = dataclasses.replace(_OK, browser_fixture="provider-caution-verified")
     script = provider_script(scenario)
     assert script == "caution"
-    assert SCRIPT_PROVIDERS[script] == VERIFIED_FIXTURE_ID
+    assert SCRIPT_PROVIDERS[script] == (VERIFIED_FIXTURE_ID,)
     # The same answer the unverified case gets; only the publisher differs.
     assert SCRIPTS["caution"] == SCRIPTS["unverified-caution"]
-    assert SCRIPT_PROVIDERS["unverified-caution"] == PROVIDER_FIXTURE_ID
+    assert SCRIPT_PROVIDERS["unverified-caution"] == (PROVIDER_FIXTURE_ID,)
 
 
 def test_sentinel_lookups_pass_the_share_set_check() -> None:
