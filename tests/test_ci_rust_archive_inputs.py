@@ -184,6 +184,13 @@ def test_unrelated_ci_and_script_edits_do_not_evict_archive(workspace, name):
     assert keys(workspace) == before
 
 
+@pytest.mark.parametrize("name", ["CARGO_PROFILE_TEST_OPT_LEVEL", "RUSTFLAGS"])
+def test_effective_compiler_environment_invalidates_every_archive(workspace, monkeypatch, name):
+    before = keys(workspace)
+    monkeypatch.setenv(name, "changed")
+    assert all(keys(workspace)[group] != original for group, original in before.items())
+
+
 def test_added_sources_and_external_literal_fixtures_change_the_key(workspace):
     before = fingerprint(workspace, "command")
     write(workspace, "rust/crates/command/src/new.rs", "pub fn new() {}")

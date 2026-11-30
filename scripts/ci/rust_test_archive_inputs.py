@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -34,8 +35,11 @@ ARCHIVE_CONTROL_FILES = (
     "scripts/ci/native_cache_environment.py",
     "scripts/ci/rust_test_archive_inputs.py",
     "scripts/ci/rust_test_compiler.sh",
+    "scripts/ci/setup_test_linker.sh",
     "scripts/refresh_extension_artifacts.py",
 )
+ARCHIVE_ENV_KEYS = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+ARCHIVE_ENV_PREFIXES = ("CARGO_PROFILE_TEST_",)
 IGNORED = frozenset({"__pycache__", ".git"})
 REFERENCES = re.compile(
     r"(?:include(?:_(?:str|bytes))?!\s*\(\s*|#\[\s*path\s*=\s*)"
@@ -195,6 +199,15 @@ def fingerprint(root: Path, partition: str) -> str:
     # workflow itself is intentionally outside the input set so unrelated CI
     # edits do not invalidate a compatible compiled archive.
     digest = hashlib.sha256(b"hol-guard.rust-test-archive-inputs.v2\0")
+    for key in sorted(
+        key
+        for key in os.environ
+        if key in ARCHIVE_ENV_KEYS or any(key.startswith(prefix) for prefix in ARCHIVE_ENV_PREFIXES)
+    ):
+        entry = f"{key}={os.environ[key]}".encode()
+        digest.update(b"env\0")
+        digest.update(len(entry).to_bytes(8, "big"))
+        digest.update(entry)
     for path in sorted(inputs.collect(partition)):
         name = path.relative_to(inputs.root).as_posix().encode()
         present = path.is_file()
