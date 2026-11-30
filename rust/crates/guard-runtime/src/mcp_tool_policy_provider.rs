@@ -29,8 +29,8 @@
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
-    BrowserAutomationIntentV1, McpPolicyLookupInputV1, ProviderCapabilityV1,
-    ProviderConnectionStateV1, ProviderVerdictV1,
+    BrowserAutomationIntentV1, McpPolicyLookupInputV1, McpToolPolicySubjectV1,
+    ProviderCapabilityV1, ProviderConnectionStateV1, ProviderVerdictV1,
 };
 use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger, ProviderEffect};
 use rusqlite::Connection;
@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
+use crate::mcp_tool_policy_flow::Ctx;
 use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
@@ -50,6 +51,7 @@ use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
 use crate::provider_integration_store::{provider_connection, signals_for_subject};
+use crate::provider_noise_session::NoiseCall;
 
 /// The longest the decision path waits for the store to queue a lookup request.
 pub(crate) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
@@ -76,12 +78,14 @@ pub(crate) fn open_provider_store(lookup: Option<&McpPolicyLookupInputV1>) -> Op
 
 /// The current recommendation with the cached provider answers for the call's origin applied.
 pub(crate) fn with_provider_floor(
-    store: Option<&Connection>,
+    ctx: &Ctx<'_>,
+    subject: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,
     current: Current,
 ) -> Current {
     let providers = served_providers();
     let origin = intent.and_then(|intent| intent.target_origin.as_deref());
+    let store = ctx.provider_store;
     let (false, Some(connection), Some(origin)) = (providers.is_empty(), store, origin) else {
         return current;
     };
@@ -94,6 +98,7 @@ pub(crate) fn with_provider_floor(
         origin,
         now_ms: now_ms(),
         current,
+        noise: ctx.memo.and_then(|memo| memo.noise_for(subject)),
     })
 }
 
@@ -105,6 +110,8 @@ pub(crate) struct Floor<'a> {
     pub(crate) origin: &'a str,
     pub(crate) now_ms: u64,
     pub(crate) current: Current,
+    /// The call's provider noise session, when the caller names one (`provider_noise_session.rs`).
+    pub(crate) noise: Option<&'a NoiseCall>,
 }
 
 /// Applies the cache in `connection` to `current`. Pure apart from the store read.
@@ -203,10 +210,11 @@ fn raised_in_snapshot(
         managed,
     };
     // A verified `caution` asks once per subject and answer: a review of this subject the user
-    // already allowed through covers the same answer. The session cap needs a session ledger this
-    // pass does not have yet, so past that it admits every signal. A store error restores nothing,
-    // which can only add reviews.
-    let mut ledger = NoiseLedger::new();
+    // already allowed through covers the same answer. A call that names its noise session starts
+    // from the reviews that session's earlier calls raised, so past the session cap a `caution` is
+    // a finding; a call with none starts from zero. A store error restores nothing, which can only
+    // add reviews.
+    let mut ledger = input.noise.map_or_else(NoiseLedger::new, NoiseCall::ledger);
     let allowed = allowed_through_reviews(
         input.connection,
         request.capability,
@@ -219,6 +227,12 @@ fn raised_in_snapshot(
     let Ok(decided) = decide(input.connection, &mut ledger, &request) else {
         return (None, None);
     };
+    if let Some(noise) = input.noise {
+        noise.keep(
+            &ledger,
+            connected.iter().map(|provider| provider.provider_id),
+        );
+    }
     let effect = effect_record(&decided, subject_digest);
     if decided.decision <= baseline {
         return (None, effect);

@@ -42,6 +42,7 @@ fn run_granted(connection: &Connection, verified: bool, now_ms: u64) -> Current 
         origin: SITE,
         now_ms,
         current: granted(),
+        noise: None,
     })
 }
 

@@ -67,6 +67,7 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
         connector_setup: None,
         mode: "enforce".to_owned(),
         redaction_level: None,
+        noise: None,
     }
 }
 
