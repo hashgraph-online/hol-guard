@@ -218,6 +218,10 @@ class HookWorkerNativeMixin:
                 recording_only=recording_only,
                 defer_accepted_recording=defer_accepted_recording,
                 claim_saved_approval=claim_saved_approval,
+                record_pre_tool_activity=(
+                    not defer_accepted_recording
+                    and callable(getattr(self.activity_writer, "submit_pre_tool_activity", None))
+                ),
             )
             if direct_answer:
                 if edge is None:

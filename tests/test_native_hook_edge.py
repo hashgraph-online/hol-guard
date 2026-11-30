@@ -682,7 +682,12 @@ def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) 
 
 
 def _sent_envelope(
-    tmp_path: Path, captured: dict[str, object], *, observe_local_cli: bool = False, record_receipt: bool = False
+    tmp_path: Path,
+    captured: dict[str, object],
+    *,
+    observe_local_cli: bool = False,
+    record_receipt: bool = False,
+    record_pre_tool_activity: bool = False,
 ) -> dict[str, object]:
     assert (
         review_raw_hook_native(
@@ -698,6 +703,7 @@ def _sent_envelope(
             policy_snapshot={"generation": 1},
             observe_local_cli=observe_local_cli,
             record_receipt=record_receipt,
+            record_pre_tool_activity=record_pre_tool_activity,
         )
         == _edge_result()
     )
@@ -719,20 +725,25 @@ def test_the_envelope_asks_for_an_edge_option_only_when_the_caller_does(
     assert sent.get(option) is (asked or None)
 
 
-@pytest.mark.parametrize("option", ["record_activity", "record_pre_tool_activity"])
-@pytest.mark.parametrize("record_receipt", [True, False])
-def test_the_envelope_asks_the_edge_for_the_activity_only_with_its_receipt(
+@pytest.mark.parametrize(
+    ("record_receipt", "record_pre_tool_activity"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    option: str,
     record_receipt: bool,
+    record_pre_tool_activity: bool,
 ) -> None:
-    asked = record_receipt
     captured = _advertise(tmp_path, monkeypatch)
-    sent = _sent_envelope(tmp_path, captured, record_receipt=record_receipt)
-    # The activity rides behind the receipt the resident queues, so a daemon
-    # that records the receipt itself also records the activity.
-    assert sent.get(option) is (asked or None)
+    sent = _sent_envelope(
+        tmp_path,
+        captured,
+        record_receipt=record_receipt,
+        record_pre_tool_activity=record_pre_tool_activity,
+    )
+    assert sent.get("record_activity") is (record_receipt or None)
+    assert sent.get("record_pre_tool_activity") is (record_receipt or record_pre_tool_activity or None)
 
 
 @pytest.mark.parametrize(
