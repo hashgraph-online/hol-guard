@@ -271,3 +271,56 @@ Already shown earlier in this session: approve.py (lines 1-2)";
     ));
     assert!(!unshown("fix the rail fallback", &[], config));
 }
+
+#[test]
+fn plain_words_point_at_documents_but_not_at_code() {
+    let root = Path::new("/nonexistent-guard-root");
+    let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    let prompt = "Write a follow-up email to the client after this week's call";
+    let docs = words(&[
+        "meetings/2026-11-24-client.md",
+        "crm/accounts.csv",
+        "plans/2027.json",
+    ]);
+    assert!(pointed(
+        prompt,
+        root,
+        (&[], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // One code file among the matches: plain words stay a guess, as before.
+    let mixed = words(&["README.md", "src/client.py"]);
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &mixed,
+        &words(&["email", "client"])
+    ));
+    // A single word is too little to go on, and no match is nothing to show.
+    assert!(!pointed(
+        "so is it fixed?",
+        root,
+        (&[], true),
+        &docs,
+        &words(&["fixed"])
+    ));
+    assert!(!pointed(
+        prompt,
+        root,
+        (&[], true),
+        &[],
+        &words(&["email", "client"])
+    ));
+    // A quote no file holds still points nowhere, documents or not.
+    let quoted = "you can use the word \"password\" to approve the count";
+    assert!(!pointed(
+        quoted,
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["password", "count"])
+    ));
+    assert!(document("brand/Voice.MD") && document("data/rows.tsv") && !document("src/app.ts"));
+}
