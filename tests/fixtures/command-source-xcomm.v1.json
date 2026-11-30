@@ -246,7 +246,8 @@
                       ],
                       "options_with_values": [],
                       "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true
+                      "ignore_forbidden_flags_after_delimiter": true,
+                      "required_delimiter_position": 1
                     }
                   }
                 ]
@@ -513,7 +514,8 @@
                       ],
                       "options_with_values": [],
                       "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true
+                      "ignore_forbidden_flags_after_delimiter": true,
+                      "required_delimiter_position": 1
                     }
                   }
                 ]
@@ -656,7 +658,8 @@
                           ],
                           "options_with_values": [],
                           "forbidden_flags": [],
-                          "ignore_forbidden_flags_after_delimiter": true
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "required_delimiter_position": 1
                         }
                       },
                       {
@@ -689,7 +692,8 @@
                           ],
                           "options_with_values": [],
                           "forbidden_flags": [],
-                          "ignore_forbidden_flags_after_delimiter": true
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "required_delimiter_position": 1
                         }
                       }
                     ]
@@ -808,7 +812,8 @@
                       ],
                       "options_with_values": [],
                       "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true
+                      "ignore_forbidden_flags_after_delimiter": true,
+                      "required_delimiter_position": 1
                     }
                   }
                 ]
@@ -1535,6 +1540,21 @@
         0
       ],
       "id": "disabled-input",
+      "rule_id": "command.xcomm.device-input"
+    },
+    {
+      "command": "xcomm ctl ttyUSB1 send 'café'",
+      "disabled_permissions": [
+        "command.xcomm.permission.device-input"
+      ],
+      "enabled_extensions": [
+        "command.xcomm"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "disabled-input-unicode",
       "rule_id": "command.xcomm.device-input"
     },
     {

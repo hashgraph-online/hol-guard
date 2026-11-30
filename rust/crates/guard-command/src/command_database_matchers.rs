@@ -6,6 +6,7 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::command_ascii_comparison::lowercase_for_ascii_comparison;
 use crate::command_option_parsing::{python_is_alphanumeric, python_is_whitespace};
 use crate::command_structured_matchers::{
     check_deadline, leading_flags_and_operands, normalize_lower_set, normalize_option_set,
@@ -38,6 +39,8 @@ pub(crate) struct CommandSequenceConfig {
     forbidden_flags: BTreeSet<String>,
     #[serde(default)]
     ignore_forbidden_flags_after_delimiter: bool,
+    #[serde(default)]
+    required_delimiter_position: Option<usize>,
     #[serde(skip)]
     arities: BTreeMap<String, usize>,
 }
@@ -234,10 +237,15 @@ impl CommandSequenceConfig {
         }
         let (_, operands) =
             leading_flags_and_operands(&segment.arguments, &self.options_with_values)?;
+        if let Some(position) = self.required_delimiter_position {
+            if operands.get(position).map(String::as_str) != Some("--") {
+                return Ok(false);
+            }
+        }
         let mut position = 0usize;
         while let Some(argument) = operands.get(position) {
             check_deadline(deadline)?;
-            let token = ascii_lower(python_trim(argument))?;
+            let token = lowercase_for_ascii_comparison(python_trim(argument));
             let mut candidates = self
                 .arities
                 .iter()

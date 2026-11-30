@@ -241,7 +241,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "required_delimiter_position": 1
               }
             }
           ]
@@ -508,7 +509,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "required_delimiter_position": 1
               }
             }
           ]
@@ -651,7 +653,8 @@
                     ],
                     "options_with_values": [],
                     "forbidden_flags": [],
-                    "ignore_forbidden_flags_after_delimiter": true
+                    "ignore_forbidden_flags_after_delimiter": true,
+                    "required_delimiter_position": 1
                   }
                 },
                 {
@@ -684,7 +687,8 @@
                     ],
                     "options_with_values": [],
                     "forbidden_flags": [],
-                    "ignore_forbidden_flags_after_delimiter": true
+                    "ignore_forbidden_flags_after_delimiter": true,
+                    "required_delimiter_position": 1
                   }
                 }
               ]
@@ -803,7 +807,8 @@
                 ],
                 "options_with_values": [],
                 "forbidden_flags": [],
-                "ignore_forbidden_flags_after_delimiter": true
+                "ignore_forbidden_flags_after_delimiter": true,
+                "required_delimiter_position": 1
               }
             }
           ]
