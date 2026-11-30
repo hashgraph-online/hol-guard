@@ -295,3 +295,18 @@ def test_a_git_step_outside_the_root_is_refused(windows_sink, monkeypatch):
     with pytest.raises(RestrictedPytestError):
         call()
     assert ran == []
+
+
+def test_git_is_found_only_directly_inside_an_absolute_search_entry(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.runtime import host_steps
+
+    real = tmp_path / "real"
+    real.mkdir()
+    name = "git.exe" if host_steps.os.name == "nt" else "git"
+    (real / name).write_text("", encoding="utf-8")
+    (real / name).chmod(0o755)
+
+    entries = host_steps.os.pathsep.join(["", "relative", str(tmp_path / "missing"), str(real)])
+
+    assert host_steps._git_outside(entries) == str(real / name)
+    assert host_steps._git_outside(host_steps.os.pathsep.join(["", "relative"])) is None

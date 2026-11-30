@@ -376,10 +376,14 @@ fn apply(
     }
     // Apply. Removals first, so a file replaced by a directory, or the other
     // way round, finds its name free.
-    for (path, _) in &changes.removed_files {
+    for (path, expected) in &changes.removed_files {
         match live.metadata(path) {
             Ok(_) => {
                 let file = live.read(path, LIVE_FILE_LIMIT)?;
+                // An edit saved since the check keeps the file.
+                if file.digest != *expected {
+                    return Err(bound_fs::changed());
+                }
                 live.atomic_remove(path, (&file.identity, &file.digest))?;
             }
             Err(error) if missing(&error) => {}

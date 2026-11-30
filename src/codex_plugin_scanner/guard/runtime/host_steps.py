@@ -90,7 +90,7 @@ def run_git_on_host(
     environment = {name: value for name, value in os.environ.items() if name not in _GIT_LOCATION}
     search_path = outside_search_path(os.environ.get("PATH", ""), workspace, *excluded)
     environment["PATH"] = search_path
-    git = shutil.which("git", path=search_path)
+    git = _git_outside(search_path)
     if git is None:
         raise RestrictedPytestError(
             "pytest_restricted_sandbox_unavailable",
@@ -114,6 +114,22 @@ def run_git_on_host(
             f"The Git steps exceeded the {timeout_seconds}-second execution deadline.",
             exit_code=124,
         ) from error
+
+
+def _git_outside(search_path: str) -> str | None:
+    """The first `git` found inside one of the absolute `search_path` entries.
+
+    `shutil.which` also looks in the current directory on Windows, which can
+    hold a `git.bat` the run planted, so each entry is searched on its own and
+    a match must sit directly in that entry.
+    """
+    for entry in search_path.split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        found = shutil.which("git", path=entry)
+        if found and os.path.isabs(found) and Path(found).resolve().parent == Path(entry).resolve():
+            return found
+    return None
 
 
 def outside_search_path(search_path: str, workspace: Path, *excluded: Path) -> str:
