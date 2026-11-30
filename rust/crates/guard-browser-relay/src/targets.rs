@@ -245,7 +245,10 @@ fn text<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
 pub fn origin(url: &str) -> Option<String> {
     // A browser reads `\` as `/` and drops tabs and line breaks in a web URL, so a URL holding one
     // may reach a different host than a plain reading names: it has no site.
-    if url.bytes().any(|byte| matches!(byte, b'\\' | b'\t' | b'\n' | b'\r')) {
+    if url
+        .bytes()
+        .any(|byte| matches!(byte, b'\\' | b'\t' | b'\n' | b'\r'))
+    {
         return None;
     }
     let (scheme, rest) = url.split_once("://")?;
