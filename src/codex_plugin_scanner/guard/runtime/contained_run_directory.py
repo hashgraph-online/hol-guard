@@ -31,9 +31,10 @@ def requested_directory(value: object, *, workspace: Path, home: Path | None) ->
     """The canonical directory `value` names, or None for the session directory.
 
     An empty value or a root of only slashes keeps the session directory, as
-    on the host. `~` and `~/x` expand to home and any other text is joined to
-    the session directory. Forms the host rewrites before resolving (`@` and
-    `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
+    on the host. `~` and `~/x` (`~\\x` on Windows) expand to home and any other
+    text is joined to the session directory. Forms the host rewrites before
+    resolving (`@` and `:` prefixes, `file:` and other URLs, non-ASCII text,
+    and backslashes except on Windows, where they separate path parts) are
     rejected, as native authority sends them to review.
     """
     if not isinstance(value, str):
@@ -47,10 +48,11 @@ def requested_directory(value: object, *, workspace: Path, home: Path | None) ->
         or "://" in value
     ):
         raise _reject()
-    if value == "~" or value.startswith("~/"):
+    separators = "/\\" if _WINDOWS else "/"
+    if value == "~" or value.startswith(tuple(f"~{separator}" for separator in separators)):
         if home is None:
             raise _reject()
-        path = home / value[1:].lstrip("/")
+        path = home / value[1:].lstrip(separators)
     elif value.startswith("~"):
         raise _reject()
     else:
