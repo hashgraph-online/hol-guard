@@ -281,8 +281,15 @@ place to put its cases.
   lane's `false-positives.json`.
   The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
   headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
-- [ ] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
+- [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
+  - `ci/gauntlet/installed_browser_replay.py` turns each row of
+    `tests/fixtures/gauntlet_replay_browser_mcp.json` into an installed case on Claude Code, Codex
+    and Z Code, which send the `mcp__<server>__<tool>` payload: `quiet` must be allowed, `always`
+    and `block` must not be. Cursor's event is not replayed by the installed contract. A row the
+    replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
+    failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
+    fail.
 - [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
   headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
   and a note of every difference from the stand-in.

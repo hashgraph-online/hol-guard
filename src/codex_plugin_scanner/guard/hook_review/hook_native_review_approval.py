@@ -60,14 +60,16 @@ def pause_native_pre_tool_for_approval(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     local_cli_rule: Mapping[str, object] | None = None,
+    local_cli_rule_blocked: bool = False,
     review_evidence: Mapping[str, object] | None = None,
     exact_command_block: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
     # Custom-extension and saved exact-action blocks win over any allow or pending once approval.
-    custom = None if local_cli_rule is None else cast("dict[str, object]", local_cli_rule["harness_response"])
-    if local_cli_rule is not None and local_cli_rule["blocked"] is True:
-        return cast("dict[str, object]", custom)
+    custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
+    custom = custom_value if isinstance(custom_value, dict) else None
+    if local_cli_rule_blocked:
+        return custom or _policy_binding_failed(harness, native_result, guard_home)
     facts = native_hook_facts(payload, guard_home, deadline=deadline, harness=harness)
     if facts is None:
         return _policy_binding_failed(harness, native_result, guard_home)

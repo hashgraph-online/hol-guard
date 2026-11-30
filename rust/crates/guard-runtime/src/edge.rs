@@ -410,14 +410,6 @@ fn evaluate_validated_envelope<Lease>(
         },
     );
     drop(lease);
-    let harness_response = crate::context_assistance_prompt::harness_response(
-        &envelope,
-        &harness,
-        &event_name,
-        &result,
-        origin_store,
-        started,
-    );
     let result_object = result
         .as_object()
         .ok_or_else(|| "native_hook_pre_tool_result_invalid".to_owned())?;
@@ -428,6 +420,20 @@ fn evaluate_validated_envelope<Lease>(
         edge_result_check::recording_only_response(&event_name, recording_only, result_object);
     let local_cli_rule = local_cli_rule?;
     let local_cli_rule_blocked = local_cli_rule.as_ref().map(|rule| rule.blocked);
+    let harness_response = local_cli_rule
+        .as_ref()
+        .filter(|rule| rule.blocked)
+        .map(|rule| rule.harness_response.clone())
+        .or_else(|| {
+            crate::context_assistance_prompt::harness_response(
+                &envelope,
+                &harness,
+                &event_name,
+                &result,
+                origin_store,
+                started,
+            )
+        });
     let receipt_value = serde_json::to_value(&receipt)
         .map_err(|_| "native_hook_edge_response_invalid".to_owned())?;
     let mut edge = GuardHookEdgeResultV2 {

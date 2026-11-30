@@ -137,6 +137,9 @@ fn a_written_date_or_a_project_file_may_be_the_threshold() {
             "find . -newermt 2026-11-18T17:11:00 -name '*.py'",
             "find src docs -newerct '1 hour ago' -type f",
             "find src -newermm docs/PRD.md",
+            // A relative date counts back from now.
+            "find . -maxdepth 1 -name '*.log' -newermt \"-60 minutes\" 2>/dev/null | head -5",
+            "find src -newerct \"-2 days\" -type f",
         ] {
             assert_eq!(
                 action(&fixture, harness, command),
@@ -152,6 +155,10 @@ fn a_written_date_or_a_project_file_may_be_the_threshold() {
             "find src -newerxt 2026-11-18",
             "find src -newermt",
             "find src -newermt '2026-11-18; touch x'",
+            // An option word is not a date.
+            "find src -newermt -delete",
+            "find src -newermt -exec rm {} +",
+            "find src -newermt \"-60 minutes\" -delete",
         ] {
             assert_ne!(
                 action(&fixture, harness, command),

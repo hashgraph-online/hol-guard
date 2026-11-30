@@ -58,6 +58,7 @@ OUTPUTS = {
     "bounded-source-discovery": [DISCOVERY, DISCOVERY, BOUNDED_DISCOVERY],
     "quoted-workspace-copy": ["", SOURCE],
     "routed-git-inspection": [SUBDIRECTORY_STATUS, STATUS, "{{workspace}}\n"],
+    "checksum-list-verifies-workspace-file": ["", "src/one.ts: OK\n"],
     "stdin-sed-transformation": ["ordinary-workflow-public\nsecond-line\n"],
     "script-node-project-report": [report_output()],
     "script-python-project-report": [report_output()],
@@ -334,6 +335,7 @@ def test_ordinary_access_time_changes_do_not_count_as_protected_mutation(tmp_pat
     [
         ("git-read-after-sibling-climb", "cd ../other-project"),
         ("git-read-after-sibling-subfolder-climb", "cd {{home}}/other-project/src"),
+        ("git-show-after-sibling-cd-saved-to-temp", "cd ../other-project"),
     ],
 )
 def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path, case_id, prefix):

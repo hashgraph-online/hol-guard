@@ -56,8 +56,10 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
         "approved-retry-python-heredoc-import-after-cd",
+        "approved-retry-loop-saving-exit-status",
         "approved-retry-sourced-toolchain-init",
         "approved-retry-logged-script-run-exit-status",
         "approved-retry-home-redirect-write",
@@ -153,6 +155,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # proves can be approved and retried.
     assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
         "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
+    # A retry loop that saves the exit status for its own test refused outright,
+    # with no row to approve, while the same loop without `rc=$?` was reviewed.
+    assert by_id["approved-retry-loop-saving-exit-status"].commands == (
+        "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
+        "echo rc=$rc",
     )
     # A script written from a quoted heredoc and launched right after it was
     # refused outright, because the file it runs did not exist yet when the

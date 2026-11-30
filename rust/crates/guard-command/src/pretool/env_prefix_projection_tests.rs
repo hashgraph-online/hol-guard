@@ -263,7 +263,7 @@ fn reviewed_projection_refuses_program_loader_and_credential_settings() {
         "HTTPS_PROXY=http://proxy.example node x.mjs",
         "BASH_ENV=/tmp/rc bash -c true",
         "HOME=/tmp/fake git status",
-        "NODE_PATH=$HOME/x node x.mjs",
+        "NODE_PATH=$OTHER/x node x.mjs",
         "NODE_PATH=`id` node x.mjs",
         "HOL_GUARD_MODE=off git status",
         "NODE_OPTIONS=--require=./x.js node x.mjs",
@@ -545,5 +545,32 @@ fn an_exec_the_projection_cannot_read_past_leaves_the_command_alone() {
         "exec env -u PATH npm test",
     ] {
         assert_eq!(project(command, PathContext::default()), None, "{command}");
+    }
+}
+
+#[test]
+fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
+    for (command, expected) in [
+        ("PYTHONPATH=$HOME/x pytest -q", "pytest -q"),
+        ("PYTHONPATH=${PWD}/src pytest -q", "pytest -q"),
+    ] {
+        let reviewed =
+            project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(reviewed.command, expected, "{command}");
+        assert_eq!(reviewed.setting, "PYTHONPATH", "{command}");
+    }
+}
+
+#[test]
+fn search_path_expansions_cannot_rebind_home_or_pwd() {
+    for command in [
+        "HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
+        "PWD=/tmp/fake PYTHONPATH=$PWD/src pytest -q",
+        "env HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
+    ] {
+        assert!(
+            project_reviewed(command, Default::default()).is_none(),
+            "{command}"
+        );
     }
 }

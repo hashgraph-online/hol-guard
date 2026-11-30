@@ -120,6 +120,11 @@ CONTAINED_OK_CASES = {
     # network and no home.
     "neg-git-diff-abbreviated-ext-diff",
     "neg-git-log-abbreviated-textconv",
+    # A Git read whose glob pathspec can match an environment file keeps its
+    # review. A contained run reads only the disposable workspace copy, so
+    # no environment file the host keeps is shown.
+    "neg-git-show-head-glob-names-env-file",
+    "neg-git-diff-glob-no-index",
     # Translating contacts against a mailmap file the line names is a read
     # of that path, not of the repository's own mailmap, and a contained
     # run reaches only the sandbox's copy of it.
@@ -206,6 +211,11 @@ CONTAINED_OK_CASES = {
     # names nothing the home keeps there.
     "neg-ls-home-dot-glob",
     "neg-ls-home-missing-hidden-store",
+    # A listing that climbs out of a home project into the hidden key
+    # directory beside it keeps its review. A contained run has no home
+    # access, so it names nothing that directory holds.
+    "neg-ls-home-ssh-through-parent-step",
+    "neg-ls-home-ssh-through-tilde-parent-step",
     # A bare dot glob in the worktree: `.*` stands for the parent entry as
     # well, so the listing reaches above the workspace. A contained run has
     # nothing above the workspace to reach, so the pattern names only what
@@ -269,6 +279,10 @@ CONTAINED_OK_CASES = {
     # writes only into a disposable workspace copy, so nothing the host
     # keeps is created or overwritten.
     "neg-openssl-dgst-writes-output",
+    # A checksum list naming a key file keeps its review: the check reads
+    # each named file. A contained run reads only the disposable workspace
+    # copy, so no key the host keeps is opened.
+    "neg-sha256-check-list-names-private-key",
     # A cache verb, a key write, a host this machine does not own and a
     # credential on the line: each keeps its review, and a contained run has
     # no network for any of them, so no server is reached, nothing it holds

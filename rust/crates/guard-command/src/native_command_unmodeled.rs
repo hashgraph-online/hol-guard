@@ -205,8 +205,10 @@ impl CompiledNativeCommandControls {
             environment,
             Some(&self.candidate_index),
         ) {
+            // An escape-free `$'word'` is the word `'word'`, so the floor is
+            // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => self
-                .unmodeled_floor(command, context)
+                .unmodeled_floor(&with_plain_ansi_c_words(command), context)
                 .map(|floor| (NativeCommandObservationBatchV1::default(), Some(floor)))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
@@ -1026,7 +1028,13 @@ fn bare_ampersand(text: &str) -> bool {
 fn moves_data(literal: &str) -> bool {
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
-        || pieces_leading_words(command_pieces(literal)).any(|(word, standalone)| {
+        || pieces_leading_words(
+            command_pieces(literal)
+                .into_iter()
+                .filter(|piece| !declares_substituted_output(piece))
+                .collect(),
+        )
+        .any(|(word, standalone)| {
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
@@ -1038,6 +1046,31 @@ fn moves_data(literal: &str) -> bool {
                     "export" | "declare" | "typeset" | "readonly" | "local" | "unset" | "alias"
                 )
         })
+}
+
+/// `export P=$(ls)`: one plain `export`, `local` or `readonly` followed by a
+/// single assignment that keeps a substitution's output, as
+/// [`keeps_substituted_output`] reads it.
+///
+/// The builtin keeps the value in this shell exactly as the bare assignment
+/// does, and `export` also puts it in the environment of the programs the
+/// rest of the text starts. The substitution read counts each of those as a
+/// receiver of the value, and `ordinary_name` refuses `PATH`, `LD_*`,
+/// `NODE_OPTIONS` and the other names a program reads for itself, so an
+/// exported value changes nothing a later program would act on beyond what
+/// it reads by name. The leading builtin made the whole text look as if it
+/// moved data, which blocked `export VERSION=$(git describe --tags)` with no
+/// approval left to give it. An option such as `export -f`, a second word or
+/// a builtin spelled with quotes keeps that refusal.
+fn declares_substituted_output(piece: &str) -> bool {
+    let mut words = piece
+        .split_whitespace()
+        .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
+    matches!(
+        (words.next(), words.next(), words.next()),
+        (Some("export" | "local" | "readonly"), Some(word), None)
+            if keeps_substituted_output(word)
+    )
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1678,18 +1711,35 @@ fn command_pieces(literal: &str) -> Vec<&str> {
 }
 
 /// `server=$!`: the process ID of the job just backgrounded, saved so a later
-/// `kill $server` stops it. A number moves no data, unless the name is one the
-/// shell or loader reads.
+/// `kill $server` stops it. `rc=$?` saves the exit status of the command just
+/// run, so a polling loop can test it: `until gh pr checks 1; rc=$?; [ $rc
+/// -ne 8 ]; do sleep 60; done` blocked outright, with no approval left to give
+/// it, while the same loop without the saved status reached review. A number
+/// moves no data, unless the name is one the shell or loader reads. A saved
+/// status also refuses every name `ordinary_name` refuses, except the
+/// lowercase `status` zsh itself ties to `$?`, which no program reads.
 fn saves_job_pid(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, value)| {
-        value == "$!"
-            && !matches!(
-                name,
-                "PATH" | "IFS" | "HOME" | "CDPATH" | "ENV" | "BASH_ENV" | "PS4" | "PROMPT_COMMAND"
-            )
-            && !name.starts_with("LD_")
-            && !name.starts_with("DYLD_")
-    })
+    word.split_once('=')
+        .is_some_and(|(name, value)| match value {
+            "$!" => {
+                !matches!(
+                    name,
+                    "PATH"
+                        | "IFS"
+                        | "HOME"
+                        | "CDPATH"
+                        | "ENV"
+                        | "BASH_ENV"
+                        | "PS4"
+                        | "PROMPT_COMMAND"
+                ) && !name.starts_with("LD_")
+                    && !name.starts_with("DYLD_")
+            }
+            "$?" => {
+                name == "status" || crate::pretool::generic::chain_literals::ordinary_name(name)
+            }
+            _ => false,
+        })
 }
 
 /// `IFS= read -r line`: an assignment that names a value of nothing at all.
@@ -1790,3 +1840,14 @@ mod substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_substitution_loop_tests.rs"]
 mod substitution_loop_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_declared_tests.rs"]
+mod declared_tests;
+
+/// `command` with each escape-free ANSI-C word written single-quoted.
+fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
+    let mut plain = command.clone();
+    plain.normalized_text = crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text);
+    plain
+}

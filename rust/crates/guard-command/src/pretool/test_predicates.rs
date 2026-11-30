@@ -70,8 +70,12 @@ pub(super) fn answers_from_operands(arguments: &[String], text: &str) -> bool {
 /// the ends of the text. Inside `[ ""$P"" = x ]` the substring `"$P"` runs from
 /// the closing quote of one empty pair to the opening quote of the next, and
 /// the shell still reads `$P` there unquoted.
+///
+/// An escape-free `$'word'` is the word `'word'` and expands nothing, so it is
+/// read in that spelling first.
 fn expansions_quoted(arguments: &[String], text: &str) -> bool {
-    let mut rest = text;
+    let plain = crate::shell_plain_ansi_c::with_plain_ansi_c(text);
+    let mut rest = plain.as_str();
     for word in arguments.iter().filter(|word| word.contains('$')) {
         let found = ['"', '\'']
             .iter()
