@@ -64,6 +64,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_kubernetes.rs"]
+mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
@@ -468,6 +470,11 @@ impl CompiledNativeCommandControls {
         if (delegated.is_some() || substituted) && self.external_source_names_a_program(&named) {
             return None;
         }
+        // Every program this text runs is spelled in `bare`: nothing is read
+        // from a file or handed to an interpreter, `xargs` or `-exec`.
+        let spelled_out = !sources_files
+            && delegated.is_none()
+            && !INTERPRETERS.iter().any(|name| commanded.contains(*name));
         let mut floor = "review";
         for &index in self.candidate_index.extension_indices() {
             let extension = &self.program.extensions[index];
@@ -476,7 +483,10 @@ impl CompiledNativeCommandControls {
             let owns = extension_names
                 .as_ref()
                 .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
-            if !owns {
+            if !owns
+                || spelled_out
+                    && kubernetes::secret_read_out_of_reach(&extension.extension_id, &bare)
+            {
                 continue;
             }
             if rank(self.extension_floor(index)) > rank(floor) {
