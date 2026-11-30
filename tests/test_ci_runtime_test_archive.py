@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci.rust_test_archive_inputs import EXTERNAL_ROOTS, Inputs
+from scripts.ci.rust_test_archive_inputs import ARCHIVE_CONTROL_FILES, EXTERNAL_ROOTS, Inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -186,7 +186,7 @@ def test_literal_rust_includes_are_covered_by_the_archive_key():
 def test_generated_files_are_excluded_without_excluding_authored_fixtures():
     paths = {path.relative_to(ROOT).as_posix() for path in Inputs(ROOT).collect("runtime")}
     assert not any("__pycache__" in Path(path).parts or path.startswith("rust/target/") for path in paths)
-    assert {"contributions", "contracts", "spec", "tests/fixtures", "scripts", ".cargo"}.issubset(EXTERNAL_ROOTS)
+    assert {"contributions", "contracts", "spec", "tests/fixtures", ".cargo"}.issubset(EXTERNAL_ROOTS)
     for path in (
         "scripts/ci/native_cache_environment.py",
         "rust/rust-toolchain.toml",
@@ -194,6 +194,13 @@ def test_generated_files_are_excluded_without_excluding_authored_fixtures():
         "rust/crates/guard-runtime/src/main.rs",
     ):
         assert path in paths, path
+
+
+def test_archive_inputs_exclude_unrelated_scripts_but_bind_producer_controls():
+    paths = {path.relative_to(ROOT).as_posix() for path in Inputs(ROOT).collect("runtime")}
+    assert set(ARCHIVE_CONTROL_FILES).issubset(paths)
+    assert "scripts/cigar_benchmark_processes.py" not in paths
+    assert ".github/workflows/ci.yml" not in paths
 
 
 def test_core_archive_covers_every_rule_contract_component():
