@@ -64,7 +64,9 @@ fn may_print_an_object(argument: &str) -> bool {
     !GLOBAL_VALUE_OPTIONS.contains(&name)
         && !matches!(
             name,
-            "-A" | "-R" | "-f" | "-l"
+            "-A" | "-R"
+                | "-f"
+                | "-l"
                 | "--all"
                 | "--all-namespaces"
                 | "--recursive"
