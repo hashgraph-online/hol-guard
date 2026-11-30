@@ -165,3 +165,39 @@ fn a_sensitive_target_or_another_native_finding_is_not_lifted() {
     );
     assert_ne!(other.minimum_action, "allow");
 }
+
+fn extension_evidence(observation_count: usize) -> guard_contracts::NativeCommandObservationsV1 {
+    guard_contracts::NativeCommandObservationsV1 {
+        schema: guard_contracts::NATIVE_COMMAND_OBSERVATIONS_SCHEMA.into(),
+        binding: guard_contracts::NativeCommandReceiptBindingV1 {
+            schema: guard_contracts::NATIVE_COMMAND_RECEIPT_BINDING_SCHEMA.into(),
+            program_digest: "1".repeat(64),
+            catalog_digest: "2".repeat(64),
+            trust_digest: "3".repeat(64),
+            control_revision: 1,
+            managed_control_revision: 0,
+            control_effective_digest: "4".repeat(64),
+            observations_digest: "5".repeat(64),
+            observation_count,
+            uncertainty_count: 0,
+        },
+        observations: Vec::new(),
+        permission_observations: Vec::new(),
+        evaluation_error: None,
+    }
+}
+
+#[test]
+fn installed_command_controls_that_observed_nothing_do_not_hold_the_routine_call() {
+    // Installed command controls attach their evidence to every tool call, even one they do not
+    // match. Evidence with no observation is not a finding.
+    let output = decide(
+        "require-reapproval",
+        "claude-code",
+        "mcp__playwright__browser_snapshot",
+        json!({}),
+        |_, result| result.command_extensions = Some(extension_evidence(0)),
+    );
+    assert_eq!(output.minimum_action, "allow");
+    assert_eq!(output.reason_code, "native_browser_routine");
+}
