@@ -244,10 +244,12 @@ pub(super) fn project(
     };
     let command = relative_saved_reads(command, &targets, context.cwd);
     let model = projected_model(&command)?;
-    // An earlier segment could cd or create a symlink before the shell opens
-    // a target, so a chain may only write absolute temp files beside peers.
+    // An earlier segment could create a symlink before the shell opens a
+    // target, so a chain may only write absolute temp files beside peers. A
+    // single leading `cd` cannot move an absolute target; see
+    // `chain_temporary_cd`.
     let temporary_chain =
-        temporary_writes && super::super::chain_temporary::temporary_peers(&model);
+        temporary_writes && super::super::chain_temporary_cd::temporary_peers_after_cd(&model);
     let chain = writes_file && model.segments.len() != 1 && !temporary_chain;
     let leading_write = chain && bounded_writes && !late_write && leading_chain::admits(&model);
     // Plain peers cannot change directory, rename a file or create a link,

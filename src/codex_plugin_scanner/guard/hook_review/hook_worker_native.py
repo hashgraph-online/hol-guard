@@ -348,23 +348,29 @@ class HookWorkerNativeMixin:
             # refuses an unstamped one; Python never picks a route.
             containment = edge.get("containment_route", "none")
             if edge.get("requires_approval") is True:
-                response = pause_native_pre_tool_for_approval(
-                    self.store,
-                    harness=native_harness,
-                    payload=payload,
-                    native_result=native_result,
-                    native_receipt=accepted_receipt,
-                    workspace=workspace,
-                    guard_home=guard_home,
-                    home_dir=home_dir,
-                    deadline=deadline,
-                    claim_saved_approval=claim_saved_approval,
-                    claimed_saved_allow_hash=claimed_saved_allow_hash,
-                    claimed_approval_request_id=claimed_approval_request_id,
-                    local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
-                    exact_command_block=edge.get("exact_command_block"),
-                    review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
-                )
+                if edge.get("local_cli_rule_blocked") is True:
+                    # Rust settled the custom block and rendered its response
+                    # on the edge. Do not reselect that verdict in Python.
+                    response = _edge_harness_response(edge)
+                else:
+                    response = pause_native_pre_tool_for_approval(
+                        self.store,
+                        harness=native_harness,
+                        payload=payload,
+                        native_result=native_result,
+                        native_receipt=accepted_receipt,
+                        workspace=workspace,
+                        guard_home=guard_home,
+                        home_dir=home_dir,
+                        deadline=deadline,
+                        claim_saved_approval=claim_saved_approval,
+                        claimed_saved_allow_hash=claimed_saved_allow_hash,
+                        claimed_approval_request_id=claimed_approval_request_id,
+                        local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
+                        local_cli_rule_blocked=False,
+                        exact_command_block=edge.get("exact_command_block"),
+                        review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
+                    )
                 # A paused review is still the edge's decision: the harness gets its receipt stamp.
                 response = _attach_transition_observation(dict(response), edge)
                 if defer_accepted_recording:

@@ -201,6 +201,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut redirect_target = false;
     // The names standalone assignments gave a substitution's output.
     let mut assigned: BTreeSet<String> = BTreeSet::new();
+    // Whether an `export` handed a kept value to the environment.
+    let mut exported = false;
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -244,6 +246,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 if let Some((name, _)) = word.split_once('=') {
                     assigned.insert(name.to_owned());
                 }
+                exported |= words.iter().any(|word| word == "export");
             }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
@@ -283,6 +286,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 if let Some((name, _)) = word.split_once('=') {
                     assigned.insert(name.to_owned());
                 }
+                exported |= words.iter().any(|word| word == "export");
             }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
@@ -384,6 +388,12 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
         let consumers = value_consumers(text, &assigned)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
+    }
+    // An exported value reaches every program the rest of the text starts,
+    // through its environment rather than its arguments, so each of them is
+    // a receiver whether or not it expands the name.
+    if exported {
+        receivers.extend(named_words(text));
     }
     Some(BoundedSubstitutions {
         text: out,
@@ -689,7 +699,7 @@ fn receiving_program(
         // the same word is a program receiving the assignment as an argument.
         let standalone = words.iter().zip(quoted).all(|(word, quoted)| {
             !quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
-        });
+        }) || declares(words, quoted);
         return (flow == ValueFlow::Assignments && standalone && !followed).then_some(None);
     }
     let start = words
@@ -742,6 +752,29 @@ fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
                 && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
                 && !script.contains(OUTPUT)
         })
+}
+
+/// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment
+/// does. `export` also hands it to every later program's environment.
+const DECLARATIONS: &[&str] = &["export", "local", "readonly"];
+
+/// Whether the words before an assignment are one plain declaration builtin,
+/// optionally opening a loop or conditional body.
+///
+/// `export VERSION=$(git describe --tags)` keeps the output exactly as
+/// `VERSION=$(git describe --tags)` does, yet the leading `export` read as a
+/// program receiving the assignment as an argument, so the value was never
+/// followed and the command blocked with no approval to give. An option such
+/// as `export -f` or `local -n` changes what the word means, and a quoted
+/// builtin name is an ordinary program, so neither is read here.
+fn declares(words: &[String], quoted: &[bool]) -> bool {
+    let mut read = words.iter().zip(quoted).skip_while(|(word, quoted)| {
+        !**quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
+    });
+    matches!(
+        (read.next(), read.next()),
+        (Some((word, false)), None) if DECLARATIONS.contains(&word.as_str())
+    )
 }
 
 /// The `)` that closes a substitution opened just before `start`. A nested
