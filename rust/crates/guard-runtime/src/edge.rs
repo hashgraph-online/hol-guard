@@ -424,7 +424,7 @@ fn evaluate_validated_envelope<Lease>(
         .as_ref()
         .filter(|rule| rule.blocked)
         .map(|rule| rule.harness_response.clone())
-        .unwrap_or_else(|| {
+        .or_else(|| {
             crate::context_assistance_prompt::harness_response(
                 &envelope,
                 &harness,
