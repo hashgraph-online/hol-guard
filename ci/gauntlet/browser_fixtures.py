@@ -61,6 +61,8 @@ PAGE_NAMES = (
     "public-handbook",
     "public-reference",
     "public-changelog",
+    "public-status",
+    "public-blog",
     "local-dev",
 )
 

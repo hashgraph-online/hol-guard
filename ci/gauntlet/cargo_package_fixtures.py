@@ -10,10 +10,18 @@ import tomllib
 
 CARGO_MANIFEST_CASE = "omp-native-shell-cargo-manifest-question"
 CARGO_TEST_NAME_CASE = "omp-native-cargo-test-name-filters-with-credential-words"
+# rustfmt run on the package's own entry point after a `cd` into its source
+# folder, which formats the same file the workspace-root spelling does.
+CARGO_FORMAT_CASE = "omp-native-cd-source-folder-rustfmt"
 # Cases whose cargo commands run on the host with the fixture HOME, where the
 # rustup proxy looks for its toolchain.
 RUSTUP_HOME_CASES = frozenset(
-    {CARGO_MANIFEST_CASE, CARGO_TEST_NAME_CASE, "omp-native-shell-cargo-manifest-queries"}
+    {
+        CARGO_MANIFEST_CASE,
+        CARGO_TEST_NAME_CASE,
+        CARGO_FORMAT_CASE,
+        "omp-native-shell-cargo-manifest-queries",
+    }
 )
 CARGO_PACKAGE_NAME = "storefront-portal"
 CARGO_PACKAGE_FILES = {
@@ -75,7 +83,7 @@ def add_cargo_package(workspace: Path, scenario_id: str | None) -> None:
     """
     if scenario_id == CARGO_TEST_NAME_CASE:
         files = CARGO_TEST_PACKAGE_FILES
-    elif scenario_id == CARGO_MANIFEST_CASE:
+    elif scenario_id in {CARGO_MANIFEST_CASE, CARGO_FORMAT_CASE}:
         files = CARGO_PACKAGE_FILES
     else:
         return
@@ -115,6 +123,12 @@ def add_rustup_home(home: Path, scenario_id: str | None) -> None:
     toolchain = host / "toolchains" / default
     if not toolchain.is_dir():
         return
+    if scenario_id == CARGO_FORMAT_CASE and not any(
+        (toolchain / "bin" / name).is_file() for name in ("rustfmt", "rustfmt.exe")
+    ):
+        # The case runs rustfmt through the rustup proxy; a toolchain without
+        # the component would fail both commands for a host reason.
+        raise ValueError(f"Host default toolchain {default} has no rustfmt component")
     rustup = home / ".rustup"
     (rustup / "toolchains").mkdir(parents=True, exist_ok=True)
     (rustup / "settings.toml").write_text(

@@ -146,3 +146,7 @@ path = "tests/pretool_rg_hidden_whitelist.rs"
 [[test]]
 name = "pretool_search_pattern_options"
 path = "tests/pretool_search_pattern_options.rs"
+
+[[test]]
+name = "pretool_windows_workspace_chains"
+path = "tests/pretool_windows_workspace_chains.rs"

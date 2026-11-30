@@ -515,7 +515,8 @@ governed per message.
 ### 5.7 Page layer (L4)
 
 Phase 3 delivers page-level evidence through provider signals only (section 6). Phase 5 is an optional
-first-party companion browser extension, gated by its own ADR:
+first-party companion browser extension, gated by its own ADR
+([ADR 0020](adr/0020-browser-companion-extension.md)):
 
 - Manifest V3, no remote code, native messaging to a Guard host binary, no page content leaves the
   device.

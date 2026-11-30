@@ -70,6 +70,13 @@ def _params(args: Mapping[str, Any]) -> dict[str, list[str]]:
     return parse_qs(query) if isinstance(query, str) else {}
 
 
+def _runtime_harness(params: Mapping[str, list[str]], default: str) -> str:
+    values = params.get("runtime-harness", [])
+    if values and isinstance(values[-1], str) and values[-1].strip():
+        return values[-1].strip()
+    return default
+
+
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Builds the resident's hook worker before the first hook needs it."""
 
@@ -127,10 +134,11 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The hook worker's answer, or the fail-safe reason when it raised."""
+    """The hook worker's answer, or the resident-rendered outage response."""
 
     from contextlib import nullcontext
 
+    from ..hook_review.hook_worker_unavailable import unavailable_event_response
     from ..sqlite_tuning import sqlite_operation_deadline
 
     server = _server(store, args)
@@ -138,20 +146,36 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     home_dir = _text(args.get("home_dir_effective"))
     guard_home = _text(args.get("guard_home_effective"))
     workspace = _text(args.get("workspace"))
+    params = _params(args)
+    default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
                 payload=_payload(args),
-                params=_params(args),
-                default_harness=_text(args.get("harness")) or "",
+                params=params,
+                default_harness=default_harness,
                 home_dir=Path(home_dir) if home_dir else server.home_dir,
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
                 deadline=deadline,
             )
         except Exception as error:
-            # Fail safe: deny; there is no Python semantic fallback.
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
+            try:
+                unavailable = unavailable_event_response(
+                    server.hook_worker,
+                    payload=_payload(args),
+                    harness=_runtime_harness(params, default_harness),
+                    guard_home=Path(guard_home) if guard_home else store.guard_home,
+                    workspace=Path(workspace) if workspace else None,
+                    deadline=deadline,
+                )
+            except Exception:
+                unavailable = None
+            if isinstance(unavailable, dict):
+                return {"answer": unavailable}
+            # The resident renderer is unavailable too. Keep the daemon's
+            # existing fixed refusal as the last fail-closed response.
             return {
                 "fail_safe": {
                     "reason": "HOL Guard could not complete local hook review safely.",

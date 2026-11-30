@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.cargo_package_fixtures import CARGO_MANIFEST_CASE, add_rustup_home
+from ci.gauntlet.cargo_package_fixtures import (
+    CARGO_FORMAT_CASE,
+    CARGO_MANIFEST_CASE,
+    CARGO_PACKAGE_FILES,
+    add_cargo_package,
+    add_rustup_home,
+)
 
 TOOLCHAIN = "1.88.0-aarch64-apple-darwin"
 
@@ -53,6 +59,39 @@ def test_no_usable_host_default_leaves_home_alone(
     home.mkdir()
 
     add_rustup_home(home, CARGO_MANIFEST_CASE)
+
+    assert not (home / ".rustup").exists()
+
+
+def test_rustfmt_case_gets_the_toolchain_and_a_formatted_entry_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rustfmt case formats the package's entry point, which must already be formatted."""
+    host = _host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')
+    (host / "toolchains" / TOOLCHAIN / "bin" / "rustfmt").write_text("", encoding="utf-8")
+    monkeypatch.setenv("RUSTUP_HOME", str(host))
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+
+    add_rustup_home(home, CARGO_FORMAT_CASE)
+    add_cargo_package(workspace, CARGO_FORMAT_CASE)
+
+    assert (home / ".rustup" / "settings.toml").is_file()
+    assert (workspace / "src" / "main.rs").read_text(encoding="utf-8") == CARGO_PACKAGE_FILES["src/main.rs"]
+
+
+def test_rustfmt_case_refuses_a_toolchain_without_the_formatter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A toolchain without rustfmt would fail the case for a host reason, so setup stops."""
+    monkeypatch.setenv("RUSTUP_HOME", str(_host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')))
+    home = tmp_path / "home"
+    home.mkdir()
+
+    with pytest.raises(ValueError, match="no rustfmt component"):
+        add_rustup_home(home, CARGO_FORMAT_CASE)
 
     assert not (home / ".rustup").exists()
 

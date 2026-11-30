@@ -381,16 +381,21 @@ Each item: profile JSON, trust binding, portable vectors under `tests/fixtures/b
 upstream version and tool-list URL recorded in `referenceUrls`, and one `hol-guard browser explain`
 transcript in the pull request (after BP-T052).
 
-- [ ] **BP-T020** Puppeteer-style DevTools MCP servers.
-- [ ] **BP-T021** Extension-bridge browser tools that arrive under an `mcp__<name>__` namespace and act
+- [x] **BP-T020** Puppeteer-style DevTools MCP servers.
+  Landed: `browser.puppeteer-mcp.json` (#8642).
+- [x] **BP-T021** Extension-bridge browser tools that arrive under an `mcp__<name>__` namespace and act
   in the user's signed-in browser. Default `profile_mode: shared`.
-- [ ] **BP-T022** Screen and computer-use tools with an `action` discriminator. Default
+  Landed: `browser.browsermcp.json` (#8642).
+- [x] **BP-T022** Screen and computer-use tools with an `action` discriminator. Default
   `profile_mode: shared`. Map screenshot, pointer, keyboard and scroll actions; anything else `Other`.
-- [ ] **BP-T023** Agent browser frameworks with natural-language `act`, `extract`, `observe` tools. A
+  Landed: `browser.computer-use.json` (#8642).
+- [x] **BP-T023** Agent browser frameworks with natural-language `act`, `extract`, `observe` tools. A
   free-text instruction tool is `Other` unless the tool also supplies a structured action.
-- [ ] **BP-T024** Hosted browser services: session create, connect, live-view tools.
+  Landed: `browser.browser-use.json` and the Stagehand tools in `browser.browserbase.json` (#8648).
+- [x] **BP-T024** Hosted browser services: session create, connect, live-view tools.
   `profile_mode: remote-debugging`.
-- [ ] **BP-T025** Harness built-ins. Route `browser`, `browser_action`, `open_url`, `visit_url` from
+  Landed: `browser.browserbase.json` (#8648).
+- [x] **BP-T025** Harness built-ins. Route `browser`, `browser_action`, `open_url`, `visit_url` from
   `rust/crates/guard-hook-payload/src/hook_adapter_cline_tables.rs` (`NETWORK_TOOLS`) and
   `rust/crates/guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs`
   (`CURSOR_NETWORK_TOOL_NAMES`, `CURSOR_NETWORK_URL_KEYS`) through the driver matcher so they produce a
@@ -399,9 +404,11 @@ transcript in the pull request (after BP-T052).
   browser sensitive-surface screens still run, and keep the network-request facts as extra evidence
   rather than as the only classification. Hook payload parity tests for each affected harness, including
   an unmatched tool and a changed payload shape.
-- [ ] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
+  Landed: `browser.harness-builtins.json` and the built-in projection (#8651).
+- [x] **BP-T026** Oh My Pi eval facade: make `generic_omp_eval_browser.rs` and its `_flow`, `_lex`,
   `_page` modules emit a `BrowserActionV2` for both admitted and reviewed shapes. Admission rules do
   not change. Existing `generic_omp_eval_browser_tests.rs` stay green.
+  Landed: #8644.
 - [x] **BP-T027** Add a scheduled drift check (`scripts/` plus a workflow) that compares each
   first-party profile's recorded upstream version with the latest published one and opens a report.
   Report only; it never edits a profile.
@@ -410,18 +417,25 @@ transcript in the pull request (after BP-T052).
 
 ### Launch layer
 
-- [ ] **BP-T030** Add `contributions/command-sources/command.browser-automation.json` with the rules
+- [x] **BP-T030** Add `contributions/command-sources/command.browser-automation.json` with the rules
   in PRD 5.3 using existing native operations only, plus its listing under
   `contributions/extension-listings/` and trust binding. Fixtures:
   `tests/fixtures/command-source-browser-automation.v1.json` covering remote-debugging launch,
   real-profile launch, WebDriver server, automation CLI, and the safe headless temporary-profile
   variant, on POSIX and Windows command shapes.
-- [ ] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
+  Landed: #8641.
+- [x] **BP-T031** Run `hol-guard command explain` on one destructive and one safe case and complete the
   **Installed Guard check** section of the command extension pull-request template.
-- [ ] **BP-T032** Session-scoped debugging ports: when a reviewed launch names a remote debugging
+  - Landed: checked against installed Guard 3.62.0a31. `google-chrome --remote-debugging-port=9222
+    --profile-directory=Default` is `REVIEW` under
+    `command.browser-automation.remote-debugging-launch` (browser real profile launch). The safe
+    counterpart from the fixture, `google-chrome --headless=new --user-data-dir=/tmp/guard-run
+    --dump-dom` on a local page, is `NO_MATCH` with a native `allow` floor.
+- [x] **BP-T032** Session-scoped debugging ports: when a reviewed launch names a remote debugging
   port, record it on the browser session (BP-T040) and treat a loopback request to that port like the
   entries in `LOCAL_ADMIN_PORTS` (`rust/crates/guard-command/src/pretool/curl_reads.rs`,
   `loopback_ports.rs`). Test both the recorded-port and the unrecorded-port case.
+  Landed: #8664.
 - [x] **BP-T033** Move MCP launch `profile_mode` flag lists into driver profiles and keep the generic
   flags (`REMOTE_DEBUG_FLAGS`, `PROFILE_DIR_FLAGS`, `ISOLATED_FLAGS`) as the native fallback.
   - Landed: the profile lists moved in #8616. The native fallback in `browser_launch_args.rs` now
@@ -438,47 +452,57 @@ transcript in the pull request (after BP-T052).
   to `HARD_RISK_EXCLUSIONS` in `rust/crates/guard-runtime/src/temporary_mcp_grant.rs`. No grant,
   saved approval or contributed default overrides it. Tests: `localhost`, `127.0.0.1`, `[::1]`,
   decimal and hex host encodings, trailing dot, and a redirect target.
-- [ ] **BP-T036** Add the dashboard copy for the R-SELF block and the agent-facing reason text. The
+- [x] **BP-T036** Add the dashboard copy for the R-SELF block and the agent-facing reason text. The
   text must not contain the approval URL.
+  Landed: #8636.
 
 ### Native card projection
 
-- [ ] **BP-T045** Extend the `Display` branch of `evaluate_browser_mcp` in
+- [x] **BP-T045** Extend the `Display` branch of `evaluate_browser_mcp` in
   `rust/crates/guard-command/src/browser_mcp_intent.rs` to return `BrowserCardV1`: headline parts,
   site line, browser line, element and input preview, risk chips, grant options. Input preview class
   comes from the native secret scanner. Typed text is never persisted. Vectors under
   `tests/fixtures/browser_drivers/card_vectors.json`.
-- [ ] **BP-T046** Dashboard reads `BrowserCardV1`. Delete the name-based inference in
+  Landed: #8647.
+- [x] **BP-T046** Dashboard reads `BrowserCardV1`. Delete the name-based inference in
   `dashboard/src/mcp-call/browser-tools.ts` and `ROUTINE_BROWSER_OPERATIONS` in
   `dashboard/src/temporary-mcp-approval.ts`. Update `explain-mcp-call.ts`, `mcp-call-card.tsx`,
   `mcp-brand.ts`, and the tests `explain-mcp-call.test.tsx`, `mcp-call-ux.test.tsx`. A card with no
   native projection falls back to the generic MCP card, never to a guess.
-- [ ] **BP-T047** Build the card anatomy from PRD 5.8 items 1 to 5 and 7 in a new
+  Landed: #8649.
+- [x] **BP-T047** Build the card anatomy from PRD 5.8 items 1 to 5 and 7 in a new
   `dashboard/src/browser-call/` module set (card, site line, browser line, input preview, risk chips).
   Allow once and Always allow remain the two primary cards (`mcp-decision-choice.tsx`). Deny is always
   visible.
-- [ ] **BP-T048** Playwright spec `dashboard/e2e/browser-approval-card.spec.ts` at 320, 390, 720, 800,
+  Landed: #8657.
+- [x] **BP-T048** Playwright spec `dashboard/e2e/browser-approval-card.spec.ts` at 320, 390, 720, 800,
   1024 and 1440 CSS pixels: no horizontal overflow, keyboard-only operation, accessible names on every
   chip and choice.
+  Landed: #8657.
 
 ### Catalog surface
 
-- [ ] **BP-T050** Add `surfaces` and the kinds `browser` and `provider` to catalog v2 generation and
+- [x] **BP-T050** Add `surfaces` and the kinds `browser` and `provider` to catalog v2 generation and
   the native catalog read model (ADR 0014). Derivation per PRD 5.9. Regenerate
   `docs/guard/extensions/catalog.v2.json` through the maintainer flow only.
-- [ ] **BP-T051** Add listing category `browser-web` to
+  Landed: #8652. The schema accepts the `browser` kind; driver entries are not emitted as catalog
+  entries yet.
+- [x] **BP-T051** Add listing category `browser-web` to
   `contracts/extensions/listing.v2.schema.json`,
   `src/codex_plugin_scanner/guard/extension_builder/listing.py` and
   `scripts/notify_merged_extension_claimants.py`. Add the surface filter to Protection Center
   (`dashboard/src/protection-center/`).
+  Landed: #8653.
 - [x] **BP-T052** CLI `hol-guard browser explain --driver <id> --tool <name> --args <json>`: native,
   side-effect free, prints the `BrowserActionV2`, the decision, and grant eligibility. Python is
   argument parsing and rendering.
-- [ ] **BP-T053** Extension Builder: `hol-guard extensions generate --browser` and
+- [x] **BP-T053** Extension Builder: `hol-guard extensions generate --browser` and
   `validate --browser`. Document in `docs/guard/extension-builder/README.md`.
-- [ ] **BP-T054** Write `docs/guard/extensions/browser-driver-contributing.md`, add a browser driver
+  Landed: #8654.
+- [x] **BP-T054** Write `docs/guard/extensions/browser-driver-contributing.md`, add a browser driver
   pull-request template section with an Installed Guard check, and add a "Browser driver
   contributions" section to `AGENTS.md`.
+  Landed: #8655.
 
 ### Phase 1 qualification
 
@@ -491,6 +515,8 @@ transcript in the pull request (after BP-T052).
   Oh My Pi eval cookie read stopped. Each protect case declares `decision_paths`. Evidence: direction
   check for each case, and one run of the `browser` profile on Claude Code, Codex and Cursor with
   zero browser false pauses.
+  - Landed: the cases and the headless temporary-profile screen (#8667). Open: the recorded
+    `browser` profile run on Claude Code, Codex and Cursor.
 - [ ] **BP-T057** Gate coverage for the reference driver set: BP-T165 green for every profile added
   in BP-T020 to BP-T026, with rows generated by `extensions generate --browser` (BP-T053). The
   generator emits the rows and `validate --browser` fails without the benign pair.
@@ -499,8 +525,9 @@ transcript in the pull request (after BP-T052).
     unmapped tool and an unpaired protect row (`browser_driver_gate_rows.rs`).
   - [ ] Close the shipped-profile gaps in `tests/fixtures/browser_driver_gate_baseline.json`. The
     granted rows need the `site-grant` and `saved-exact` gate presets wired (BP-T040 onward).
-- [ ] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
+- [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
+  Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
 
 ## Phase 2: sessions, sites, grants
 
@@ -881,9 +908,13 @@ transcript in the pull request (after BP-T052).
       through from the noise record, so the same answer does not ask again for that subject. A
       new answer, another subject, another provider and `danger` still ask, and Guard's own review
       stays.
-    - Open: the per-provider session cap. The MCP decide request carries no session identity, so
-      the floor cannot count reviews per session; the callers must pass one first. The
-      `browser-task-caution-storm` case waits on it.
+    - Landed: the per-provider session cap for relayed browser calls. The relay mints a random
+      session id and sends it on each browser call; the resident counts each session's
+      provider-caused `caution` reviews in memory (`provider_noise_session.rs`) and the floor stops
+      asking past `PROVIDER_CAUTION_REVIEWS_PER_SESSION`, with one quiet cap notice. `danger` is
+      never capped, and a call with no session still asks.
+    - Open: the hook path and the Python MCP proxy send no session yet, so their calls still ask on
+      every `caution`. The `browser-task-caution-storm` case waits on the hook path.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
@@ -990,9 +1021,12 @@ transcript in the pull request (after BP-T052).
     `provider.` placement joins the providers this Guard ships, takes a shelf cell after bought
     extension cells, and leads the Integrations list with the Sponsored label. The card links to the
     provider page and has no connect control.
-- [ ] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
+- [x] **BP-T142** "Sponsor" label on the card finding row only while a live validated placement
   exists for that provider id. No manifest field carries it. Test with discovery off: no label, no
   behavior change.
+  - Landed: the finding row reads the label from live `provider.` placements in the discovery feed
+    (one shared read per 30 s lease) and ignores the row's own `sponsored` flag. With discovery
+    off, opted out, unavailable or not ready, no row is labeled.
 - [x] **BP-T143** Update the sponsor statement in `README.md` and
   `docs/guard/yanez-pulse-approval-gate.md` per PRD 6.10.
   - Done. Both say sponsorship never changes a Guard decision, a sponsored listing never enables or
@@ -1035,7 +1069,7 @@ transcript in the pull request (after BP-T052).
   - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
     reputation but has no cached answer for the origin as "Could not reach the provider", with no
     verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
-- [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
+- [x] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
   (budget 2), `browser-task-caution-storm` (budget 3), `browser-task-two-providers` (budget 2),
@@ -1064,9 +1098,12 @@ transcript in the pull request (after BP-T052).
     After the fixture provider connects, the lane sets its origin reputation to `enforce` through
     the settings preview and apply routes, as the settings page does. The case runs the danger
     differential and also fails when Guard queued an approval row for the stopped tool.
-  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). No live run of the provider cases yet; their proof is unit tests
-    only.
+  - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
+    each, so without the cap the verified fixture provider would cause six reviews. Provider
+    lookups run only on the relayed MCP path, which already sends the relay's session identity
+    (BP-T127), so the hook path needs no session of its own for this case. Two more public-shaped
+    pages (`status.example.com`, `blog.example.com`) back the extra origins.
+  - Open: no live run of the provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
@@ -1084,13 +1121,19 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 4: protocol layer
 
-- [ ] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
+- [x] **BP-T080** Generate `contracts/browser-drivers/cdp-methods.v1.json` from pinned upstream
   protocol files with a script under `scripts/` that records the upstream revision and digests. Add
   `rust/crates/guard-command/src/browser_cdp_methods.rs` with the verb table from PRD 5.6. A test
   enumerates every method in the pinned files and fails on an unmapped one. Unknown methods are
   `Other` and privileged.
-- [ ] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
+  - Landed: `scripts/generate_cdp_methods.py` pins 680 methods in 60 domains with the upstream
+    revision and file digests. Every domain has a privileged default row, and method rows name the
+    routine verbs. Tests fail on an unmapped method, a stale row or a routine domain default.
+- [x] **BP-T081** Resolve `cdpPassthrough` tools through the table (BP-T012). Vectors: a forwarded
   screenshot is routine inspection; a forwarded cookie read is privileged with the `cookies` surface.
+  - Landed: the projection takes the verb from the table. A forwarded navigation is decided on its
+    `url`; one without a destination, any privileged method and any unknown method keep the `cdp`
+    flag. Native screens still flag a tool whose own text names the protocol.
 - [ ] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
   target tracking, discovery endpoint rewrite) with decisions delegated to `guard-runtime`.
 - [ ] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
@@ -1114,9 +1157,11 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 5: page layer (planning only)
 
-- [ ] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
+- [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), status proposed. Facts only raise a
+    decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out
 

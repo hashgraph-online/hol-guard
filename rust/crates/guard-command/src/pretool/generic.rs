@@ -14,6 +14,8 @@ mod cursor_compaction_writes;
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
@@ -379,7 +381,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 )
             };
             let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            contained_publish::rejudge(judged, payload, context, evaluate)
+            let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+            windows_host_steps::rejudge(judged, payload, context, evaluate)
         })
     });
     // Name what kept the extension controls from evaluating the command, a

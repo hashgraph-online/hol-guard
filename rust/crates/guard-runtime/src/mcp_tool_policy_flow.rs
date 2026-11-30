@@ -405,7 +405,7 @@ pub(crate) fn evaluate_pass(
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
-    let current = with_provider_floor(ctx.provider_store, intent.as_ref(), current);
+    let current = with_provider_floor(ctx, subject, intent.as_ref(), current);
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);
     let finish = |decision: Decision| Ok(Pass::Final(Box::new(decision)));

@@ -109,6 +109,7 @@ fn run_with(
         origin,
         now_ms,
         current: current(action),
+        noise: None,
     })
 }
 
@@ -116,19 +117,6 @@ fn unchanged(result: &Current, action: GuardAction) {
     assert_eq!(result.action, action);
     assert_eq!(result.source, "guard");
     assert_eq!(result.signals, vec!["browser-navigation".to_owned()]);
-}
-
-#[test]
-fn no_shipped_provider_leaves_the_call_as_guard_decided() {
-    // This build ships no provider manifest and the test process starts with no fixture origin, so
-    // neither the hook nor the relay opens or reads anything for a provider, whatever the call.
-    assert!(served_providers().is_empty());
-    let connection = connected(V::Danger);
-    for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
-        let result = with_provider_floor(Some(&connection), None, current(action));
-        unchanged(&result, action);
-    }
-    assert!(open_provider_store(None).is_none());
 }
 
 #[test]
@@ -397,6 +385,7 @@ fn a_fresh_ok_beside_a_missing_fresh_check_is_not_named_as_the_flag() {
         origin: SITE,
         now_ms: NOW,
         current: current(GuardAction::Allow),
+        noise: None,
     });
     assert_eq!(result.action, GuardAction::Review);
     assert_eq!(result.source, PROVIDER_FRESH_CHECK_SOURCE);

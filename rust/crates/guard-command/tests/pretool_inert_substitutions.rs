@@ -185,14 +185,17 @@ fn a_listed_id_handed_to_a_gh_verb_is_judged_like_the_typed_id() {
     }
     // An id in an option, a lookup whose output is not one id, and a value
     // read from a file still leave arguments the owner of `gh` cannot read.
+    // They take the extension's floor, a review card, rather than the typed
+    // id's decision.
     for command in [
         "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
         "gh pr view $(gh pr list --json title --jq '.[0].title')",
         "gh pr merge $(cat pr-number.txt) --squash",
     ] {
         let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
         assert_eq!(
-            result.reason_code, EVALUATION_FAILED,
+            result.reason_code, "native_command_review_required",
             "{command}: {}",
             result.reason
         );
