@@ -347,6 +347,7 @@
       "src/pretool/chain_literals_timeout.rs",
       "src/pretool/chain_literals_unused.rs",
       "src/pretool/chain_temporary.rs",
+      "src/pretool/chain_temporary_cd.rs",
       "src/pretool/chain_temporary_windows_tests.rs",
       "src/pretool/checkout_destination_floor.rs",
       "src/pretool/checkout_destination_options.rs",
