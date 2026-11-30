@@ -503,6 +503,15 @@ pub(super) fn exact_safe_segment_with_context(
                         && !search_text.contains(&index)
                         && sensitive_path_argument(argument)
                         && !committed_key_named_page(model, argument, context.cwd)
+                        // `git log -1 feat/token-refresh` names a branch, not
+                        // a file, the same reading the text screen above
+                        // already gives that word.
+                        && !super::ref_name_words::segment_ref_word(
+                            model,
+                            segment,
+                            argument,
+                            context.cwd,
+                        )
                 }))
         || !(segment.environment_names.is_empty()
             || super::inert_environment::inert_prefix(segment)
@@ -701,6 +710,14 @@ pub(super) fn exact_safe_segment_with_context(
             basename == "tail",
         ),
         "git" => {
+            // A git step this screen admits writes no file of its own, so a
+            // name missing beside the session stays missing while it reads
+            // when no other step can create an entry either.
+            let context = super::PathContext {
+                creates_nothing: context.creates_nothing
+                    || super::ref_name_words::no_other_step_creates(model, segment),
+                ..context
+            };
             safe_git_arguments(&segment.arguments, allow_git_helper_context, context)
                 && super::directory_targets::drive_targets_quoted(segment)
                 && super::directory_targets::home_targets_unquoted(segment)
