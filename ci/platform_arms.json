@@ -219,6 +219,14 @@
    "body": "a638843eb5d7"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The non-Unix arm cannot prove ownership and write permissions along the original checksum-list path. Returning false keeps the checksum verification under review; the existing non-Unix steady arm also returns false. No Windows allowance is introduced.",
+   "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
+   "item": "fn written_path_closed(_written: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "1e33d24bf245"
+  },
+  {
    "verdict": "other-platform",
    "note": "Windows compares drive and case in its own arm; elsewhere `false` refuses the spelling, which is the closed answer.",
    "file": "rust/crates/guard-command/src/pretool/directory_targets.rs",
