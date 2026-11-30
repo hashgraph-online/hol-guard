@@ -159,7 +159,7 @@ pub(crate) fn fetch_bundle(auth: &Map<String, Value>, url: &str) -> Result<Value
     )
     .map_err(|error| FetchError::Sync(SyncError::Failed(error.to_string())))?;
     let budget = SyncBudget::new(FETCH_BUDGET_SECONDS);
-    gst::urlopen_json_detailed(
+    let (status, body) = gst::urlopen_raw_detailed(
         &request,
         SYNC_HTTP_TIMEOUT_SECONDS,
         SYNC_HTTP_RETRY_TIMEOUT_SECONDS,
@@ -173,6 +173,16 @@ pub(crate) fn fetch_bundle(auth: &Map<String, Value>, url: &str) -> Result<Value
             SyncFetchError::Http(failure) => http_failure(&failure),
             SyncFetchError::Other(error) => FetchError::Sync(transport_failure(&error)),
         }
+    })?;
+    parse_bundle_response(status, &body)
+}
+
+fn parse_bundle_response(status: u16, body: &[u8]) -> Result<Value, FetchError> {
+    serde_json::from_slice(body).map_err(|_| {
+        FetchError::Sync(SyncError::Failed(format!(
+            "Guard Cloud returned an unreadable supply-chain bundle (HTTP {status}, {} bytes).",
+            body.len()
+        )))
     })
 }
 
