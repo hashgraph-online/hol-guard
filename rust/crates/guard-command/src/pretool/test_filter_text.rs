@@ -316,21 +316,24 @@ fn go_name_values(arguments: &[String]) -> Option<Vec<usize>> {
 }
 
 /// A value that reads only as a name or a pattern over names, never as a
-/// path or response file: no separator, no brace a shell could expand into
-/// an option, and no leading `.`, `~`, `-` or `@`.
+/// path or response file: no separator, no shell expansion characters,
+/// and no leading `.`, `~`, `-` or `@`.
 fn name(value: &str) -> Option<()> {
     (!value.is_empty()
         && !value.starts_with(['.', '~', '-', '@'])
-        && !value.contains(['/', '\\', '{', '}']))
+        && !value.contains(['/', '\\', '{', '}', '*', '?', '[']))
     .then_some(())
 }
 
 /// A `go test` name pattern. Go matches each `/`-separated element against
 /// one level of subtests, so a separator belongs to the pattern; the value
-/// still never starts like a path or an option, nor holds a brace.
+/// still never starts like a path or an option, nor holds shell expansion
+/// characters. A pattern that cannot be proved literal keeps its screen.
 fn go_pattern(value: &str) -> Option<()> {
-    (!value.is_empty() && !value.starts_with(['.', '~', '-']) && !value.contains(['\\', '{', '}']))
-        .then_some(())
+    (!value.is_empty()
+        && !value.starts_with(['.', '~', '-'])
+        && !value.contains(['\\', '{', '}', '*', '?', '[']))
+    .then_some(())
 }
 
 #[cfg(test)]
@@ -349,6 +352,21 @@ fn cargo_response_file_arguments_keep_the_name_mask_off() {
     }
     let ordinary = vec!["test".to_owned(), "secret_scan".to_owned()];
     assert_eq!(name_values("cargo", &ordinary), Some(vec![1]));
+}
+
+#[cfg(test)]
+#[test]
+fn glob_shaped_test_filters_keep_the_name_mask_off() {
+    for pattern in ["secret*", "secret?", "secret[ab]"] {
+        let cargo = vec!["test".to_owned(), pattern.to_owned()];
+        let go = vec!["test".to_owned(), "-run".to_owned(), pattern.to_owned()];
+        assert!(name_values("cargo", &cargo).is_none(), "{pattern}");
+        assert!(name_values("go", &go).is_none(), "{pattern}");
+    }
+    let cargo = vec!["test".to_owned(), "secret_scan".to_owned()];
+    let go = vec!["test".to_owned(), "-run".to_owned(), "TestSecret".to_owned()];
+    assert_eq!(name_values("cargo", &cargo), Some(vec![1]));
+    assert_eq!(name_values("go", &go), Some(vec![2]));
 }
 
 #[cfg(test)]
