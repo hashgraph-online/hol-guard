@@ -20,7 +20,12 @@ const MAX_LISTED: usize = 64;
 /// The names `operand` lists, or `None` when the list cannot be trusted to
 /// hold what the screen read or a line is not one it can follow.
 pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Option<Vec<String>> {
-    let path = resolve(operand, context)?;
+    let written = resolve(operand, context)?;
+    // The directories are judged where they resolve, as the program reaches
+    // them; the list itself must not be a link.
+    let path = std::fs::canonicalize(written.parent()?)
+        .ok()?
+        .join(written.file_name()?);
     let metadata = std::fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_LIST_BYTES || !steady(&path, &metadata) {
         return None;
@@ -31,8 +36,9 @@ pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Op
     }
     let text = String::from_utf8(bytes).ok()?;
     let mut names = Vec::new();
-    for line in text.lines() {
-        if line.trim().is_empty() {
+    // Split on newlines only: `shasum` keeps a carriage return in the name.
+    for line in text.split('\n') {
+        if line.is_empty() {
             continue;
         }
         names.push(listed_name(line)?.to_owned());
@@ -49,7 +55,11 @@ fn resolve(operand: &str, context: super::PathContext<'_>) -> Option<PathBuf> {
         return None;
     }
     if let Some(rest) = operand.strip_prefix("~/") {
-        return Some(Path::new(context.home_dir?).join(rest));
+        // The shell expands `~` from its own `HOME`; `~//x` is still below it.
+        if !context.shell_home_matches {
+            return None;
+        }
+        return Some(Path::new(context.home_dir?).join(rest.trim_start_matches('/')));
     }
     if operand.starts_with('~') {
         return None;
@@ -82,7 +92,9 @@ fn listed_name(line: &str) -> Option<&str> {
         }
         rest.strip_prefix([' ', '*'])?
     };
-    (name != "-" && plain_name(name) && !name.starts_with('~')).then_some(name)
+    // The target screen trims a name; the program opens it as written.
+    (name != "-" && name == name.trim() && plain_name(name) && !name.starts_with('~'))
+        .then_some(name)
 }
 
 fn hex_digest(value: &str) -> bool {

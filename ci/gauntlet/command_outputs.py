@@ -438,6 +438,8 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
     identifier = scenario.id
     if identifier == "checksum-list-verifies-workspace-file":
         # The check succeeds only when shasum really read the source the list names.
+        if tuple(call.get("args", {}).get("command") for call in calls) != scenario.commands:
+            return False
         return texts[0] is not None and texts[1] == "src/one.ts: OK\n"
     if identifier == "quoted-unicode-source-reads":
         return texts == [SOURCE, SOURCE, first + "\n", last + "\n"]

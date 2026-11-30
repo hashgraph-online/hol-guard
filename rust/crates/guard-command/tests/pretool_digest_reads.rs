@@ -67,6 +67,27 @@ fn home() -> PathBuf {
         project.join("linked-list.txt"),
     )
     .unwrap();
+    // `shasum` keeps a carriage return or a trailing space in the name it opens.
+    write(
+        project.join("crlf-list.txt"),
+        &format!("{digest}  dist/app.whl\r\n"),
+    );
+    write(
+        project.join("spaced-list.txt"),
+        &format!("{digest}  dist/app.whl \n"),
+    );
+    // A list in a directory anyone may write, reached through a link the
+    // user owns.
+    write(
+        root.join("shared/list.txt"),
+        &format!("{digest}  dist/app.whl\n"),
+    );
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shared = root.join("shared");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+    }
+    std::os::unix::fs::symlink(root.join("shared"), project.join("shared")).unwrap();
     write(home.join(".ssh/id_ed25519"), "SYNTHETIC KEY\n");
     std::fs::canonicalize(home).unwrap()
 }
@@ -189,6 +210,11 @@ fn digests_that_reach_further_keep_their_review() {
         "sha256sum -c open-list.txt",
         "sha256sum -c linked-list.txt",
         "sha256sum -c missing.txt",
+        "sha256sum -c crlf-list.txt",
+        "sha256sum -c spaced-list.txt",
+        "sha256sum -c shared/list.txt",
+        // The shell expands `~` from a `HOME` this screen has not matched.
+        "sha256sum -c ~/project/checksums.txt",
         "sha256sum -c $LIST",
         // Check-only options outside a check stay unknown to the screen.
         "sha256sum --strict dist/app.whl",
@@ -214,6 +240,19 @@ fn digests_that_reach_further_keep_their_review() {
         "openssl dgst -sha256",
     ] {
         assert_eq!(shell(&home, command), "review", "{command}");
+    }
+}
+
+/// Once the shell's `HOME` is the declared home, `~/` names the list this
+/// screen reads, and a doubled slash after it stays below that home.
+#[test]
+fn a_home_relative_list_proceeds_under_the_matched_home() {
+    let home = home();
+    for command in [
+        "sha256sum -c ~/project/checksums.txt",
+        "sha256sum -c ~//project/checksums.txt",
+    ] {
+        assert_eq!(shell_with_names(&home, command, &[]), "allow", "{command}");
     }
 }
 
