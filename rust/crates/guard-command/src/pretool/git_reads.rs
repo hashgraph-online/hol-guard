@@ -128,19 +128,7 @@ fn feature_pathspec(arguments: &[String], index: usize, context: super::PathCont
     else {
         return false;
     };
-    // Git switches to its filesystem comparison mode when any pathspec names
-    // an object outside the worktree, even without an explicit `--no-index`.
-    // The feature-directory exemption only covers tracked repository reads.
-    let filesystem_comparison = arguments[separator + 1..].iter().any(|argument| {
-        let path = std::path::Path::new(argument);
-        argument.starts_with('~')
-            || path.is_absolute()
-            || path
-                .components()
-                .any(|component| component == std::path::Component::ParentDir)
-    });
-    !filesystem_comparison
-        && !arguments.iter().any(|argument| argument == "--no-index")
+    filtered_repository_read(arguments, separator)
         && crate::command_compatibility::git_operand_directory(arguments, context).is_some_and(
             |directory| {
                 super::read_paths::feature_directories::feature_pathspec(
@@ -150,6 +138,32 @@ fn feature_pathspec(arguments: &[String], index: usize, context: super::PathCont
                 )
             },
         )
+}
+
+/// Git switches to its filesystem comparison mode when any pathspec names
+/// an object outside the worktree, even without an explicit `--no-index`. A
+/// pathspec exemption only covers a tracked repository read, which an
+/// unfiltered read of the same revision already covers.
+fn filtered_repository_read(arguments: &[String], separator: usize) -> bool {
+    !arguments.iter().any(|argument| argument == "--no-index")
+        && !arguments[separator + 1..].iter().any(|argument| {
+            let path = std::path::Path::new(argument);
+            argument.starts_with('~')
+                || path.is_absolute()
+                || path
+                    .components()
+                    .any(|component| component == std::path::Component::ParentDir)
+        })
+}
+
+/// A glob pathspec on a tracked read (`git show HEAD -- 'src/*.ts'`) only
+/// narrows what the same read without one prints, as it does for `git grep`.
+fn tree_glob_pathspec(arguments: &[String], index: usize) -> bool {
+    let separator = arguments[..index]
+        .iter()
+        .rposition(|argument| argument == "--");
+    separator.is_some_and(|separator| filtered_repository_read(arguments, separator))
+        && glob_pathspec(arguments, index)
 }
 
 pub(super) fn safe_git_arguments(
@@ -241,6 +255,7 @@ pub(super) fn safe_git_arguments(
         !search_text.contains(&index)
             && replacement != Some(index)
             && !exclusion_pathspec(arguments, index)
+            && !tree_glob_pathspec(arguments, index)
             && ((value.starts_with(':') && !index_objects.contains(&index))
                 || (super::sensitive_read_path_argument(value)
                     && listed.is_none_or(|start| index < start)
@@ -597,6 +612,10 @@ mod config_pattern_tests;
 #[cfg(test)]
 #[path = "git_reads_option_name_tests.rs"]
 mod option_name_tests;
+
+#[cfg(test)]
+#[path = "git_reads_glob_pathspec_tests.rs"]
+mod glob_pathspec_tests;
 
 #[cfg(test)]
 mod feature_pathspec_tests {
