@@ -204,7 +204,14 @@ pub(super) fn with_plain_backticks(text: &str) -> String {
                         None => break false,
                     }
                 };
-                if !closed || inner.trim().is_empty() || inner.contains(['\'', '"', '\n']) {
+                // A body that opens a subshell would read as `$((`, an
+                // arithmetic expansion that names no program, so it stays
+                // refused.
+                if !closed
+                    || inner.trim().is_empty()
+                    || inner.trim_start().starts_with('(')
+                    || inner.contains(['\'', '"', '\n'])
+                {
                     return text;
                 }
                 out.push_str("$(");

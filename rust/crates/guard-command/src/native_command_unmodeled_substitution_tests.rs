@@ -29,6 +29,11 @@ fn plain_backticks_read_as_the_substitution_they_spell() {
         "gh pr view `cat id` # done",
         "gh pr view ``",
         "case $MODE in `echo a`) echo a;; esac",
+        // A subshell body would spell `$((`, which reads as arithmetic and
+        // hides the program inside it.
+        "echo `(gh pr merge 1)`",
+        "echo ` (gh pr merge 1)`",
+        "echo `(gh pr merge 1); echo ok`",
     ] {
         assert_eq!(
             with_plain_backticks(text),
