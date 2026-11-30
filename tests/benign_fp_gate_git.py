@@ -134,7 +134,9 @@ def _tool_checkouts(home: Path) -> None:
     clones under ``~/.local/share`` and a shell framework is itself the
     checkout. Agents read the committed files of all three.
     """
-    catalog = '{"scenarios": [' + ",".join(['{"id": "case"}'] * 20_000) + "]}\n"
+    # Laid out one entry per line, as a checked-in catalog is, and past the
+    # small-document budget so the whole-file scan reads it.
+    catalog = '{\n  "scenarios": [\n' + ",\n".join(['    {"id": "case"}'] * 20_000) + "\n  ]\n}\n"
     checkouts = {
         home / ".cache" / "suite-runner" / "trusted-main": {
             "ci/suite/scenarios.json": catalog,

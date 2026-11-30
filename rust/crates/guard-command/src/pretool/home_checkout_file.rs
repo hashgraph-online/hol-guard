@@ -25,7 +25,7 @@
 //! - any file the secret detector, reading the whole file, does not find
 //!   clean, since a dotfiles repository kept below a hidden folder tracks
 //!   shell profiles and histories that export tokens;
-//! - a file past 1 MiB, which is not scanned;
+//! - a file past 512 KiB, which is not scanned;
 //! - a name a secret is conventionally written under (`config.json`,
 //!   `settings.toml`) unless the file is small and the secret detector finds
 //!   it clean.
@@ -38,8 +38,9 @@ use crate::credential_store_names::{
 use crate::pretool::search_scope_tracked::{Tracked, TrackedFiles, MAX_FILE_BYTES};
 
 /// The largest committed file a read is scanned whole for. A tool's
-/// catalog fits well below it; a larger file keeps its review.
-const MAX_CHECKOUT_FILE_BYTES: u64 = 1024 * 1024;
+/// catalog fits below it; a larger file keeps its review. The scan runs
+/// inside the hook's time budget, so the cap bounds its cost as well.
+const MAX_CHECKOUT_FILE_BYTES: u64 = 512 * 1024;
 
 /// Whether `canonical`, a resolved file whose lowercased names below the home
 /// directory are `lowered`, is a committed file of a checkout kept below a
