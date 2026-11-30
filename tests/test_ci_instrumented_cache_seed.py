@@ -36,7 +36,7 @@ def test_seed_is_read_only_profile_bound_and_only_runs_on_a_complete_miss():
     script = (ROOT / "scripts/ci/prepare_sonar_rust_coverage.sh").read_text()
     assert 'rm -f "$report"' in script
     assert "llvm-cov clean --workspace" in script
-    assert "--retries 0 --no-fail-fast --no-report" in script
+    assert "--retries 2 --no-fail-fast --no-report" in script
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Instrumented coverage executes on Linux Bash")

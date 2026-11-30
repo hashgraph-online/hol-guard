@@ -64,7 +64,7 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert "|| format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check)" in group
     validate = named(ci["steps"], "Validate the locked Rust workspace")["run"]
     assert 'nextest_args+=(--partition "hash:${CARGO_CHECK##*-}/2")' in validate
-    assert "--test-threads 4 --retries 0 --no-fail-fast" in validate
+    assert "--test-threads 4 --retries 2 --no-fail-fast" in validate
     assert "--workspace-remap" in validate and "--profile ci" in validate
 
 

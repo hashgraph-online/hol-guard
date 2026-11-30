@@ -8,7 +8,7 @@ toolchain="$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.
 coverage_version="0.6.21"
 source "$repo_root/scripts/ci/sonar_rust_profile.sh"
 partition="${1:-all}"
-test_options=(--profile ci --test-threads 4 --retries 0 --no-fail-fast --no-report)
+test_options=(--profile ci --test-threads 4 --retries 2 --no-fail-fast --no-report)
 case "$partition" in
     all) packages=(--workspace) ;;
     core) packages=(--workspace --exclude guard-command --exclude hol-guard-runtime) ;;

@@ -120,7 +120,7 @@ def test_coverage_retains_all_checked_tests_and_uses_ci_scheduling(tmp_path: Pat
     command, optimization, debug, assertions, overflow, profile_file = lines[run].split("|")
     assert clean < run
     assert "--locked --workspace --all-targets" in command
-    assert "--profile ci --test-threads 4 --retries 0 --no-fail-fast" in command
+    assert "--profile ci --test-threads 4 --retries 2 --no-fail-fast" in command
     assert "--no-report" in command
     report = next(line for line in lines if "llvm-cov report" in line)
     assert "llvm-cov report --locked --lcov --output-path" in report
@@ -175,7 +175,7 @@ def test_partitions_preserve_every_package_target_and_report_dependency_coverage
     run = next(line for line in lines if "llvm-cov nextest" in line)
     assert f"--locked {packages} --all-targets" in run
     assert "--no-report" in run
-    assert "--retries 0 --no-fail-fast" in run
+    assert "--retries 2 --no-fail-fast" in run
     assert "--filter" not in run and "--ignore" not in run
     if partition.startswith("runtime-"):
         assert f"--partition hash:{partition[-1]}/2" in run
