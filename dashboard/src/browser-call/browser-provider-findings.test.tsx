@@ -50,7 +50,13 @@ assert.match(html, /data-provider-verdict="danger"[^>]*>Flagged as dangerous</);
 assert.match(html, /Reported for phishing/);
 assert.doesNotMatch(html, /Serves malware/);
 assert.match(html, /checked 40 s ago/);
-assert.match(html, /provider\.second[\s\S]*>Sponsor</);
+// The row's own flag never turns the label on (BP-T142): only a live placement in the feed does.
+assert.doesNotMatch(html, />Sponsor</);
+const sponsoredHtml = renderToStaticMarkup(
+  createElement(BrowserProviderFindings, { findings: rows, nowMs: 41_000, sponsoredIds: new Set(["provider.second"]) }),
+);
+assert.match(sponsoredHtml, /provider\.second[\s\S]*>Sponsor</);
+assert.equal(sponsoredHtml.match(/data-provider-sponsor/g)?.length, 1, "only the provider with a placement");
 assert.match(html, /No problems found/);
 
 // A row without a fresh answer names its state and never shows a verdict or reasons.

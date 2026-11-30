@@ -79,6 +79,10 @@ pub(crate) struct RelayFacts {
     launcher_home: String,
     /// The relay's working directory, which the proxy reports as its own.
     cwd: Option<String>,
+    /// This relay's random agent-session id, sent on browser calls (BP-T127).
+    /// `None` when the random draw failed: the relay then sends no session
+    /// rather than refusing every call.
+    noise_session: Option<String>,
 }
 
 /// The process facts the proxy reads from its own environment.

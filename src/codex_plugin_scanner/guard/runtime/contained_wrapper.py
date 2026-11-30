@@ -130,6 +130,11 @@ def _output_filter(encoded: object) -> OutputFilter | None:
     )
 
 
+def output_filter(encoded: object) -> OutputFilter | None:
+    """The output handling native authority described for one step of a list."""
+    return _output_filter(encoded)
+
+
 def _words(stage: object) -> Sequence[object]:
     if not isinstance(stage, Sequence) or isinstance(stage, (str, bytes)):
         raise ValueError("unsupported wrapper shape")

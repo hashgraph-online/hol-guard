@@ -44,6 +44,7 @@ pub(super) fn subject(
         artifact_hash: identity.artifact_hash.clone().ok_or(SUBJECT_INVALID)?,
         arguments: request.arguments.clone(),
         extension: Some(extension(request, identity, view)?),
+        noise_session: request.noise_session.clone(),
     })
 }
 

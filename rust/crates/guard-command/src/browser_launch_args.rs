@@ -4,21 +4,41 @@
 //! matches only as a whole argument or as the part before `=`, so `--isolated-x` is not
 //! `--isolated` and `--shared` is never hidden behind a longer flag that shares its prefix.
 
+use guard_contracts::BrowserProfileModeV1;
 use serde_json::{Map, Value};
 
 use crate::browser_first_party_drivers::first_party_browser_drivers;
 
-/// Launch flags that attach the browser to a remote-debugging endpoint, beyond the ones the
-/// first-party profiles list.
-const DEBUGGING_FLAGS: [&str; 7] = [
+/// The native fallback for launch flags that attach the server to a browser that is already
+/// running, over its debugging endpoint, beyond the ones the first-party profiles list. Driver
+/// CLIs accept both the kebab and the camel spelling of an option, so both are listed.
+const DEBUGGING_FLAGS: [&str; 10] = [
     "--remote-debugging-port",
+    "--remote-debugging-pipe",
     "--cdp-endpoint",
     "--cdp-port",
     "--ws-endpoint",
     "--wsEndpoint",
     "--browser-url",
     "--browserUrl",
+    "--auto-connect",
+    "--autoConnect",
 ];
+
+/// The native fallback for launch flags that drive the user's own browser through a bridge
+/// extension, beyond the ones the first-party profiles list.
+const SHARED_FLAGS: [&str; 1] = ["--extension"];
+
+/// The profile mode the native fallback lists give one launch flag.
+pub(crate) fn fallback_profile_mode(flag: &str) -> Option<BrowserProfileModeV1> {
+    if DEBUGGING_FLAGS.contains(&flag) {
+        Some(BrowserProfileModeV1::RemoteDebugging)
+    } else if SHARED_FLAGS.contains(&flag) {
+        Some(BrowserProfileModeV1::Shared)
+    } else {
+        None
+    }
+}
 
 /// The server's launch arguments, from every place the metadata may carry them.
 pub(crate) fn launch_args<'a>(
@@ -63,7 +83,7 @@ pub(crate) fn flag_name(argument: &str) -> &str {
 pub(crate) fn debugging_or_shared_launch<'a>(arguments: impl Iterator<Item = &'a str>) -> bool {
     let drivers = first_party_browser_drivers();
     arguments.map(flag_name).any(|flag| {
-        DEBUGGING_FLAGS.contains(&flag)
+        fallback_profile_mode(flag).is_some()
             || drivers.iter().any(|driver| {
                 driver
                     .profile_flags
@@ -89,6 +109,9 @@ mod tests {
             "--browserUrl=http://localhost:4000/",
             "--ws-endpoint",
             "--wsEndpoint=127.0.0.1:9333",
+            "--autoConnect",
+            "--auto-connect",
+            "--extension",
             "--shared",
             "--no-isolated",
         ] {
@@ -105,8 +128,71 @@ mod tests {
             ["--isolated", "--port", "3000", "--headless"].into_iter()
         ));
         assert!(!debugging_or_shared_launch(
-            ["--shared-memory-size=2", "--cdp-endpointish"].into_iter()
+            [
+                "--shared-memory-size=2",
+                "--cdp-endpointish",
+                "--extensions-dir=x"
+            ]
+            .into_iter()
         ));
+    }
+
+    fn mode(args: &[&str]) -> BrowserProfileModeV1 {
+        crate::browser_first_party_drivers::first_party_profile_mode(args.iter().copied())
+    }
+
+    #[test]
+    fn an_attach_flag_no_profile_lists_reads_from_the_native_fallback() {
+        for attach in [
+            "--browserUrl=http://127.0.0.1:9222",
+            "--browser-url=http://127.0.0.1:9222",
+            "--wsEndpoint=ws://127.0.0.1:9222/devtools/browser/x",
+            "--cdp-endpoint=http://localhost:9222",
+            "--cdp-port=9222",
+            "--autoConnect",
+            "--auto-connect",
+        ] {
+            assert_eq!(
+                mode(&[attach]),
+                BrowserProfileModeV1::RemoteDebugging,
+                "{attach}"
+            );
+        }
+        assert_eq!(mode(&["--extension"]), BrowserProfileModeV1::Shared);
+        // Prefixes of a fallback flag are other flags.
+        assert_eq!(
+            mode(&["--extensions-dir=x", "--browserUrlish"]),
+            BrowserProfileModeV1::Unknown
+        );
+    }
+
+    #[test]
+    fn isolation_cannot_make_an_attached_browser_fresh() {
+        for attach in [
+            "--browserUrl=http://127.0.0.1:9222",
+            "--cdp-endpoint=http://localhost:9222",
+            "--remote-debugging-port=9222",
+            "--ws-endpoint",
+        ] {
+            for args in [[attach, "--isolated"], ["--isolated-context", attach]] {
+                assert_eq!(
+                    mode(&args),
+                    BrowserProfileModeV1::RemoteDebugging,
+                    "{args:?}"
+                );
+            }
+        }
+        for shared in ["--extension", "--shared", "--no-isolated"] {
+            assert_eq!(
+                mode(&["--isolated", shared]),
+                BrowserProfileModeV1::Shared,
+                "{shared}"
+            );
+        }
+        assert_eq!(
+            mode(&["--isolated", "--user-data-dir=/tmp/p"]),
+            BrowserProfileModeV1::Isolated
+        );
     }
 
     #[test]

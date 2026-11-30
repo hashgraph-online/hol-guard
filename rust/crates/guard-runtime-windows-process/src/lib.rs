@@ -86,8 +86,8 @@ pub use trusted_directories::{
 
 #[cfg(windows)]
 pub use owner::{
-    create_owner_only_directory, owned_by_current_user, owned_exactly_by_current_user,
-    writable_only_by_trusted,
+    closed_to_replacement, create_owner_only_directory, owned_by_current_user,
+    owned_exactly_by_current_user, writable_only_by_trusted,
 };
 
 #[cfg(windows)]

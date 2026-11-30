@@ -5599,6 +5599,176 @@
       "expect": "allow"
     },
     {
+      "id": "status-fact-memory-pressure-summary",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "memory_pressure"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-memory-pressure-after-uptime-tail",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "uptime; memory_pressure 2>/dev/null | tail -1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-hostinfo",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hostinfo"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-free-human",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "free -h"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-free-counted-samples",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "free -h -s 1 -c 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-lscpu",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "lscpu"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-lscpu-extended",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "lscpu -e"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-pmset-settings",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pmset -g"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-pmset-battery",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pmset -g batt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "status-fact-top-summary-only",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "top -l 1 -n 0"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "status-fact-who-logins",
       "fix_area": "shell",
       "harnesses": [
@@ -8106,6 +8276,108 @@
       "tool": "shell",
       "tool_input": {
         "command": "git log --grep=\"hol-guard release notes\" --oneline -3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-credential-word-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --oneline feat/token-refresh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-credential-word-branch-range",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --stat main...feat/token-refresh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-credential-word-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show --stat feat/api-key-rotation"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-parse-credential-word-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-parse --verify feat/password-reset"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-branch-reads-credential-word-compound",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --oneline feat/token-refresh; git diff --stat HEAD...feat/token-refresh; git show --stat feat/api-key-rotation; git rev-parse --verify feat/password-reset"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-credential-word-branch-range",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count main..feat/secret-rotation"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -13624,6 +13896,182 @@
       "tool": "shell",
       "tool_input": {
         "command": "cargo test"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-name-filter-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test secret_scan"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-target-and-exact-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test --test secret_scan redacts_api_key -- --exact"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-skip-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test -- --skip password_prompt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-package-and-filter-credential-words",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test -p log-scrubber secret_scan -- --nocapture"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-workspace-skip-equals-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test --workspace -- --skip=password_prompt --test-threads 1"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-short-alias-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo t token_budget"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-credential-word-piped-to-tail",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test secret_scan | tail -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-test-credential-word-piped-to-grep",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo test secret_scan | grep -E 'test result|FAILED'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "go-test-run-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test ./... -run TestSecretScan"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "go-test-run-subtest-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test -run 'TestPassword/rejects_empty' ./..."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "go-test-skip-credential-word",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "go test -skip TestApiKeyRotation -count 1 ./..."
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -34633,6 +35081,86 @@
       "expect": "allow"
     },
     {
+      "id": "queue-rustfmt-check-after-cd-into-source-folder",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal/src && rustfmt --edition 2021 --check lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-after-cd-into-workspace-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/src && rustfmt --edition 2021 --check main.rs"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-write-after-cd-into-workspace-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/src && rustfmt --edition 2021 main.rs"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-check-after-cd-into-linked-worktree",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT} && rustfmt --edition 2021 --check src/lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-rustfmt-write-after-cd-into-linked-worktree-source",
+      "fix_area": "queue",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG_WT}/src && rustfmt --edition 2021 lib.rs"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "gh-api-job-logs-stderr-merge-filter",
       "fix_area": "gh",
       "harnesses": [
@@ -38610,6 +39138,242 @@
       "expect": "allow"
     },
     {
+      "id": "home-tool-checkout-jq-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq '.scenarios|length' ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-jq-cached-catalog-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq -r '.scenarios[0].id' ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json | head -1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-wc-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l ${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-cached-readme",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.cache/suite-runner/trusted-main/ci/suite/README.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-framework-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.shellkit/shellkit.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-plugin-clone",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.local/share/editor/lazy/outline/lua/outline/init.lua"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-jq-cached-catalog-tilde",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "jq '.scenarios|length' ~/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-head-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -3 ~/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-sed-cached-source",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sed -n '1,20p' ~/.cache/suite-runner/trusted-main/src/lib.rs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-grep-cached-source",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n run ~/.cache/suite-runner/trusted-main/src/lib.rs"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-head-framework-library",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head ~/.shellkit/lib/prompt.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-cat-plugin-clone-tilde",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ~/.local/share/editor/lazy/outline/lua/outline/init.lua"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-read-cached-catalog",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.cache/suite-runner/trusted-main/ci/suite/scenarios.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "home-tool-checkout-read-framework-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${HOME}/.shellkit/shellkit.sh"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
       "id": "session-ls-codex-home",
       "fix_area": "shell",
       "harnesses": [
@@ -39403,6 +40167,86 @@
         "command": "ln -s ../org/app-portal/node_modules ${ORG_WT}/node_modules && git -C ${ORG_WT} branch --show-current"
       },
       "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-then-pipeline-loop-over-three-words",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for k in retryLimit timeoutSeconds settings; do printf '%s: ' $k; grep -oE \"$k: [0-9]+\" settings.ts | sed \"s/$k: //\" | tr '\\n' ' ' | cut -c1-40; echo; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-then-thirteen-reads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && head -2 settings.ts; tail -2 settings.ts; wc -l settings.ts; grep -c retryLimit settings.ts; grep -c timeoutSeconds settings.ts; head -1 settings.ts; tail -1 settings.ts; wc -c settings.ts; grep -n export settings.ts; grep -n retryLimit settings.ts; grep -n timeoutSeconds settings.ts; head -3 settings.ts; tail -3 settings.ts"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-semicolon-then-pipeline-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src; for k in retryLimit timeoutSeconds export; do grep -n \"$k\" settings.ts | head -1 | cut -c1-60; echo; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-linked-parent-then-pipeline-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT} && for d in export const one; do printf '%s: ' $d; grep -oE \"$d [a-z]+\" src/one.ts | sed \"s/$d //\" | tr '\\n' ' ' | cut -c1-40; echo; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-package-then-four-word-count-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd dashboard && for k in name private scripts version; do printf '%s: ' $k; grep -c \"\\\"$k\\\"\" package.json; echo; done"
+      },
+      "cwd": "worktree",
       "expect": "allow"
     },
     {
@@ -59487,6 +60331,91 @@
       "tool": "shell",
       "tool_input": {
         "command": "uniq -c README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "uniq-skip-fields-worktree-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "uniq -f2 README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "uniq-long-count-skip-fields-worktree-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "uniq --count --skip-fields=1 README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "uniq-skip-fields-count-pipeline",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sort README.md | uniq -c -f2 | sort -rn"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "uniq-all-repeated-separate-pipeline",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sort README.md | uniq --all-repeated=separate"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "uniq-check-chars-all-duplicates-pipeline",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sort README.md | uniq -i -w 8 -D"
       },
       "cwd": "worktree",
       "expect": "allow"

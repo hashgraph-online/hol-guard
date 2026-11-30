@@ -1248,6 +1248,7 @@ pub mod provider_integration_secret;
 pub mod provider_integration_shipped;
 pub mod provider_integration_store;
 pub mod provider_integration_worker;
+mod provider_noise_session;
 mod proxy_credentials;
 mod publication_inverse_claims;
 mod supply_chain_bundle_cache_op;
@@ -1399,6 +1400,8 @@ mod windows_pytest;
 #[cfg(windows)]
 mod windows_readonly;
 mod windows_trusted_directories;
+#[cfg(windows)]
+mod windows_workspace;
 mod workspace_assessment_sync;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
