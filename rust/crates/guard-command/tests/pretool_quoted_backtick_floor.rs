@@ -40,7 +40,6 @@ fn a_quoted_backtick_or_ansi_c_word_keeps_the_review_floor() {
         "test \"$(grep -c '^| `w' README.md)\" -eq 3",
         "echo \"$(echo 'a`b')\"",
         "cat <(git show HEAD:README.md | sed -E 's/`a`/b/')",
-        "test \"$(git show HEAD:README.md)\" = $'a'",
     ] {
         let result = evaluate(&root, command);
         assert_eq!(
@@ -52,7 +51,9 @@ fn a_quoted_backtick_or_ansi_c_word_keeps_the_review_floor() {
     }
 }
 
-/// `x=$'a'` sets the same literal `x='a'` does, and that one is allowed.
+/// `x=$'a'` sets the same literal `x='a'` does, and an escape-free ANSI-C
+/// operand beside a substitution compares the same literal its single-quoted
+/// spelling does, so each is allowed like that spelling.
 #[test]
 fn an_ansi_c_assignment_is_allowed_like_its_single_quoted_spelling() {
     let root = fixture_root("allow");
@@ -60,6 +61,10 @@ fn an_ansi_c_assignment_is_allowed_like_its_single_quoted_spelling() {
     for (written, spelled) in [
         ("x=$'a'; echo \"$x\"", "x='a'; echo \"$x\""),
         ("x=$'a'", "x='a'"),
+        (
+            "test \"$(git show HEAD:README.md)\" = $'a'",
+            "test \"$(git show HEAD:README.md)\" = 'a'",
+        ),
     ] {
         let result = evaluate(&root, written);
         assert_eq!(
@@ -76,7 +81,7 @@ fn an_ansi_c_assignment_is_allowed_like_its_single_quoted_spelling() {
 }
 
 /// A backtick the shell runs, a program name an ANSI-C word spells, and a
-/// substitution beside an ANSI-C word are never allowed.
+/// substitution joined to an ANSI-C word are never allowed.
 #[test]
 fn a_live_backtick_or_a_spelled_program_is_never_allowed() {
     let root = fixture_root("negative");

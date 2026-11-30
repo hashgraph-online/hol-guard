@@ -259,6 +259,9 @@ def _counter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STUB_COUNTER", str(tmp_path / "counter"))
     # A stub never starts a daemon, so the prewarm probe would wait out its whole window.
     monkeypatch.setattr(installed_lane, "PREWARM_WAIT_SECONDS", 0.0)
+    # These stubs judge the contract's own decoy paths. The browser replay rows the lane adds
+    # have their own tests in test_gauntlet_installed_browser_replay.py.
+    monkeypatch.setattr(installed_lane, "with_browser_cases", lambda contract: contract)
 
 
 def _run(tmp_path: Path, runtime: Path, *, repeat: int = 4) -> dict:

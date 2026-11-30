@@ -44,6 +44,11 @@ def render(path: Path) -> list[str]:
             lines.append("Nothing to report.")
         for failure in failures:
             lines.append(f"- {failure}")
+        gaps = evidence.get("known_gaps") or []
+        if gaps:
+            lines.append("")
+            lines.append("Known gaps the replay lane already lists (reported, not failed):")
+            lines.extend(f"- {gap}" for gap in gaps)
         lines.append("")
     return lines
 

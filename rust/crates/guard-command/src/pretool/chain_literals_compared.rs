@@ -277,7 +277,10 @@ fn word(
         return None;
     }
     let raw: String = chars[start..end].iter().collect();
+    // An escape-free `$'word'` is the word `'word'`; its body passes the same
+    // character check below, so a backslash keeps it unread.
     let text = match raw.as_bytes() {
+        [b'$', b'\'', .., b'\''] if raw.len() >= 3 => &raw[2..raw.len() - 1],
         [b'\'', .., b'\''] | [b'"', .., b'"'] if raw.len() >= 2 => &raw[1..raw.len() - 1],
         _ => raw.as_str(),
     };
