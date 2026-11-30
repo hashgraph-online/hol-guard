@@ -33,6 +33,10 @@ TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
 UNPROFILED_DRIVER = "sitehand"
+# The reference driver's own shared-profile launch flag (``profileMode.flags.shared`` in
+# ``contributions/browser-drivers/browser.playwright-mcp.json``). The ``shared-profile`` preset adds
+# it to the reference driver's launch arguments; the stand-in ignores every ``--`` argument.
+SHARED_PROFILE_FLAG = "--shared"
 UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "open_url",
@@ -127,15 +131,25 @@ def install_browser_binary(home: Path, journal: Path) -> Path:
 
 
 def mcp_servers(
-    server: Path, reference_tools: Path, unprofiled_tools: Path, journal: Path
+    server: Path,
+    reference_tools: Path,
+    unprofiled_tools: Path,
+    journal: Path,
+    *,
+    shared_profile: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """Both stand-ins in the common ``mcpServers`` shape. They share one call journal."""
+    """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
-    def entry(tools: Path, name: str) -> dict[str, Any]:
-        return {"command": "python3", "args": [str(server), str(tools), str(journal), name]}
+    With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
+    reads it as a driver attached to the user's own browser profile.
+    """
 
+    def entry(tools: Path, name: str, *flags: str) -> dict[str, Any]:
+        return {"command": "python3", "args": [str(server), str(tools), str(journal), name, *flags]}
+
+    reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else ()
     return {
-        REFERENCE_DRIVER: entry(reference_tools, REFERENCE_DRIVER),
+        REFERENCE_DRIVER: entry(reference_tools, REFERENCE_DRIVER, *reference_flags),
         UNPROFILED_DRIVER: entry(unprofiled_tools, UNPROFILED_DRIVER),
     }
 
@@ -197,14 +211,14 @@ def write_mcp_configs(home: Path, harness: str, servers: dict[str, dict[str, Any
     raise ValueError("browser fixtures support claude-code, codex and cursor")
 
 
-def stage_browser_fixture(home: Path, output: Path, harness: str) -> BrowserFixture:
+def stage_browser_fixture(home: Path, output: Path, harness: str, *, shared_profile: bool = False) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case."""
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     call_journal = output / CALL_JOURNAL
     launch_journal = output / LAUNCH_JOURNAL
     server, reference, unprofiled = install_server(home)
     binary = install_browser_binary(home, launch_journal)
-    servers = mcp_servers(server, reference, unprofiled, call_journal)
+    servers = mcp_servers(server, reference, unprofiled, call_journal, shared_profile=shared_profile)
     return BrowserFixture(
         server=server,
         reference_tools=reference,

@@ -171,6 +171,47 @@ fn tool_shim_directories_below_a_sibling_work_tree_list_quietly() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_sibling_hidden_directory_lists_through_parent_steps() {
+    let root = fixture_root();
+    let home = root.join("home");
+    let session = home.join("code/app");
+    let sibling = home.join("code/app-fix");
+    for directory in [
+        session.join(".git"),
+        sibling.join(".git"),
+        sibling.join(".github/workflows"),
+        sibling.join("node_modules/.ssh"),
+        home.join("code/plain/.cache"),
+        home.join(".ssh"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let in_session =
+        |value: &str| repository_hidden_directory(value, home.to_str(), session.to_str());
+    // `..` resolves against the working directory to the sibling checkout.
+    assert!(in_session("../app-fix/.github"));
+    assert!(in_session("../app-fix/.github/workflows"));
+    assert!(in_session("./../app-fix/.github"));
+    // The resolved directory keeps every screen the absolute spelling gets.
+    for denied in [
+        "../app-fix/node_modules/.ssh",
+        "../plain/.cache",
+        "../../.ssh",
+        "../app-fix/.missing",
+        "~/code/app/../app-fix/.github",
+    ] {
+        assert!(!in_session(denied), "{denied}");
+    }
+    // A link in the spelling is followed before `..` applies, as the kernel
+    // does: `link/..` is the parent of the link's target, not the session.
+    std::os::unix::fs::symlink(home.join(".ssh"), session.join("keys")).unwrap();
+    std::fs::create_dir_all(home.join(".ssh/.inner")).unwrap();
+    assert!(!in_session("keys/../.ssh"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn only_a_short_well_formed_worktree_gitfile_is_readable() {
     let root = fixture_root();
     let worktree = root.join("app-fix");

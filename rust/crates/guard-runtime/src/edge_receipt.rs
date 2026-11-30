@@ -22,7 +22,8 @@
 //! post-tool call's Composio discovery, and marks the record for that too,
 //! which saves the drain another writer request per hook. An edge
 //! `PostToolUse` answer whose envelope asked queues its activity behind the
-//! receipt the same way, and says so with `activity_recorded`. So does a
+//! receipt the same way, and says so with `activity_recorded`. An activity-only
+//! envelope queues the same record without persisting a receipt. So does a
 //! `PreToolUse` answer the daemon returns as the edge rendered it: one no
 //! approval pause, saved exact-command block or containment rewrite of the
 //! daemon's can still change.
@@ -122,6 +123,28 @@ fn encode_inner(
             return crate::encode_response(&edge);
         }
         edge.receipt_recorded = false;
+        edge.activity_recorded = false;
+    }
+    if resident
+        && envelope.record_activity
+        && !envelope.record_receipt
+        && !budget_spent(envelope, started)
+    {
+        let activity = match edge_activity(envelope, &edge) {
+            Some(EdgeActivity::PostTool(payload)) => payload.clone(),
+            _ => return crate::encode_response(&edge),
+        };
+        let harness = edge.harness.clone();
+        let event = edge.event_name.clone();
+        edge.activity_recorded = true;
+        let encoded = writer_op::record_edge_activity(
+            Path::new(&envelope.source.guard_home),
+            || crate::encode_response(&edge),
+            |writer| queue_post_tool_activity(writer, &harness, &event, &activity),
+        );
+        if let Some(encoded) = encoded {
+            return encoded;
+        }
         edge.activity_recorded = false;
     }
     crate::encode_response(&edge)

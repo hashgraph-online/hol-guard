@@ -63,6 +63,10 @@ def native_or_daemon_edge(
             not defer_accepted_recording
             and callable(getattr(worker.activity_writer, "submit_native_decision_receipt", None))
         ),
+        record_activity=(
+            not defer_accepted_recording
+            and callable(getattr(worker.activity_writer, "submit_post_tool_activity", None))
+        ),
         containment_sink=True,
     )
     return edge, False

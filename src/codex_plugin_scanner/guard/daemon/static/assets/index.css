@@ -225,7 +225,6 @@
     --animate-spin: spin 1s linear infinite;
     --animate-pulse: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite;
     --blur-sm: 8px;
-    --blur-3xl: 64px;
     --default-transition-duration: .15s;
     --default-transition-timing-function: cubic-bezier(.4, 0, .2, 1);
     --default-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -563,10 +562,6 @@
     top: calc(var(--spacing) * -6);
   }
 
-  .-top-20 {
-    top: calc(var(--spacing) * -20);
-  }
-
   .top-0 {
     top: 0;
   }
@@ -613,10 +608,6 @@
 
   .-right-6 {
     right: calc(var(--spacing) * -6);
-  }
-
-  .-right-16 {
-    right: calc(var(--spacing) * -16);
   }
 
   .right-0 {
@@ -859,6 +850,10 @@
 
   .-mt-2 {
     margin-top: calc(var(--spacing) * -2);
+  }
+
+  .-mt-3 {
+    margin-top: calc(var(--spacing) * -3);
   }
 
   .-mt-5 {
@@ -1371,6 +1366,10 @@
 
   .max-h-\[min\(85vh\,44rem\)\] {
     max-height: min(85vh, 44rem);
+  }
+
+  .max-h-\[min\(760px\,calc\(100vh-24px\)\)\] {
+    max-height: min(760px, 100vh - 24px);
   }
 
   .min-h-0 {
@@ -2191,6 +2190,12 @@
     margin-block-end: calc(calc(var(--spacing) * 6) * calc(1 - var(--tw-space-y-reverse)));
   }
 
+  :where(.space-y-7 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 7) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 7) * calc(1 - var(--tw-space-y-reverse)));
+  }
+
   :where(.space-y-8 > :not(:last-child)) {
     --tw-space-y-reverse: 0;
     margin-block-start: calc(calc(var(--spacing) * 8) * var(--tw-space-y-reverse));
@@ -2487,6 +2492,11 @@
   .border-t {
     border-top-style: var(--tw-border-style);
     border-top-width: 1px;
+  }
+
+  .border-t-2 {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 2px;
   }
 
   .border-r {
@@ -3780,13 +3790,13 @@
     }
   }
 
-  .bg-brand-dark\/50 {
+  .bg-brand-dark\/60 {
     background-color: var(--brand-dark);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .bg-brand-dark\/50 {
-      background-color: color-mix(in oklab, var(--brand-dark) 50%, transparent);
+    .bg-brand-dark\/60 {
+      background-color: color-mix(in oklab, var(--brand-dark) 60%, transparent);
     }
   }
 
@@ -4118,10 +4128,6 @@
 
   .bg-emerald-600 {
     background-color: var(--color-emerald-600);
-  }
-
-  .bg-emerald-700 {
-    background-color: var(--color-emerald-700);
   }
 
   .bg-emerald-800 {
@@ -4666,20 +4672,9 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
-  .from-brand-dark {
-    --tw-gradient-from: var(--brand-dark);
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
   .from-white {
     --tw-gradient-from: var(--color-white);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  .via-\[\#40477f\] {
-    --tw-gradient-via: #40477f;
-    --tw-gradient-via-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-via) var(--tw-gradient-via-position), var(--tw-gradient-to) var(--tw-gradient-to-position);
-    --tw-gradient-stops: var(--tw-gradient-via-stops);
   }
 
   .via-white {
@@ -4704,11 +4699,6 @@
   }
 
   .to-blue-50\/30 {
-    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
-  }
-
-  .to-brand-blue {
-    --tw-gradient-to: var(--brand-blue);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
@@ -4949,6 +4939,10 @@
 
   .py-6 {
     padding-block: calc(var(--spacing) * 6);
+  }
+
+  .py-7 {
+    padding-block: calc(var(--spacing) * 7);
   }
 
   .py-8 {
@@ -6344,11 +6338,6 @@
     outline-width: 1px;
   }
 
-  .blur-3xl {
-    --tw-blur: blur(var(--blur-3xl));
-    filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
-  }
-
   .filter {
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
   }
@@ -7248,8 +7237,8 @@
       color: var(--brand-dark);
     }
 
-    .hover\:text-red-600:hover {
-      color: var(--color-red-600);
+    .hover\:text-red-700:hover {
+      color: var(--color-red-700);
     }
 
     .hover\:text-red-800:hover {
@@ -7519,6 +7508,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .focus\:ring-white\/40:focus {
       --tw-ring-color: color-mix(in oklab, var(--color-white) 40%, transparent);
+    }
+  }
+
+  .focus\:ring-white\/70:focus {
+    --tw-ring-color: #ffffffb3;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .focus\:ring-white\/70:focus {
+      --tw-ring-color: color-mix(in oklab, var(--color-white) 70%, transparent);
     }
   }
 
@@ -8087,6 +8086,10 @@
       max-width: 9rem;
     }
 
+    .sm\:max-w-\[300px\] {
+      max-width: 300px;
+    }
+
     .sm\:max-w-\[420px\] {
       max-width: 420px;
     }
@@ -8149,6 +8152,10 @@
 
     .sm\:grid-cols-\[8rem_minmax\(0\,1fr\)\] {
       grid-template-columns: 8rem minmax(0, 1fr);
+    }
+
+    .sm\:grid-cols-\[auto_1fr\] {
+      grid-template-columns: auto 1fr;
     }
 
     .sm\:grid-cols-\[auto_minmax\(0\,1fr\)_auto\] {
@@ -8338,10 +8345,6 @@
       padding: calc(var(--spacing) * 8);
     }
 
-    .sm\:p-9 {
-      padding: calc(var(--spacing) * 9);
-    }
-
     .sm\:px-3 {
       padding-inline: calc(var(--spacing) * 3);
     }
@@ -8444,6 +8447,11 @@
     .sm\:text-5xl {
       font-size: var(--text-5xl);
       line-height: var(--tw-leading, var(--text-5xl--line-height));
+    }
+
+    .sm\:text-base {
+      font-size: var(--text-base);
+      line-height: var(--tw-leading, var(--text-base--line-height));
     }
 
     .sm\:text-lg {
@@ -8785,6 +8793,10 @@
       width: 100%;
     }
 
+    .lg\:max-w-2xl {
+      max-width: var(--container-2xl);
+    }
+
     .lg\:max-w-\[520px\] {
       max-width: 520px;
     }
@@ -8903,10 +8915,6 @@
 
     .lg\:items-center {
       align-items: center;
-    }
-
-    .lg\:items-end {
-      align-items: flex-end;
     }
 
     .lg\:items-start {
@@ -9075,10 +9083,6 @@
 
     .xl\:grid-cols-7 {
       grid-template-columns: repeat(7, minmax(0, 1fr));
-    }
-
-    .xl\:grid-cols-\[1\.1fr_0\.9fr\] {
-      grid-template-columns: 1.1fr .9fr;
     }
 
     .xl\:grid-cols-\[360px_minmax\(0\,1fr\)\] {

@@ -188,6 +188,8 @@ class BenignFixture:
             "org_app": self.org / "app-portal",
             # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
             "docs_site_docs": self.org / "docs-site" / "docs",
+            # The same checkout's tools, one with a project `.config` folder.
+            "docs_site_tools": self.org / "docs-site" / "tools",
             "org_wt": self.org.parent / "app-portal-fix",
             "org_clone": self.org.parent / "app-portal-clone",
             **hooked_cwds(self.org),
@@ -280,7 +282,14 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.
+    _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
+    _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    # Project script launched with a revision a substitution supplies.
+    _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
+    # Project report launched with a date a quoted substitution supplies.
+    _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.

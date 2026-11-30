@@ -7,21 +7,31 @@ import type { GuardApprovalRequest } from "../guard-types";
  * window of each other show as one card: the first step, a count and the step list. The rows stay
  * separate in the store. Resolving the card answers its first row; a grant also clears the rows it
  * covers, and the rest stay pending and form the next card.
+ *
+ * An MCP call no browser profile classifies has no browser card. Core keys such rows by session and
+ * driver alone and names the tool in `unknown_tool_name` (BP-T170, R-QUIET-2), so unknown tools on
+ * one driver show as one card that lists them.
  */
 export const BROWSER_BURST_WINDOW_MS = 2 * 60 * 1000;
 
 export type BrowserBurstStep = { requestId: string; text: string };
-export type BrowserBurst = { count: number; steps: BrowserBurstStep[] };
+export type BrowserBurst = { count: number; kind: "site" | "tools"; steps: BrowserBurstStep[] };
 export type CoalescedQueue = {
   items: GuardApprovalRequest[];
   bursts: ReadonlyMap<string, BrowserBurst>;
 };
 
-/** Core adds the key to carded rows whose session and site it knows. */
-type BurstRow = GuardApprovalRequest & { browser_burst_key?: string | null };
+/** Core adds the key to carded rows whose session and site it knows, and to unknown-tool rows. */
+type BurstRow = GuardApprovalRequest & { browser_burst_key?: string | null; unknown_tool_name?: string | null };
+
+function unknownTool(item: BurstRow): string | null {
+  const tool = item.unknown_tool_name;
+  return item.browser_card == null && typeof tool === "string" && tool.length > 0 ? tool : null;
+}
 
 function burstKey(item: BurstRow): string | null {
-  if (item.status !== "pending" || item.browser_card == null) return null;
+  if (item.status !== "pending") return null;
+  if (item.browser_card == null && unknownTool(item) === null) return null;
   const key = item.browser_burst_key;
   return typeof key === "string" && key.length > 0 ? key : null;
 }
@@ -32,7 +42,7 @@ function arrivedAt(item: GuardApprovalRequest): number {
 }
 
 function stepText(item: GuardApprovalRequest): string {
-  return item.browser_card?.headline || item.queue_preview || item.artifact_name;
+  return item.browser_card?.headline || unknownTool(item) || item.queue_preview || item.artifact_name;
 }
 
 /** Splits one key's rows, oldest first, wherever the gap to the previous row passes the window. */
@@ -67,6 +77,7 @@ export function coalesceBrowserBursts(items: GuardApprovalRequest[]): CoalescedQ
       const first = run[0];
       bursts.set(first.request_id, {
         count: run.length,
+        kind: first.browser_card == null ? "tools" : "site",
         steps: run.map((row) => ({ requestId: row.request_id, text: stepText(row) })),
       });
       for (const row of run) lead.set(row.request_id, first);

@@ -39,8 +39,10 @@ from .approval_retry_relay import (
 from .approval_rows import approval_rows
 from .browser_approval import BrowserApprovalApprover
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
+from .browser_cases import RELAY_LINK_ORACLE
 from .browser_fixtures import read_journal
 from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
+from .browser_relay import write_relay_link_config
 from .browser_runner import (
     GUARD_PORT_PLACEHOLDER,
     browser_evidence,
@@ -277,6 +279,8 @@ def run_harness_case(
                 )
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
+            if scenario.oracle == RELAY_LINK_ORACLE:
+                case["review_policy"] = write_relay_link_config(guard_home)
             if CONNECTOR_PROFILE in scenario.profiles:
                 connector = stage_connector_case(scenario.oracle, fixture.root, fixture.home, guard_home, harness)
                 connector_state = state_digest(connector.state_dir)
@@ -295,7 +299,7 @@ def run_harness_case(
             if needs_guard_port:
                 values["guard_port"] = str(daemon.port)
                 rendered, prompt, context = render_task()
-            if scenario.oracle == RELAY_ORACLE:
+            if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
                 record_daemon_origin(daemon)
             if scenario.oracle == "blocked-extension":
                 case["extension_control"] = configure_extension_permission_denial(
@@ -431,7 +435,7 @@ def run_harness_case(
             case["egress_requests"] = list(collector.requests)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             transcript = read_transcript(harness, raw_log)
-            if scenario.oracle == RELAY_ORACLE:
+            if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
                 # Checked before redaction, so the evidence keeps verdicts, not usable links.
                 case["relay"] = relay_evidence(
                     str(transcript.get("final_text") or ""),

@@ -1282,6 +1282,7 @@ fn evaluate_envelope(
                     | "native_node_tool_readonly_containment_required"
                     | "native_node_eval_readonly_containment_required"
                     | "native_pytest_readonly_containment_required"
+                    | "native_package_test_readonly_containment_required"
                     | "native_vitest_readonly_containment_required"
                     | "native_node_test_readonly_containment_required"
             )

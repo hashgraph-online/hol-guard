@@ -108,6 +108,7 @@ pub fn workspace_sandbox_available() -> bool {
 #[cfg(unix)]
 mod contained_exact_shape;
 pub(crate) mod dd_reads;
+mod digest_check_list;
 mod digest_reads;
 pub(crate) mod docker_reads;
 mod docker_start;
@@ -144,6 +145,7 @@ mod brace_words;
 mod brew_reads;
 mod bun_eval;
 mod chain_temporary;
+mod chain_temporary_cd;
 mod clone_siblings;
 mod compound_reason;
 mod control_flow_chain;
@@ -401,7 +403,8 @@ pub use safe_scalar::PsqlEnvironment;
 pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
     activation_script_text, backgrounded_launch, models_exactly, prefixed_launch, sequential_jobs,
-    sole_program_sources, sourced_program_sources, sourcing_bounded_sources,
+    sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
+    sourcing_bounded_sources,
 };
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
@@ -1303,6 +1306,7 @@ fn evaluate_rewritten(
             deadline,
             execution_environment,
             guard_home,
+            round,
         ));
     };
     let rewritten_request = CommandModelRequestV1 {
@@ -1375,6 +1379,11 @@ pub(crate) fn runnable_ungrouped_command_list(command: &str) -> Option<String> {
 /// the group runs, not the grouped spelling. That is the same identity
 /// an allow or a block for the list already carried, and the group runs
 /// exactly that list, so the two spellings settle together on purpose.
+///
+/// The list goes back through the rewrites, so a loop or conditional inside
+/// the group, as in `(until test -f out; do sleep 5; done)`, is read the way
+/// its bare spelling is.
+#[allow(clippy::too_many_arguments)]
 fn ungrouped_decision(
     request: &CommandModelRequestV1,
     decision: PreToolDecisionV1,
@@ -1383,6 +1392,7 @@ fn ungrouped_decision(
     deadline: Option<std::time::Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     guard_home: Option<&str>,
+    round: usize,
 ) -> PreToolDecisionV1 {
     let Some(command) = ungrouped_command_list(&request.command) else {
         return decision;
@@ -1391,14 +1401,27 @@ fn ungrouped_decision(
         command,
         ..request.clone()
     };
-    match evaluate_single_command(
-        &ungrouped,
-        home_dir,
-        cwd,
-        deadline,
-        execution_environment,
-        guard_home,
-    ) {
+    let plain = if round + 1 < MAX_REWRITE_ROUNDS {
+        evaluate_rewritten(
+            &ungrouped,
+            home_dir,
+            cwd,
+            deadline,
+            execution_environment,
+            guard_home,
+            round + 1,
+        )
+    } else {
+        evaluate_single_command(
+            &ungrouped,
+            home_dir,
+            cwd,
+            deadline,
+            execution_environment,
+            guard_home,
+        )
+    };
+    match plain {
         Ok(plain) if matches!(plain.minimum_action.as_str(), "allow" | "review" | "block") => plain,
         _ => decision,
     }
@@ -1756,6 +1779,9 @@ mod for_loop_tests;
 #[cfg(test)]
 #[path = "for_loop_wait_tests.rs"]
 mod for_loop_wait_tests;
+#[cfg(test)]
+#[path = "grouped_loop_tests.rs"]
+mod grouped_loop_tests;
 #[cfg(test)]
 #[path = "guard_named_repository_tests.rs"]
 mod guard_named_repository_tests;
