@@ -188,6 +188,18 @@ pub(super) fn route(
             let (status, body) = crate::agent_network_local::list_work(config.guard_home());
             Some((status, body))
         }
+        "/v1/agent-network/agents" => {
+            let (status, body) = crate::agent_network_local::list_agents(config.guard_home());
+            Some((status, body))
+        }
+        "/v1/agent-network/audit" => {
+            let (status, body) = crate::agent_network_local::list_audit(config.guard_home());
+            Some((status, body))
+        }
+        "/v1/agent-network/recovery" => {
+            let (status, body) = crate::agent_network_local::recovery(config.guard_home(), None);
+            Some((status, body))
+        }
         _ => {
             if let Some(session_id) = single_segment(path, "/v1/sessions/", "/resume") {
                 return records::session_resume(session_id, config, reads);

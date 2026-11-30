@@ -1,3 +1,4 @@
+use base64::Engine;
 use guard_contracts::{
     AgentNetworkCiphertextEnvelopeV1, AgentNetworkContextPackageV1,
     AGENT_NETWORK_ENVELOPE_SCHEMA_V1,
@@ -29,6 +30,12 @@ struct State {
     hook_effects: Vec<HookEffectReceipt>,
     #[serde(default)]
     work: Vec<WorkRecord>,
+    #[serde(default)]
+    agents: Vec<AgentRecord>,
+    #[serde(default)]
+    audit: Vec<AuditRecord>,
+    #[serde(default)]
+    recovery: RecoveryState,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +87,40 @@ struct WorkRecord {
     updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentRecord {
+    agent_id: String,
+    network_id: String,
+    display_name: String,
+    provider: String,
+    fingerprint_sha256: String,
+    capability_digest: String,
+    #[serde(default)]
+    public_key: Option<String>,
+    state: String,
+    registered_at: String,
+    last_seen_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditRecord {
+    event_id: String,
+    action: String,
+    target_digest: String,
+    outcome: String,
+    at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoveryState {
+    required: bool,
+    reason_code: Option<String>,
+    acknowledged_at: Option<String>,
+}
+
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -96,7 +137,19 @@ fn fresh() -> State {
         epochs: Vec::new(),
         hook_effects: Vec::new(),
         work: Vec::new(),
+        agents: Vec::new(),
+        audit: Vec::new(),
+        recovery: RecoveryState::default(),
     }
+}
+fn recovery_state(reason: &str) -> State {
+    let mut state = fresh();
+    state.recovery = RecoveryState {
+        required: true,
+        reason_code: Some(reason.to_owned()),
+        acknowledged_at: None,
+    };
+    state
 }
 fn load(home: &Path) -> State {
     let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(home);
@@ -115,8 +168,10 @@ fn load(home: &Path) -> State {
                 && state.epochs.len() <= 64
                 && state.hook_effects.len() <= 4096
                 && state.work.len() <= 1000
+                && state.agents.len() <= 256
+                && state.audit.len() <= 4096
         })
-        .unwrap_or_else(fresh)
+        .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
 fn save(home: &Path, state: &State) -> Result<(), &'static str> {
     let encoded = serde_json::to_string(state).map_err(|_| "network_state_encode_failed")?;
@@ -143,13 +198,13 @@ pub(super) fn status(home: &Path) -> (u16, Value) {
     if !enabled {
         return (
             200,
-            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"work":0,"hook_effects":0,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"agents":0,"work":0,"hook_effects":0,"audit":0,"recovery_required":false,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
         );
     }
     let state = load(home);
     (
         200,
-        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"pending_envelopes":state.pending.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+        json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"device_key_id":state.device_key_id,"networks":state.networks.len(),"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
     )
 }
 pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
@@ -191,6 +246,61 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
         }),
     )
 }
+
+pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(display_name) = bounded_ascii(body.get("display_name"), 120) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(invite_id) = bounded_ascii(body.get("invite_id"), 128) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(expires_at) = bounded_ascii(body.get("expires_at"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(signature) = bounded_ascii(body.get("signature"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    if !is_digest(&signature)
+        || chrono::DateTime::parse_from_rfc3339(&expires_at)
+            .map(|expiry| expiry.with_timezone(&chrono::Utc) <= chrono::Utc::now())
+            .unwrap_or(true)
+    {
+        return (400, json!({"error":"invite_expired_or_invalid"}));
+    }
+    let mut state = load(home);
+    if state
+        .networks
+        .iter()
+        .any(|network| network.network_id == network_id)
+    {
+        return (
+            202,
+            json!({"network_id":network_id,"deduplicated":true,"state":"joined","plaintext":false}),
+        );
+    }
+    if state.networks.len() >= 64 {
+        return (429, json!({"error":"network_quota"}));
+    }
+    state.networks.push(Network {
+        network_id: network_id.clone(),
+        display_name,
+        created_at: now(),
+    });
+    audit_event(&mut state, "network_joined", &invite_id, "joined");
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        201,
+        json!({"network_id":network_id,"invite_id":invite_id,"state":"joined","deduplicated":false,"plaintext":false}),
+    )
+}
 pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
@@ -202,6 +312,9 @@ pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
     if envelope.validate().is_err() {
         return (400, json!({"error":"validation_failed"}));
     }
+    if !guard_contracts::envelope_lifetime_valid(&envelope, std::time::SystemTime::now()) {
+        return (400, json!({"error":"message_expired_or_invalid_lifetime"}));
+    }
     let mut state = load(home);
     if !state
         .networks
@@ -209,6 +322,36 @@ pub(super) fn admit(home: &Path, body: &Value) -> (u16, Value) {
         .any(|network| network.network_id == envelope.network_id)
     {
         return (403, json!({"error":"network_membership_required"}));
+    }
+    let Some(sender) = state.agents.iter().find(|agent| {
+        agent.agent_id == envelope.sender_key_id
+            && agent.network_id == envelope.network_id
+            && agent.state == "paired"
+            && agent.public_key.is_some()
+    }) else {
+        return (403, json!({"error":"sender_not_paired"}));
+    };
+    let Some(public_key) = sender.public_key.as_deref().and_then(|value| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+    }) else {
+        return (403, json!({"error":"sender_key_invalid"}));
+    };
+    let mut unsigned = envelope.clone();
+    unsigned.signature.clear();
+    let signing_bytes = serde_json::to_vec(&unsigned).unwrap_or_default();
+    let Some(signature) = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(&envelope.signature)
+        .ok()
+    else {
+        return (400, json!({"error":"invalid_signature"}));
+    };
+    if ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
+        .verify(&signing_bytes, &signature)
+        .is_err()
+    {
+        return (403, json!({"error":"signature_invalid"}));
     }
     let (status, body, changed) = record_envelope(&mut state, envelope);
     if !changed {
@@ -601,6 +744,241 @@ fn is_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+fn bounded_ascii(value: Option<&Value>, max: usize) -> Option<String> {
+    let value = value?.as_str()?.trim();
+    (!value.is_empty() && value.len() <= max && value.is_ascii()).then(|| value.to_owned())
+}
+
+fn audit_event(state: &mut State, action: &str, target: &str, outcome: &str) {
+    let mut digest = Sha256::new();
+    digest.update(b"hol-agent-network-audit-target|v1|");
+    digest.update(target.as_bytes());
+    let mut event = Sha256::new();
+    event.update(action.as_bytes());
+    event.update(target.as_bytes());
+    event.update(outcome.as_bytes());
+    event.update(state.audit.len().to_le_bytes());
+    state.audit.push(AuditRecord {
+        event_id: hex::encode(event.finalize()),
+        action: action.to_owned(),
+        target_digest: hex::encode(digest.finalize()),
+        outcome: outcome.to_owned(),
+        at: now(),
+    });
+    state.audit.truncate(4096);
+}
+
+/// Register a runtime using metadata only. The private runtime key and any
+/// bearer material remain outside this local dashboard adapter.
+pub(super) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(agent_id) = bounded_ascii(body.get("agent_id"), 256) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(display_name) = bounded_ascii(body.get("display_name"), 120) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(provider) = bounded_ascii(body.get("provider"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(fingerprint_sha256) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let Some(capability_digest) = bounded_ascii(body.get("capability_digest"), 64) else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    if !is_digest(&fingerprint_sha256) || !is_digest(&capability_digest) {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let public_key = body
+        .get("public_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| value.len() == 43 || value.len() == 44)
+        .and_then(|value| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(value)
+                .ok()
+        });
+    if public_key.as_ref().is_none_or(|key| key.len() != 32) {
+        return (400, json!({"error":"public_key_required"}));
+    }
+    let public_key = public_key.expect("checked above");
+    let mut key_digest = Sha256::new();
+    key_digest.update(&public_key);
+    if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
+        return (400, json!({"error":"fingerprint_mismatch"}));
+    }
+    let mut state = load(home);
+    if !state
+        .networks
+        .iter()
+        .any(|network| network.network_id == network_id)
+    {
+        return (403, json!({"error":"network_membership_required"}));
+    }
+    if let Some(existing) = state.agents.iter().find(|agent| agent.agent_id == agent_id) {
+        return (
+            202,
+            json!({
+                "agent_id": existing.agent_id,
+                "network_id": existing.network_id,
+                "state": existing.state,
+                "deduplicated": true,
+                "plaintext": false,
+            }),
+        );
+    }
+    if state.agents.len() >= 256 {
+        return (429, json!({"error":"agent_quota"}));
+    }
+    let timestamp = now();
+    state.agents.push(AgentRecord {
+        agent_id: agent_id.clone(),
+        network_id: network_id.clone(),
+        display_name,
+        provider,
+        fingerprint_sha256,
+        capability_digest,
+        public_key: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key)),
+        state: "pending_pairing".into(),
+        registered_at: timestamp.clone(),
+        last_seen_at: timestamp,
+    });
+    audit_event(
+        &mut state,
+        "runtime_registered",
+        &agent_id,
+        "pending_pairing",
+    );
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        201,
+        json!({"agent_id":agent_id,"network_id":network_id,"state":"pending_pairing","deduplicated":false,"plaintext":false}),
+    )
+}
+
+pub(super) fn list_agents(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let state = load(home);
+    let items = state
+        .agents
+        .iter()
+        .map(|agent| {
+            json!({
+                "agent_id": agent.agent_id,
+                "network_id": agent.network_id,
+                "display_name": agent.display_name,
+                "provider": agent.provider,
+                "fingerprint_prefix": agent.fingerprint_sha256.get(..12).unwrap_or_default(),
+                "capability_state": if agent.state == "paired" { "verified" } else { "pending" },
+                "state": agent.state,
+                "registered_at": agent.registered_at,
+                "last_seen_at": agent.last_seen_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    (
+        200,
+        json!({"items":items,"plaintext":false,"recovery_required":state.recovery.required}),
+    )
+}
+
+pub(super) fn review_agent(
+    home: &Path,
+    agent_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    if agent_id.is_empty() || agent_id.len() > 256 || !agent_id.is_ascii() {
+        return (400, json!({"error":"validation_failed"}));
+    }
+    let next = match action {
+        "approve" => "paired",
+        "pause" => "paused",
+        "revoke" => "revoked",
+        _ => return (404, json!({"error":"not_found"})),
+    };
+    let mut state = load(home);
+    {
+        let Some(agent) = state
+            .agents
+            .iter_mut()
+            .find(|agent| agent.agent_id == agent_id)
+        else {
+            return (404, json!({"error":"not_found"}));
+        };
+        if agent.state == "revoked" {
+            return (409, json!({"error":"agent_state_conflict"}));
+        }
+        if next == "paired" {
+            let Some(fingerprint) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
+                return (400, json!({"error":"fingerprint_confirmation_required"}));
+            };
+            if fingerprint != agent.fingerprint_sha256 {
+                return (409, json!({"error":"fingerprint_mismatch"}));
+            }
+        }
+        agent.state = next.into();
+        agent.last_seen_at = now();
+    }
+    audit_event(&mut state, "member_reviewed", agent_id, next);
+    if let Err(error) = save(home, &state) {
+        return (500, json!({"error":error}));
+    }
+    (
+        200,
+        json!({"agent_id":agent_id,"state":next,"plaintext":false}),
+    )
+}
+
+pub(super) fn list_audit(home: &Path) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let state = load(home);
+    (
+        200,
+        json!({"items":state.audit,"plaintext":false,"recovery_required":state.recovery.required}),
+    )
+}
+
+pub(super) fn recovery(home: &Path, action: Option<&str>) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
+    let mut state = load(home);
+    if let Some(action) = action {
+        if action != "acknowledge" {
+            return (404, json!({"error":"not_found"}));
+        }
+        if state.recovery.required {
+            state.recovery.required = false;
+            state.recovery.acknowledged_at = Some(now());
+            audit_event(&mut state, "recovery_acknowledged", "local-state", "ready");
+            if let Err(error) = save(home, &state) {
+                return (500, json!({"error":error}));
+            }
+        }
+    }
+    (
+        200,
+        json!({"required":state.recovery.required,"reason_code":state.recovery.reason_code,"acknowledged_at":state.recovery.acknowledged_at,"action":"verify_local_state","plaintext":false}),
+    )
+}
+
 /// Admit, reject, or report a quarantined CIGAR context package. The package
 /// remains opaque here. Only its id, state, and optional local reason are
 /// persisted, so a hook can recover after a restart without exposing context
@@ -729,6 +1107,8 @@ mod tests {
     #[test]
     fn replay_ledger_rejects_stale_epoch_and_conflicting_reuse() {
         let mut state = fresh();
+        let created_at = chrono::Utc::now();
+        let expires_at = created_at + chrono::Duration::hours(1);
         let envelope = |message_id: &str, idempotency_key: &str, epoch: u64| {
             AgentNetworkCiphertextEnvelopeV1 {
                 schema_version: AGENT_NETWORK_ENVELOPE_SCHEMA_V1.into(),
@@ -743,8 +1123,8 @@ mod tests {
                 ciphertext: "AA==".into(),
                 aad_sha256: "a".repeat(64),
                 idempotency_key: idempotency_key.into(),
-                created_at: "now".into(),
-                expires_at: "later".into(),
+                created_at: created_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                expires_at: expires_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 signature: "A".repeat(16),
             }
         };
@@ -795,5 +1175,30 @@ mod tests {
         );
         save(dir.path(), &restored).unwrap();
         assert_eq!(load(dir.path()).hook_effects[0].state, "received");
+    }
+
+    #[test]
+    fn registration_audit_is_digest_only_and_recovery_is_bounded() {
+        let mut state = fresh();
+        audit_event(
+            &mut state,
+            "runtime_registered",
+            "agent-1",
+            "pending_pairing",
+        );
+        assert_eq!(state.audit.len(), 1);
+        assert_eq!(state.audit[0].target_digest.len(), 64);
+        assert!(!serde_json::to_string(&state.audit)
+            .unwrap()
+            .contains("agent-1"));
+        state.recovery.required = true;
+        state.recovery.reason_code = Some("membership_fork".into());
+        let encoded = serde_json::to_string(&state).unwrap();
+        let restored: State = serde_json::from_str(&encoded).unwrap();
+        assert!(restored.recovery.required);
+        assert_eq!(
+            restored.recovery.reason_code.as_deref(),
+            Some("membership_fork")
+        );
     }
 }

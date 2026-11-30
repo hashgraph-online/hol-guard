@@ -2512,8 +2512,11 @@ export type AgentNetworkLocalStatus = {
   device_key_id: string | null;
   networks: number;
   pending_envelopes: number;
+  agents?: number;
   work?: number;
   hook_effects?: number;
+  audit?: number;
+  recovery_required?: boolean;
   secure_storage?: string;
   capability?: string;
   broker: string;
@@ -2528,6 +2531,20 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export async function joinAgentNetwork(invite: {
+  network_id: string;
+  display_name: string;
+  invite_id: string;
+  expires_at: string;
+  signature: string;
+}): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/join", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(invite),
   });
 }
 
@@ -2606,6 +2623,65 @@ export async function updateAgentNetworkWork(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export type AgentNetworkAgent = {
+  agent_id: string;
+  network_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_prefix: string;
+  capability_state: "verified" | "pending";
+  state: "pending_pairing" | "paired" | "paused" | "revoked";
+  registered_at: string;
+  last_seen_at: string;
+};
+
+export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAgent[]; recovery_required: boolean }> {
+  return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
+}
+
+export async function updateAgentNetworkAgent(
+  agentId: string,
+  action: "approve" | "pause" | "revoke",
+  body: Record<string, unknown> = {},
+): Promise<{ agent_id: string; state: string }> {
+  return readJson(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type AgentNetworkAuditRecord = {
+  event_id: string;
+  action: string;
+  target_digest: string;
+  outcome: string;
+  at: string;
+};
+
+export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
+  return readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+}
+
+export type AgentNetworkRecovery = {
+  required: boolean;
+  reason_code: string | null;
+  acknowledged_at: string | null;
+  action: string;
+};
+
+export async function fetchAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery");
+}
+
+export async function acknowledgeAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "acknowledge" }),
   });
 }
 

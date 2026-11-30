@@ -23,5 +23,7 @@ const enabled = renderToStaticMarkup(
 );
 assert(enabled.includes("Build a trusted space for agents."), "enabled alpha builds show the Network workspace");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
+assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
+assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
 
 console.log("network-workspace.test.tsx: all assertions passed");
