@@ -127,6 +127,62 @@ pub fn writable_only_by_trusted(path: &Path) -> bool {
     })
 }
 
+/// Rights that let an account remove or rename the object, or anything inside
+/// it, or rewrite who may: delete, delete child, change access, take
+/// ownership, and the generic write and all rights. Creating a new entry
+/// (`FILE_ADD_SUBDIRECTORY`, `FILE_ADD_FILE`) cannot replace one that exists,
+/// so it is not counted.
+const REPLACE_RIGHTS: u32 =
+    0x0040 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000 | 0x1000_0000 | 0x4000_0000;
+
+/// Whether no account other than the current user, LocalSystem, the local
+/// Administrators group or TrustedInstaller owns the directory at `path` or
+/// may delete, rename or re-permission it or an entry inside it. This is the
+/// check for the directories above a user's profile, such as `C:\Users` and
+/// the drive root: Windows lets every user create folders in a drive root,
+/// but no other account may move an existing one. Entries that only pass to
+/// children are skipped; a missing access list grants everyone everything.
+/// `false` when the security information cannot be read.
+pub fn closed_to_replacement(path: &Path) -> bool {
+    let Ok(current) = current_process_sid() else {
+        return false;
+    };
+    let installer = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+        .parse::<LocalBox<Sid>>()
+        .ok();
+    let trusted = |sid: &Sid| {
+        trusted_owner(sid, current.as_ref())
+            || installer
+                .as_ref()
+                .is_some_and(|installer| sid == installer.as_ref())
+    };
+    let Ok(descriptor) = GetNamedSecurityInfo(
+        path.as_os_str(),
+        SeObjectType::SE_FILE_OBJECT,
+        SecurityInformation::Dacl | SecurityInformation::Owner,
+    ) else {
+        return false;
+    };
+    let Some(dacl) = descriptor.dacl() else {
+        return false;
+    };
+    descriptor.owner().is_some_and(&trusted)
+        && (0..dacl.len()).all(|index| {
+            let Some(ace) = dacl.get_ace(index) else {
+                return false;
+            };
+            matches!(
+                ace.ace_type(),
+                AceType::ACCESS_DENIED_ACE_TYPE
+                    | AceType::ACCESS_DENIED_CALLBACK_ACE_TYPE
+                    | AceType::ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE
+                    | AceType::ACCESS_DENIED_OBJECT_ACE_TYPE
+            ) || ace.flags().contains(AceFlags::InheritOnly)
+                || ace.mask().bits() & REPLACE_RIGHTS == 0
+                || ace.sid().is_some_and(&trusted)
+        })
+}
+
 /// Create `path` owned by the current user with a protected access list
 /// that grants only that user, inherited by everything created inside. An
 /// elevated token would otherwise make the Administrators group the owner.

@@ -163,9 +163,11 @@ fn closed(directory: &std::fs::Metadata, me: u32) -> bool {
 /// The Windows counterpart: the list is a regular file with one name that
 /// the user owns and only the user, LocalSystem and the Administrators group
 /// may change, and every directory from the user's profile down to the list
-/// is owned and closed the same way. Above the profile, Windows keeps
-/// `C:\Users` and the drive root closed to other accounts' renames; a list
-/// outside the profile keeps its review.
+/// is owned and closed the same way. Every directory above the profile, such
+/// as `C:\Users` and the drive root, must be owned by a trusted account and
+/// closed to other accounts' deletes and renames, so a relocated profile
+/// under a shared folder keeps its review. A list outside the profile keeps
+/// its review too.
 #[cfg(windows)]
 fn steady(path: &Path, metadata: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -188,6 +190,10 @@ fn steady(path: &Path, metadata: &std::fs::Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
         && trusted(path)
         && guard_runtime_windows_process::is_single_link_file(path).unwrap_or(false)
+        && profile
+            .ancestors()
+            .skip(1)
+            .all(guard_runtime_windows_process::closed_to_replacement)
         && trusted(&directory)
         && relative.components().all(|part| {
             directory.push(part);

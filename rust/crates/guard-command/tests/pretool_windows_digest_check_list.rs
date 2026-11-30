@@ -34,11 +34,30 @@ fn action(command: &str, home: &Path, cwd: &Path) -> String {
     .minimum_action
 }
 
-fn fixture() -> PathBuf {
+/// A fixture folder under the user's real profile, removed when dropped.
+/// The proof only accepts a list below the profile Windows reports, so a
+/// fixture inside a checkout elsewhere (such as a CI workspace on another
+/// drive) would keep its review whatever the change does.
+struct Fixture(PathBuf);
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture() -> Fixture {
     let nonce = crate::unique_nanos::unique_nanos();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/windows-digest-check-list")
-        .join(format!("fixture-{}-{nonce}", std::process::id()));
+    let profile = guard_runtime_windows_process::user_profile_directory()
+        .expect("the user profile directory");
+    let root = profile
+        .join("AppData")
+        .join("Local")
+        .join("Temp")
+        .join(format!(
+            "hg-digest-check-list-{}-{nonce}",
+            std::process::id()
+        ));
     std::fs::create_dir_all(root.join("work/app/src")).unwrap();
     std::fs::write(root.join("work/app/src/one.ts"), "export const one = 1;\n").unwrap();
     std::fs::write(
@@ -48,27 +67,29 @@ fn fixture() -> PathBuf {
     .unwrap();
     let canonical = std::fs::canonicalize(root).unwrap();
     let text = canonical.to_string_lossy();
-    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+    Fixture(PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text)))
 }
 
 #[test]
 fn a_checksum_list_in_the_workspace_is_verified_without_review() {
-    let home = fixture();
+    let fixture = fixture();
+    let home = &fixture.0;
     let app = home.join("work").join("app");
     for command in [
         "shasum -a 256 -c checksums.sha256",
         "sha256sum -c checksums.sha256",
     ] {
-        assert_eq!(action(command, &home, &app), "allow", "{command}");
+        assert_eq!(action(command, home, &app), "allow", "{command}");
     }
 }
 
 #[test]
 fn a_checksum_list_read_from_a_pipe_keeps_its_review() {
-    let home = fixture();
+    let fixture = fixture();
+    let home = &fixture.0;
     let app = home.join("work").join("app");
     assert_ne!(
-        action("cat checksums.sha256 | sha256sum -c", &home, &app),
+        action("cat checksums.sha256 | sha256sum -c", home, &app),
         "allow"
     );
 }
