@@ -78,7 +78,7 @@ For manual setup, see the [installation guide](docs/guard/get-started.md). Annot
 | **Package installs** | Evaluates supported package-manager operations against supply-chain intelligence before installation. |
 | **Plugins, skills, and agent configuration** | Inventories local artifacts and reviews new or changed tools before launch. |
 | **MCP servers and tools** | Inspects server configuration and reviews tool calls through supported hooks and managed proxies. |
-| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. |
+| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. Browser calls that reach a harness hook without the browser relay are reviewed as ordinary MCP tool calls. |
 | **Prompts and tool results** | Screens supported events for prompt injection and sensitive content. |
 | **Approvals and evidence** | Routes decisions to native prompts or the approval center, and records local receipts for review. |
 

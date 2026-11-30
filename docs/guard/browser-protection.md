@@ -179,7 +179,8 @@ See [provider-integrations.md](provider-integrations.md) for every setting.
 
 - [Automatic approval pages](approval-browser-policy.md): stop Guard from opening a browser tab for
   an approval.
-- [Approval invariant](approval-invariant.md): the browser scope choices every review offers.
+- [Approval invariant](approval-invariant.md): how Allow once and Always allow are honored. Site
+  grants are offered only for actions a site grant can cover; sensitive actions are asked every time.
 - Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
   [provider integration authority](adr/0018-provider-integration-authority.md) and
   [browser driver identity](adr/0019-browser-driver-identity.md).
