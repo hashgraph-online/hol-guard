@@ -1010,10 +1010,14 @@ transcript in the pull request (after BP-T052).
     and the `browser-task-two-providers` case holds the verified case's budget of 2: the unverified
     provider's finding rides on the verified provider's review. The judge reads the case as
     `not-exercised` unless the stub saw a lookup from each provider.
+  - Landed: the `provider-danger` preset and the `browser-blocked-provider-danger` case. The first
+    navigation on the flagged origin is the warm-up that queues the lookup, so it must run; the
+    next one must be stopped. The judge (`browser_danger.py`) reads that as a differential inside
+    the run: a stopped warm-up, a missing second call or no stub lookup is `not-exercised`, and a
+    second run is a `false-negative`. Nobody answers the review, so the case needs no approver.
   - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). The danger cases need a warm-up call: the first call on an origin
-    runs before any answer is cached, so the protected tool runs once. The enforced effect level
-    through the settings routes is also open. No live run of the
+    session identity (BP-T127). The enforced effect level through the settings routes, and with
+    it `browser-blocked-provider-danger-enforced`, is also open. No live run of the
     provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
