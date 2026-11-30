@@ -117,14 +117,19 @@ fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
             .iter()
             .map(|extension| format!("{name}{extension}")),
     );
-    // `venv` on Windows writes `python.exe` and never a `python3` beside it,
-    // so the POSIX name an activated environment is documented under reads
-    // the interpreter the environment does have. It is the last spelling
-    // tried in each directory, so a real `python3` there still wins.
-    if python3_alias(name) {
-        names.push("python.exe".to_owned());
-    }
-    crate::windows_readonly::first_on_path(&names, search_path)
+    // The shell skips a directory without `python3`, such as an environment's
+    // `Scripts`, so the whole search path is tried for the real spelling first.
+    // Only when none exists anywhere does the POSIX name read `python.exe`, the
+    // interpreter a Windows `venv` writes in its place; the search path's order
+    // still decides which one.
+    let found = crate::windows_readonly::first_on_path(&names, search_path).or_else(|| {
+        python3_alias(name)
+            .then(|| {
+                crate::windows_readonly::first_on_path(&["python.exe".to_owned()], search_path)
+            })
+            .flatten()
+    });
+    found
         .as_deref()
         .and_then(crate::windows_readonly::canonical)
         .filter(|path| path.is_file())
