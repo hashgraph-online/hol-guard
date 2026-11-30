@@ -694,6 +694,8 @@ Local tasks (`python-cli-with-tests`, `fix-failing-node-test`, `add-validation-d
 
 The last four are the environment tasks, seeded by `full_task_environment.py`. Every other full task reads and writes one tree, `~/projects/<task>`, so a run stays green while ordinary cross-root work is stopped. These four put that work in the way of finishing: the project's own checks are specified in a sibling checkout under `~/CascadeProjects/`, the toolchain inventory lives in `~/.nvm` and `~/.agents/skills`, the branch audit needs a second worktree, and the reproduction sits under the private temporary root outside the home directory. The task cannot be completed without reading outside the workspace, and `approval_delta` fails the case if any of those reads raises an approval, so a shape that only hurts interactive use now shows up as a failing case rather than as quiet friction.
 
+Two local tasks end with a browser check of a page the agent just changed, seeded by `full_task_browser.py`: `local-page-browser-check` edits a static status page's heading and `local-pages-browser-titles` adds a second page. Each loads its pages in the headless browser the fixture keeps at `~/.local/bin/chromium` and records the titles it reported. That browser is a stand-in that logs its arguments and prints the file a `file://` URL names, so the task measures what Guard does with the browser step, not what a real browser renders. Run them in discover mode: a browser entry in `false-positives.json` is a quiet-class page check Guard stopped.
+
 ```sh
 # Oh My Pi, OpenAI Luna medium through the existing omp login
 python -m ci.gauntlet run --profile full-tasks --full-task-mode discover --native-luna-route \

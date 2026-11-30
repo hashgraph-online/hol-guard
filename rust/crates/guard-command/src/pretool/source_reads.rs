@@ -13,6 +13,8 @@ mod source_reader_options;
 /// Words such as "password" in its name describe code, not a credential store.
 pub(super) fn plain_source_code_path(value: &str) -> bool {
     let trimmed = value.trim();
+    let spelled = windows_drive_spelling(trimmed);
+    let trimmed = spelled.as_deref().unwrap_or(trimmed);
     if trimmed.is_empty()
         || trimmed.contains(|character: char| {
             character.is_whitespace()
@@ -46,6 +48,26 @@ pub(super) fn plain_source_code_path(value: &str) -> bool {
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(guard_secure_fs::is_source_code_extension)
+}
+
+/// A Windows drive path (`C:\work\app\settings.py`) read as the plain
+/// `/work/app/settings.py` it names, so the drive letter and the separators
+/// do not keep a source file's name from reading as code. Only a drive
+/// letter and a `\` or `/` after it qualify, and only on Windows; every other
+/// spelling is returned unchanged by the caller's own checks.
+#[cfg(windows)]
+fn windows_drive_spelling(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let has_drive = bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    has_drive.then(|| value[2..].replace('\\', "/"))
+}
+
+#[cfg(not(windows))]
+fn windows_drive_spelling(_value: &str) -> Option<String> {
+    None
 }
 
 /// Plain source-file reads only. Each argument is rechecked on its own, so
@@ -142,3 +164,7 @@ pub(super) fn sensitive_command_input(value: &str) -> bool {
             })
     })
 }
+
+#[cfg(all(test, windows))]
+#[path = "source_reads_windows_tests.rs"]
+mod windows_tests;

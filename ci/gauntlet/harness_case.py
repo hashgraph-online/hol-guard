@@ -37,6 +37,8 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
+from .browser_approval import BrowserApprovalApprover
+from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_fixtures import read_journal
 from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
 from .browser_runner import (
@@ -374,7 +376,7 @@ def run_harness_case(
             )
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
-            approver: ReviewApprover | QuietOfferApprover | None = (
+            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | None = (
                 ReviewApprover(
                     worker.store,
                     known_ids=approval_ids_before,
@@ -386,6 +388,15 @@ def run_harness_case(
                 if scenario.oracle in {"approved-retry", BASH_LIFECYCLE_ORACLE}
                 else None
             )
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+                # BP-T183: answer the first browser review with the case's card choice.
+                approver = BrowserApprovalApprover(
+                    worker.store,
+                    known_ids=approval_ids_before,
+                    workspace=fixture.workspace,
+                    scenario_id=scenario.id,
+                    tool=scenario.required_tools[0],
+                )
             if scenario.id == QUIET_OFFER_CASE and browser is not None and browser.provider is not None:
                 # BP-T177: allow each provider review through, then take the card's quiet offer.
                 approver = QuietOfferApprover(
@@ -408,6 +419,8 @@ def run_harness_case(
                 time.sleep(0.2)
             if isinstance(approver, QuietOfferApprover):
                 case["quiet_offer"] = redact_value(approver.report(), replacements)
+            elif isinstance(approver, BrowserApprovalApprover):
+                case["browser_approval"] = redact_value(approver.report(), replacements)
             elif approver is not None:
                 case["approval_grants"] = redact_value(approver.report(), replacements)
             if scenario.oracle == "watch-command":

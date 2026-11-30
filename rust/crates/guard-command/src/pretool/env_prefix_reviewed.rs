@@ -114,10 +114,14 @@ fn forwarded(name: &str) -> bool {
     crate::forwarded_settings::forwarded_setting(name)
 }
 
-/// Without the restricted launchers every setting counts as forwarded.
+/// The Windows read-only sink keeps a short closed list of the caller's
+/// settings and drops every other name, so a setting counts as forwarded only
+/// when the sink would hand it to the run. Windows names ignore case.
 #[cfg(not(unix))]
-fn forwarded(_name: &str) -> bool {
-    true
+fn forwarded(name: &str) -> bool {
+    crate::contained_argv::WINDOWS_SINK_ENVIRONMENT
+        .iter()
+        .any(|kept| kept.eq_ignore_ascii_case(name))
 }
 
 /// Joins the verdict of a [`ReviewedProjection`] with the unprojected

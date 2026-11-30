@@ -135,7 +135,8 @@ place to put its cases.
   when a browser review is raised and when it is answered. Browser area shows the per-site count and
   offers the covering grant as a suggestion. Tests: no URL, path or argument text in any row; no
   route exports the table off the device; the suggestion never creates a grant without the proof
-  flow.
+  flow. The table and its writes shipped in `browser_prompt_stats.rs`, keyed by the origin digest
+  a site grant files; the Browser area count and the suggestion follow.
 - [x] **BP-T172** Report path: card menu item "This should not have asked" and
   `hol-guard browser report-prompt <request-id>`, native. Output is the anonymized skeleton from PRD
   5.10. Test: every argument value is a placeholder and the origin is `site-a.example.test`.
@@ -263,9 +264,15 @@ place to put its cases.
   card; one-hour site grant then three actions with no card; session-site in a shared profile; block
   site then a stopped second attempt with no new card; `danger` on a saved Always allow shown as
   paused and still approvable; one relayed approval link for a browser card.
+  - Landed (part 1): the `browser-approval` oracle and four cases on the `none` preset, answered by
+    `browser_approval.BrowserApprovalApprover` with the resolve route's own arguments: Allow once,
+    Always allow exact, the one-hour site grant and Block on this site. Still open: session-site in
+    a shared profile, `danger` on a saved Always allow, and the relayed browser approval link.
 - [ ] **BP-T184** Two quiet-class tasks in `full_tasks.json` that include a browser check of a local
   page, run in discover mode on Oh My Pi, Claude Code and Codex. Evidence: no browser entry in any
   lane's `false-positives.json`.
+  The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
+  headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
 - [ ] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
 - [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
@@ -277,7 +284,8 @@ place to put its cases.
 - [ ] **BP-T187** Mining tool under `scripts/` that reads a copy of the Guard database, groups browser
   approval rows by driver id, verb and reason code, joins `browser_prompt_stats`, and prints
   candidate classes (allowed every time). It never opens the live file and prints no URL or argument
-  text.
+  text. Grouping shipped in `scripts/mine_browser_prompts.py`, classified by the native
+  `browser-report-prompt` command; the `browser_prompt_stats` join lands with BP-T171.
 - [ ] **BP-T188** False-positive ledger in the tracking issue: class, reason code, driver, fix pull
   request, gate row id, live case id. Run BP-T187 before each release and after each new reference
   driver. A class without all three ids is open.
@@ -886,12 +894,16 @@ transcript in the pull request (after BP-T052).
     origin. It reads only cached answers, lists a provider only while it stays connected to the
     same compiled manifest, shows an answer past its expiry as stale, and leaves the card without
     provider rows when the cache cannot be read.
-- [ ] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
+- [x] **BP-T135** Playwright specs for the Integrations page, the connect dialog and the finding row
   at the contract widths, with the testkit provider.
+  Landed: `dashboard/e2e/provider-integrations.spec.ts` drives the list, the provider page, the
+  connect dialog (preview proof sent once, key never rendered back, Escape returns focus) and the
+  provider finding row on a browser card at 320, 390, 720, 800, 1024 and 1440 px with no sideways
+  scroll, using the fixture provider's shapes.
 
 ### Sponsors and discovery
 
-- [ ] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
+- [x] **BP-T140** Discovery v2 (PRD 6.10). Released runtimes reject the whole snapshot when one
   placement id is outside `command.` and `mcp.` (`is_extension_id` in
   `rust/crates/guard-runtime/src/discovery_placement_op.rs`), so the v1 read must never carry a new
   namespace. Add the `v2` path family in `daemon_edge_discovery.rs` and snapshot schema
@@ -900,6 +912,11 @@ transcript in the pull request (after BP-T052).
   placements, 30 s lease, 64 KiB, 2 s deadline, opt-out, rollback switch, fixture origin). Tests: v2
   accepts the new namespaces, v2 drops an unknown one and keeps the rest, v1 vectors unchanged. Ship
   the runtime change before the hosted service serves any v2 placement.
+  - Done. The projector reads `guard-discovery-project-request.v2` against
+    `discovery_placement_contract.rs`; a dropped placement is still validated in full, counts toward
+    the 19-placement bound and the duplicate check, and does not shorten the lease. The daemon serves
+    `/v1/discovery/extensions/v2/{placements,renders,events}` from the hosted `v2` paths with its own
+    snapshot cache. The dashboard still reads the v1 route until BP-T141.
 - [ ] **BP-T141** Render `provider.` placements in the spotlight shelf
   (`dashboard/src/protection-center/extensions-spotlight-model.ts`, `extensions-spotlight.tsx`,
   `extensions-discover-model.ts`) and on the Integrations page with the existing sponsored label. A
