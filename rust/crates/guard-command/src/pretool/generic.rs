@@ -23,6 +23,8 @@ pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
 };
+#[path = "generic_browser_mcp.rs"]
+mod browser_mcp;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -1037,6 +1039,8 @@ fn evaluate_envelope(
         cursor_note
     } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
         host_tool
+    } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
+        browser
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,

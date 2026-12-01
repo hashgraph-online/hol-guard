@@ -39,6 +39,7 @@ pub mod browser_driver_match;
 pub mod browser_driver_observe;
 pub mod browser_first_party_drivers;
 pub mod browser_guard_origin;
+pub mod browser_hook_mcp;
 pub(crate) mod browser_launch_args;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
