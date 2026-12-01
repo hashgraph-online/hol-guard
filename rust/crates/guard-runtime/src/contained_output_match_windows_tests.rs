@@ -58,3 +58,35 @@ fn output_past_the_bound_fails_the_stage() {
     }
     assert!(matched_within(b"0123456789\n", "cat", &[], 4).is_none());
 }
+
+#[test]
+fn grep_glob_pattern_reads_stdin_only() {
+    let Some(binary) = git_usr_tool("grep") else {
+        return;
+    };
+    let fixture = tempfile::tempdir().expect("isolated fixture");
+    for name in [".guard-fixture-a", ".guard-fixture-b"] {
+        std::fs::write(fixture.path().join(name), b"SYNTHETIC_FILE_MARKER\n")
+            .expect("write synthetic fixture");
+    }
+    let mut command = filter_command(&binary, None, &args(&[".*"])).expect("literal pattern");
+    command.current_dir(fixture.path());
+    let (stdout, stderr, status) = run(command, b"STDIN_MARKER\n", 1024).expect("ran");
+    assert_eq!(status, 0);
+    assert_eq!(stdout, b"STDIN_MARKER\n");
+    assert!(stderr.is_empty());
+}
+
+#[test]
+fn ambiguous_msys_argument_forms_fail_closed() {
+    let binary = Path::new("unused.exe");
+    for argument in ["a'b", "a\"b", "a\\b", "a\tb", "a\nb", "a\0b"] {
+        assert!(
+            filter_command(binary, None, &args(&[argument])).is_none(),
+            "ambiguous argument must not spawn a filter: {argument:?}"
+        );
+    }
+    for argument in [".*", "[0-9]+", "two words", "-c1-120"] {
+        assert!(filter_command(binary, None, &args(&[argument])).is_some());
+    }
+}
