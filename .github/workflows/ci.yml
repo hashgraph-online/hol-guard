@@ -657,7 +657,7 @@ jobs:
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
     # Planning lags a newly slower test by one main run; the headroom lets that
     # shard finish and report, so the next plan sees the real cost.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -1153,7 +1153,7 @@ jobs:
     runs-on: windows-latest
     # Runtime and MCP test executables otherwise compile serially. Keep all
     # three contract families independent and require every matrix outcome.
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     strategy:
