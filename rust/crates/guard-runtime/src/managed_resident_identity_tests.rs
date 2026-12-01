@@ -93,8 +93,16 @@ fn checked_stop_selects_matching_record_after_preferred_stale_record() {
     checked.process_id = 4243;
     checked.process_start_marker = "checked-start".to_owned();
     let records = vec![
-        (std::path::PathBuf::from("preferred"), "preferred".to_owned(), stale),
-        (std::path::PathBuf::from("other"), "other".to_owned(), checked),
+        (
+            std::path::PathBuf::from("preferred"),
+            "preferred".to_owned(),
+            stale,
+        ),
+        (
+            std::path::PathBuf::from("other"),
+            "other".to_owned(),
+            checked,
+        ),
     ];
     let selected = select_stop_state(records.clone(), Some((4243, "checked-start"))).unwrap();
     assert_eq!(selected.0, std::path::PathBuf::from("other"));

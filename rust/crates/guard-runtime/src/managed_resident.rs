@@ -187,9 +187,17 @@ pub(crate) fn stop_managed_generation(
 /// Select the authenticated discovery record for the checked identity, even
 /// when an older record in the preferred runtime scope sorts first.
 fn select_stop_state(
-    states: Vec<(std::path::PathBuf, String, crate::resident_state::ResidentState)>,
+    states: Vec<(
+        std::path::PathBuf,
+        String,
+        crate::resident_state::ResidentState,
+    )>,
     expected: Option<(u32, &str)>,
-) -> Option<(std::path::PathBuf, String, crate::resident_state::ResidentState)> {
+) -> Option<(
+    std::path::PathBuf,
+    String,
+    crate::resident_state::ResidentState,
+)> {
     states
         .into_iter()
         .find(|(_, _, state)| names_resident(expected, state))
