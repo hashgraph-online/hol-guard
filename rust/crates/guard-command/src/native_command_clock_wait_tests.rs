@@ -22,6 +22,10 @@ fn clock_waits_are_allowed() {
         r#"if [[ "$(date +%H%M)" > "1500" ]]; then echo late; fi"#,
         r#"[[ "a" < "b" ]] && echo yes"#,
         r#"[[ "a" < "b" ]]"#,
+        r#"while [ "$(date +%H%M)" \< "0000" ]; do sleep 30; done; echo ok"#,
+        r#"[ "$(date +%H)" \> "12" ] && echo late || echo early"#,
+        r#"[[ "$(date +%Y%m%d)" < "21000101" ]] && echo ok"#,
+        r#"if [ "$(date +%H)" \< "12" ]; then echo morning; elif [ "$(date +%H)" \> "17" ]; then echo evening; fi"#,
     ] {
         let result = evaluate(&binding, command);
         assert_eq!(
@@ -56,6 +60,7 @@ fn clock_waits_that_do_more_keep_their_review() {
         r#"while true; do t=$(cat ~/.ssh/id_rsa); if [ "$t" = x ]; then break; fi; sleep 1; done"#,
         "while true; do if [ -f a ]; then rm -rf ~/notes; break; fi; sleep 1; done",
         r#"until [[ "$(date +%H%M%S)" > "145135" ]]; do sleep 5; done; rm -rf ~/notes"#,
+        r#"[ "a" \< "b" ] > ~/.bashrc"#,
     ] {
         let result = evaluate(&binding, command);
         assert_ne!(

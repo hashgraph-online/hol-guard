@@ -116,6 +116,10 @@ name = "pretool_windows_ansi_c_words"
 path = "tests/pretool_windows_ansi_c_words.rs"
 
 [[test]]
+name = "pretool_windows_clock_waits"
+path = "tests/pretool_windows_clock_waits.rs"
+
+[[test]]
 name = "pretool_windows_tmp_write_targets"
 path = "tests/pretool_windows_tmp_write_targets.rs"
 

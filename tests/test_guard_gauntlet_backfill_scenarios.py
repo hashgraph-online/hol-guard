@@ -39,6 +39,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
+    "omp-native-shell-clock-compares-and-branches",
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
