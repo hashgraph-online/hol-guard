@@ -252,3 +252,36 @@ fn only_a_redirection_carries_the_escape_past_the_operator() {
         assert!(!escapes(rest), "{rest}");
     }
 }
+
+/// Git Bash reads `\'` and `\"` as the quote character and never opens a quote
+/// there. Opening one swallowed every command up to the next quote into the
+/// first word, so `rm -rf ~/notes` read as an argument to a quiet `echo`.
+#[test]
+fn an_escaped_quote_is_the_quote_character_and_opens_nothing() {
+    for (command, expected) in [
+        (
+            "echo \\' ; rm -rf ~/notes ; echo \\'",
+            vec!["echo \\'", "rm -rf ~/notes", "echo \\'"],
+        ),
+        (
+            "echo \\\" ; docker ps ; echo \\\"",
+            vec!["echo \\\"", "docker ps", "echo \\\""],
+        ),
+        // `\\'` is one literal backslash, and the quote after it opens.
+        ("echo a\\\\'b ; c' ; ls", vec!["echo a\\\\'b ; c'", "ls"]),
+    ] {
+        let texts: Vec<String> = segment_texts(command)
+            .iter()
+            .map(|text| text.trim().to_owned())
+            .collect();
+        assert_eq!(texts, expected, "{command}");
+    }
+    for (command, expected) in [
+        ("echo don\\'t", vec!["echo", "don't"]),
+        ("echo \\\"hi\\\"", vec!["echo", "\"hi\""]),
+        ("type src\\main.rs", vec!["type", "src\\main.rs"]),
+    ] {
+        assert_eq!(preserved_tokens(command), expected, "{command}");
+        assert_eq!(windows_shell_tokens(command).0, expected, "{command}");
+    }
+}

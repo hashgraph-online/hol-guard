@@ -148,13 +148,14 @@ fn split_execution_segments_inner(
         match current {
             '\'' => quote = Quote::Single,
             '"' => quote = Quote::Double,
-            // The escape that survives `preserve_unquoted_backslash`: an
-            // operator that ends the command belongs to the word, so it never
-            // separates commands.
+            // The escapes that survive `preserve_unquoted_backslash`: a quote,
+            // which Git Bash never opens there, and an operator that ends the
+            // command, which belongs to the word and never separates commands.
             '\\' if preserve_unquoted_backslash => {
-                literal_backslash = true;
-                if crate::command_tokens::backslash_escapes_operator(&chars, index) {
+                if crate::command_tokens::windows_backslash_escapes(&chars, index) {
                     escaped = true;
+                } else {
+                    literal_backslash = true;
                 }
             }
             '\\' => escaped = true,

@@ -126,13 +126,13 @@ fn shell_tokens_mode(
                     token_started = true;
                 }
                 '\\' if preserve_backslash => {
-                    literal_backslash = true;
-                    // An escaped operator that ends the command is part of
-                    // the word it ends, the way `find … -exec cat {} \;`
-                    // ends its body.
-                    if crate::command_tokens::backslash_escapes_operator(&chars, index) {
+                    // An escaped quote is the quote character, and an escaped
+                    // operator that ends the command is part of the word it
+                    // ends, the way `find … -exec cat {} \;` ends its body.
+                    if crate::command_tokens::windows_backslash_escapes(&chars, index) {
                         escaped = true;
                     } else {
+                        literal_backslash = true;
                         token.push('\\');
                     }
                     token_started = true;

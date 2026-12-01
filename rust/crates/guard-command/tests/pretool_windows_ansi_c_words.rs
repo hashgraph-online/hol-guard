@@ -106,3 +106,27 @@ fn a_word_after_a_backslash_kept_literal_keeps_its_refusal() {
         );
     }
 }
+
+/// Git Bash reads `\'` as a quote character, so the separators after it run
+/// the commands between them. The reader opened a quote there and allowed the
+/// whole line as one `echo`.
+#[test]
+fn an_escaped_quote_leaves_the_commands_after_it_reviewed() {
+    let fixture = fixture("quote");
+    for command in [
+        "echo \\' ; rm -rf ~/notes ; echo \\'",
+        "echo \\'; rm -rf ~/notes; echo \\'",
+        "echo don\\'t ; rm -rf ~/notes ; echo \\'",
+        "echo \\\" ; rm -rf ~/notes ; echo \\\"",
+        "echo \\' && rm -rf ~/notes && echo \\'",
+    ] {
+        let result = decide(&fixture, command);
+        assert_ne!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    let result = decide(&fixture, "echo don\\'t");
+    assert_eq!(result.decision, "allow", "{}", result.reason_code);
+}

@@ -122,17 +122,25 @@ pub(crate) fn escapes_shell_operator(rest: &[char]) -> bool {
     }
 }
 
-/// Whether the unquoted `\` at `backslash` in `chars` escapes the operator
-/// after it. Bash pairs a run of backslashes off from the left, so only the
-/// backslash that ends an odd-length run escapes anything: in `job \\&` the
-/// pair is one literal backslash and the `&` still backgrounds the command.
-pub(crate) fn backslash_escapes_operator(chars: &[char], backslash: usize) -> bool {
+/// Whether the unquoted `\` at `backslash` in `chars` is read as the escape it
+/// is to bash, rather than kept as a path separator. Bash pairs a run of
+/// backslashes off from the left, so only the backslash that ends an
+/// odd-length run escapes anything: in `job \\&` the pair is one literal
+/// backslash and the `&` still backgrounds the command.
+///
+/// Two characters are escaped wherever they appear: a quote. No reading of
+/// `\'` as a separator and a quote is safe, because the quote it opens is one
+/// Git Bash never opens. `echo \' ; rm -rf ~/notes ; echo \'` is three
+/// commands to the shell, and reading the quote swallowed the middle one into
+/// a single quiet `echo`.
+pub(crate) fn windows_backslash_escapes(chars: &[char], backslash: usize) -> bool {
     let run = chars[..backslash]
         .iter()
         .rev()
         .take_while(|value| **value == '\\')
         .count();
-    run % 2 == 0 && escapes_shell_operator(&chars[backslash + 1..])
+    let rest = &chars[backslash + 1..];
+    run % 2 == 0 && (matches!(rest.first(), Some('\'' | '"')) || escapes_shell_operator(rest))
 }
 
 /// `_windows_shell_tokens` (:36-92). Quoted POSIX escapes preserved; unquoted
@@ -186,7 +194,7 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
             quote = '"';
             started = true;
         } else if current == '\\' {
-            if backslash_escapes_operator(&chars, index - 1) {
+            if windows_backslash_escapes(&chars, index - 1) {
                 token.push(chars[index]);
                 index += 1;
             } else {
