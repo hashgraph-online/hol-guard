@@ -884,6 +884,9 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
     // keeps the refusal.
     let quieted = super::redirections::without_discarded_output(inner);
+    // `node --version` asks for one line and runs nothing, so a step that is
+    // only a version query reads as `true` (`version_query`).
+    let quieted = super::version_query::without_version_queries(&quieted);
     let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and

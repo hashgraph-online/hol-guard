@@ -82,6 +82,8 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_version_query.rs"]
+mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
@@ -264,7 +266,10 @@ impl CompiledNativeCommandControls {
         let bare = without_plain_awk(&without_redirections(&shell));
         let shell = without_plain_awk(&shell);
         let shell = shell.as_str();
-        let interpreted = named_words(&joined_quotes(&bare));
+        // `$(node --version)` prints one line and runs nothing else, so the
+        // interpreter scans read it as the word it prints.
+        let unversioned = version_query::without_version_queries(&bare);
+        let interpreted = named_words(&joined_quotes(&unversioned));
         // The words that can name a program this text runs. An interpreter's
         // name in an operand position runs nothing: `rg env src` searches for
         // the word, the way `rg bar src` always has, and reading the operand
@@ -272,7 +277,7 @@ impl CompiledNativeCommandControls {
         // A double-quoted `"$HOME/..."` is a fixed path, so it is read as one
         // when telling operands from programs.
         let commanded = named_words(&joined_quotes(&text_in_command_positions(
-            &xargs::with_fixed_home(&bare),
+            &xargs::with_fixed_home(&unversioned),
         )));
         // `source FILE` runs the file's words in this shell, so the file names
         // the programs the command can run. Reading it bounds those owners the
@@ -1142,6 +1147,7 @@ fn plain_sequence(text: &str) -> bool {
 /// runs.
 fn interpreter_free(text: &str) -> bool {
     let bare = without_plain_awk(&without_redirections(&shell_text(text)));
+    let bare = version_query::without_version_queries(&bare);
     let commanded = named_words(&joined_quotes(&text_in_command_positions(&bare)));
     // `trap` and `.` run text they are handed, as the interpreters do.
     !INTERPRETERS

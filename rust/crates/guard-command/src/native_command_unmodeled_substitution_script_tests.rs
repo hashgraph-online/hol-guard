@@ -48,3 +48,42 @@ fn a_substitution_an_interpreter_could_run_keeps_the_failure() {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
 }
+
+#[test]
+fn an_interpreter_asked_for_its_version_is_not_refused() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "echo $(node --version)",
+        r#"echo "$(node --version)""#,
+        r#"printf "%s\n" "$(node --version)""#,
+        "echo $(python3 --version)",
+        r#"[[ "$(node --version)" > "v18" ]]"#,
+        r#"echo "$(git --version)" && node --version"#,
+        r#"echo "ruby $(ruby -v), php $(php --version)""#,
+        "echo $(node -v | cut -d. -f1)",
+        "v=$(node -v | cut -d. -f1)",
+        "echo `node --version`",
+    ] {
+        assert_ne!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn an_interpreter_asked_for_more_than_its_version_keeps_the_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "echo $(node -e 1)",
+        "echo $(node --version -e 1)",
+        "echo $(./node --version)",
+        "echo $(bash -v)",
+        "echo $(python3 -v)",
+        "echo $(perl -V)",
+        "echo $(node --version | sh)",
+        "echo $(NODE_OPTIONS=x node --version)",
+        "v=$(node -v | sh); echo $v",
+        "echo $(node -v | node -e 1)",
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
