@@ -109,7 +109,11 @@ fn readable_in<R: AsRef<Path>>(name: &str, value: &str, roots: &[R]) -> bool {
         if seen > MAX_ENTRIES {
             return false;
         }
-        if matches(&pattern, &entry.file_name().to_string_lossy())
+        // In the C locale `?` matches one byte, so a name that is not
+        // ASCII may match where a character match says no: check it anyway.
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
+        if (!name.is_ascii() || matches(&pattern, &name))
             && !resolves_inside(&entry.path(), &inside)
         {
             return false;
@@ -256,6 +260,12 @@ mod tests {
         // matches one leading out stays outside.
         assert!(!readable_in("ls", &at("aw*"), &roots));
         assert!(!readable_in("ls", &at("*"), &roots));
+        // Under the C locale `??` matches the two bytes of `é`, so a name
+        // that is not ASCII is checked whatever the character match says.
+        let wide = root.join("wide");
+        std::fs::create_dir_all(&wide).unwrap();
+        std::os::unix::fs::symlink(&outside, wide.join("\u{e9}")).unwrap();
+        assert!(!readable_in("ls", &at("wide/??"), &roots));
         assert!(!readable_in("ls", &at("[ap]*"), &roots));
         // Brace expansion would add the `..` step after this check.
         assert!(!readable_in("ls", &at("{..,plain}"), &roots));
