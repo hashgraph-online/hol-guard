@@ -126,7 +126,7 @@ fn launched_package_strips_the_version() {
 #[test]
 fn guard_approval_center_is_blocked_in_every_harness() {
     for harness in HARNESSES {
-        let input = json!({"url": "http://localhost:5474/requests/example"});
+        let input = json!({"url": "http://localhost:4781/requests/example"});
         assert_eq!(
             decide(harness, "browser_navigate", input),
             Some(HookBrowserDecision::GuardOrigin),
