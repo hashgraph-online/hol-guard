@@ -254,6 +254,8 @@ fn gh_text_flags(arguments: &[String]) -> Option<&'static [&'static str]> {
 /// `gh` command or a value could expand.
 fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
     let short_flags = gh_text_flags(arguments)?;
+    let review = arguments[0] == "pr" && arguments[1] == "review";
+    let close = arguments[1] == "close";
     // `(position, attached)`: `attached` marks a `--flag=TEXT` word.
     let mut positions: Vec<(usize, bool)> = Vec::new();
     // Whether the word before is a flag of unknown arity. Its value may be
@@ -266,13 +268,17 @@ fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
         if word == "--" {
             break;
         }
-        let long = matches!(
-            word,
-            "--title" | "--body" | "--notes" | "--subject" | "--comment"
-        );
+        // The review comment flag is a switch, not a text value. Only
+        // close commands take a value for --comment.
+        let long = matches!(word, "--title" | "--body" | "--notes" | "--subject")
+            || (close && word == "--comment");
         let attached = TEXT_FLAG_PREFIXES
             .iter()
-            .any(|prefix| word.starts_with(prefix));
+            .any(|prefix| word.starts_with(prefix) && (*prefix != "--comment=" || close));
+        let review_switch = review && matches!(word, "--comment" | "-c");
+        if review_switch && after_unknown_flag {
+            return None;
+        }
         if (long || short_flags.contains(&word) || attached) && after_unknown_flag {
             return None;
         }
@@ -290,7 +296,8 @@ fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
         after_unknown_flag = !attached
             && word.starts_with('-')
             && !word.contains('=')
-            && !GH_SWITCHES.contains(&word);
+            && !GH_SWITCHES.contains(&word)
+            && !review_switch;
         index += 1;
     }
     if positions
