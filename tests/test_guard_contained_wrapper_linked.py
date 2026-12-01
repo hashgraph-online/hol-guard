@@ -87,6 +87,7 @@ def test_a_climb_below_a_sibling_root_peels_like_its_absolute_spelling(tmp_path:
     absolute = peel_contained_wrapper(
         f"cd {worktree}/scripts && node report.mjs", workspace=workspace, home=home, cwd=workspace
     )
+    assert absolute is not None
     assert climbed == absolute
 
 
