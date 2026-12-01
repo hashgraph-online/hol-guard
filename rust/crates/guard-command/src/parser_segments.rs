@@ -486,3 +486,7 @@ mod pipe_tests;
 #[cfg(test)]
 #[path = "parser_segments_windows_escape_tests.rs"]
 mod windows_escape_tests;
+
+#[cfg(test)]
+#[path = "parser_segments_windows_word_escape_tests.rs"]
+mod windows_word_escape_tests;

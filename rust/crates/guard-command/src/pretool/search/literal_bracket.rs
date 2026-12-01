@@ -142,13 +142,18 @@ pub(in crate::pretool) fn safe_literal_bracket_read_target(
 /// directory named `S` rather than reach the literal route. A class holding a
 /// range is left to review, because the shell expands the range in the
 /// locale's collating sequence, which neither matcher models.
+///
+/// A quoted or escaped word is never globbed, so it needs no class proof:
+/// `'app/docs/[[...slug]]/page.tsx'` names that optional catch-all route even
+/// though, unquoted, `[.` would open a collating symbol the matchers do not
+/// model. The read screens still refuse `*` and `?` in the path.
 pub(in crate::pretool) fn inert_bracket_class(value: &str, context: ReadContext<'_>) -> bool {
     value.contains('[')
-        && !value.contains(['*', '?', '!'])
-        && !super::super::glob_class::bracket_fallback_unsafe(value)
         && (quoted_word(value, context)
-            || (super::glob_expand::expand_glob_matches(value, context)
-                .is_some_and(|matches| matches.is_empty())
+            || (!value.contains(['*', '?', '!'])
+                && !super::super::glob_class::bracket_fallback_unsafe(value)
+                && super::glob_expand::expand_glob_matches(value, context)
+                    .is_some_and(|matches| matches.is_empty())
                 && super::glob_expand::expand_glob_matches_folded(value, context)
                     .is_some_and(|matches| matches.is_empty())))
 }

@@ -633,7 +633,12 @@ pub(super) fn exact_safe_segment_with_context(
                     && safe_reads::safe_file_predicate_arguments(predicate, &segment.text, context)
             }),
         "find" => {
-            super::find_reads::safe_find_listing_arguments(&segment.arguments, context)
+            let words = super::listing_reads::literal_words(&segment.text);
+            let quoted = super::PathContext {
+                literal_words: &words,
+                ..context
+            };
+            super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
         "xargs" => {
@@ -642,7 +647,15 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::fanout_reads::safe_git_xargs(model, segment, context)
         }
         // Operand-free `cat` after a pipe only copies the proven producer's output.
+        // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
+        // is read by its literal name, so the read screens learn which
+        // operands the shell leaves unglobbed.
         "cat" => {
+            let words = super::listing_reads::literal_words(&segment.text);
+            let context = super::PathContext {
+                literal_words: &words,
+                ..context
+            };
             (segment.pipeline_index > 0 && safe_reads::safe_cat_stdin_arguments(&segment.arguments))
                 || safe_reads::safe_plain_file_arguments(&segment.arguments, context)
         }
@@ -706,7 +719,10 @@ pub(super) fn exact_safe_segment_with_context(
         "head" | "tail" => safe_reads::safe_head_tail_arguments(
             &segment.arguments,
             segment.pipeline_index > 0,
-            context,
+            super::PathContext {
+                literal_words: &super::listing_reads::literal_words(&segment.text),
+                ..context
+            },
             basename == "tail",
         ),
         "git" => {

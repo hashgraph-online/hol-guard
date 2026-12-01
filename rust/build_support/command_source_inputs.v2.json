@@ -105,6 +105,7 @@
       "src/command_structured_matchers/grammar.rs",
       "src/command_structured_matchers/mod.rs",
       "src/command_tokens.rs",
+      "src/command_tokens_escaped_words.rs",
       "src/contained_argv.rs",
       "src/contained_argv_runner_calls.rs",
       "src/contained_argv_single_pass_runners.rs",
