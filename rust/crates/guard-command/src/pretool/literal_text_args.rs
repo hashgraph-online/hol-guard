@@ -200,7 +200,8 @@ const FILE_OPENERS: [&str; 22] = [
 /// file name, so it keeps the screen.
 ///
 /// Text is read as a command when any word is a program that opens files or a
-/// shell operator, wherever it stands, and as a list when it is two words or
+/// shell operator, wherever it stands and whether or not it is joined to the
+/// words around it, and as a list when it is two words or
 /// fewer or spans more than one line (a real line break or `printf`'s `\n`).
 /// Single-line prose with neither, such as `secret scan: 3 findings`, stays
 /// text.
@@ -217,11 +218,18 @@ fn names_bare_files(text: &str) -> bool {
     words.len() <= 2
         || lines > 1
         || words.iter().any(|word| {
+            // The shell splits `all;cat`, `a&&cat` or `(cat` at the operator
+            // as it would split the spaced form.
             SHELL_OPERATORS.contains(word)
-                || word.ends_with(';')
-                || FILE_OPENERS.contains(&super::executable_basename(word))
+                || word.contains(OPERATOR_CHARACTERS)
+                || word
+                    .split(OPERATOR_CHARACTERS)
+                    .any(|piece| FILE_OPENERS.contains(&super::executable_basename(piece)))
         })
 }
+
+/// Characters that end a word as a control operator, joined or not.
+const OPERATOR_CHARACTERS: [char; 5] = [';', '&', '|', '(', ')'];
 
 /// Words that join or redirect the steps of a saved script.
 const SHELL_OPERATORS: [&str; 7] = ["&&", "||", ";", "|", "<", ">", ">>"];

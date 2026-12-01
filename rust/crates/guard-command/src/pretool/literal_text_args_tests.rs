@@ -155,6 +155,10 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         // A saved script whose opener or operator is not its first word, and
         // a list of more than two names on separate lines.
         "echo 'true && cat secrets' > run.sh",
+        "echo 'make all;cat secrets' > run.sh",
+        "echo 'make all&&cat secrets' > run.sh",
+        "echo 'make all|cat secrets' > run.sh",
+        "echo 'build it (cat secrets)' > run.sh",
         "echo 'make all | tee secrets' > run.sh",
         "printf 'a\\nsecrets\\nb\\n' > list.txt",
         "printf 'alpha beta\\nsecrets\\ngamma delta\\n' > list.txt",
