@@ -245,8 +245,15 @@ fn contains_ip(text: &str) -> Result<bool, &'static str> {
     Ok(false)
 }
 
-/// True when an argument of a browser navigation is a `javascript:` URL.
+/// True when an argument of a browser navigation is a `javascript:` URL. String arguments are read
+/// as JSON first, the way `browser_mcp_intent::browser_risk_facts` reads them.
 fn navigates_to_script(arguments: &Value) -> bool {
+    if let Value::String(text) = arguments {
+        return match serde_json::from_str::<Value>(text) {
+            Ok(parsed @ Value::Object(_)) => navigates_to_script(&parsed),
+            _ => crate::browser_action_target::url_runs_script(text),
+        };
+    }
     arguments.as_object().is_some_and(|fields| {
         fields
             .values()
@@ -434,5 +441,18 @@ mod tests {
         let page = serde_json::json!({"url": "https://docs.example.test/guide"});
         let categories = evaluate_tool_risk(&artifact, &page).unwrap();
         assert!(!categories.iter().any(|name| name == "browser_privileged"));
+        // The same arguments sent as a JSON string score the same way.
+        for (arguments, privileged) in [
+            (serde_json::Value::String(script.to_string()), true),
+            (serde_json::Value::String(page.to_string()), false),
+            (serde_json::json!("javascript:void(document.title)"), true),
+        ] {
+            let categories = evaluate_tool_risk(&artifact, &arguments).unwrap();
+            assert_eq!(
+                categories.iter().any(|name| name == "browser_privileged"),
+                privileged,
+                "{arguments}"
+            );
+        }
     }
 }
