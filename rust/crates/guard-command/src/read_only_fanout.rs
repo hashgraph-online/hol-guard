@@ -195,10 +195,15 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
                 index += 1;
             }
             "-type" if !negated => {
-                if expression.get(index).map(String::as_str) != Some("f") {
-                    return None;
+                // `-type d` only narrows a walk the shape already takes with
+                // no type test at all, so it widens nothing; it does not make
+                // the result regular files, so a content reader still needs
+                // `-type f`.
+                match expression.get(index).map(String::as_str) {
+                    Some("f") => shape.regular_files_only = true,
+                    Some("d") => {}
+                    _ => return None,
                 }
-                shape.regular_files_only = true;
                 index += 1;
             }
             "-maxdepth" | "-mindepth" if !negated => {
