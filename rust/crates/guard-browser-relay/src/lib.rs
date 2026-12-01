@@ -36,6 +36,9 @@ pub mod caps {
     pub const TRACKED_TARGETS: usize = 512;
     /// Frames tracked per target.
     pub const TRACKED_FRAMES_PER_TARGET: usize = 256;
+    /// Script hashes kept per target's main document (PRD 6.3 `page.script_hashes`). Past this
+    /// the inventory is dropped whole.
+    pub const SCRIPT_HASHES_PER_TARGET: usize = 256;
     /// Largest HTTP request or response head the handshake reads.
     pub const HANDSHAKE_HEAD_BYTES: usize = 8 * 1024;
 }
@@ -56,6 +59,8 @@ mod http_tests;
 mod message_tests;
 #[cfg(test)]
 mod peer_tests;
+#[cfg(test)]
+mod scripts_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
