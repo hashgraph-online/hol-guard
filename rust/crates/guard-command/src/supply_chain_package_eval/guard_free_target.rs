@@ -204,7 +204,8 @@ fn interpreter_environment(path: &Path) -> Option<PathBuf> {
 /// file counts as a script.
 fn starts_with_shebang(path: &Path) -> bool {
     let mut head = [0u8; 2];
-    match std::fs::File::open(path).and_then(|mut file| file.read(&mut head)) {
+    match crate::pretool::regular_file::open_regular(path).and_then(|mut file| file.read(&mut head))
+    {
         Ok(read) => read == 2 && &head == b"#!",
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }

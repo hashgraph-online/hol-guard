@@ -111,10 +111,16 @@ place to put its cases.
     local launch of a package the matched driver profile names, read from the session directory
     and each of its parents; a wrapper, a remote server or a remote-debugging launch keeps the
     review. The snapshot and both navigation rows now pass for `claude-code`.
+  - Landed: the lift reads Cursor and Oh My Pi as well. Cursor names no server, so the hook
+    matches the launch command it reports against every `mcp.json` entry (user and project) with
+    that exact command line, and every match must be a plain launch of the profile's package. Oh My
+    Pi's flattened `mcp__<server>_<tool>` is split at the server a driver profile names, and every
+    `mcp.json` or `.mcp.json` entry (agent directory and project `.omp`) whose name flattens the
+    same way is read. The `cursor` and `omp` snapshot and navigation rows leave `known_gaps`.
   - Open: the replay does not reach the lift for Codex yet, so the `codex` snapshot and
-    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration yet, so a `zcode` launch is
-    unreadable and its rows stay `known_gaps` too. `cursor` sends the bare tool name and `omp` and `pi` send a flattened name, so the hook
-    cannot name the server and their quiet rows stay `known_gaps`. A click names no page, so the
+    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration, and Pi has
+    no MCP configuration of its own, so their launches are unreadable and their quiet rows stay
+    `known_gaps` too. A click names no page, so the
     policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
     need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
   - Landed: the hook route also asks the relay's browser rule for what it blocks and files

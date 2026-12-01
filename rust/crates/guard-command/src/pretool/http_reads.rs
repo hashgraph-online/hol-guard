@@ -145,7 +145,7 @@ fn carries_no_default_options(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES {
         return false;
     }
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return false;
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {

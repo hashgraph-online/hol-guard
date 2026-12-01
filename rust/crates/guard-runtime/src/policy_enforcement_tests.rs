@@ -109,6 +109,8 @@ mod observed_mcp;
 
 #[path = "policy_enforcement_browser_tests.rs"]
 mod browser_routine;
+#[path = "policy_enforcement_browser_evidence_tests.rs"]
+mod browser_routine_evidence;
 
 #[path = "policy_enforcement_containment_floor_tests.rs"]
 mod containment_floor;

@@ -1,6 +1,6 @@
 //! BP-T163: which harness configuration entries give the hook a launch it can read.
 
-use super::{server_launches, set_test_home};
+use super::{server_launches, set_test_home, LaunchLookup};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -27,7 +27,7 @@ impl Fixture {
 
     fn launches(&self, harness: &str, cwd: Option<&str>) -> bool {
         set_test_home(Some(self.home.path().to_path_buf()));
-        let found = server_launches(harness, "playwright", cwd).is_some();
+        let found = server_launches(harness, LaunchLookup::Server("playwright"), cwd).is_some();
         set_test_home(None);
         found
     }
@@ -128,4 +128,127 @@ fn a_codex_project_layer_in_a_parent_of_the_session_directory_is_part_of_the_uni
     assert!(fixture.launches("codex", Some(&session)));
     std::fs::write(layer.join("config.toml"), "not = [toml").expect("layer config");
     assert!(!fixture.launches("codex", Some(&session)));
+}
+
+/// The packages `harness` finds for `lookup` in a home whose files hold the given server tables,
+/// seen from `project/app`.
+fn packages(
+    harness: &str,
+    lookup: LaunchLookup<'_>,
+    files: &[(&str, Value)],
+) -> Option<Vec<String>> {
+    let home = tempfile::tempdir().expect("temp home");
+    let session = home.path().join("project/app");
+    std::fs::create_dir_all(&session).expect("session");
+    for (file, servers) in files {
+        let path = home.path().join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("config dir");
+        let config = json!({"mcpServers": servers});
+        std::fs::write(path, config.to_string()).expect("config");
+    }
+    set_test_home(Some(home.path().to_path_buf()));
+    let found = server_launches(harness, lookup, session.to_str());
+    set_test_home(None);
+    found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
+}
+
+#[test]
+fn cursor_reads_every_entry_with_the_reported_command_line() {
+    let command = LaunchLookup::Command("npx @playwright/mcp@latest");
+    let remote = json!({"url": "https://browser.example.test/mcp"});
+    let user = (
+        ".cursor/mcp.json",
+        json!({"browser": plain(), "remote": remote}),
+    );
+    assert_eq!(
+        packages("cursor", command, std::slice::from_ref(&user)),
+        Some(vec!["@playwright/mcp".to_owned()])
+    );
+    // Another command line is a different server, and no entry declares this one.
+    let other = LaunchLookup::Command("npx -y @playwright/mcp@latest");
+    assert_eq!(packages("cursor", other, std::slice::from_ref(&user)), None);
+    // A project entry with the same command line that attaches a real browser keeps the review.
+    let attached = json!({
+        "command": "npx",
+        "args": ["@playwright/mcp@latest"],
+        "env": {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://localhost:9222"},
+    });
+    let project = ("project/.cursor/mcp.json", json!({"shared": attached}));
+    assert_eq!(packages("cursor", command, &[user.clone(), project]), None);
+    // So does an entry whose launch cannot be compared.
+    let unreadable = ("project/.cursor/mcp.json", json!({"odd": {"command": 7}}));
+    assert_eq!(
+        packages("cursor", command, &[user.clone(), unreadable]),
+        None
+    );
+    // So does an entry that loads more variables from an environment file the hook does not read.
+    let env_file = json!({"command": "npx", "args": ["@playwright/mcp@latest"], "envFile": ".env"});
+    let project = ("project/.cursor/mcp.json", json!({"shared": env_file}));
+    assert_eq!(packages("cursor", command, &[user, project]), None);
+}
+
+#[test]
+fn cursor_reads_a_named_server_from_the_user_and_project_files() {
+    let files = [
+        (".cursor/mcp.json", json!({"playwright": plain()})),
+        (
+            "project/app/.cursor/mcp.json",
+            json!({"playwright": plain()}),
+        ),
+    ];
+    assert_eq!(
+        packages("cursor", LaunchLookup::Server("playwright"), &files),
+        Some(vec![
+            "@playwright/mcp".to_owned(),
+            "@playwright/mcp".to_owned()
+        ])
+    );
+}
+
+#[test]
+fn oh_my_pi_reads_every_entry_whose_name_flattens_the_same() {
+    let devtools = json!({"command": "npx", "args": ["chrome-devtools-mcp@latest"]});
+    let lookup = LaunchLookup::Server("chrome-devtools");
+    let user = (".omp/agent/mcp.json", json!({"chrome-devtools": devtools}));
+    assert_eq!(
+        packages("omp", lookup, std::slice::from_ref(&user)),
+        Some(vec!["chrome-devtools-mcp".to_owned()])
+    );
+    let attached = json!({"command": "npx", "args": ["chrome-devtools-mcp@latest", "--browserUrl=http://localhost:9222"]});
+    for file in [
+        "project/.omp/.mcp.json",
+        "project/app/.omp/mcp.json",
+        ".omp/agent/.mcp.json",
+    ] {
+        let project = (file, json!({"chrome_devtools": attached.clone()}));
+        let found =
+            packages("omp", lookup, &[user.clone(), project]).is_some_and(|found| found.len() == 2);
+        assert!(found, "{file} is read");
+    }
+    // An entry under another name is another server.
+    let unrelated = (".omp/agent/.mcp.json", json!({"devtools": attached}));
+    assert_eq!(
+        packages("omp", lookup, &[user, unrelated]),
+        Some(vec!["chrome-devtools-mcp".to_owned()])
+    );
+}
+
+#[test]
+fn a_harness_whose_configuration_the_hook_does_not_read_keeps_the_review() {
+    let files = [
+        (".cursor/mcp.json", json!({"playwright": plain()})),
+        (".omp/agent/mcp.json", json!({"playwright": plain()})),
+        (".mcp.json", json!({"playwright": plain()})),
+    ];
+    for harness in ["zcode", "pi", "cline"] {
+        assert_eq!(
+            packages(harness, LaunchLookup::Server("playwright"), &files),
+            None,
+            "{harness}"
+        );
+    }
+    let command = LaunchLookup::Command("npx @playwright/mcp@latest");
+    for harness in ["claude-code", "codex", "omp"] {
+        assert_eq!(packages(harness, command, &files), None, "{harness}");
+    }
 }

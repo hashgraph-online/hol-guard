@@ -129,8 +129,8 @@ const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue w
      the task, explain the limitation.";
 /// `_APPROVAL_WAIT`.
 const APPROVAL_WAIT: &str = "It is waiting for the user to approve it in the HOL Guard inbox \
-     (`hol-guard approvals`). Allow once lets this exact action run one time; Always allow keeps \
-     allowing it until the user removes that choice. Do not retry the same action until it is approved; continue with \
+     (`hol-guard approvals`). Allow once runs it one time; Always allow keeps \
+     allowing it. Do not retry the same action until it is approved; continue with \
      other work meanwhile.";
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
@@ -256,6 +256,11 @@ const BUILD_REVIEW_PREFIX: &str = "HOL Guard requires review before this build o
 /// its own text, and the advice for narrowing a search does not apply to it.
 const READ_REVIEW_PREFIX: &str = "HOL Guard requires review before this file read";
 
+/// `_CHAIN_REVIEW_PREFIX`: a review of a chained command names the unproven
+/// step and says whether splitting helps, so the generic "split it" advice
+/// would repeat or contradict it.
+const CHAIN_REVIEW_PREFIX: &str = "HOL Guard requires review because this command chains ";
+
 /// `_REASON_CODE_HINTS`: plain-language next steps keyed by the native
 /// decision's reason code; unknown codes have none.
 fn reason_code_hint(reason_code: &str) -> &'static str {
@@ -334,7 +339,9 @@ pub(crate) fn safe_alternative_reason_with_retry(
     if reason_code.is_none() && approval_queued.is_none() {
         return py_strip(&format!("{reason} {SAFE_ALTERNATIVE_GUIDANCE}")).to_owned();
     }
-    let hint = if reason.starts_with(BUILD_REVIEW_PREFIX) || reason.starts_with(READ_REVIEW_PREFIX)
+    let hint = if [BUILD_REVIEW_PREFIX, READ_REVIEW_PREFIX, CHAIN_REVIEW_PREFIX]
+        .iter()
+        .any(|prefix| reason.starts_with(prefix))
     {
         ""
     } else {
