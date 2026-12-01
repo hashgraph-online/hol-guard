@@ -166,7 +166,12 @@ pub fn params_digest(params: &Map<String, Value>) -> String {
 pub fn note_forwarded(command: &Command, tracker: &mut Tracker) {
     let method = command.method.as_str();
     if method == "Page.navigate" || NAVIGATING.contains(&method) {
-        let frame_id = command.params.get("frameId").and_then(Value::as_str);
+        // Only `Page.navigate` declares a `frameId`; every other navigation acts on the page.
+        let frame_id = if method == "Page.navigate" {
+            command.params.get("frameId").and_then(Value::as_str)
+        } else {
+            None
+        };
         tracker.note_navigation(command.session_id.as_deref(), frame_id);
     } else if method == "Page.disable" {
         tracker.note_page_disabled(command.session_id.as_deref());

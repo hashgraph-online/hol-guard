@@ -106,10 +106,10 @@ impl Tracker {
         };
         match (frame_id, target.main_frame.as_deref()) {
             (Some(frame_id), Some(main)) if frame_id != main => {
-                match frame_entry(target, frame_id) {
-                    Some(entry) => entry.navigating = true,
-                    // A frame past the cap cannot be marked, so the whole target is.
-                    None => target.navigating = true,
+                // A child past the cap is untracked and already has no site, and its commit
+                // cannot clear a mark, so the main frame stays usable.
+                if let Some(entry) = frame_entry(target, frame_id) {
+                    entry.navigating = true;
                 }
             }
             _ => target.navigating = true,

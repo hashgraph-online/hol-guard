@@ -2,9 +2,9 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -22,14 +22,28 @@ use crate::upstream::Upstream;
 
 const BLOCKED: &str = "https://bank.example.com";
 
-/// Holds every command on one site and forwards the rest. A `Runtime.compileScript` decision takes
-/// a while, as one waiting on the person would.
+/// Set while a `Runtime.compileScript` decision is under way.
+static DECIDING: AtomicBool = AtomicBool::new(false);
+/// Set once the driver has seen the page move: the relay reads an event before passing it on.
+static MOVED_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// Waits until `flag` is set, for at most ten seconds.
+fn wait_for(flag: &AtomicBool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !flag.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Holds every command on one site and forwards the rest. A `Runtime.compileScript` decision
+/// waits, as one waiting on the person would, until the driver has seen the page move.
 struct HoldOneSite;
 
 impl RelayDecider for HoldOneSite {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
         if facts.method == "Runtime.compileScript" {
-            std::thread::sleep(Duration::from_millis(500));
+            DECIDING.store(true, Ordering::SeqCst);
+            wait_for(&MOVED_SEEN);
         }
         if facts.site.as_deref() == Some(BLOCKED) {
             RelayDecision::Hold {
@@ -43,7 +57,7 @@ impl RelayDecider for HoldOneSite {
 
 /// A fake browser: answers discovery, upgrades sockets, records each command's method, answers
 /// each with an empty result and reports a navigation as a committed main-frame navigation.
-/// `Runtime.enable` makes the page move to another site on its own shortly after.
+/// After `Runtime.enable`, the page moves to another site on its own once a decision starts.
 struct Browser {
     address: String,
     methods: Arc<Mutex<Vec<String>>>,
@@ -95,7 +109,7 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
                 if method == "Runtime.enable" {
                     let mut later = stream.try_clone().unwrap();
                     std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(100));
+                        wait_for(&DECIDING);
                         let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": "https://shop.example.com/"}}});
                         send(&mut later, &Message::Text(event.to_string()), false);
                     });
@@ -299,11 +313,20 @@ fn a_command_whose_page_moved_during_the_decision_is_held() {
         );
         assert_eq!(reply, json!({"id": id, "result": {}}));
     }
-    let held = command(
-        &mut driver,
-        &mut buf,
-        json!({"id": 3, "method": "Runtime.compileScript", "params": {"expression": "1"}}),
-    );
+    let compile =
+        json!({"id": 3, "method": "Runtime.compileScript", "params": {"expression": "1"}});
+    send(&mut driver, &Message::Text(compile.to_string()), true);
+    let held = loop {
+        let Some(Message::Text(text)) = read_message(&mut driver, &mut buf, Sender::Server) else {
+            panic!("the relay closed the socket");
+        };
+        let message: Value = serde_json::from_str(&text).unwrap();
+        if message["method"] == "Page.frameNavigated" {
+            MOVED_SEEN.store(true, Ordering::SeqCst);
+        } else if message["id"] == 3 {
+            break message;
+        }
+    };
     assert_eq!(
         held["error"]["message"],
         "Held by HOL Guard: the page changed while Guard decided this command; send it again"

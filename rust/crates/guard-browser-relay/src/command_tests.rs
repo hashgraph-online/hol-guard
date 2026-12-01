@@ -233,3 +233,18 @@ fn the_params_digest_changes_with_the_script() {
     assert_ne!(digest("1 + 1"), digest("fetch('/x')"));
     assert_eq!(digest("1 + 1").len(), 64);
 }
+
+#[test]
+fn a_reload_naming_a_child_frame_still_marks_the_page() {
+    let mut tracker = page_on("https://docs.example.com/");
+    tracker.observe(
+        "Page.frameNavigated",
+        &json!({"frame": {"id": "F2", "parentId": "F1", "url": "https://ads.example.net/"}}),
+        None,
+    );
+    let reload =
+        parse_command(r#"{"id":1,"method":"Page.reload","params":{"frameId":"F2"}}"#).unwrap();
+    note_forwarded(&reload, &mut tracker);
+    let shot = parse_command(r#"{"id":2,"method":"Page.captureScreenshot"}"#).unwrap();
+    assert_eq!(facts(&shot, &tracker).site, None);
+}
