@@ -111,9 +111,14 @@ impl Rewrite {
         }
         let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
         if let Some(within) = &asked.patches {
+            // Tests run from the root, where their imports resolve as at the root.
+            let cd = if within.as_os_str().is_empty() {
+                String::new()
+            } else {
+                format!("cd {root} && ")
+            };
             let then = if run {
-                let tests: Option<Vec<String>> = tests.iter().map(|t| from(within, t)).collect();
-                format!(", then run `python -m pytest -q {}`", tests?.join(" "))
+                format!(", then run `{cd}python -m pytest -q {}`", tests.join(" "))
             } else {
                 String::new()
             };
