@@ -146,6 +146,12 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         "echo id_rsa > list.txt",
         "echo 'cat id_rsa' > run.sh",
         "printf '%s\\n' .env >> paths.txt",
+        // A saved command or short list whose credential word stands alone
+        // can name a bare relative file.
+        "echo 'cat secrets' > run.sh",
+        "echo 'secret password' > list.txt",
+        "printf '%s\\n' 'xargs cat < secrets list' > run.sh",
+        "echo 'source secrets' >> run.sh",
         // The projected text still expands.
         "echo \"$AWS_SECRET_ACCESS_KEY\" > notes.txt",
     ] {

@@ -182,7 +182,30 @@ fn saves_a_sensitive_path(text: &str) -> bool {
 fn spells_a_path(text: &str) -> bool {
     let mut words = text.split_whitespace();
     words.clone().nth(1).is_none()
+        || names_bare_files(text)
         || words.any(|word| word.contains(['/', '.', '_']) || word.starts_with('~'))
+}
+
+/// Programs that open the files their operands name, as the first word of a
+/// saved line a later shell could run.
+const FILE_OPENERS: [&str; 22] = [
+    ".", "awk", "base64", "bash", "cat", "cp", "curl", "gpg", "grep", "head", "less", "more", "mv",
+    "openssl", "rsync", "scp", "sed", "sh", "source", "ssh", "tail", "xargs",
+];
+
+/// Whether saved text reads as a command or a short list of names rather than
+/// prose: `cat secrets` saved as a script, or `secret password` saved as a
+/// list `xargs` splits into two file names. In either shape a credential word
+/// standing alone can be a bare relative file name, so it keeps the screen.
+/// Longer prose that does not start with a program that opens files, such as
+/// `secret scan: 3 findings`, stays text.
+fn names_bare_files(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let command_or_list = words.len() <= 2
+        || words
+            .first()
+            .is_some_and(|first| FILE_OPENERS.contains(&super::executable_basename(first)));
+    command_or_list && words.iter().any(|word| super::sensitive_command(word))
 }
 
 /// A top-level segment the parser read as one program and its own words:
