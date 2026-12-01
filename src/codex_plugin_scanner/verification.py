@@ -1012,50 +1012,66 @@ def _mcp_probe_input(protocol_version: str) -> str:
     return "".join(json.dumps(request, separators=(",", ":")) + "\n" for request in requests)
 
 
-def _parse_mcp_messages(stdout: str) -> list[dict[str, object]]:
+def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
+    """Parse MCP stdio while honoring Content-Length in bytes, not characters."""
+
+    raw = stdout.encode("utf-8") if isinstance(stdout, str) else stdout
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("MCP stdio output is not valid UTF-8") from exc
     messages: list[dict[str, object]] = []
     decoder = json.JSONDecoder()
     cursor = 0
     frames_seen = 0
     max_frames = (len(MCP_BEHAVIOR_METHODS) + 2) * 8
-    parse_budget = max(1, len(stdout) * 2)
-    while cursor < len(stdout):
+    parse_budget = max(1, len(raw) * 2)
+    while cursor < len(raw):
         parse_budget -= 1
         if parse_budget < 0:
             raise ValueError("MCP stdio output exceeded the parser work budget")
-        while cursor < len(stdout) and stdout[cursor].isspace():
+        while cursor < len(raw) and raw[cursor] in b" \t\r\n":
             cursor += 1
-        if cursor >= len(stdout):
+        if cursor >= len(raw):
             break
         frames_seen += 1
         if frames_seen > max_frames:
             raise ValueError("MCP stdio output exceeded the message budget")
-        crlf_end = stdout.find("\r\n\r\n", cursor)
-        lf_end = stdout.find("\n\n", cursor)
+        crlf_end = raw.find(b"\r\n\r\n", cursor)
+        lf_end = raw.find(b"\n\n", cursor)
         if crlf_end < 0 or (0 <= lf_end < crlf_end):
-            header_separator = "\n\n"
+            header_separator = b"\n\n"
             header_end = lf_end
         else:
-            header_separator = "\r\n\r\n"
+            header_separator = b"\r\n\r\n"
             header_end = crlf_end
-        if header_end >= 0 and stdout[cursor : cursor + 15].lower().startswith("content-length:"):
-            header = stdout[cursor:header_end]
+        if header_end >= 0 and raw[cursor : cursor + 15].lower().startswith(b"content-length:"):
+            try:
+                header = raw[cursor:header_end].decode("ascii")
+            except UnicodeDecodeError as exc:
+                raise ValueError("MCP stdio Content-Length header is not ASCII") from exc
             length_match = re.search(r"(?im)^content-length:\s*(\d+)\s*$", header)
             cursor = header_end + len(header_separator)
             if length_match is None:
                 raise ValueError("MCP stdio Content-Length header is invalid")
             length = int(length_match.group(1))
-            candidate_bytes = stdout[cursor:].encode("utf-8")[:length]
+            candidate_bytes = raw[cursor : cursor + length]
             if len(candidate_bytes) != length:
                 raise ValueError("MCP stdio Content-Length frame is truncated")
-            candidate = candidate_bytes.decode("utf-8")
-            cursor += len(candidate)
+            try:
+                candidate = candidate_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError("MCP stdio Content-Length frame is not valid UTF-8") from exc
+            cursor += length
         else:
             try:
-                value, next_cursor = decoder.raw_decode(stdout, cursor)
+                suffix = raw[cursor:].decode("utf-8")
+                leading = len(suffix) - len(suffix.lstrip())
+                value, next_cursor = decoder.raw_decode(suffix.lstrip())
             except json.JSONDecodeError:
                 raise ValueError("MCP stdio output contains a non-JSON message") from None
-            cursor = next_cursor
+            consumed_text = suffix[: leading + next_cursor]
+            cursor += len(consumed_text.encode("utf-8"))
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
                 messages.append(value)
                 continue
@@ -1148,7 +1164,7 @@ def _probe_mcp_stdio_server(
                 )
             ], None
     try:
-        messages = _parse_mcp_messages(result.stdout)
+        messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
     except ValueError as exc:
         return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
     initialize = next((message for message in messages if message.get("id") == 1), None)
@@ -1168,7 +1184,7 @@ def _probe_mcp_stdio_server(
             )
             try:
                 result = run_probe(MCP_PROTOCOL_VERSIONS[1])
-                messages = _parse_mcp_messages(result.stdout)
+                messages = _parse_mcp_messages(result.stdout_bytes or result.stdout)
             except (OSError, RuntimeError, ValueError) as exc:
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         initialize = next((message for message in messages if message.get("id") == 1), None)
