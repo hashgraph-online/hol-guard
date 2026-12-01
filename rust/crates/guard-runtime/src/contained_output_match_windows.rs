@@ -61,7 +61,10 @@ pub(crate) fn matched_within(
 fn filter_command(binary: &Path, switch: Option<&str>, arguments: &[String]) -> Option<Command> {
     let mut command = Command::new(binary);
     command.env_clear().env("MSYS", "noglob");
-    for argument in switch.into_iter().chain(arguments.iter().map(String::as_str)) {
+    for argument in switch
+        .into_iter()
+        .chain(arguments.iter().map(String::as_str))
+    {
         if argument
             .chars()
             .any(|ch| matches!(ch, '\\' | '\'' | '"') || ch.is_control())
