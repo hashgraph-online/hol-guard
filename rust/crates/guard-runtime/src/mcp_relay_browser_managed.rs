@@ -44,10 +44,10 @@ const UNMANAGEABLE_FLAGS: [&str; 5] = [
     "--autoConnect",
 ];
 
-/// Whether a switch value turns managed mode on. Only `managed` does, so a misspelling never
-/// changes how a server is launched.
+/// Whether a switch value turns managed mode on. Only the exact value `managed` does, so a
+/// misspelling, another case or padding never changes how a server is launched.
 pub(crate) fn managed_from(value: Option<&str>) -> bool {
-    value.is_some_and(|value| value.trim().eq_ignore_ascii_case("managed"))
+    value == Some("managed")
 }
 
 /// The one endpoint argument of a server's launch.
