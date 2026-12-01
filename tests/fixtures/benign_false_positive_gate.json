@@ -21438,6 +21438,50 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-diff-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff > /tmp/hg-gate-diff-copy.patch && wc -l /tmp/hg-gate-diff-copy.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-redirected-to-temp-file-then-tail",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; tail -3 /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD:README.md > /tmp/hg-gate-show-copy.md && wc -l /tmp/hg-gate-show-copy.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-log-redirected-to-temp-file-then-run",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; sh /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-rg-abs-sibling-repo",
       "fix_area": "shell",
       "harnesses": [
