@@ -89,6 +89,27 @@ pub(crate) fn remove_empty_socket_directory(directory: &std::path::Path) {
     }
 }
 
+/// After a serving child has exited, removes the socket its generation
+/// bound when a kill left it behind, then the socket directory if that is
+/// now empty. The generation is part of the socket's name, so a later
+/// resident's socket is never this one.
+#[cfg(unix)]
+pub(crate) fn remove_exited_endpoint(scope: &std::path::Path, digest: &str, generation: u64) {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    let Some(prefix) = digest.get(..8) else {
+        return;
+    };
+    let directory = crate::resident_state::socket_directory_path(scope, digest);
+    let socket = directory.join(format!("h3-{prefix}-{generation:016x}.sock"));
+    if std::fs::symlink_metadata(&socket).is_ok_and(|metadata| {
+        metadata.file_type().is_socket() && metadata.uid() == nix::unistd::getuid().as_raw()
+    }) {
+        let _ = std::fs::remove_file(&socket);
+    }
+    remove_empty_socket_directory(&directory);
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -231,5 +252,36 @@ mod tests {
         remove_empty_socket_directory(&directory);
         assert!(directory.is_dir());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn exited_child_fixture() -> (PathBuf, String, PathBuf) {
+        let scope = fixture();
+        let digest = "ab".repeat(32);
+        let directory = crate::resident_state::socket_directory_path(&scope, &digest);
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        (scope, digest, directory)
+    }
+
+    #[test]
+    fn a_killed_childs_socket_and_directory_are_removed_after_it_exits() {
+        let (scope, digest, directory) = exited_child_fixture();
+        // A killed child never unlinks: the socket outlives its listener.
+        drop(UnixListener::bind(directory.join("h3-abababab-0000000000000007.sock")).unwrap());
+        remove_exited_endpoint(&scope, &digest, 7);
+        assert!(!directory.exists());
+        fs::remove_dir_all(scope).unwrap();
+    }
+
+    #[test]
+    fn a_later_generations_socket_keeps_the_directory() {
+        let (scope, digest, directory) = exited_child_fixture();
+        let later = directory.join("h3-abababab-0000000000000008.sock");
+        let listener = UnixListener::bind(&later).unwrap();
+        remove_exited_endpoint(&scope, &digest, 7);
+        assert!(later.exists());
+        drop(listener);
+        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(scope).unwrap();
     }
 }

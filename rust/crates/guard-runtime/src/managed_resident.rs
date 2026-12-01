@@ -360,7 +360,7 @@ pub(crate) fn supervise_managed_for_owner(
         // Resolve the scope and claim it first: a failure here must leave
         // no serving child, and a stop must see this supervisor inside the
         // scope from before the spawn until its exit record is written.
-        let supervised = exit_record::supervised_scope(state_base, expected_digest)?;
+        let supervised = exit_record::supervised_run(state_base, expected_digest, generation)?;
         let mut child = Command::new(&executable);
         child
             .arg("serve-managed")

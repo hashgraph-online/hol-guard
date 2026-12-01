@@ -78,14 +78,14 @@ fn remove_managed_endpoint(state_base: &Path, generation: u64, digest: &str) {
         let Ok(scope) = crate::resident_state::state_scope(state_base, digest) else {
             return;
         };
-        // The path only: cleanup must not create the directory again.
-        let socket_parent = crate::resident_state::socket_directory_path(&scope, digest);
+        let Ok(socket_parent) = crate::resident_state::socket_directory(&scope, digest) else {
+            return;
+        };
         let path = socket_parent.join(format!("h3-{}-{generation:016x}.sock", &digest[..8]));
         if std::fs::symlink_metadata(&path)
             .is_ok_and(|metadata| std::os::unix::fs::FileTypeExt::is_socket(&metadata.file_type()))
         {
             let _ = std::fs::remove_file(path);
-            crate::resident_endpoint::remove_empty_socket_directory(&socket_parent);
         }
     }
     #[cfg(not(unix))]
