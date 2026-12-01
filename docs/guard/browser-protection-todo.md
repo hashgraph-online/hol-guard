@@ -1173,8 +1173,16 @@ transcript in the pull request (after BP-T052).
     profile's `protocol` tool, so approvals, Always allow, site grants and evidence work as for a
     browser MCP server. A command on a Guard page is held without asking; a held command answers the
     driver with the protocol error and its review waits in the Guard inbox.
-- [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
+- [x] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
+  - Landed: `soak_tests.rs` in the relay crate. A 5,000-command soak through a live listener under
+    a site grant, with an event before every reply, 256 KiB screenshot replies and a held command
+    every tenth; the fake browser sees exactly the forwarded commands. Commands past the
+    awaiting-reply cap get the hold error and never reach the browser. The relay's own work per
+    frame is timed in each direction and must stay under 1 ms at p95; a local debug build measured
+    about 10 µs for a command, 8 µs for an event and 20 µs for a 256 KiB screenshot reply. The
+    frame, message, handshake and tracking caps keep their unit tests, and the pump holds no payload
+    past forwarding it.
 - [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
 - [x] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding

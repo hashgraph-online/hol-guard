@@ -64,6 +64,8 @@ mod scripts_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
+mod soak_tests;
+#[cfg(test)]
 mod targets_tests;
 #[cfg(test)]
 mod upstream_tests;
