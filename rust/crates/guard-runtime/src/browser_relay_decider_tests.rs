@@ -314,3 +314,22 @@ fn each_command_gets_its_own_call_id() {
     let ids: Vec<&Value> = decider.authority.decided.iter().map(|m| &m["id"]).collect();
     assert_eq!(ids, vec![&json!(1), &json!(2)]);
 }
+
+#[test]
+fn the_page_script_inventory_rides_with_the_confirmed_page_only() {
+    let mut decider = decider(&["forward"]);
+    let mut command = facts("Runtime.evaluate", Some("https://docs.example.com"), None);
+    command.script_hashes = vec!["b".repeat(64)];
+    decider.decide(&command);
+    let authority = &decider.authority;
+    assert_eq!(
+        authority.probes,
+        vec![Some(json!({"result": {"structuredContent": {
+            "pageUrl": "https://docs.example.com",
+            "scriptHashes": ["b".repeat(64)],
+        }}}))]
+    );
+    assert!(authority.completed[0]["result"]["structuredContent"]
+        .get("scriptHashes")
+        .is_none());
+}

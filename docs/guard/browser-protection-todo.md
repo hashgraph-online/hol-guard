@@ -1193,14 +1193,20 @@ transcript in the pull request (after BP-T052).
     auto-connect flag, a browser URL flag whose discovery drops the relay's capability path,
     connection header flags, two endpoint flags, a TLS endpoint, an agent without a relay lane) is
     refused rather than started unmanaged. Without the switch nothing changes.
-- [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
+- [x] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
   - Landed: the relay keeps each target's main-document inventory from `Debugger.scriptParsed`
     (SHA-256 hashes from the main frame's page world only; isolated worlds, child frames and unknown
     contexts are left out), starts a new one at each main-frame commit, and drops it whole past 256
     so a provider never sees a partial set. `CommandFacts.script_hashes` carries it for a command
-    with a site on the main document. Still open: the runtime queues a `browser.script-integrity`
-    lookup carrying the set, and the decision reads that answer.
+    with a site on the main document.
+  - Landed: the inventory rides with the confirmed page into the resident decide request
+    (`browser_page.script_hashes`). The provider floor asks `browser.script-integrity` about the
+    set (subject `provider_script_set.rs`: origin plus sorted, deduplicated hashes) of connected
+    providers whose manifest shares `page.script_hashes`, reads a cached answer the same way as an
+    origin answer, and otherwise queues a lookup that carries the set. The daemon pass sends it as
+    the `page.script_hashes` fact. A script answer only tightens, and no shipped provider declares
+    the capability yet, so no decision changes today.
 - [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
   held and denied (`browser-blocked`); routine navigation flows under a site grant with zero
   interruptions (`browser-quiet`); a forwarded screenshot is quiet under a grant. The relay cases use

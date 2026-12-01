@@ -25,6 +25,7 @@
 use serde_json::Value;
 
 use crate::browser_page_scope::web_page_origin;
+use crate::provider_script_set::MAX_SCRIPT_HASHES;
 
 /// The longest page URL the relay keeps. A longer one is not a page report.
 const MAX_PAGE_URL_CHARS: usize = 4096;
@@ -41,6 +42,8 @@ pub(crate) struct SentPage<'a> {
     pub(crate) confirmed: bool,
     /// On a site other than the one a grant last covered in this session.
     pub(crate) left_granted_site: bool,
+    /// BP-T086: the confirmed page's script inventory, when the probe reported one.
+    pub(crate) script_hashes: &'a [String],
 }
 
 /// What the relay knows about the session's page.
@@ -56,6 +59,9 @@ pub(crate) struct BrowserPage {
     /// The origin of the last confirmed page a call was allowed and written
     /// on: the site the user's grant covered.
     granted_origin: Option<String>,
+    /// The script inventory the probe reported with the page (BP-T086). Only a confirmed page
+    /// carries it, so any other answer clears it.
+    script_hashes: Vec<String>,
 }
 
 impl BrowserPage {
@@ -71,10 +77,12 @@ impl BrowserPage {
     pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
         let confirmed = self.take_confirmed();
         let left_granted_site = self.left_granted_site();
+        let script_hashes: &[String] = if confirmed { &self.script_hashes } else { &[] };
         self.current().map(|url| SentPage {
             url,
             confirmed,
             left_granted_site,
+            script_hashes,
         })
     }
 
@@ -114,6 +122,7 @@ impl BrowserPage {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
         self.confirmed = false;
+        self.script_hashes.clear();
     }
 
     /// The page probe answered, or was not answered (`None`). The page is the
@@ -122,6 +131,10 @@ impl BrowserPage {
     pub(crate) fn probed(&mut self, response: Option<&Value>) {
         self.url = response.and_then(reported_page_url);
         self.confirmed = self.url.is_some();
+        self.script_hashes = match (&self.url, response) {
+            (Some(_), Some(response)) => reported_script_hashes(response),
+            _ => Vec::new(),
+        };
     }
 
     /// Whether the page the next decide carries was just confirmed. Asking
@@ -129,6 +142,26 @@ impl BrowserPage {
     pub(crate) fn take_confirmed(&mut self) -> bool {
         std::mem::take(&mut self.confirmed)
     }
+}
+
+/// The script inventory a page probe reports in `structuredContent.scriptHashes`: every entry a
+/// string, at most [`MAX_SCRIPT_HASHES`] of them, else none. The resident checks each hash before
+/// any of them reaches a provider (`provider_script_set.rs`).
+fn reported_script_hashes(response: &Value) -> Vec<String> {
+    let Some(entries) = response
+        .pointer("/result/structuredContent/scriptHashes")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    if entries.len() > MAX_SCRIPT_HASHES {
+        return Vec::new();
+    }
+    entries
+        .iter()
+        .map(|entry| entry.as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 /// The one page URL `response` reports, or `None` when it reports none, more

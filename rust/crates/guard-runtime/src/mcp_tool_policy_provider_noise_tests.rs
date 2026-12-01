@@ -75,6 +75,7 @@ fn run_as(connection: &Connection, verified: bool) -> Current {
         providers: &providers,
         managed: Some(&ManagedProviderSettings::none()),
         origin: SITE,
+        scripts: &[],
         now_ms: NOW,
         current: current(GuardAction::Allow),
         noise: None,
@@ -123,6 +124,7 @@ fn a_verified_caution_the_user_allowed_through_does_not_ask_again() {
         providers: &providers,
         managed: Some(&ManagedProviderSettings::none()),
         origin: SITE,
+        scripts: &[],
         now_ms: NOW,
         current: current(GuardAction::Review),
         noise: None,
@@ -196,6 +198,7 @@ fn run_in(connection: &Connection, call: NoiseCall) -> Current {
         providers: &providers,
         managed: Some(&ManagedProviderSettings::none()),
         origin: SITE,
+        scripts: &[],
         now_ms: NOW,
         current: current(GuardAction::Allow),
         noise: Some(&call),
@@ -245,6 +248,7 @@ fn no_shipped_provider_leaves_the_call_as_guard_decided() {
         catalog: None,
         provider_store: Some(&connection),
         page_url: None,
+        page_script_hashes: &[],
     };
     let subject = McpToolPolicySubjectV1 {
         config: serde_json::Map::new(),

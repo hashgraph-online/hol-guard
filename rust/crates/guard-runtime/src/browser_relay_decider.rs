@@ -132,9 +132,16 @@ fn call_params(facts: &CommandFacts) -> Map<String, Value> {
     call
 }
 
-/// A page report naming `url`, in the shape a driver's page probe answers with.
-fn page_report(url: Option<&str>) -> Option<Value> {
-    url.map(|url| json!({"result": {"structuredContent": {"pageUrl": url}}}))
+/// A page report naming `url`, in the shape a driver's page probe answers with. The page's script
+/// inventory (BP-T086) rides along when the relay has one, for a provider that takes it.
+fn page_report(url: Option<&str>, script_hashes: &[String]) -> Option<Value> {
+    url.map(|url| {
+        let mut content = json!({"pageUrl": url});
+        if !script_hashes.is_empty() {
+            content["scriptHashes"] = json!(script_hashes);
+        }
+        json!({"result": {"structuredContent": content}})
+    })
 }
 
 /// The page the command acts on before it runs: its tracked site. A URL-bearing command leaves
@@ -183,7 +190,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
             "method": "tools/call",
             "params": Value::Object(params.clone()),
         });
-        let before = page_report(page_before(facts));
+        let before = page_report(page_before(facts), &facts.script_hashes);
         self.authority.page_probed(before.as_ref());
         let mut probed = false;
         loop {
@@ -196,7 +203,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
             };
             let decision = match verdict {
                 ToolCallVerdict::Forward(ticket) => {
-                    let mut answered = page_report(page_after(facts))
+                    let mut answered = page_report(page_after(facts), &[])
                         .unwrap_or_else(|| json!({"result": {"content": []}}));
                     answered["jsonrpc"] = json!("2.0");
                     answered["id"] = json!(self.next_id);

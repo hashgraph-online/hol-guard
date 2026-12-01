@@ -287,6 +287,10 @@ pub(super) fn prepare(
                 page[flag] = Value::Bool(true);
             }
         }
+        // BP-T086: a confirmed page's script inventory, sent only when there is one.
+        if !sent.script_hashes.is_empty() {
+            page["script_hashes"] = json!(sent.script_hashes);
+        }
         request
             .as_object_mut()?
             .insert("browser_page".to_owned(), page);
