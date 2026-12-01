@@ -178,8 +178,19 @@ pub(super) fn peel(
         // `cd` that stays inside the workspace; elsewhere that text stays
         // whole and the sandbox runs it, which is the stronger route.
         let peeled_inside = peels_relative_inside && !sequenced && quiet.is_none() && within;
+        // A `cd ../<dir>` climb from a session directory spelled as it
+        // resolves, into a repository outside the workspace, reaches the
+        // directory it spells: the classifier checks its absolute spelling
+        // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
+        // the request it runs is bound to a hook `cwd` equal to its
+        // workspace, so the climb is read from the directory `base` names.
+        let climb = !within
+            && root.is_some()
+            && super::directory_targets::sibling::climbed(&target_text, base)
+                .is_some_and(|climbed| climbed == directory);
         if !target.is_absolute()
             && !peeled_inside
+            && !climb
             && (within || root.as_deref() != Some(directory.as_path()))
         {
             return Err("relative cd target");

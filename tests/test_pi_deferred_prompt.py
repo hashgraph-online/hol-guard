@@ -36,6 +36,8 @@ def test_cold_prompt_resumes_only_after_bound_successful_review(tmp_path: Path, 
 const CHANGE = __CHANGE__;
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 const GUARD_TIMEOUT_MS = 30, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const callbacks = {}, notices = [], queued = [], reviewed = [];
 let inputApprovalResumeGeneration = 0, approvalResumes = 0;
 const pi = {

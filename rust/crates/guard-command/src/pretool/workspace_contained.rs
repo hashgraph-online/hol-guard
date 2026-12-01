@@ -39,6 +39,8 @@ pub(crate) const PROFILE: &str = "workspace-contained-v1";
 mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
+#[path = "workspace_contained_climb_cd.rs"]
+mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
@@ -593,7 +595,9 @@ pub(super) fn convert(
     let (launch_context, sent_text) = (context, command_text);
     // The sink expands a leading `cd ~/<dir>` itself and runs the rest from
     // the directory it reaches, so the checks below see that directory.
-    let home = home_cd::as_absolute_cd(model, context);
+    // A leading `cd ../<dir>` climb is resolved by the sink the same way.
+    let home = home_cd::as_absolute_cd(model, context)
+        .or_else(|| climb_cd::as_absolute_climb(model, context));
     let model = home.as_ref().map_or(model, |list| &list.model);
     let command_text = home
         .as_ref()

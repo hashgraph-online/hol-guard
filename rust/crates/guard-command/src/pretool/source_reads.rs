@@ -166,7 +166,8 @@ pub(super) fn sensitive_command_input(value: &str) -> bool {
             || super::search_pattern_text::command_without_patterns(&model).is_some_and(|rest| {
                 !super::git_search_text::sensitive_beyond_patterns(value, Some(rest))
             })
-    })
+    }) && super::literal_text_args::redirected_command_rest(value)
+        .is_none_or(|rest| sensitive_command(&rest))
 }
 
 #[cfg(all(test, windows))]

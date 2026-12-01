@@ -33,6 +33,8 @@ def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_pa
 let connection = {stateId: 'a'};
 let calls = 0, invalidations = 0, reviews = 0, approvalContinuationGeneration = 0;
 const GUARD_TIMEOUT_MS = 80, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const GUARD_DAEMON_READINESS_RESPONSE_RESERVE_MS = 10;
 const callbacks = {}, pi = {on(name, fn) {callbacks[name] = fn;}};
 const GUARD_CONFIG_PATH = '/fixture/config';
