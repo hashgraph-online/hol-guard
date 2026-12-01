@@ -35,7 +35,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Main is the source of truth: queue its runs instead of cancelling an
   # in-flight run on every push, so a main run can actually finish green.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Keep trusted main pushes alive long enough to publish native and shard-plan
+  # caches. Pull-request updates still cancel superseded runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.ref_name != 'main' }}
 
 # Linux jobs name ubuntu-24.04 rather than ubuntu-latest. The hosted image behind ubuntu-latest
 # moved to 26.04, where the native sandbox and coreutils layout the runtime tests assert against
@@ -516,9 +518,24 @@ jobs:
             src/codex_plugin_scanner/guard/contracts/data/extensions/
           if-no-files-found: error
           retention-days: 1
+      - name: Restore compatible pytest shard plan
+        id: pytest-plan-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: pytest-shards
+          key: pytest-shard-plan-v1-${{ env.CI_PYTEST_COVERAGE_SHARDS }}-${{ hashFiles('tests/**', 'src/**', 'scripts/ci/**', 'contracts/**', '.github/workflows/**', 'ci/pytest-duration-manifest.json.gz', 'pyproject.toml', 'uv.lock', '.github/actions/plan-pytest/action.yml') }}
+      - name: Upload restored pytest shard plan
+        if: steps.pytest-plan-cache.outputs.cache-hit == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pytest-shard-plan-3.12
+          path: pytest-shards
+          if-no-files-found: error
+          retention-days: 1
       - name: Bind the compiled native runtime for test discovery
         run: echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"
       - uses: ./.github/actions/plan-pytest
+        if: steps.pytest-plan-cache.outputs.cache-hit != 'true'
         # Reuse this environment instead of a second planner runner. Artifact
         # consumers also wait for this bounded collection before fan-out.
         timeout-minutes: 5
@@ -527,6 +544,14 @@ jobs:
           shard-count: ${{ env.CI_PYTEST_COVERAGE_SHARDS }}
           telemetry-branch: ${{ github.event.pull_request.base.ref || github.ref_name }}
           github-token: ${{ github.token }}
+      - name: Save compatible pytest shard plan
+        if: >-
+          steps.pytest-plan-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: pytest-shards
+          key: ${{ steps.pytest-plan-cache.outputs.cache-primary-key }}
       - name: Emit resolved shard indices
         id: shard-indices
         shell: bash
