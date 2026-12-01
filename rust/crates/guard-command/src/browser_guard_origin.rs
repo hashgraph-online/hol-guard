@@ -22,8 +22,10 @@
 //! serving another home.
 
 use std::cell::RefCell;
+use std::marker::PhantomData;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
@@ -46,6 +48,8 @@ thread_local! {
 #[must_use = "the call's Guard home is in scope only while this is held"]
 pub struct CallGuardHome {
     previous: Option<PathBuf>,
+    /// Not `Send`: the home is this thread's, so it must be restored on this thread.
+    _thread: PhantomData<Rc<()>>,
 }
 
 impl Drop for CallGuardHome {
@@ -63,7 +67,10 @@ pub fn scope_call_guard_home(guard_home: Option<&str>) -> CallGuardHome {
     if let Some(guard_home) = guard_home.filter(|home| !home.trim().is_empty()) {
         CALL_GUARD_HOME.with(|home| *home.borrow_mut() = Some(PathBuf::from(guard_home)));
     }
-    CallGuardHome { previous }
+    CallGuardHome {
+        previous,
+        _thread: PhantomData,
+    }
 }
 
 /// Record the Guard home this process decides for. The first call wins.
