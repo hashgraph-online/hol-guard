@@ -4,7 +4,7 @@ use crate::parser_xargs_signal::xargs_signals_processes;
 use crate::shell_conditional::{arithmetic_test, single_bracket_text};
 use crate::{
     canonical_command, inline_shell_quoting, parser_wrappers, powershell_command, powershell_reads,
-    read_only_fanout, shell_conditional,
+    read_only_fanout, shell_conditional_windows::ComparisonSpelling,
 };
 use serde::{Deserialize, Serialize};
 
@@ -250,9 +250,10 @@ pub(crate) fn parse_posix_command(
 
     let read = crate::shell_comment_lines::mask_comments(raw);
     // `[[ a < b ]]` compares strings. The splitter sees each such operator as
-    // the plain word it is, and the segment spells it `\<` the way `[` does.
-    let compares = shell_conditional::comparison_positions(&read);
-    let split_source = shell_conditional::comparisons_as_words(&read);
+    // the plain word it is, and the segment spells it `\<` the way `[` does,
+    // or quoted where a Windows reader keeps the backslash.
+    let compares = ComparisonSpelling::new(&read, preserve_unquoted_backslash);
+    let split_source = compares.split_source(&read);
     let raw_segments = if let Some(value) = contained_compile_check_segments(&read) {
         value
     } else {
@@ -276,10 +277,7 @@ pub(crate) fn parse_posix_command(
             .take(raw_segment.end)
             .skip(raw_segment.start)
         {
-            if compares.contains(&index) {
-                text.push('\\');
-            }
-            text.push(*character);
+            compares.push(&mut text, index, *character);
         }
         let tokens = match shell_tokens(&text, preserve_unquoted_backslash) {
             Ok(value) => value,
