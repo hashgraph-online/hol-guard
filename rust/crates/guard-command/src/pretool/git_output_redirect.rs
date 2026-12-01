@@ -146,6 +146,32 @@ fn rewrite_step(step: &str) -> Option<Option<String>> {
     let Some(target) = target else {
         return Some(None);
     };
+    // Pattern-bearing history options have their own credential screening.
+    // Removing the output option can change how that screen interprets the
+    // operands. Keep the original evaluation for those commands, including
+    // compact short flags and potentially abbreviated long flags.
+    if options.iter().any(|word| {
+        if let Some(long) = word.strip_prefix("--") {
+            let name = long.split('=').next().unwrap_or_default();
+            !name.is_empty()
+                && [
+                    "find-object",
+                    "pickaxe-all",
+                    "pickaxe-regex",
+                    "grep",
+                    "grep-reflog",
+                    "author",
+                    "committer",
+                ]
+                .iter()
+                .any(|flag| flag.starts_with(name))
+        } else {
+            word.strip_prefix('-')
+                .is_some_and(|short| short.contains(['S', 'G']))
+        }
+    }) {
+        return None;
+    }
     // Words are rejoined with single blanks, which only keeps a step's
     // meaning when no quote or escape groups blanks into one word.
     // A `#` could start a comment that hides the redirect appended below.
