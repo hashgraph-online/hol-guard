@@ -384,3 +384,16 @@ fn health(request_id: &str) -> (String, guard_contracts::ResidentHealthResultV1)
     let parsed = serde_json::from_str(&reply).expect("the reply is a health result");
     (reply, parsed)
 }
+
+#[test]
+fn one_authentication_worker_always_stays_out_of_inline_evaluation() {
+    // A review that never returns can hold every worker that runs it. The
+    // last authentication worker must stay free, or a health check or a stop
+    // could never reach the control lane.
+    for workers in [1, 2, 4, 8] {
+        let admitted = (0..workers)
+            .take_while(|&running| may_inline(running, workers))
+            .count();
+        assert_eq!(admitted, workers - 1, "{workers} authentication workers");
+    }
+}

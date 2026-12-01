@@ -72,7 +72,7 @@ def _raised(name: str, error: BaseException, **result: object) -> dict[str, obje
     return {"step": name, "error_type": type(error).__name__, "error_message": str(error), **result}
 
 
-_RECOVER_TIMEOUT_SECONDS = 15.0
+_RECOVER_TIMEOUT_SECONDS = 20.0
 _RECOVER_OUTPUT_LIMIT = 8 * 1024
 
 

@@ -149,33 +149,42 @@ fn says_nothing_about_the_work_the_resident_served() {
 fn a_worker_held_past_the_limit_counts_as_stuck_until_it_lets_go() {
     // A worker blocked on a read that never answers stays busy for good, and
     // only this figure tells that resident apart from one that is answering.
-    let _serial = GAUGE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (busy_before, _) = busy_workers(QueueLane::Evaluation, STUCK_AFTER);
+    // Lane totals are shared with every worker other tests run, so this checks
+    // the slot the claim itself holds.
     let held = enter_busy(QueueLane::Evaluation);
+    let slot = held.0.expect("a free busy slot");
+    assert!(EVALUATION_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
     std::thread::sleep(Duration::from_millis(5));
 
-    let (busy, stuck_now) = busy_workers(QueueLane::Evaluation, Duration::ZERO);
-    assert!(busy > busy_before);
-    assert!(stuck_now >= 1);
+    let since = slot.load(Ordering::Acquire);
+    let now = busy_stamp();
+    assert_ne!(since, 0);
+    assert!(held_too_long(since, now, 0));
     // A worker busy for milliseconds is serving, not stuck.
-    let (_, stuck_later) = busy_workers(QueueLane::Evaluation, Duration::from_secs(3600));
-    assert!(stuck_later < stuck_now);
+    let limit = u64::try_from(STUCK_AFTER.as_millis()).unwrap();
+    assert!(!held_too_long(since, now, limit));
+    assert!(held_too_long(since, since + limit + 1, limit));
+    let (busy, stuck) = busy_workers(QueueLane::Evaluation, Duration::ZERO);
+    assert!(busy >= 1 && stuck >= 1);
 
     drop(held);
-    let (busy_after, _) = busy_workers(QueueLane::Evaluation, STUCK_AFTER);
-    assert!(busy_after < busy);
+    assert_eq!(slot.load(Ordering::Acquire), 0);
+    assert!(!held_too_long(0, now, 0));
 }
 
 #[test]
 fn a_busy_worker_is_charged_to_its_own_lane() {
-    let _serial = GAUGE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let (control_before, _) = busy_workers(QueueLane::Control, STUCK_AFTER);
     let held = enter_busy(QueueLane::Control);
-    let (control_during, _) = busy_workers(QueueLane::Control, STUCK_AFTER);
-    assert!(control_during > control_before);
+    let slot = held.0.expect("a free busy slot");
+    assert!(CONTROL_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
+    assert!(!EVALUATION_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
+    assert_ne!(slot.load(Ordering::Acquire), 0);
     drop(held);
+    assert_eq!(slot.load(Ordering::Acquire), 0);
 }

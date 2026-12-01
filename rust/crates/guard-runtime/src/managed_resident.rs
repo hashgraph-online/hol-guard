@@ -24,13 +24,15 @@ pub(crate) use handoff::answer_shutdown;
 mod handoff_record;
 #[path = "managed_resident_lease.rs"]
 mod lease;
-#[path = "managed_resident_recover.rs"]
-mod recover;
+#[path = "managed_resident_liveness.rs"]
+mod liveness;
+use liveness::combine_liveness;
+#[cfg(test)]
+use liveness::managed_owner_liveness;
 #[path = "managed_resident_stop_snapshot.rs"]
 mod stop_snapshot;
 use lease::client_request_with_lease;
 pub(crate) use lease::{client_request, HeldLease};
-pub(crate) use recover::recover_stuck;
 #[path = "managed_resident_client_request.rs"]
 mod client_request_flow;
 #[path = "managed_resident_transport.rs"]
@@ -113,74 +115,24 @@ fn shutdown_requested() -> bool {
     MANAGED_SHUTDOWN_REQUESTED.load(Ordering::Acquire)
 }
 
-fn managed_owner_liveness(
-    state_base: &Path,
-    owner_process_id: u32,
-    owner_start_marker: String,
-    runtime_digest: &str,
-) -> Arc<AtomicBool> {
-    let alive = Arc::new(AtomicBool::new(true));
-    let watcher_alive = Arc::clone(&alive);
-    let base = state_base.to_owned();
-    let digest = runtime_digest.to_owned();
-    thread::spawn(move || {
-        let mut no_lease_since = None;
-        loop {
-            if shutdown_requested() {
-                watcher_alive.store(false, Ordering::Release);
-                break;
-            }
-            let owner_alive = process_start_marker(owner_process_id)
-                .is_ok_and(|actual| actual == owner_start_marker);
-            // Only clients of this runtime keep an ownerless resident alive.
-            // A newer runtime's clients must not pin an older resident that
-            // holds the home-wide owner lock and blocks their own resident.
-            if owner_alive || lease::any_live(&base, &digest) {
-                no_lease_since = None;
-            } else {
-                let started = no_lease_since.get_or_insert_with(Instant::now);
-                if started.elapsed() >= lease::LEASE_EXPIRY {
-                    watcher_alive.store(false, Ordering::Release);
-                    break;
-                }
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-    });
-    alive
-}
-
-fn combine_liveness(
-    state_base: &Path,
-    owner_process_id: u32,
-    owner_start_marker: String,
-    runtime_digest: &str,
-) -> Arc<AtomicBool> {
-    let owner_alive = managed_owner_liveness(
-        state_base,
-        owner_process_id,
-        owner_start_marker,
-        runtime_digest,
-    );
-    let supervisor_alive = crate::resident_stdin_liveness();
-    let combined = Arc::new(AtomicBool::new(true));
-    let combined_watcher = Arc::clone(&combined);
-    thread::spawn(move || {
-        while owner_alive.load(Ordering::Acquire) && supervisor_alive.load(Ordering::Acquire) {
-            thread::sleep(Duration::from_millis(25));
-        }
-        combined_watcher.store(false, Ordering::Release);
-    });
-    combined
-}
-
 pub(crate) fn stop_managed(state_base: &Path, retire_clients: bool) -> Result<(), String> {
+    stop_managed_generation(state_base, retire_clients, None, MANAGED_STOP_TIMEOUT)
+}
+
+/// [`stop_managed`], limited to the resident `expected` names by process id and
+/// start marker when given, and allowing `timeout` for the stop to finish.
+pub(crate) fn stop_managed_generation(
+    state_base: &Path,
+    retire_clients: bool,
+    expected: Option<(u32, &str)>,
+    timeout: Duration,
+) -> Result<(), String> {
     // Materialize the private runtime scope even without resident state, so
     // stop can initialize it before publishing test or recovery state.
     let digest = runtime_digest()?;
     let runtime_scope = state_scope(state_base, &digest)?;
     let request = handoff::STOP_SHUTDOWN_REQUEST;
-    let deadline = Instant::now() + MANAGED_STOP_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let Some((scope, digest, state)) = discover_home_states_prefer(state_base, Some(&digest))?
         .into_iter()
         .next()
@@ -191,6 +143,9 @@ pub(crate) fn stop_managed(state_base: &Path, retire_clients: bool) -> Result<()
         exit_record::wait_for_scope_quiesce(&runtime_scope, deadline);
         return Err("native_resident_stop_unavailable".to_owned());
     };
+    if !names_resident(expected, &state) {
+        return Err("native_resident_generation_changed".to_owned());
+    }
     if retire_clients {
         lease::retire_clients_for_update(state_base, &digest, deadline)?;
     }
@@ -229,6 +184,16 @@ pub(crate) fn stop_managed(state_base: &Path, retire_clients: bool) -> Result<()
     // still writing in the scope; "nothing to stop" must not race it.
     exit_record::wait_for_scope_quiesce(&scope, deadline);
     Err("native_resident_stop_unavailable".to_owned())
+}
+
+/// Whether `state` is the resident `expected` names, or any resident when no
+/// identity is given. A replacement started since has a different marker.
+fn names_resident(
+    expected: Option<(u32, &str)>,
+    state: &crate::resident_state::ResidentState,
+) -> bool {
+    expected
+        .is_none_or(|(id, marker)| state.process_id == id && state.process_start_marker == marker)
 }
 
 /// Forget the crash-loop history of this runtime's resident so the next

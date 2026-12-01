@@ -24,6 +24,14 @@ use serde::Serialize;
 use crate::resident_state::{discover_home_states_prefer, runtime_digest, token_from_state};
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+/// The resident drains its workers for up to two seconds after it accepts the
+/// stop, and a stuck worker uses all of it; this leaves room for that drain and
+/// for the stop to be confirmed afterwards.
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The resident that answered, by process id and start marker, so a stop
+/// reaches only that process and never a replacement started since.
+type Answered = (ResidentHealthResultV1, u32, String);
 
 /// What `resident-recover` found and did.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -55,7 +63,7 @@ fn health_request() -> Vec<u8> {
 }
 
 /// The serving resident's own health, or `None` when none answered.
-fn ask_health(state_base: &Path) -> Result<Option<ResidentHealthResultV1>, String> {
+fn ask_health(state_base: &Path) -> Result<Option<Answered>, String> {
     let digest = runtime_digest()?;
     let Some((_scope, _digest, state)) = discover_home_states_prefer(state_base, Some(&digest))?
         .into_iter()
@@ -82,14 +90,15 @@ fn ask_health(state_base: &Path) -> Result<Option<ResidentHealthResultV1>, Strin
     };
     Ok(serde_json::from_slice::<ResidentHealthResultV1>(&reply)
         .ok()
-        .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA))
+        .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA)
+        .map(|health| (health, state.process_id, state.process_start_marker.clone())))
 }
 
 /// Read what the serving resident reports and, unless `dry_run`, stop it when
 /// any evaluation worker is stuck.
 pub(crate) fn recover_stuck(state_base: &Path, dry_run: bool) -> Result<Recovery, String> {
     let published = !discover_home_states_prefer(state_base, Some(&runtime_digest()?))?.is_empty();
-    let Some(health) = ask_health(state_base)? else {
+    let Some((health, process_id, start_marker)) = ask_health(state_base)? else {
         return Ok(Recovery {
             state: if published { "unanswered" } else { "absent" },
             stuck_workers: 0,
@@ -107,7 +116,14 @@ pub(crate) fn recover_stuck(state_base: &Path, dry_run: bool) -> Result<Recovery
             stopped: false,
         });
     }
-    let stopped = !dry_run && super::stop_managed(state_base, false).is_ok();
+    let stopped = !dry_run
+        && crate::managed_resident::stop_managed_generation(
+            state_base,
+            false,
+            Some((process_id, &start_marker)),
+            STOP_TIMEOUT,
+        )
+        .is_ok();
     Ok(Recovery {
         state: "stuck",
         stuck_workers,

@@ -624,13 +624,13 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
             let recovery =
-                managed_resident::recover_stuck(std::path::Path::new(state_dir), false)?;
+                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
             write_json(&recovery)
         }
         [command, flag, state_dir, dry_run]
             if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
         {
-            let recovery = managed_resident::recover_stuck(std::path::Path::new(state_dir), true)?;
+            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
             write_json(&recovery)
         }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {

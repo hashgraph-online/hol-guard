@@ -106,6 +106,12 @@ pub(crate) fn enter_busy(lane: QueueLane) -> Busy {
     }))
 }
 
+/// Whether a slot stamped at `since` has been held for longer than `limit`
+/// milliseconds at `now`. An idle slot (stamp zero) never is.
+fn held_too_long(since: u64, now: u64, limit: u64) -> bool {
+    since != 0 && now.saturating_sub(since) > limit
+}
+
 /// How many workers in `lane` are busy, and how many of those have held their
 /// request for longer than `stuck_after`.
 pub(crate) fn busy_workers(lane: QueueLane, stuck_after: Duration) -> (u32, u32) {
@@ -118,7 +124,7 @@ pub(crate) fn busy_workers(lane: QueueLane, stuck_after: Duration) -> (u32, u32)
             continue;
         }
         busy = busy.saturating_add(1);
-        if now.saturating_sub(since) > limit {
+        if held_too_long(since, now, limit) {
             stuck = stuck.saturating_add(1);
         }
     }

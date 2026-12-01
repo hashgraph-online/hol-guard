@@ -249,6 +249,33 @@ fn reserve_continuation_slot() -> bool {
     false
 }
 
+/// Authentication workers evaluating a request themselves because the
+/// evaluation queue was full.
+static INLINE_EVALUATIONS: AtomicUsize = AtomicUsize::new(0);
+
+struct InlineEvaluation;
+
+impl Drop for InlineEvaluation {
+    fn drop(&mut self) {
+        INLINE_EVALUATIONS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Take an inline evaluation for this authentication worker unless that would
+/// leave none of them free to accept a control request.
+fn reserve_inline_evaluation() -> bool {
+    let workers = crate::auth_workers();
+    INLINE_EVALUATIONS
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
+            may_inline(running, workers).then_some(running + 1)
+        })
+        .is_ok()
+}
+
+fn may_inline(running: usize, auth_workers: usize) -> bool {
+    running.saturating_add(1) < auth_workers
+}
+
 /// Only a resume retry sends a continuation; the other resume calls are
 /// store reads and writes that stay on the evaluation workers.
 fn is_codex_resume_retry(request: &[u8]) -> bool {
@@ -504,8 +531,15 @@ fn dispatch_authenticated(
         // evaluates it as it did before the hand-off existed. A fragmented one
         // would hold the auth worker in a payload read, so it is answered with
         // retryable overload instead.
-        Err(TrySendError::Full(returned)) if returned.payload_prefix.len() == returned.length => {
+        // One authentication worker always stays out of evaluation, so a
+        // health check or a stop still gets through when every evaluation
+        // worker is held by a review that never returns.
+        Err(TrySendError::Full(returned))
+            if returned.payload_prefix.len() == returned.length && reserve_inline_evaluation() =>
+        {
             drop(charge);
+            let _inline = InlineEvaluation;
+            let _busy = counters::enter_busy(QueueLane::Evaluation);
             handle_pending_request(
                 returned,
                 policy_store.cloned(),
