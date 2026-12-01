@@ -492,6 +492,7 @@ fn evaluate_envelope(
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
     };
+    signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
     // The URL is a spelling of a local path, not a wider capability, so it is
     // reduced to the path it denotes before any screen runs: the sensitive

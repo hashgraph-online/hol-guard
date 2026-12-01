@@ -335,9 +335,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                 && result.action.bounded
                 && !facts.sensitive_target
                 && !facts.changed_hash
-                && result.command_extensions.as_ref().is_none_or(|evidence| {
-                    evidence.binding.observation_count == 0 && evidence.evaluation_error.is_none()
-                })
+                && browser::extension_evidence_clear(&result)
                 && browser::liftable(&result)
                 && browser::shipped_mcp_tool_setting(
                     &snapshot.effective_policy,
