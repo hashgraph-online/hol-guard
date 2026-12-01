@@ -81,7 +81,12 @@ pub(crate) fn require_owner(
             .as_deref()
             .and_then(|value| std::path::Path::new(value).file_name())
             .is_some_and(|name| name == "bash")
-            && (!syntax_check_allowed || segment.shell_syntax_check_script().is_none())
+            && (!syntax_check_allowed
+                || !segment
+                    .executable
+                    .as_deref()
+                    .is_some_and(syntax_check_owner_exempt_executable)
+                || segment.shell_syntax_check_script().is_none())
     }) {
         return result;
     }
@@ -165,6 +170,7 @@ pub(crate) fn require_owner(
 
 /// An inherited variable that makes the dynamic loader or Bash run code before
 /// a syntax check parses anything.
+#[cfg(target_os = "macos")]
 fn startup_code_variable(name: &str) -> bool {
     matches!(
         name,
@@ -177,4 +183,21 @@ fn startup_code_variable(name: &str) -> bool {
             | "BASHOPTS"
     ) || name.starts_with("BASH_FUNC_")
         || name.starts_with("__BASH_FUNC")
+}
+
+// An arbitrary path named bash is not evidence of a system shell.
+#[cfg(target_os = "macos")]
+fn syntax_check_owner_exempt_executable(executable: &str) -> bool {
+    matches!(executable, "bash" | "/bin/bash")
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn syntax_check_owner_exemption_rejects_arbitrary_bash_paths() {
+    for executable in ["bash", "/bin/bash"] {
+        assert!(syntax_check_owner_exempt_executable(executable));
+    }
+    for executable in ["./bash", "../bash", "/tmp/bash", "/usr/local/bin/bash"] {
+        assert!(!syntax_check_owner_exempt_executable(executable));
+    }
 }
