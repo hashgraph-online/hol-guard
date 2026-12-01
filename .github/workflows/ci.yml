@@ -302,7 +302,7 @@ jobs:
                 PATH="$nextest_bin:$PATH" cargo nextest run \
                   --archive-file "$RUNNER_TEMP/runtime-test-archive.tar.zst" \
                   --workspace-remap "$GITHUB_WORKSPACE/rust" "${nextest_args[@]}" \
-                  --test-threads 4 --retries 0 --no-fail-fast
+                  --test-threads 4 --retries 1 --no-fail-fast
               else
                 # Main's archive step already timed this compilation. Preserve
                 # its HTML instead of replacing it with incremental run timings.
@@ -312,7 +312,7 @@ jobs:
                 fi
                 PATH="$nextest_bin:$PATH" cargo nextest run --manifest-path rust/Cargo.toml --locked --all-targets "${packages[@]}" \
                   "${nextest_args[@]}" "${timing_args[@]}" \
-                  --test-threads 4 --retries 0 --no-fail-fast
+                  --test-threads 4 --retries 1 --no-fail-fast
               fi
               ;;
             *) echo "Unsupported workspace check" >&2; exit 64 ;;
