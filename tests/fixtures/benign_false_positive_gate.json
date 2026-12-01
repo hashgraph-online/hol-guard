@@ -30062,6 +30062,134 @@
       "expect": "allow"
     },
     {
+      "id": "wait-loop-named-log-until-grep-then-tail",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=README.md; until grep -q . \"$f\"; do sleep 5; done; tail -5 \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-loop-named-log-while-not-grep-then-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=README.md; while ! grep -q . \"$f\"; do sleep 5; done; grep -c . \"$f\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-branch-named-log-if-grep-then-tail",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "f=README.md; if grep -q FAILED \"$f\"; then tail -20 \"$f\"; else echo passed; fi"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-loop-until-read-equals-string",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ \"$(cat README.md)\" != \"\" ]; do sleep 1; done; echo ready"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-loop-until-grep-count-above-zero",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ \"$(grep -c . README.md)\" -gt 0 ]; do sleep 1; done; echo ready"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-loop-while-process-count-above-zero",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while [ \"$(pgrep hol-no-such-job | wc -l)\" -gt 0 ]; do sleep 5; done; echo idle"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wait-loop-until-load-average-below",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ \"$(sysctl -n vm.loadavg | awk '{print int($2)}')\" -lt 30 ]; do sleep 30; done; uptime"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "count-compare-grep-count-then-echo",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "[ \"$(grep -c ok out.log)\" -gt 0 ] && echo ready"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-worktree-add-then-echo-before-the-read",
       "fix_area": "git",
       "harnesses": [
