@@ -1195,10 +1195,17 @@ fn unquoted_literal(text: &str) -> String {
     if text.contains("<<") {
         return text.to_owned();
     }
+    // Comparisons are found on the text as the shell reads it: once quotes
+    // are removed, `[['' a > out ]]` would spell a conditional the shell
+    // never opens, since its first word is a quoted `[[` that runs as a
+    // command and `> out` writes the file.
+    let comparisons = crate::shell_conditional::comparison_positions(text);
     let mut literal = String::with_capacity(text.len());
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for character in text.chars() {
-        if single {
+    for (index, character) in text.chars().enumerate() {
+        if comparisons.contains(&index) {
+            literal.push('_');
+        } else if single {
             single = character != '\'';
             if single
                 && (character.is_ascii_alphanumeric()
@@ -1208,7 +1215,16 @@ fn unquoted_literal(text: &str) -> String {
             }
         } else if escaped {
             escaped = false;
-            literal.push(character);
+            // Outside double quotes `\>` and `\<` are the characters
+            // themselves, the way `test` and `[` compare strings, and never a
+            // redirect. Text a later program evaluates again, such as `eval`
+            // or `ssh`, names that program and is floored by it.
+            if !double && matches!(character, '<' | '>') {
+                literal.pop();
+                literal.push('_');
+            } else {
+                literal.push(character);
+            }
         } else if character == '\'' && !double {
             single = true;
         } else {

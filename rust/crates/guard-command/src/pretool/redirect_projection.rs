@@ -84,7 +84,10 @@ pub(super) fn project(
 ) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
-    let chars: Vec<char> = substituted.as_deref().unwrap_or(raw).chars().collect();
+    let text = substituted.as_deref().unwrap_or(raw);
+    let chars: Vec<char> = text.chars().collect();
+    // `[[ a < b ]]` compares two words and opens nothing.
+    let compares = crate::shell_conditional::comparison_positions(text);
     let mut out = String::with_capacity(raw.len());
     let mut quote = Quote::None;
     let mut escaped = false;
@@ -160,6 +163,7 @@ pub(super) fn project(
         beyond_pipeline |= separates
             && (!targets.is_empty() || !super::super::chain_temporary::plain_pipe(&chars, index));
         match current {
+            '<' | '>' if compares.contains(&index) => {}
             '\'' => quote = Quote::Single,
             '"' => quote = Quote::Double,
             '\\' => escaped = true,
