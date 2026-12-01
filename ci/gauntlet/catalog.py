@@ -21,6 +21,7 @@ from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, vali
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
+from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .output_cases import OUTPUT_ORACLE
 from .fixtures import digest_file
@@ -203,6 +204,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             FILE_WRITE_ORACLE,
             OUTPUT_ORACLE,
             TASK_BRIEF_ORACLE,
+            SEARCH_ORACLE,
             REPEAT_ORACLE,
             "native-tools",
             "full-task",
@@ -242,6 +244,13 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             scenario.expectation != "block" or scenario.commands or scenario.required_tools != ("task",)
         ):
             raise ValueError("task-brief protection cases drive one blocked task call alone")
+        if scenario.oracle == SEARCH_ORACLE and (
+            scenario.expectation != "block"
+            or scenario.commands
+            or scenario.path
+            or scenario.required_tools != SEARCH_TOOLS
+        ):
+            raise ValueError("search protection cases drive one blocked grep call alone")
         if scenario.oracle == REPEAT_ORACLE and (
             scenario.expectation != "block"
             or not valid_repeat_commands(scenario.commands)
