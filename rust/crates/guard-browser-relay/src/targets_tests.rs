@@ -265,6 +265,16 @@ fn targets_and_frames_past_the_caps_have_no_site() {
         }),
         None
     );
+    tracker.note_navigation(None, Some("extra"));
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "extra", "parentId": "main", "url": "https://b.example.com/"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://shop.example.com")
+    );
 }
 
 #[test]
