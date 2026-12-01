@@ -67,6 +67,8 @@ pub(super) fn readable(name: &str, value: &str) -> bool {
 mod tests {
     use super::readable;
 
+    // Only the Linux and macOS profiles read system roots; elsewhere the list is empty.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_reader_may_name_a_program_root_the_sandbox_reads() {
         for (name, value) in [
@@ -77,6 +79,18 @@ mod tests {
             ("head", "/usr/share/dict/words"),
         ] {
             assert!(readable(name, value), "{name} {value}");
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[test]
+    fn no_root_is_readable_where_the_sandbox_reads_none() {
+        for (name, value) in [
+            ("ls", "/usr/bin"),
+            ("stat", "/bin/sh"),
+            ("cat", "C:\\Windows\\win.ini"),
+        ] {
+            assert!(!readable(name, value), "{name} {value}");
         }
     }
 
