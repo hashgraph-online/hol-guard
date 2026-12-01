@@ -136,6 +136,28 @@ fn other_commands_use_the_current_origin_until_a_forwarded_navigation() {
 }
 
 #[test]
+fn a_command_naming_an_unplaced_context_object_or_node_has_no_site() {
+    let tracker = page_on("https://docs.example.com/");
+    for text in [
+        r#"{"id":1,"method":"Runtime.evaluate","params":{"expression":"1","uniqueContextId":"u-1"}}"#,
+        r#"{"id":2,"method":"Runtime.callFunctionOn","params":{"functionDeclaration":"f","objectId":"o-1"}}"#,
+        r#"{"id":3,"method":"DOM.focus","params":{"nodeId":7}}"#,
+        r#"{"id":4,"method":"DOM.setFileInputFiles","params":{"files":[],"backendNodeId":9}}"#,
+        r#"{"id":5,"method":"DOM.getContentQuads","params":{"frameId":"F1","objectId":"o-2"}}"#,
+    ] {
+        let command = parse_command(text).unwrap();
+        assert_eq!(facts(&command, &tracker).site, None, "{text}");
+    }
+    let plain =
+        parse_command(r#"{"id":6,"method":"Runtime.evaluate","params":{"expression":"1"}}"#)
+            .unwrap();
+    assert_eq!(
+        facts(&plain, &tracker).site.as_deref(),
+        Some("https://docs.example.com")
+    );
+}
+
+#[test]
 fn the_hold_reply_is_the_protocol_error_with_the_session_and_no_control_characters() {
     let command =
         parse_command(r#"{"id":9,"method":"Network.getCookies","sessionId":"S1"}"#).unwrap();
