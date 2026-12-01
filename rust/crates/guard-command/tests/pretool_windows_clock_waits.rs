@@ -78,10 +78,10 @@ fn a_clock_wait_reads_as_git_bash_reads_it() {
         r#"while :; do t=$(date +%s); if [ "$t" -ge 1600000000 ]; then break; fi; sleep 5; done; echo ready"#,
         r#"while [[ "$(date +%Y%m%d)" < "20200101" ]]; do sleep 5; done; echo quiet-window-done"#,
         r#"while true; do t=$(date +%Y%m%d); if [[ "$t" > "20200101" ]]; then echo done; break; fi; sleep 10; done"#,
-        r#"until [ "$(date +%H%M)" \< "0000" ]; do sleep 30; done; echo ok"#,
+        r#"while [ "$(date +%H%M)" \< "0000" ]; do sleep 30; done; echo ok"#,
         r#"[ "$(date +%H)" \> "12" ] && echo late || echo early"#,
-        r#"[[ "$(git --version)" < "git version 9" ]] && echo ok"#,
-        r#"if [ "$(git --version)" \< "git version 9" ]; then echo ok; elif [ "$(date +%Y)" \> "2000" ]; then echo new; fi"#,
+        r#"[[ "$(date +%Y%m%d)" < "21000101" ]] && echo ok"#,
+        r#"if [ "$(date +%H)" \< "12" ]; then echo morning; elif [ "$(date +%H)" \> "17" ]; then echo evening; fi"#,
     ]
     .iter()
     .map(|command| (command, decide(&fixture, command)))

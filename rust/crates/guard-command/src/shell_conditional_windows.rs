@@ -119,6 +119,12 @@ impl ComparisonSpelling {
 /// A here-document keeps the literal reading: its body is text a command
 /// reads, while cmd runs each of its lines as a command of its own.
 pub(crate) fn escaped_comparisons(text: &str) -> Vec<usize> {
+    escaped_operators(text, true)
+}
+
+/// Each unquoted `\<` or `\>` word, or with `inert_only` each one
+/// [`comparison_is_inert`] holds for.
+fn escaped_operators(text: &str, inert_only: bool) -> Vec<usize> {
     let mut found = Vec::new();
     if text.contains("<<") || !(text.contains("\\<") || text.contains("\\>")) {
         return found;
@@ -151,7 +157,7 @@ pub(crate) fn escaped_comparisons(text: &str) -> Vec<usize> {
                     if matches!(chars.get(index + 1), Some('<' | '>'))
                         && index > 0
                         && blank(chars[index - 1])
-                        && comparison_is_inert(&chars, index + 1)
+                        && (!inert_only || comparison_is_inert(&chars, index + 1))
                     {
                         found.push(index);
                     }
@@ -176,15 +182,93 @@ pub(crate) fn comparison_is_inert(chars: &[char], operator: usize) -> bool {
     };
     let named_by_number = || {
         operand.len() <= NUMBER_LIMIT
-            && operand.split('.').all(|part| {
-                !part.is_empty() && part.chars().all(|value| value.is_ascii_digit())
-            })
+            && operand
+                .split('.')
+                .all(|part| !part.is_empty() && part.chars().all(|value| value.is_ascii_digit()))
     };
     match chars[operator] {
         '<' => cmd_command_is_inert(chars, operator),
         '>' => named_by_number() && cmd_command_is_inert(chars, operator),
         _ => false,
     }
+}
+
+/// The text a rewrite made of `original`, with each comparison operator
+/// quoted so the Windows reader takes it as a word.
+///
+/// A rewrite such as a flattened poll loop moves a comparison into a list of
+/// its own: `while true; do t=$(date +%Y%m%d); if [ "$t" \> "20200101" ];
+/// then break; fi; done` becomes `t=$(date +%Y%m%d); [ "$t" \> "20200101" ]`.
+/// cmd never runs that list; it runs the original line, whose command starts
+/// with `while`. So the rule for cmd's command is judged on `original`, and
+/// the rewrite is respelled only when every comparison there held it and the
+/// rewrite keeps exactly those comparisons, in order, with the same operands.
+/// A rewrite that repeats or adds one keeps its literal reading.
+pub(crate) fn rewrite_with_quoted_comparisons(original: &str, rewritten: &str) -> Option<String> {
+    if original.contains("<<") || rewritten.contains("<<") {
+        return None;
+    }
+    let (before, before_inert) = comparisons(original);
+    if before.is_empty() || !before_inert {
+        return None;
+    }
+    let chars: Vec<char> = rewritten.chars().collect();
+    let bare = crate::shell_conditional::comparison_positions(rewritten);
+    let escaped = escaped_operators(rewritten, false);
+    let mut after: Vec<usize> = bare
+        .iter()
+        .copied()
+        .chain(escaped.iter().map(|backslash| backslash + 1))
+        .collect();
+    after.sort_unstable();
+    let shape = |chars: &[char], operator: usize| (chars[operator], right_operand(chars, operator));
+    if after.len() != before.len()
+        || after
+            .iter()
+            .zip(before.iter())
+            .any(|(now, then)| shape(&chars, *now) != *then)
+    {
+        return None;
+    }
+    let mut text = String::with_capacity(rewritten.len() + after.len() * 2);
+    for (index, character) in chars.iter().enumerate() {
+        if escaped.contains(&index) {
+            continue;
+        }
+        if after.contains(&index) {
+            text.push('\'');
+            text.push(*character);
+            text.push('\'');
+        } else {
+            text.push(*character);
+        }
+    }
+    Some(text)
+}
+
+/// A comparison operator and its right operand.
+type Comparison = (char, Option<String>);
+
+/// Each comparison in `text`, in order, and whether every one is inert.
+fn comparisons(text: &str) -> (Vec<Comparison>, bool) {
+    let chars: Vec<char> = text.chars().collect();
+    let mut operators: Vec<usize> = crate::shell_conditional::comparison_positions(text)
+        .into_iter()
+        .chain(
+            escaped_operators(text, false)
+                .into_iter()
+                .map(|backslash| backslash + 1),
+        )
+        .collect();
+    operators.sort_unstable();
+    let inert = operators
+        .iter()
+        .all(|operator| comparison_is_inert(&chars, *operator));
+    let found = operators
+        .iter()
+        .map(|operator| (chars[*operator], right_operand(&chars, *operator)))
+        .collect();
+    (found, inert)
 }
 
 fn blank(character: char) -> bool {
@@ -270,7 +354,7 @@ fn cmd_may_assign_variables(chars: &[char]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{comparison_is_inert, escaped_comparisons};
+    use super::{comparison_is_inert, escaped_comparisons, rewrite_with_quoted_comparisons};
 
     fn backslashes(text: &str) -> Vec<usize> {
         text.char_indices()
@@ -349,6 +433,61 @@ mod tests {
             r#"true && cat <<<x; [[ "$t" < "notes.md" ]]"#,
         ] {
             assert!(!inert(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_rewrite_keeps_the_comparisons_its_line_proved() {
+        let poll = r#"while true; do t=$(date +%Y%m%d); if [ "$t" \> "20200101" ]; then echo done; break; fi; sleep 10; done"#;
+        let flat = r#"t=$(date +%Y%m%d); [ "$t" \> "20200101" ]; echo done; sleep 10"#;
+        assert_eq!(
+            rewrite_with_quoted_comparisons(poll, flat).as_deref(),
+            Some(r#"t=$(date +%Y%m%d); [ "$t" '>' "20200101" ]; echo done; sleep 10"#)
+        );
+        let poll = r#"while true; do t=$(date +%Y%m%d); if [[ "$t" > "20200101" ]]; then echo done; break; fi; sleep 10; done"#;
+        let flat = r#"t=$(date +%Y%m%d); [[ "$t" > "20200101" ]]; echo done; sleep 10"#;
+        assert_eq!(
+            rewrite_with_quoted_comparisons(poll, flat).as_deref(),
+            Some(r#"t=$(date +%Y%m%d); [[ "$t" '>' "20200101" ]]; echo done; sleep 10"#)
+        );
+    }
+
+    #[test]
+    fn a_rewrite_of_an_unproved_line_keeps_the_literal_reading() {
+        for (original, rewritten) in [
+            // cmd runs `cat` with the comparison's redirect on the line.
+            (
+                r#"cat notes.md; [ "$t" \> 12 ]"#,
+                r#"cat notes.md; [ "$t" \> 12 ]"#,
+            ),
+            // The operand is a file name, not a number.
+            (
+                r#"while true; do if [ "$t" \> notes.md ]; then break; fi; done"#,
+                r#"[ "$t" \> notes.md ]"#,
+            ),
+            // The rewrite repeats the comparison.
+            (
+                r#"while [ "$t" \> 12 ]; do sleep 1; done"#,
+                r#"[ "$t" \> 12 ]; [ "$t" \> 12 ]"#,
+            ),
+            // The rewrite changes an operand.
+            (
+                r#"while [ "$t" \> 12 ]; do sleep 1; done"#,
+                r#"[ "$t" \> 13 ]"#,
+            ),
+            // The rewrite adds a comparison the line never had.
+            (r#"while true; do sleep 1; done"#, r#"[ "$t" \> 12 ]"#),
+            // A here-document anywhere keeps the literal reading.
+            (
+                "while [ \"$t\" \\> 12 ]; do cat <<EOF\nx\nEOF\ndone",
+                "[ \"$t\" \\> 12 ]; cat <<EOF\nx\nEOF",
+            ),
+        ] {
+            assert_eq!(
+                rewrite_with_quoted_comparisons(original, rewritten),
+                None,
+                "{original}"
+            );
         }
     }
 }

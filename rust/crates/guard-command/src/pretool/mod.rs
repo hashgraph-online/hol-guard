@@ -1324,6 +1324,17 @@ fn evaluate_rewritten(
             round,
         ));
     };
+    // cmd runs the submitted line, not the rewrite, so a comparison proven
+    // inert there stays a word wherever the rewrite moves it.
+    let rewritten = if cfg!(windows) {
+        crate::shell_conditional_windows::rewrite_with_quoted_comparisons(
+            &request.command,
+            &rewritten,
+        )
+        .unwrap_or(rewritten)
+    } else {
+        rewritten
+    };
     let rewritten_request = CommandModelRequestV1 {
         command: rewritten,
         ..request.clone()
