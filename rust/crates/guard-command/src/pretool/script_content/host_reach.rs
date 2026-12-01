@@ -340,35 +340,14 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
         .collect()
 }
 
-/// `code` with the text of its docstrings removed. Each docstring becomes an
-/// empty string, so what is left is the code that runs: prose in a
-/// docstring (a doctest directive, a mention of `__doc__`) cannot read
-/// anything back. Where the literal scan loses track of the source, the
-/// rest is kept as written.
-pub(super) fn without_docstring_text(code: &str) -> String {
+/// The byte span of every string literal `STRING` finds in `code`, in
+/// source order.
+pub(super) fn literal_spans(code: &str) -> Vec<(usize, usize)> {
     let mut unused = false;
-    let spans: Vec<(usize, usize)> = literals(code, &mut unused)
+    literals(code, &mut unused)
         .iter()
         .map(|literal| (literal.start, literal.end))
-        .collect();
-    // `without` keeps the order of `spans`, so the kept spans are a
-    // subsequence of them and one pass finds the dropped ones.
-    let mut kept = super::docstrings::without(code, spans.clone(), |span| *span, |_| true)
-        .into_iter()
-        .peekable();
-    let mut out = String::with_capacity(code.len());
-    let mut at = 0;
-    for span in spans {
-        if kept.next_if_eq(&span).is_some() {
-            continue;
-        }
-        let (start, end) = span;
-        out.push_str(&code[at..start]);
-        out.push_str("''");
-        at = end;
-    }
-    out.push_str(&code[at..]);
-    out
+        .collect()
 }
 
 /// Whether the text between two literals joins them into one string:

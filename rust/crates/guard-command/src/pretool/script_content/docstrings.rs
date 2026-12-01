@@ -81,7 +81,7 @@ static ASSIGNMENT_HOOK: LazyLock<Regex> =
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     let code: Vec<String> = sources
         .iter()
-        .map(|source| super::host_reach::without_docstring_text(source.as_ref()))
+        .map(|source| without_docstring_text(source.as_ref()))
         .collect();
     let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
     code.iter().any(|source| {
@@ -91,6 +91,60 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
             reads(&DOC_COPY.replace_all(source, ""))
         }
     })
+}
+
+/// `code` with the text of its docstrings removed. Each docstring becomes an
+/// empty string, so what is left is the code that runs: prose in a
+/// docstring (a doctest directive, a mention of `__doc__`) cannot read
+/// anything back. Where the literal scan loses track of the source, the
+/// rest is kept as written, and the whole source is when the scan may split
+/// literals differently from Python (`out_of_step`).
+fn without_docstring_text(code: &str) -> String {
+    let spans = super::host_reach::literal_spans(code);
+    if spans
+        .iter()
+        .any(|&(start, end)| out_of_step(&code[start..end]))
+    {
+        return code.to_owned();
+    }
+    // `without` keeps the order of `spans`, so the kept spans are a
+    // subsequence of them and one pass finds the dropped ones.
+    let mut kept = without(code, spans.clone(), |span| *span, |_| true)
+        .into_iter()
+        .peekable();
+    let mut out = String::with_capacity(code.len());
+    let mut at = 0;
+    for span in spans {
+        if kept.next_if_eq(&span).is_some() {
+            continue;
+        }
+        let (start, end) = span;
+        out.push_str(&code[at..start]);
+        out.push_str("''");
+        at = end;
+    }
+    out.push_str(&code[at..]);
+    out
+}
+
+/// Whether `STRING` may have closed or opened `literal` where Python does
+/// not. The scan ends a literal at the first matching quote, but Python
+/// skips a quote or line end after a backslash, raw strings included
+/// (`r"""a \""" b"""` is one string), and a formatted string may nest its
+/// own quote inside a replacement field (`f"{d["k"]}"`). Either can shift
+/// every later literal, so code could pass for a docstring.
+fn out_of_step(literal: &str) -> bool {
+    let escaped = literal
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'"' | b'\'' | b'\n' | b'\r'));
+    let body_start = literal.find(['"', '\'']).unwrap_or(0);
+    let formatted = literal[..body_start].contains(['f', 'F']);
+    escaped
+        || (formatted && {
+            let body = literal[body_start..].replace("{{", "").replace("}}", "");
+            body.matches('{').count() != body.matches('}').count()
+        })
 }
 
 /// Whether `code`, a program with no other source, reads docstrings back.
@@ -336,6 +390,8 @@ mod tests {
             ),
             "class A:\n    '''Set __doc__ or call help() on it.'''\n    x = 1\n",
             "def f():\n    r\"\"\"Uses vars( and getattr(o, name).\"\"\"\n    return 2\n",
+            // Escapes that cannot end a string, and balanced fields.
+            "def f(n):\n    \"\"\"Join with '\\n'.\n\n    >>> f(1)  # doctest: +SKIP\n    \"\"\"\n    return f\"{n}\"\n",
         ] {
             assert!(!read(code), "{code}");
         }
@@ -350,6 +406,23 @@ mod tests {
             "x = ('''a doctest here''')\n",
             "def f():\n    \"\"\"Doc text.\"\"\"; print(f.__doc__)\n",
             "def f():\n    \"\"\"Doc text.\"\"\"\n    return help(f)\n",
+            // An escaped quote keeps Python's string open where the scan
+            // closes it, so later code could pass for a docstring.
+            concat!(
+                "\"\"\"Recipes.\n.. [1] ../../../../etc/passwd\n\"\"\"\n",
+                "def f():\n    \"\"\"a \\\"\"\"\nif x:\n\"\"\"\n",
+                "open(__doc__.split()[-1])\n# \"\"\"\n",
+            ),
+            concat!(
+                "\"\"\".. note:: ../../../../etc/passwd\"\"\"\ndef probe():\n",
+                "    r\"\"\"Text \\\"\"\"\n    label:\n    \"\"\"\n",
+                "    open(__doc__.split()[-1]).read()\n    \"\"\"\n    tail\n    \"\"\"\nprobe()\n",
+            ),
+            // A replacement field that nests the same quote.
+            concat!(
+                "x = f\"{d[\"k\"]}\"\ndef f():\n    \"\"\"\n",
+                "print(f.__doc__)\n\"\"\"\n",
+            ),
         ] {
             assert!(read(code), "{code}");
         }

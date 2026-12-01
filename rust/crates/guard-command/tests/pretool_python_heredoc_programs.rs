@@ -185,8 +185,8 @@ fn a_probe_whose_module_prints_its_own_docstring_keeps_its_review() {
         "python3 - <<'PY'\nfrom pkg import docreader\nPY",
         "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY",
     ] {
-        let (action, _) = outcome(&root, command);
-        assert_ne!(action.as_str(), CONTAINED.0, "{command}");
+        let (action, reason) = outcome(&root, command);
+        assert_eq!(action, "review", "{command}: {reason}");
     }
 }
 
