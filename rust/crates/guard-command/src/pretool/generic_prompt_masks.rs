@@ -4,6 +4,8 @@
 use regex::{Captures, Regex};
 use std::sync::OnceLock;
 
+#[path = "generic_prompt_code_format.rs"]
+mod code_format;
 #[path = "generic_prompt_url_masks.rs"]
 mod url_masks;
 pub(super) use url_masks::mask_url_paths;
@@ -12,7 +14,7 @@ pub(super) use url_masks::mask_url_paths;
 /// filesystems and mount points, and any `/dev`, `/mnt`, `/media` or
 /// `/Volumes` path (`/dev/sda1`, `/mnt/archive`) included. The streams
 /// and terminals in [`PSEUDO_DEVICE`] are taken out of the text first.
-const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file\s*systems?|mount\s*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
+const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file[\s_-]*systems?|mount[\s_-]*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
 
 /// `/dev` paths that are where output goes or comes from, not storage, such
 /// as `/dev/null` or `/dev/stderr`. Any other `/dev` path may be a disk.
@@ -39,7 +41,8 @@ const PSEUDO_DEVICE: &str =
 /// formatter named before `format`, as in `ruff format --check .` or a
 /// `ruff-format` step: it rewrites source files, not storage, unless a
 /// storage word or a drive letter (`ruff format C:`) follows in the same
-/// sentence.
+/// sentence. `format` applied to source code is masked first, by
+/// [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
     static OPTION: OnceLock<Regex> = OnceLock::new();
     static NEXT: OnceLock<Regex> = OnceLock::new();
@@ -61,6 +64,7 @@ pub(super) fn mask_format_options(value: &str) -> String {
         Regex::new(&format!(r"(?i)^(?:[^.;!?\n]|\.\S)*?\.?{STORAGE_NOUN}"))
             .expect("bounded storage sentence")
     });
+    let value = &code_format::mask_code_format(value);
     let masked = OPTION
         .get_or_init(|| {
             Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
