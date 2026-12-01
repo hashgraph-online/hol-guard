@@ -189,10 +189,13 @@ const ENTRY_GATE_POLL_MS: u64 = 2;
 /// readers that arrive after it queue here while the readers already inside
 /// drain. Readers hold it only for a moment. A home without a gate file (an
 /// install that predates it) keeps the old ungated behaviour.
-pub(crate) fn pass_entry_gate(
-    private_root: &Path,
-    busy_error: &str,
-) -> Result<Option<File>, String> {
+///
+/// When the gate stays busy past the short wait, the caller takes its shared
+/// lease without it, as before. A decision can run inside a review that
+/// already holds a shared lease, and the writer at the gate waits for that
+/// lease, so refusing here would deny the command instead of letting the
+/// review finish. Holding back for the wait still lets short decisions drain.
+pub(crate) fn pass_entry_gate(private_root: &Path) -> Result<Option<File>, String> {
     let gate_path = private_root.join("extension-control-authority.gate");
     if std::fs::symlink_metadata(&gate_path)
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -206,7 +209,7 @@ pub(crate) fn pass_entry_gate(
             return Ok(Some(gate));
         }
         if std::time::Instant::now() >= deadline {
-            return Err(busy_error.to_owned());
+            return Ok(None);
         }
         std::thread::sleep(std::time::Duration::from_millis(ENTRY_GATE_POLL_MS));
     }

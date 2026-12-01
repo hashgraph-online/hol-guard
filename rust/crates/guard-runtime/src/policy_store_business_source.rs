@@ -56,8 +56,7 @@ impl PolicySnapshotStore {
             // continuously and a control mutation waiting on the gate times
             // out (cloud sync failed with "Timed out waiting for the
             // extension control authority lock" on a busy machine).
-            let _gate =
-                pass_entry_gate(&private_root, "native_business_source_mutation_in_progress")?;
+            let _gate = pass_entry_gate(&private_root)?;
             fs2::FileExt::try_lock_shared(&file)
                 .map_err(|_| "native_business_source_mutation_in_progress".to_owned())?;
         }
