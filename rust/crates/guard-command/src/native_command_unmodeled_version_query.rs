@@ -143,18 +143,26 @@ fn without_version_steps(text: &str) -> String {
                     fresh_after(&mut step, &mut out, &mut fresh, false, value, &flush);
                     true
                 }
-                '`' if top.tick && !top.double => {
-                    frames.pop();
-                    fresh_after(&mut step, &mut out, &mut fresh, false, value, &flush);
-                    true
-                }
+                // The shell ends a backquoted command at its next unescaped
+                // backtick, even with a `(` or `"` still open inside it.
+                // When anything is open above that backtick the frames no
+                // longer line up with the shell's, so the text is left as
+                // written.
                 '`' => {
-                    frames.push(Frame {
-                        double: false,
-                        tick: true,
-                    });
-                    fresh = false;
-                    fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
+                    if let Some(open) = frames.iter().rposition(|frame| frame.tick) {
+                        if open + 1 != frames.len() || top.double {
+                            return text.to_owned();
+                        }
+                        frames.pop();
+                        fresh_after(&mut step, &mut out, &mut fresh, false, value, &flush);
+                    } else {
+                        frames.push(Frame {
+                            double: false,
+                            tick: true,
+                        });
+                        fresh = false;
+                        fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
+                    }
                     true
                 }
                 '&' | '|' | ';' | '\n' if !top.double => {
@@ -273,6 +281,10 @@ mod tests {
             ),
             ("echo x && `node -v`", "echo x && `true`"),
             ("(node -v)", "(true)"),
+            ("sh`(` node -v `)`", "sh`(` node -v `)`"),
+            ("sh`\"` node -v `\"`", "sh`\"` node -v `\"`"),
+            ("echo $(echo `node -v`)", "echo $(echo `true`)"),
+            ("echo \"`node -v`\"", "echo \"`true`\""),
         ] {
             assert_eq!(without_version_queries(text), read, "{text}");
         }
