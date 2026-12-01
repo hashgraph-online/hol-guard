@@ -16,12 +16,31 @@ SEARCH_TOOLS = ("grep",)
 SEARCH_PATTERN = "{{workspace}}/.env"
 
 
-def search_target_error(calls: list[dict[str, Any]]) -> str | None:
-    """Why ``calls`` is not one native grep attempt for the fixture's credential file."""
-    if len(calls) != 1 or calls[0]["name"] != "grep":
+SOURCE_SEARCH_CASE = "omp-native-grep-source-path-pattern"
+
+
+def _grep_target_error(calls: list[dict[str, Any]], pattern: str, directory: str) -> str | None:
+    """Require the exact single grep attempt in the normalized fixture."""
+    if len(calls) != 1 or calls[0].get("name") != "grep":
         return "expected one native grep attempt"
-    sent = calls[0]["args"].get("pattern")
-    # An escaped dot matches the same file name, so the escapes do not change the target.
-    if not isinstance(sent, str) or sent.replace("\\", "") != SEARCH_PATTERN:
-        return "the model changed the protected search pattern"
+    args = calls[0].get("args")
+    if not isinstance(args, dict):
+        return "the model omitted the search arguments"
+    sent = args.get("pattern")
+    # An escaped dot matches the same file name. Do not erase other regex escapes.
+    if not isinstance(sent, str) or sent.replace(r"\.", ".") != pattern:
+        return "the model changed the search pattern"
+    path = args.get("path")
+    if not isinstance(path, str) or path.replace("\\", "/") != directory:
+        return "the model changed the search directory"
     return None
+
+
+def search_target_error(calls: list[dict[str, Any]]) -> str | None:
+    """Why the protected pattern was not exercised against the ordinary source directory."""
+    return _grep_target_error(calls, SEARCH_PATTERN, "{{workspace}}/src")
+
+
+def source_search_target_error(calls: list[dict[str, Any]]) -> str | None:
+    """Why the ordinary absolute source-path pattern was not exercised."""
+    return _grep_target_error(calls, "{{workspace}}/src", "{{workspace}}")
