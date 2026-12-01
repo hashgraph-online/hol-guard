@@ -104,6 +104,8 @@ def git_show(repo: Path, sha: str, path: str) -> bytes:
 
 
 DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "hol-guard-gauntlet"
+# Case fixtures, and so each case's HOME and project folders, are built here.
+DEFAULT_WORK_PARENT = Path.home() / "hol-guard-gauntlet-work"
 
 
 def default_tmp_root() -> Path:
@@ -118,16 +120,28 @@ def default_work_parent(cache_root: Path) -> Path:
     ancestry checks depend on that: a launcher under ``~/.local/bin`` is only
     an execution root when every folder above it is closed to other users. A
     work parent under the sticky, world-writable ``/tmp`` would deny every
-    home launcher, so it lives in the cache root (by default inside the
-    operator's home) and follows ``--cache-root`` when one is given.
+    home launcher.
+
+    Nor do real projects sit below a hidden folder, and Guard reads paths
+    there more carefully: a search inside a checkout under ``~/.cache`` asks
+    for review where the same search in ``~/projects`` does not. So the
+    default is a plain folder in the operator's home, and an explicit
+    ``--cache-root`` keeps its fixtures beside its caches.
     """
+    if cache_root == DEFAULT_CACHE_ROOT:
+        return DEFAULT_WORK_PARENT
     return cache_root / "w"
+
+
+def hidden_component(path: Path) -> str | None:
+    """The first hidden folder name in ``path``, if any."""
+    return next((part for part in path.parts if part.startswith(".") and part not in (".", "..")), None)
 
 
 def driver_owned(path: Path) -> bool:
     """Whether path sits inside one of the driver's own default roots."""
     resolved = path.resolve()
-    defaults = (DEFAULT_CACHE_ROOT.resolve(), default_tmp_root().resolve())
+    defaults = (DEFAULT_CACHE_ROOT.resolve(), DEFAULT_WORK_PARENT.resolve(), default_tmp_root().resolve())
     return any(resolved.is_relative_to(root) for root in defaults)
 
 

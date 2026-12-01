@@ -369,6 +369,13 @@ def main(args: Any) -> int:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_root = (args.run_root or qualify_setup.default_tmp_root() / f"{sha[:12]}-{stamp}").resolve()
     work_parent = (args.work_parent or qualify_setup.default_work_parent(args.cache_root)).resolve()
+    hidden = qualify_setup.hidden_component(work_parent)
+    if hidden is not None:
+        # Every case's project would sit below a hidden folder no real
+        # checkout lives in, and Guard reviews reads there that it allows in
+        # an ordinary project: the run would report false positives the
+        # release does not have.
+        raise ValueError(f"work parent must not be inside a hidden folder ({hidden}): {work_parent}")
     if run_root.exists():
         raise ValueError("run root must not already exist: " + str(run_root))
     qualify_setup.private_dir(run_root.parent, tighten=qualify_setup.driver_owned(run_root.parent))

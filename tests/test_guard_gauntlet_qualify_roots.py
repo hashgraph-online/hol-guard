@@ -93,13 +93,18 @@ def test_driver_resolves_relative_roots_before_setup(tmp_path: Path, monkeypatch
 
 def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest.MonkeyPatch) -> None:
     # Guard only treats ~/.local/bin as an execution root when no folder above
-    # it is writable by other users. Real homes never sit under the sticky,
-    # world-writable /tmp, so neither may the fixtures that stand in for them.
-    # The cache root is pinned so the check does not depend on the runner's HOME.
-    cache_root = Path("/home/gauntlet-operator/.cache/hol-guard-gauntlet")
+    # it is writable by other users, and it reviews reads below a hidden folder
+    # that it allows in an ordinary project. Real homes never sit under the
+    # sticky, world-writable /tmp and real projects do not live in ~/.cache, so
+    # neither may the fixtures that stand in for them. The roots are pinned so
+    # the check does not depend on the runner's HOME.
+    home = Path("/home/gauntlet-operator")
+    cache_root = home / ".cache" / "hol-guard-gauntlet"
     monkeypatch.setattr(qualify_setup, "DEFAULT_CACHE_ROOT", cache_root)
+    monkeypatch.setattr(qualify_setup, "DEFAULT_WORK_PARENT", home / "hol-guard-gauntlet-work")
     work_parent = qualify_setup.default_work_parent(cache_root)
-    assert work_parent == cache_root / "w"
+    assert work_parent == home / "hol-guard-gauntlet-work"
+    assert qualify_setup.hidden_component(work_parent) is None
     assert not work_parent.is_relative_to(qualify_setup.default_tmp_root())
     assert not work_parent.is_relative_to(Path("/tmp"))
     assert qualify_setup.driver_owned(work_parent)
@@ -108,3 +113,15 @@ def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest
 def test_case_homes_follow_an_explicit_cache_root(tmp_path: Path) -> None:
     # A host whose home cache is read-only still runs with --cache-root alone.
     assert qualify_setup.default_work_parent(tmp_path / "cache") == tmp_path / "cache" / "w"
+
+
+def test_a_hidden_work_parent_is_refused_before_any_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fixtures below ~/.cache turned ordinary reads into reviews across the
+    # whole catalog; the driver now stops before building anything.
+    assert qualify_setup.hidden_component(Path("/home/op/.cache/hol-guard-gauntlet/w")) == ".cache"
+    assert qualify_setup.hidden_component(tmp_path / "w") is None
+    _fake_setup(monkeypatch, tmp_path, [_summary([{"id": "a", "outcome": "pass"}], True)])
+    args = _args(tmp_path, work_parent=tmp_path / ".cache" / "w")
+    with pytest.raises(ValueError, match="hidden folder"):
+        qualify.main(args)
+    assert not args.run_root.exists()
