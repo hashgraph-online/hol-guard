@@ -47,6 +47,12 @@ fn fixture(label: &str) -> Fixture {
         &["config", "user.email", "fixture@example.invalid"],
     );
     std::fs::write(repository.join("src/a.ts"), "export const a = 1;\n").unwrap();
+    std::fs::create_dir_all(repository.join("app/items/[slug]")).unwrap();
+    std::fs::write(
+        repository.join("app/items/[slug]/page.tsx"),
+        "export default function Page() { return null; }\n",
+    )
+    .unwrap();
     git_helper_fixture::git(&home, &repository, &["add", "-A"]);
     git_helper_fixture::git(&home, &repository, &["commit", "--quiet", "-m", "base"]);
     Fixture {
@@ -151,6 +157,46 @@ fn a_spelled_out_program_name_gets_the_plain_names_decision() {
             spelled_result.decision, plain_result.decision,
             "{spelled}: {} vs {}",
             spelled_result.reason_code, plain_result.reason_code
+        );
+    }
+}
+
+/// Git Bash reads `\[slug\]` as a route folder and `\( … \)` as `find`'s
+/// grouping, and agents write both that way. Read with the backslash kept
+/// literal, the first became a glob and the second a subshell, and Windows
+/// held them for review while macOS and Linux allowed them.
+#[test]
+fn an_escaped_route_folder_or_find_group_reads_as_git_bash_reads_it() {
+    let fixture = fixture("route");
+    let refused: Vec<String> = [
+        "ls -la app/items/\\[slug\\]",
+        "cat app/items/\\[slug\\]/page.tsx",
+        "find src \\( -name '*.ts' -o -name '*.tsx' \\) -print",
+        "find . \\( -name node_modules -o -name .git \\) -prune -o -type f -name '*.tsx' -print",
+    ]
+    .iter()
+    .map(|command| (command, decide(&fixture, command)))
+    .filter(|(_, result)| result.decision != "allow")
+    .map(|(command, result)| format!("{command}: {} {}", result.reason_code, result.reason))
+    .collect();
+    assert!(refused.is_empty(), "{refused:#?}");
+}
+
+/// PowerShell runs a group whose first word names a program, and a real
+/// separator still ends the command, so these keep their review.
+#[test]
+fn an_escaped_group_that_could_run_a_command_keeps_its_review() {
+    let fixture = fixture("group");
+    for command in [
+        "find . \\( Remove-Item -Recurse -Force ~/notes \\)",
+        "find . \\( -name x ; rm -rf ~/notes \\)",
+        "ls app/items/\\[slug\\] ; rm -rf ~/notes",
+    ] {
+        let result = decide(&fixture, command);
+        assert_ne!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
         );
     }
 }

@@ -258,6 +258,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(parent / "src" / "maintenance-auth.ts", MAINTENANCE_AUTH_SOURCE)
     _write(parent / "app" / "items" / "[slug]" / "page.tsx", "export default function Page() { return null; }\n")
     _write(parent / "app" / "(group)" / "blog" / "[slug]" / "page.tsx", "export default function Post() {}\n")
+    # An optional catch-all route, which `[.` would read as a collating symbol unquoted.
+    _write(parent / "app" / "docs" / "[[...slug]]" / "page.tsx", "export default function Docs() {}\n")
     # Larger than the 32 KiB command bound, as many READMEs are. Cursor sends
     # the whole file body with each read of it.
     _write(parent / "docs" / "large-guide.md", "# Guide\n" + "Plain guide paragraph text.\n" * 1600)
