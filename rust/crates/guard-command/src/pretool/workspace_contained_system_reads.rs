@@ -125,13 +125,13 @@ fn matches(pattern: &str, name: &str) -> bool {
         (pattern.chars().collect(), name.chars().collect());
     let (mut p, mut n, mut star, mut mark) = (0usize, 0usize, None, 0usize);
     while n < name.len() {
-        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
-            p += 1;
-            n += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
+        if p < pattern.len() && pattern[p] == '*' {
             star = Some(p);
             mark = n;
             p += 1;
+        } else if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
+            p += 1;
+            n += 1;
         } else if let Some(at) = star {
             p = at + 1;
             mark += 1;
@@ -272,6 +272,8 @@ mod tests {
             ("py*", "perl", false),
             ("a*b", "acb", true),
             ("a*b", "acbc", false),
+            ("*escape", "*xescape", true),
+            ("*b", "*b", true),
         ] {
             assert_eq!(matches(pattern, name), expected, "{pattern} {name}");
         }
