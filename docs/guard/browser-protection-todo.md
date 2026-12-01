@@ -1146,8 +1146,13 @@ transcript in the pull request (after BP-T052).
   - Landed: the projection takes the verb from the table. A forwarded navigation is decided on its
     `url`; one without a destination, any privileged method and any unknown method keep the `cdp`
     flag. Native screens still flag a tool whose own text names the protocol.
-- [ ] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
+- [x] **BP-T082** After ADR 0017 is accepted: create `rust/crates/guard-browser-relay` (framing,
   target tracking, discovery endpoint rewrite) with decisions delegated to `guard-runtime`.
+  - Landed: the crate holds the RFC 6455 subset from ADR 0017 (frames, reassembly, close codes,
+    handshake that declines extensions), the listener capability and its routes, the discovery
+    rewrite, per-session and per-frame origin tracking under the ADR caps, and command facts with the
+    hold reply. Decisions go through a `RelayDecider` trait that the BP-T083 listener wires to
+    `guard-runtime`; nothing calls the crate yet, so no decision changes here.
 - [ ] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
   off by default. Hold, forward, or answer with the protocol error from PRD 5.6. Relay failure closes
   the connection and never falls through. Per-listener client capability, one client at a time, and
