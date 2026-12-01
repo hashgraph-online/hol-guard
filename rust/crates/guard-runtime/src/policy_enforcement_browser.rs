@@ -87,6 +87,26 @@ pub(super) fn shipped_mcp_tool_setting(
             .is_none_or(shipped)
 }
 
+/// Whether the command extensions found nothing that keeps a routine browser call reviewed.
+/// Cursor's `beforeMCPExecution` carries the server's launch line as its command, and the
+/// package extension records the permission that line would need. That launch is the one the
+/// lift checks against the harness's MCP configuration, so a permission record with no
+/// uncertainty is no finding for a Cursor MCP call. Any control observation, uncertainty or
+/// evaluation error keeps the review, as does a permission record on another harness.
+pub(super) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
+    result.command_extensions.as_ref().is_none_or(|evidence| {
+        evidence.evaluation_error.is_none()
+            && evidence.binding.uncertainty_count == 0
+            && evidence.observations.is_empty()
+            && (evidence.permission_observations.is_empty()
+                || (result.action.harness == "cursor"
+                    && evidence
+                        .permission_observations
+                        .iter()
+                        .all(|permission| permission.uncertainty_reasons.is_empty())))
+    })
+}
+
 /// Whether the native result is the generic MCP review (or an allow) that a routine browser call
 /// replaces. Any other native finding keeps its own decision.
 pub(super) fn liftable(result: &PreToolResultV1) -> bool {
