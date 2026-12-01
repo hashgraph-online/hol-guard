@@ -1005,6 +1005,7 @@ mod managed_policy_load_command;
 mod managed_policy_plist;
 mod managed_policy_registry;
 mod managed_resident;
+mod managed_resident_recover;
 mod mcp_classification_op;
 mod mcp_output;
 mod mcp_policy_input;

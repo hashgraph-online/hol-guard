@@ -16,8 +16,16 @@ use sha2::{Digest, Sha256};
 mod context;
 #[path = "resident_control_dispatch.rs"]
 mod control;
+#[path = "resident_inline_reserve.rs"]
+mod inline_reserve;
 #[path = "resident_worker_pool.rs"]
 mod worker_pool;
+#[cfg(test)]
+use inline_reserve::may_inline;
+use inline_reserve::{
+    evaluation_held, reserve_inline_evaluation, should_wait_for_queue, FULL_QUEUE_POLL,
+    FULL_QUEUE_WAIT, RESERVED_AUTH_WORKERS,
+};
 #[cfg(all(test, unix))]
 use std::os::unix::net::UnixStream;
 use worker_pool::spawn_workers;
@@ -498,32 +506,51 @@ fn dispatch_authenticated(
         return;
     }
     let charge = QueueCharge::take(QueueLane::Evaluation);
-    match evaluation_sender.try_send(pending) {
-        Ok(()) => charge.queued(),
-        // A fully buffered request needs no further reads, so the auth worker
-        // evaluates it as it did before the hand-off existed. A fragmented one
-        // would hold the auth worker in a payload read, so it is answered with
-        // retryable overload instead.
-        Err(TrySendError::Full(returned)) if returned.payload_prefix.len() == returned.length => {
-            drop(charge);
-            handle_pending_request(
-                returned,
-                policy_store.cloned(),
-                Some(control_sender),
-                Some(context_lane),
-            );
-        }
-        Err(TrySendError::Full(mut returned)) => {
-            drop(charge);
-            write_overload(&mut returned);
-        }
-        Err(TrySendError::Disconnected(returned)) => {
-            drop(charge);
-            resident_diagnostics::finish_since(
-                Phase::ResidentDispatchWait,
-                Status::Error,
-                returned.accepted_at,
-            );
+    let wait_until = Instant::now() + FULL_QUEUE_WAIT;
+    let mut pending = pending;
+    loop {
+        match evaluation_sender.try_send(pending) {
+            Ok(()) => return charge.queued(),
+            // A fully buffered request needs no further reads, so the auth
+            // worker evaluates it as it did before the hand-off existed. A
+            // fragmented one would hold the auth worker in a payload read, so
+            // it is answered with retryable overload instead. The reserved
+            // authentication workers stay out of evaluation, so a health check
+            // or a stop still gets through when every other worker is held by
+            // a review that does not return.
+            Err(TrySendError::Full(returned))
+                if returned.payload_prefix.len() == returned.length =>
+            {
+                if let Some(_inline) = reserve_inline_evaluation() {
+                    drop(charge);
+                    let _busy = counters::enter_busy(QueueLane::Evaluation);
+                    return handle_pending_request(
+                        returned,
+                        policy_store.cloned(),
+                        Some(control_sender),
+                        Some(context_lane),
+                    );
+                }
+                if !should_wait_for_queue(Instant::now(), wait_until, evaluation_held()) {
+                    let mut returned = returned;
+                    drop(charge);
+                    return write_overload(&mut returned);
+                }
+                pending = returned;
+                thread::sleep(FULL_QUEUE_POLL);
+            }
+            Err(TrySendError::Full(mut returned)) => {
+                drop(charge);
+                return write_overload(&mut returned);
+            }
+            Err(TrySendError::Disconnected(returned)) => {
+                drop(charge);
+                return resident_diagnostics::finish_since(
+                    Phase::ResidentDispatchWait,
+                    Status::Error,
+                    returned.accepted_at,
+                );
+            }
         }
     }
 }
@@ -562,6 +589,7 @@ pub(crate) fn start_resident_workers(
         evaluation_receiver,
         move |pending| {
             counters::leave_queue(QueueLane::Evaluation);
+            let _busy = counters::enter_busy(QueueLane::Evaluation);
             handle_pending_request(
                 pending,
                 evaluation_policy_store.clone(),
@@ -575,7 +603,7 @@ pub(crate) fn start_resident_workers(
         sync_channel::<BoxedResidentStream>(crate::auth_queue_capacity());
     let authentication_context_lane = Arc::clone(&context_lane);
     workers.extend(spawn_workers(
-        crate::auth_workers(),
+        crate::auth_workers() + RESERVED_AUTH_WORKERS,
         authentication_receiver,
         move |mut stream| {
             if observe(Phase::ResidentAuthenticate, || {

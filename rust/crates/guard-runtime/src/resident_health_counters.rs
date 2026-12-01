@@ -15,7 +15,8 @@
 //! figures that fall: everything else only rises for the life of the process.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use guard_contracts::ResidentCountersV1;
 
@@ -35,6 +36,36 @@ static EVALUATION_QUEUED_MAX: AtomicU64 = AtomicU64::new(0);
 static CONTROL_QUEUED: AtomicU64 = AtomicU64::new(0);
 static CONTROL_QUEUED_MAX: AtomicU64 = AtomicU64::new(0);
 
+/// One slot per worker that can be serving a request at once. Each lane has
+/// at most 32 workers, so a lane never runs out of slots; a worker that did
+/// would go uncounted rather than wait.
+const BUSY_SLOTS: usize = 64;
+
+/// How long a worker may hold one request before it counts as stuck. Hook
+/// reviews answer within seconds and their callers give up long before this,
+/// so a worker still busy after it is waiting on something that will not
+/// answer, such as a blocking read, and will not come back on its own. The
+/// limit sits well above the longest legitimate hold: an MCP stdio session
+/// receive or send long-polls for up to 120 seconds and may first wait on the
+/// session lock, and repair must never stop a resident for serving one.
+pub(crate) const STUCK_AFTER: Duration = Duration::from_secs(300);
+
+/// When each busy worker took its request, in milliseconds after
+/// [`busy_origin`] plus one, so zero can mean idle.
+static EVALUATION_BUSY: [AtomicU64; BUSY_SLOTS] = [const { AtomicU64::new(0) }; BUSY_SLOTS];
+static CONTROL_BUSY: [AtomicU64; BUSY_SLOTS] = [const { AtomicU64::new(0) }; BUSY_SLOTS];
+
+fn busy_origin() -> Instant {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    *ORIGIN.get_or_init(Instant::now)
+}
+
+fn busy_stamp() -> u64 {
+    u64::try_from(busy_origin().elapsed().as_millis())
+        .unwrap_or(u64::MAX - 1)
+        .saturating_add(1)
+}
+
 /// Which dispatch queue a request is sitting in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QueueLane {
@@ -49,6 +80,58 @@ impl QueueLane {
             Self::Control => (&CONTROL_QUEUED, &CONTROL_QUEUED_MAX),
         }
     }
+
+    fn busy_slots(self) -> &'static [AtomicU64; BUSY_SLOTS] {
+        match self {
+            Self::Evaluation => &EVALUATION_BUSY,
+            Self::Control => &CONTROL_BUSY,
+        }
+    }
+}
+
+/// A worker's claim on one busy slot, released when the request is done.
+pub(crate) struct Busy(Option<&'static AtomicU64>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(slot) = self.0 {
+            slot.store(0, Ordering::Release);
+        }
+    }
+}
+
+/// Mark one worker in `lane` busy until the returned claim is dropped.
+pub(crate) fn enter_busy(lane: QueueLane) -> Busy {
+    let stamp = busy_stamp();
+    Busy(lane.busy_slots().iter().find(|slot| {
+        slot.compare_exchange(0, stamp, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    }))
+}
+
+/// Whether a slot stamped at `since` has been held for longer than `limit`
+/// milliseconds at `now`. An idle slot (stamp zero) never is.
+fn held_too_long(since: u64, now: u64, limit: u64) -> bool {
+    since != 0 && now.saturating_sub(since) > limit
+}
+
+/// How many workers in `lane` are busy, and how many of those have held their
+/// request for longer than `stuck_after`.
+pub(crate) fn busy_workers(lane: QueueLane, stuck_after: Duration) -> (u32, u32) {
+    let now = busy_stamp();
+    let limit = u64::try_from(stuck_after.as_millis()).unwrap_or(u64::MAX);
+    let (mut busy, mut stuck) = (0u32, 0u32);
+    for slot in lane.busy_slots() {
+        let since = slot.load(Ordering::Acquire);
+        if since == 0 {
+            continue;
+        }
+        busy = busy.saturating_add(1);
+        if held_too_long(since, now, limit) {
+            stuck = stuck.saturating_add(1);
+        }
+    }
+    (busy, stuck)
 }
 
 /// Add to a running total without wrapping. A total that wrapped would read as
