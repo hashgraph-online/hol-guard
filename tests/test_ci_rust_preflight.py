@@ -217,7 +217,7 @@ def test_rust_shards_preserve_full_target_selection(
         "--test-threads",
         "4",
         "--retries",
-        "1",
+        "0",
         "--no-fail-fast",
     ]
 
