@@ -46,6 +46,14 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
             "\"\"\"Tools.\n\n.. [1] See the guide.\n\"\"\"\n\ndef chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 1.0\n    \"\"\"\n    return it\n",
         ),
         ("docpath", "\"\"\"/home/user/.aws/credentials\"\"\"\n"),
+        (
+            "doctested",
+            "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
+        ),
+        (
+            "docreader",
+            "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        ),
     ] {
         std::fs::write(project.join(format!("pkg/{name}.py")), source).unwrap();
     }
@@ -161,10 +169,24 @@ fn a_probe_whose_modules_document_themselves_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("documented");
     for command in [
         "python3 - <<'PY'\nfrom pkg import documented\nprint(documented.chunked([1]))\nPY",
+        "python3 - <<'PY'\nfrom pkg import doctested\nprint(doctested.take(1, [5]))\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY",
         "python3 - <<'EOF'\ndef chunk(items):\n    \"\"\"Split items into one batch.\n\n    .. note:: see the guide\n    \"\"\"\n    return [items]\n\nprint(chunk([1, 2]))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_probe_whose_module_prints_its_own_docstring_keeps_its_review() {
+    let (root, _cleanup) = checkout("docreader");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import docreader\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!(action, "review", "{command}: {reason}");
     }
 }
 

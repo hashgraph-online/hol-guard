@@ -31369,6 +31369,39 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-doctest-directive-and-footnote-in-docstrings",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-prints-docstring-naming-outside-path",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-bytes-literal-named-escape",
       "fix_area": "shell",
       "harnesses": [
