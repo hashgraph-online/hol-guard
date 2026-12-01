@@ -19,6 +19,12 @@ fn only_paths_under_the_capability_are_served() {
     assert_eq!(capability.route("/abc123/json/list"), Some(Route::List));
     assert_eq!(capability.route("/abc123/json"), Some(Route::List));
     assert_eq!(
+        capability.route("/abc123/json/version/"),
+        Some(Route::Version)
+    );
+    assert_eq!(capability.route("/abc123/json/list/"), Some(Route::List));
+    assert_eq!(capability.route("/abc123/json/"), Some(Route::List));
+    assert_eq!(
         capability.route("/abc123/devtools/page/A1-b_2"),
         Some(Route::Socket("/devtools/page/A1-b_2"))
     );
@@ -37,6 +43,8 @@ fn only_paths_under_the_capability_are_served() {
         "/abc123/",
         "/abc123/json/new?https://example.com",
         "/abc123/json/version?x",
+        "/abc123/json/version//",
+        "/abc123/json/version/x",
         "/abc123/devtools/page/",
         "/abc123/devtools/page/A1/extra",
         "/abc123/devtools/page/A%2e1",

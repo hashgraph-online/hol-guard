@@ -25,23 +25,31 @@ pub(crate) const BROWSER_RELAY_ENV: &str = "HOL_GUARD_BROWSER_RELAY";
 
 /// Flags that name the browser's debugging endpoint as a URL, in the drivers' kebab, camel and
 /// short spellings.
-const ENDPOINT_FLAGS: [&str; 7] = [
-    "--cdp-endpoint",
-    "--ws-endpoint",
-    "--wsEndpoint",
-    "--browser-url",
-    "--browserUrl",
-    "-u",
-    "-w",
-];
+const ENDPOINT_FLAGS: [&str; 4] = ["--cdp-endpoint", "--ws-endpoint", "--wsEndpoint", "-w"];
 
-/// Flags that attach to a browser without a URL the relay could stand in for.
-const UNMANAGEABLE_FLAGS: [&str; 5] = [
+/// Flags that attach to a browser without a URL the relay could stand in for. A browser URL flag
+/// hands the driver's discovery a base it resolves `/json/version` against, which drops the
+/// relay's capability path, so those launches are refused too: name the browser socket with
+/// `--wsEndpoint` instead.
+const UNMANAGEABLE_FLAGS: [&str; 8] = [
     "--remote-debugging-port",
     "--remote-debugging-pipe",
     "--cdp-port",
     "--auto-connect",
     "--autoConnect",
+    "--browser-url",
+    "--browserUrl",
+    "-u",
+];
+
+/// Flags that send headers, such as a token, with the debugging connection. The relay opens its
+/// own upstream connection and does not carry them, so a launch that needs them is refused rather
+/// than started with a connection the browser would turn away.
+const HEADER_FLAGS: [&str; 4] = [
+    "--wsHeaders",
+    "--ws-headers",
+    "--cdp-header",
+    "--cdp-headers",
 ];
 
 /// Whether a switch value turns managed mode on. Only the exact value `managed` does, so a
@@ -73,6 +81,11 @@ pub(crate) fn endpoint_arg(args: &[String]) -> Result<Option<EndpointArg>, Strin
     let mut found = None;
     for (index, argument) in args.iter().enumerate() {
         let (flag, inline) = flag_of(argument);
+        if HEADER_FLAGS.contains(&flag) {
+            return Err(format!(
+                "browser relay managed mode cannot carry the connection headers of {flag}"
+            ));
+        }
         if UNMANAGEABLE_FLAGS.contains(&flag) {
             return Err(format!(
                 "browser relay managed mode needs the endpoint as a URL, not {flag}"

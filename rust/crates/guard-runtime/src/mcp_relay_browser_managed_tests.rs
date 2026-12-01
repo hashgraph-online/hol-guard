@@ -64,12 +64,12 @@ fn the_endpoint_flag_is_found_inline_or_as_the_next_argument() {
     assert_eq!(
         endpoint_arg(&strings(&[
             "--isolated",
-            "--browserUrl=http://localhost:9222"
+            "--cdp-endpoint=http://localhost:9222"
         ]))
         .unwrap(),
         Some(EndpointArg {
             index: 1,
-            prefix: "--browserUrl=".to_owned(),
+            prefix: "--cdp-endpoint=".to_owned(),
             upstream: "http://localhost:9222".to_owned(),
         })
     );
@@ -86,19 +86,38 @@ fn the_endpoint_flag_is_found_inline_or_as_the_next_argument() {
         Ok(None)
     );
     // A longer flag that shares a prefix is not an endpoint flag.
-    assert_eq!(endpoint_arg(&strings(&["--browserUrlish=x"])), Ok(None));
+    assert_eq!(endpoint_arg(&strings(&["--cdp-endpointish=x"])), Ok(None));
 }
 
 #[test]
 fn an_endpoint_the_relay_cannot_stand_in_for_refuses_the_launch() {
     for args in [
         vec![
-            "--browserUrl=http://localhost:9222",
+            "--cdp-endpoint=http://localhost:9222",
             "--wsEndpoint=ws://localhost:9222/devtools/browser/a",
         ],
         vec!["--remote-debugging-port=9222"],
         vec!["--autoConnect"],
         vec!["--cdp-endpoint"],
+        // A browser URL's discovery drops the relay's capability path.
+        vec!["--browserUrl=http://localhost:9222"],
+        vec!["--browser-url", "http://localhost:9222"],
+        vec!["-u", "http://localhost:9222"],
+        // The relay cannot carry connection headers to the browser.
+        vec![
+            "--wsEndpoint=ws://localhost:9222/devtools/browser/a",
+            "--wsHeaders={\"Authorization\":\"Bearer example\"}",
+        ],
+        vec![
+            "--ws-headers",
+            "{}",
+            "--wsEndpoint=ws://localhost:9222/devtools/browser/a",
+        ],
+        vec![
+            "--cdp-endpoint=http://localhost:9222",
+            "--cdp-header",
+            "Authorization: Bearer example",
+        ],
     ] {
         assert!(endpoint_arg(&strings(&args)).is_err(), "{args:?}");
     }
@@ -118,7 +137,7 @@ fn a_socket_endpoint_keeps_its_browser_path_under_the_relay() {
 
 #[test]
 fn without_the_switch_or_an_endpoint_the_launch_is_unchanged() {
-    let attached = server_args(&["--browserUrl=http://localhost:9222"]);
+    let attached = server_args(&["--cdp-endpoint=http://localhost:9222"]);
     for (args, switch) in [
         (&attached, None),
         (&attached, Some("off")),
@@ -141,7 +160,7 @@ const RELAY: &str = "http://localhost:4100/cap";
 
 #[test]
 fn managed_mode_points_the_driver_at_the_relay_it_starts() {
-    let args = server_args(&["--isolated", "--browserUrl", "http://localhost:9222"]);
+    let args = server_args(&["--isolated", "--cdp-endpoint", "http://localhost:9222"]);
     let mut launch = launch_for(&args);
     let before = launch.clone();
     let mut started = None;
@@ -183,7 +202,7 @@ fn an_inline_socket_endpoint_keeps_its_flag_and_browser_path() {
 
 #[test]
 fn a_relay_that_cannot_start_refuses_the_launch() {
-    let args = server_args(&["--browserUrl=http://localhost:9222"]);
+    let args = server_args(&["--cdp-endpoint=http://localhost:9222"]);
     let mut launch = launch_for(&args);
     let before = launch.clone();
     let refused = manage_with(&args, &mut launch, &environment(Some("managed")), |_, _| {
@@ -196,7 +215,7 @@ fn a_relay_that_cannot_start_refuses_the_launch() {
 #[test]
 fn managed_mode_refuses_what_it_cannot_relay() {
     let secure = server_args(&["--cdp-endpoint=https://localhost:9222"]);
-    let mut other = server_args(&["--browserUrl=http://localhost:9222"]);
+    let mut other = server_args(&["--cdp-endpoint=http://localhost:9222"]);
     other.harness = "claude-code";
     for args in [&secure, &other] {
         let mut launch = launch_for(args);
