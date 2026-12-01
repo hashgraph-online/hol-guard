@@ -43,9 +43,12 @@ const ROOTS: &[&str] = &[
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const ROOTS: &[&str] = &[];
 
-/// Readers that open the file a final symlink names. `ls`, `stat` and
-/// `readlink` describe a matched entry without opening it.
+/// Readers that open the file a final symlink names.
 const FOLLOWERS: &[&str] = &["cat", "head", "tail", "wc", "realpath"];
+
+/// The most directory entries a pattern is matched against. A larger
+/// directory keeps the review rather than be read in full.
+const MAX_ENTRIES: usize = 4096;
 
 /// Whether `value`, an operand of `name`, is a path the sandbox reads that a
 /// reader may name. The path must be absolute and spelled without `.` or `..`
@@ -67,6 +70,8 @@ fn readable_in<R: AsRef<Path>>(name: &str, value: &str, roots: &[R]) -> bool {
             .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
         || value.contains("/./")
         || value.ends_with("/.")
+        // The shell expands `/usr/{..,bin}` to a `..` step after this check.
+        || value.contains(['{', '}'])
     {
         return false;
     }
@@ -74,20 +79,68 @@ fn readable_in<R: AsRef<Path>>(name: &str, value: &str, roots: &[R]) -> bool {
     if !inside(path) {
         return false;
     }
-    let glob = value.contains(['*', '?', '[']);
-    if glob {
-        // A pattern's matches are not known here, so only a reader that does
-        // not open them may use one, and only in its last component.
-        if FOLLOWERS.contains(&name)
-            || path
-                .parent()
-                .is_none_or(|parent| parent.to_string_lossy().contains(['*', '?', '[']))
+    if value.contains('[') {
+        return false;
+    }
+    if !value.contains(['*', '?']) {
+        return resolves_inside(path, &inside);
+    }
+    // A pattern may only be the last component, for a reader that does not
+    // open what it matches. `ls` still lists a matched symlink to a directory,
+    // so every entry the pattern matches must resolve inside a root too.
+    let (Some(parent), Some(pattern)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    if FOLLOWERS.contains(&name)
+        || parent.to_string_lossy().contains(['*', '?'])
+        || !resolves_inside(parent, &inside)
+    {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        // Nothing matches, so the pattern fails the same way in the sandbox.
+        return !parent.exists();
+    };
+    let pattern = pattern.to_string_lossy();
+    let mut seen = 0usize;
+    for entry in entries {
+        seen += 1;
+        let Ok(entry) = entry else { return false };
+        if seen > MAX_ENTRIES {
+            return false;
+        }
+        if matches(&pattern, &entry.file_name().to_string_lossy())
+            && !resolves_inside(&entry.path(), &inside)
         {
             return false;
         }
     }
-    let resolved_from = if glob { path.parent() } else { Some(path) };
-    resolved_from.is_some_and(|start| resolves_inside(start, &inside))
+    true
+}
+
+/// Whether `name` matches a shell pattern of `*` and `?`. Hidden names match
+/// too, which only checks more entries than the shell expands.
+fn matches(pattern: &str, name: &str) -> bool {
+    let (pattern, name): (Vec<char>, Vec<char>) =
+        (pattern.chars().collect(), name.chars().collect());
+    let (mut p, mut n, mut star, mut mark) = (0usize, 0usize, None, 0usize);
+    while n < name.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
+            p += 1;
+            n += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            mark = n;
+            p += 1;
+        } else if let Some(at) = star {
+            p = at + 1;
+            mark += 1;
+            n = mark;
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
 }
 
 /// Whether the longest existing ancestor of `path` (the path itself when it
@@ -178,7 +231,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_symlink_under_a_root_that_points_outside_it_stays_outside() {
-        let base = std::env::temp_dir().join(format!("sysreads-{}", std::process::id()));
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path();
         let root = base.join("root");
         let outside = base.join("outside");
         std::fs::create_dir_all(&root).unwrap();
@@ -198,6 +252,28 @@ mod tests {
         assert!(!readable_in("ls", &at("away/*"), &roots));
         assert!(!readable_in("cat", &at("pl*"), &roots));
         assert!(!readable_in("ls", &at("aw*/secret"), &roots));
-        std::fs::remove_dir_all(base).unwrap();
+        // `ls` lists a matched symlink to a directory, so a pattern that
+        // matches one leading out stays outside.
+        assert!(!readable_in("ls", &at("aw*"), &roots));
+        assert!(!readable_in("ls", &at("*"), &roots));
+        assert!(!readable_in("ls", &at("[ap]*"), &roots));
+        // Brace expansion would add the `..` step after this check.
+        assert!(!readable_in("ls", &at("{..,plain}"), &roots));
+    }
+
+    #[test]
+    fn patterns_match_like_the_shell() {
+        use super::matches;
+        for (pattern, name, expected) in [
+            ("py*", "python3", true),
+            ("*3", "python3", true),
+            ("p?thon*", "python3.12", true),
+            ("*", "", true),
+            ("py*", "perl", false),
+            ("a*b", "acb", true),
+            ("a*b", "acbc", false),
+        ] {
+            assert_eq!(matches(pattern, name), expected, "{pattern} {name}");
+        }
     }
 }
