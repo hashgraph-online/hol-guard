@@ -52,6 +52,13 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
             // Continued strings, triple quotes and f-strings make quote state
             // across physical lines uncertain. Split every semicolon in this
             // case, even if it looks quoted, rather than hide a later import.
+            // A line that starts with `#` is never code: it is a comment, or
+            // text inside a triple-quoted string. Splitting it would turn the
+            // rest of a licence line such as `SERVICES; LOSS OF USE ... )`
+            // into code whose stray bracket hides later docstrings.
+            Language::Python if opaque_python && trimmed.starts_with('#') => {
+                code.push_str(line);
+            }
             Language::Python if opaque_python => {
                 code.push_str(&line[..end].replace(';', "\n"));
             }

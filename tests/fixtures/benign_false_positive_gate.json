@@ -31335,6 +31335,56 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-licence-comment-semicolon-then-docstring",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\ndef sentinel():\n    \"\"\"Make a sentinel.\n\n    .. note::\n\n      Each call makes a new one.\n    \"\"\"\n    return object()\n\nprint(sentinel() is not sentinel())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-bytes-literal-named-escape",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nimport io\n\nbuf = io.BytesIO(b'\\N{SNOWMAN}')\nprint(buf.read())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-licence-comment-then-system-file-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\ndef sentinel():\n    \"\"\"Make a sentinel.\n\n    .. note::\n    \"\"\"\n    return open('/etc/passwd').read()\n\nprint(sentinel())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-isolated-glob-probe",
       "fix_area": "shell",
       "harnesses": [

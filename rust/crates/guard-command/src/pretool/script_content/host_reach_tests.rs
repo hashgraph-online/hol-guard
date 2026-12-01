@@ -84,6 +84,10 @@ fn programs_that_reach_the_host_are_held() {
         "print(open('\\057etc/passwd').read())\n",
         "print(open('\\u002fetc/passwd').read())\n",
         "print(open('\\N{SOLIDUS}etc/passwd').read())\n",
+        "print(open(b'\\x2fetc/passwd').read())\n",
+        "print(open(b'\\N{SOLIDUS}' + '/etc/passwd').read())\n",
+        // A `#` line inside a triple-quoted string is text, not a comment.
+        "x = \"\"\"\n# note; text\n\"\"\"\nimport os\nos.kill(1, 9)\n",
         "import os\nprint(os.listdir('\\x2f'))\n",
         "print(open('/' + 'etc/passwd').read())\n",
         "import os\nprint(os.listdir(r'/'))\n",
@@ -193,6 +197,11 @@ fn workspace_programs_stay_contained() {
         "import json\nprint(f'{name:{width}}/{size:>{w}}', f'{\"Total\":{width}}')\n",
         "\"\"\"Tools.\n\n.. [1] see ../docs\n\"\"\"\nimport json\n",
         "def chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 11.0\n    \"\"\"\n    return it\n",
+        // A licence comment with a `;` before a closing bracket stays a
+        // comment, so the docstrings after it are still skipped.
+        "# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\n\"\"\"Tools.\"\"\"\ndef f():\n    \"\"\"Make it.\n\n    .. note::\n    \"\"\"\n    return 1\n",
+        // Bytes have no `\N` escape: Python keeps the text as it is.
+        "import io\nprint(io.BytesIO(b'\\N{SNOWMAN}').read())\n",
     ] {
         assert!(!python_reaches_host(source), "{source}");
     }
