@@ -130,6 +130,8 @@ def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
     for trace in trace_entries:
         if not isinstance(trace, Mapping):
             continue
+        if trace.get("timed_out") is True or not trace.get("evidenceHash"):
+            continue
         transport = trace.get("transport")
         if isinstance(transport, str) and transport:
             observed.add(f"transport:{transport}")

@@ -358,6 +358,18 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
                 capabilities=("tools", "prompts"),
                 evidence_hash="a" * 64,
             ),
+            RuntimeTrace(
+                component="mcp",
+                name="timed-out",
+                command=(),
+                returncode=None,
+                stdout="",
+                stderr="",
+                timed_out=True,
+                transport="stdio",
+                capabilities=("resources",),
+                evidence_hash="b" * 64,
+            ),
         ),
     )
 
