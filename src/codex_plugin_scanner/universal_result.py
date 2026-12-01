@@ -123,6 +123,7 @@ def _score_dimensions(
 
 
 def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
+    """Normalize observed transport and capability labels before hashing them."""
     if not isinstance(trace_entries, list):
         return None
     observed: set[str] = set()
