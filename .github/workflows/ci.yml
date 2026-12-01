@@ -212,7 +212,7 @@ jobs:
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           } >> "$GITHUB_ENV"
         env:
-          SCCACHE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
       - name: Check compiler cache readiness
         if: steps.runtime-archive.outputs.cache-hit != 'true'
         run: |
@@ -243,7 +243,7 @@ jobs:
       - name: Save successful runtime test archive
         if: >-
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
@@ -345,7 +345,7 @@ jobs:
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           } >> "$GITHUB_ENV"
         env:
-          SCCACHE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
       - name: Check compiler cache readiness
         if: >-
           matrix.check != 'clippy' &&
@@ -372,7 +372,7 @@ jobs:
           matrix.check != 'clippy' &&
           !startsWith(matrix.check, 'test-runtime-') &&
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           CARGO_CHECK: ${{ matrix.check }}
         run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
@@ -437,7 +437,7 @@ jobs:
           matrix.check != 'clippy' &&
           !startsWith(matrix.check, 'test-runtime-') &&
           steps.runtime-archive.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
@@ -551,7 +551,7 @@ jobs:
       - name: Save compatible pytest shard plan
         if: >-
           steps.pytest-plan-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: pytest-shards
@@ -622,7 +622,7 @@ jobs:
           RUSTC_WORKSPACE_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: "on"
           SCCACHE_GHA_VERSION: pytest-native-command
-          SCCACHE_GHA_RW_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
         run: |
           test "$(git rev-parse HEAD)" = "$NATIVE_OFFLINE_PREVIOUS_SHA"
@@ -637,7 +637,10 @@ jobs:
           test -x rust/target/previous-client/release/guard-command-source
           test -x rust/target/previous-client/release/hol-guard-runtime
       - name: Save pinned prior native evaluators and projections
-        if: steps.previous-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: >-
+          steps.previous-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
