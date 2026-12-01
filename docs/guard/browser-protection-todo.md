@@ -121,9 +121,14 @@ place to put its cases.
     under the replayed server's name in `~/.codex/config.toml`, so the replay's second table of that
     name made the file unreadable TOML and the lift kept the review. The replay now replaces the
     fixture's table, and the `codex` snapshot and navigation rows leave `known_gaps`.
-  - Open: Guard does not read Z Code's MCP configuration, and Pi has
-    no MCP configuration of its own, so their launches are unreadable and their quiet rows stay
-    `known_gaps` too. A click names no page, so the
+  - Landed: the lift reads Z Code. Every `mcp.servers` entry under the server's name in
+    `.zcode/cli/config.json` (Desktop) and `setting.json` (npm CLI) under `$ZCODE_HOME` or the home
+    folder, and in the project `.zcode/cli/config.json` of the session directory and each parent,
+    must be a plain launch of the profile's package. The `zcode` snapshot and navigation rows leave
+    `known_gaps`. A plugin's own server files are not read, so a plugin server that no `mcp.servers`
+    entry declares keeps the review.
+  - Open: Pi has no MCP configuration of its own, so its launches are unreadable and its quiet rows
+    stay `known_gaps`. A click names no page, so the
     policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
     need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
   - Landed: the hook route also asks the relay's browser rule for what it blocks and files
