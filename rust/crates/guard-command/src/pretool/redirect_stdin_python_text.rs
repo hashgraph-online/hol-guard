@@ -37,7 +37,7 @@ pub(super) fn ascii_view(source: &str) -> Option<String> {
                 }
             }
             '\'' | '"' if template_prefix(&chars[..at]) => {
-                at = template_string(&chars, at, &mut out)?;
+                at = template_string(&chars, at, &mut out, 0)?;
             }
             '\'' | '"' if template(&chars[..at]) => {
                 if !chars[at..].iter().all(char::is_ascii) {
@@ -96,10 +96,18 @@ fn template_prefix(before: &[char]) -> bool {
             .is_some_and(|c| c.is_alphanumeric() || *c == '_' || !c.is_ascii())
 }
 
+/// How deep templates and replacement fields may nest before the program is
+/// held. Agents nest one or two levels; the cap keeps the scan's recursion
+/// bounded whatever the input.
+const MAX_NESTING: usize = 8;
+
 /// Copies the f-string or t-string opening at `start`: text with non-ASCII
 /// masked, `{{` and `}}` as written, and each replacement field read as
 /// code by `field`. Returns the index just past its closing quote.
-fn template_string(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
+fn template_string(chars: &[char], start: usize, out: &mut String, depth: usize) -> Option<usize> {
+    if depth >= MAX_NESTING {
+        return None;
+    }
     let quote = chars[start];
     let closes = |at: usize, width: usize| (at..at + width).all(|i| chars.get(i) == Some(&quote));
     let width = if closes(start, 3) { 3 } else { 1 };
@@ -131,7 +139,7 @@ fn template_string(chars: &[char], start: usize, out: &mut String) -> Option<usi
             }
             '{' => {
                 out.push('{');
-                at = field(chars, at + 1, out)?;
+                at = field(chars, at + 1, out, depth, quote)?;
             }
             '}' => return None,
             other => {
@@ -143,15 +151,25 @@ fn template_string(chars: &[char], start: usize, out: &mut String) -> Option<usi
 }
 
 /// Copies the code of a replacement field starting at `start`, through its
-/// format spec, and returns the index just past its closing `}`.
-fn field(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
+/// format spec, and returns the index just past its closing `}`. `quote` is
+/// the enclosing template's quote.
+fn field(
+    chars: &[char],
+    start: usize,
+    out: &mut String,
+    nesting: usize,
+    quote: char,
+) -> Option<usize> {
+    if nesting >= MAX_NESTING {
+        return None;
+    }
     let mut depth = 0usize;
     let mut at = start;
     loop {
         let character = *chars.get(at)?;
         match character {
             '\'' | '"' if template_prefix(&chars[..at]) => {
-                at = template_string(chars, at, out)?;
+                at = template_string(chars, at, out, nesting + 1)?;
                 continue;
             }
             '\'' | '"' if template(&chars[..at]) => return None,
@@ -169,7 +187,7 @@ fn field(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
             '}' => depth -= 1,
             ':' if depth == 0 => {
                 out.push(':');
-                return spec(chars, at + 1, out);
+                return spec(chars, at + 1, out, nesting, quote);
             }
             other if !other.is_ascii() => return None,
             _ => {}
@@ -180,8 +198,16 @@ fn field(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
 }
 
 /// Copies a format spec starting at `start`: text, with any nested field
-/// read as code. Returns the index just past the field's closing `}`.
-fn spec(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
+/// read as code. Returns the index just past the field's closing `}`. A
+/// quote other than the template's own is padding text (`{x:">4}`); the
+/// template's own quote ends the literal on older Pythons, so it is held.
+fn spec(
+    chars: &[char],
+    start: usize,
+    out: &mut String,
+    nesting: usize,
+    quote: char,
+) -> Option<usize> {
     let mut at = start;
     loop {
         match *chars.get(at)? {
@@ -191,9 +217,10 @@ fn spec(chars: &[char], start: usize, out: &mut String) -> Option<usize> {
             }
             '{' => {
                 out.push('{');
-                at = field(chars, at + 1, out)?;
+                at = field(chars, at + 1, out, nesting + 1, quote)?;
             }
-            '\n' | '\'' | '"' | '\\' => return None,
+            '\n' | '\\' => return None,
+            other if other == quote => return None,
             other => {
                 out.push(masked(other));
                 at += 1;
@@ -263,6 +290,11 @@ mod tests {
             ),
             ("print(f'''é\n{x}''')\n", "print(f'''?\n{x}''')\n"),
             ("print(f'\\{x}é')\n", "print(f'\\{x}?')\n"),
+            // A quote other than the template's own pads a spec.
+            (
+                "print('é')\nprint(f'{1:\">4}')\n",
+                "print('?')\nprint(f'{1:\">4}')\n",
+            ),
         ] {
             assert_eq!(ascii_view(source).as_deref(), Some(view), "{source:?}");
         }
@@ -281,6 +313,8 @@ mod tests {
             "print(f'{x # é\n}')\n",
             "print(f'{x\\N{BULLET}}é')\n",
             "print(f'é}')\n",
+            // The template's own quote in a spec ends it on older Pythons.
+            "print(f'{1:'>4}é')\n",
             // Not exactly a template prefix: the rest is read the careful way.
             "if'{'or ｅｘｅｃ('x')#'}'\n",
             "print(bf'é')\n",
@@ -296,6 +330,24 @@ mod tests {
         ] {
             assert_eq!(ascii_view(source), None, "{source:?}");
         }
+    }
+
+    #[test]
+    fn deep_nesting_stays_held() {
+        let deep = format!(
+            "print('é')\nprint(f'{}1{}')\n",
+            "{0:".repeat(20_000),
+            "}".repeat(20_000)
+        );
+        assert_eq!(ascii_view(&deep), None);
+        let templates = format!(
+            "print('é')\nprint({}1{})\n",
+            "f'{".repeat(20_000),
+            "}'".repeat(20_000)
+        );
+        assert_eq!(ascii_view(&templates), None);
+        let shallow = "print('é')\nprint(f'{f\"{x:>{w}}\"}')\n";
+        assert!(ascii_view(shallow).is_some());
     }
 
     #[test]
