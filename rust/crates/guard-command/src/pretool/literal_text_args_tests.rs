@@ -123,6 +123,7 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         "echo 'secret scan: 3 findings' > notes/scan-summary.txt",
         "echo \"rotate the secret scan list\" | sort > notes/list.txt",
         "printf 'password reset flow: done\\n' >> scan-log.txt 2>&1",
+        "printf '%s\\n' 'rotate the secret scan list' > notes/list.txt",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -139,6 +140,11 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         "printf '%s\\n' ~/.ssh/id_rsa >> paths.txt",
         "echo 'cat .env' | sort > run.sh",
         "echo 'cat keys/id_rsa' > run.sh",
+        // Bare relative names a later command can open from the list.
+        "echo .env > list.txt",
+        "echo id_rsa > list.txt",
+        "echo 'cat id_rsa' > run.sh",
+        "printf '%s\\n' .env >> paths.txt",
         // The projected text still expands.
         "echo \"$AWS_SECRET_ACCESS_KEY\" > notes.txt",
     ] {

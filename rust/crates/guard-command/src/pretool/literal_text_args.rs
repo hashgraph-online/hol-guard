@@ -162,14 +162,27 @@ fn output_positions(model: &CanonicalCommandV1, index: usize, printf: bool) -> O
 fn prints_a_path(segment: &CommandSegmentV1) -> bool {
     segment.executable.as_deref().is_some_and(|executable| {
         matches!(super::executable_basename(executable), "echo" | "printf")
-    }) && segment.arguments.iter().any(|word| spells_a_path(word))
+    }) && segment
+        .arguments
+        .iter()
+        .any(|word| saves_a_sensitive_path(word))
 }
 
-/// Whether printed text names a file: a word in it holds a `/` or starts
-/// with `~` or `.`, as `~/.aws/credentials`, `cat .env` or `keys/id_rsa` do.
+/// A printed word that could name a file and that the keyword screen flags.
+/// Setting aside any other word changes nothing the screen would see.
+fn saves_a_sensitive_path(text: &str) -> bool {
+    spells_a_path(text) && super::sensitive_command(text)
+}
+
+/// Whether printed text could name a file. A single word could be a bare
+/// relative name such as `credentials`, and a word holding a `/`, `.` or `_`
+/// or starting with `~` spells one, as `~/.aws/credentials`, `cat .env`,
+/// `id_rsa` and `keys/id_rsa` do. Only multi-word prose without such a word
+/// is set aside.
 fn spells_a_path(text: &str) -> bool {
-    text.split_whitespace()
-        .any(|word| word.contains('/') || word.starts_with(['~', '.']))
+    let mut words = text.split_whitespace();
+    words.clone().nth(1).is_none()
+        || words.any(|word| word.contains(['/', '.', '_']) || word.starts_with('~'))
 }
 
 /// A top-level segment the parser read as one program and its own words:
