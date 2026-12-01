@@ -127,7 +127,7 @@ fn a_hook_session_stops_asking_about_caution_at_the_cap() {
     for _ in 0..cap {
         let reviewed = on(&connection, session.as_deref(), lifted());
         assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
-        count_shown();
+        count_shown(session.as_deref(), Some(PROVIDER_REVIEW_SOURCE));
     }
     assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
     // Another session, and a call that names none, still ask.
@@ -161,20 +161,60 @@ fn a_review_the_hook_never_shows_does_not_use_up_the_cap() {
         session.as_deref(),
         result("block", "native_test_block"),
     );
-    count_shown();
+    shown(&session);
     let next = on(&connection, session.as_deref(), lifted());
     assert_eq!(next.reason_code, PROVIDER_REVIEW_SOURCE);
+    // A queued review of another kind commits nothing.
+    count_shown(session.as_deref(), Some("native_mcp_tool_review"));
     // Each shown review counts once.
-    count_shown();
-    count_shown();
+    shown(&session);
+    shown(&session);
     for _ in 1..cap {
         assert_eq!(
             on(&connection, session.as_deref(), lifted()).minimum_action,
             "review"
         );
-        count_shown();
+        shown(&session);
     }
     assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
+}
+
+fn shown(session: &Option<String>) {
+    count_shown(session.as_deref(), Some(PROVIDER_REVIEW_SOURCE));
+}
+
+#[test]
+fn a_review_the_daemon_queues_after_a_direct_defer_counts() {
+    let mut connection = connected(V::Caution);
+    let session = session_id(
+        "claude-code",
+        &json!({"session_id": "c0ffee00-0000-4000-8000-0000000000c1"}),
+    );
+    let other = session_id(
+        "claude-code",
+        &json!({"session_id": "c0ffee00-0000-4000-8000-0000000000c2"}),
+    );
+    let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
+    for _ in 0..cap {
+        // The daemon evaluates the call on one thread and queues its review on another.
+        let evaluated = session.clone();
+        let (returned, reviewed) = std::thread::spawn(move || {
+            let reviewed = on(&connection, evaluated.as_deref(), lifted());
+            (connection, reviewed)
+        })
+        .join()
+        .expect("evaluation thread");
+        connection = returned;
+        assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
+        // Another session's evaluation in between keeps this session's count.
+        on(&connection, other.as_deref(), lifted());
+        shown(&session);
+    }
+    assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
+    assert_eq!(
+        on(&connection, other.as_deref(), lifted()).minimum_action,
+        "review"
+    );
 }
 
 #[test]

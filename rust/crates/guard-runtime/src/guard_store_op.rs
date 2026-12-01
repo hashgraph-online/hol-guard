@@ -283,6 +283,15 @@ fn evaluate_mode(
     // A paused review's hook response is rendered once its row is stored.
     let payload = match &delegated {
         Some(delegated) => {
+            // A review queued for the user counts against its session's provider cap, whichever
+            // route queued it.
+            if *committed_write && payload.get("row").is_some() {
+                let (session, reason_code) = &delegated.shown;
+                crate::mcp_tool_policy_provider::hook::count_shown(
+                    session.as_deref(),
+                    reason_code.as_deref(),
+                );
+            }
             if let Some((request_id, name)) = delegated.connector_notice(&payload) {
                 crate::hook_direct_evidence::notice::raise_connector(
                     &request.guard_home,

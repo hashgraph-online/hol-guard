@@ -13,22 +13,28 @@
 //! - The call's noise session is the harness session, hashed to a session id, so a verified
 //!   `caution` stops asking past the session cap as on the relay. A payload with no session id
 //!   asks on every call, as a relayed call with none does.
-//! - The session counts a review only once the hook shows it. The floor holds the call's count on
-//!   its thread, and the hook commits it ([`count_shown`]) only when it queues the review for the
-//!   user. A review a saved decision or an approve-once spend answers, and an approval request
-//!   that re-evaluates the call, never commit, so a review the user never saw does not use up the
-//!   cap. Each evaluation drops the count an earlier one held.
+//! - The session counts a review only once it is shown. The floor holds the call's count under
+//!   its session, and the count is committed ([`count_shown`]) only when a provider review for
+//!   that session is queued for the user: by the direct hook, or by the daemon's queue write when
+//!   the direct hook defers to the native edge route. A review a saved decision or an
+//!   approve-once spend answers, and an approval request that re-evaluates the call, never
+//!   commit, so a review the user never saw does not use up the cap. Each evaluation in a session
+//!   drops the count an earlier one held there.
+//! - The hook route reads the provider cache through the Guard store. It opens a store that
+//!   exists and never creates one. The floor then queues a lookup for an origin with no fresh
+//!   answer and records the decision's provider effect for the noise view, as the relay does.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
-use super::{floor, managed_policy_source, now_ms, Floor};
+use super::{floor, managed_policy_source, now_ms, Floor, PROVIDER_REVIEW_SOURCE};
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::managed_policy_load::load_managed_policy;
 use crate::mcp_tool_policy_decision::Current;
@@ -36,25 +42,45 @@ use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::policy_enforcement::ActionFloor;
 use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
-use crate::provider_noise_session::NoiseCall;
+use crate::provider_noise_session::{NoiseCall, MAX_SESSIONS};
 
 /// The payload fields a harness names its session in, in the order they are read.
 const SESSION_FIELDS: [&str; 2] = ["session_id", "conversation_id"];
 
-thread_local! {
-    /// The count of the provider review the latest evaluation on this thread raised, held until
-    /// the hook shows that review.
-    static PENDING: RefCell<Option<NoiseCall>> = const { RefCell::new(None) };
+/// The count of the provider review each session's latest evaluation raised, held until that
+/// review is queued for the user. A count is held only for a call that names its session.
+static PENDING: Mutex<BTreeMap<String, NoiseCall>> = Mutex::new(BTreeMap::new());
+
+/// Holds `noise` as `session`'s count, replacing what an earlier evaluation held there. `None`
+/// drops it.
+fn hold(session: Option<&str>, noise: Option<NoiseCall>) {
+    let (Some(session), Ok(mut pending)) = (session, PENDING.lock()) else {
+        return;
+    };
+    pending.remove(session);
+    if let Some(noise) = noise {
+        while pending.len() >= MAX_SESSIONS {
+            pending.pop_first();
+        }
+        pending.insert(session.to_owned(), noise);
+    }
 }
 
-fn hold(noise: Option<NoiseCall>) {
-    PENDING.with(|pending| *pending.borrow_mut() = noise);
-}
-
-/// Commits the count the latest evaluation on this thread held, once the hook queues its review
-/// for the user. Without a held count it writes nothing.
-pub(crate) fn count_shown() {
-    if let Some(noise) = PENDING.with(|pending| pending.borrow_mut().take()) {
+/// Commits the count `session`'s latest evaluation held, once a provider review is queued for
+/// the user: `reason_code` is the queued review's. Any other review, and a session with no held
+/// count, writes nothing.
+pub(crate) fn count_shown(session: Option<&str>, reason_code: Option<&str>) {
+    if reason_code != Some(PROVIDER_REVIEW_SOURCE) {
+        return;
+    }
+    let Some(session) = session else {
+        return;
+    };
+    let held = PENDING
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(session));
+    if let Some(noise) = held {
         noise.commit();
     }
 }
@@ -65,7 +91,8 @@ pub(crate) fn apply_to_envelope(
     harness: &str,
     result: PreToolResultV1,
 ) -> PreToolResultV1 {
-    hold(None);
+    let session = session_id(harness, &envelope.raw_payload);
+    hold(session.as_deref(), None);
     let providers = served_providers();
     if providers.is_empty() || !asked(&result) {
         return result;
@@ -74,6 +101,10 @@ pub(crate) fn apply_to_envelope(
         return result;
     };
     let store = Path::new(&envelope.source.guard_home).join(STORE_FILE_NAME);
+    // A Guard home with no store has no cached answer, and this route never creates one.
+    if !store.is_file() {
+        return result;
+    }
     let Some(connection) = store
         .to_str()
         .and_then(|store| open_lookup_connection(store).ok())
@@ -86,7 +117,7 @@ pub(crate) fn apply_to_envelope(
         providers,
         managed: managed.as_ref(),
         origin: &origin,
-        session: session_id(harness, &envelope.raw_payload),
+        session,
         now_ms: now_ms(),
     };
     with_floor(&call, result)
@@ -105,7 +136,8 @@ pub(crate) struct HookCall<'a> {
 /// `result` with the floor applied. The call's provider review count is held, not written: the
 /// hook writes it through [`count_shown`] once it shows the review.
 pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToolResultV1 {
-    hold(None);
+    let session = call.session.as_deref();
+    hold(session, None);
     let Some(action) = guard_action(&result.minimum_action) else {
         return result;
     };
@@ -132,7 +164,7 @@ pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToo
     });
     let raised = raise(result, &floored);
     if ActionFloor::parse(&raised.minimum_action) == Some(ActionFloor::Review) {
-        hold(noise);
+        hold(session, noise);
     }
     raised
 }
@@ -161,6 +193,11 @@ fn target_origin(harness: &str, payload: &Value) -> Option<String> {
 /// The call's noise session: the harness and its session id, hashed to the 32 lowercase hex
 /// characters a session id takes. A blank or missing session id names none.
 pub(crate) fn session_id(harness: &str, payload: &Value) -> Option<String> {
+    session_id_of(harness, payload.as_object()?)
+}
+
+/// [`session_id`] for a payload already read as an object.
+pub(crate) fn session_id_of(harness: &str, payload: &Map<String, Value>) -> Option<String> {
     let session = SESSION_FIELDS.iter().find_map(|field| {
         payload
             .get(*field)
