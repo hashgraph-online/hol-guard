@@ -326,6 +326,7 @@ pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool
 #[path = "credential_keyword_scan_list_tests.rs"]
 mod credential_keyword_scan_list_tests;
 mod search_scope_walk;
+mod search_scope_walk_git;
 mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
