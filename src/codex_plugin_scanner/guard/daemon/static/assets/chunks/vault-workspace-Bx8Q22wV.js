@@ -271,7 +271,7 @@ function VaultWorkspace({
               /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-3", children: [
                 "The key lives in macOS Keychain, Windows Credential Manager, or Linux Secret Service.",
                 "Guard asks for the value in your terminal with hidden input. This dashboard never receives it.",
-                "Projects and agents refer to the key by a guard-secret:// name that reveals nothing."
+                "Projects and agents refer to the key by its guard-secret:// name, which never contains the value."
               ].map((text) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "li",
                 {

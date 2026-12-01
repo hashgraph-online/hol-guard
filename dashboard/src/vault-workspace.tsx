@@ -323,7 +323,7 @@ export function VaultWorkspace({
               {[
                 "The key lives in macOS Keychain, Windows Credential Manager, or Linux Secret Service.",
                 "Guard asks for the value in your terminal with hidden input. This dashboard never receives it.",
-                "Projects and agents refer to the key by a guard-secret:// name that reveals nothing.",
+                "Projects and agents refer to the key by its guard-secret:// name, which never contains the value.",
               ].map((text) => (
                 <li
                   key={text}
