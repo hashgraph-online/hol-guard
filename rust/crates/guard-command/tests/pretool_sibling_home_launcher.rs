@@ -85,6 +85,11 @@ fn decide(root: &Path, command: &str) -> guard_contracts::PreToolResultV1 {
 
 #[test]
 fn a_home_launcher_after_a_sibling_cd_runs_where_it_runs_in_the_session_repository() {
+    // Containment needs the workspace sandbox; without it every run keeps its
+    // review and there is nothing to compare.
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
     let root = fixture();
     let sibling = root.join("Code/service-api");
     let absolute = sibling.display().to_string();
