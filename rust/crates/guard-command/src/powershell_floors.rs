@@ -129,7 +129,9 @@ fn ansi_c_spelled_text(model: &CanonicalCommandV1) -> Option<String> {
                     spelled = true;
                     step = close + 1 - index;
                 } else {
-                    text.push(current);
+                    let close = ansi_c_word_close(&chars, index);
+                    text.extend(&chars[index..=close]);
+                    step = close + 1 - index;
                 }
             }
             _ => text.push(current),
@@ -137,6 +139,22 @@ fn ansi_c_spelled_text(model: &CanonicalCommandV1) -> Option<String> {
         index += step;
     }
     spelled.then_some(text)
+}
+
+/// Where the ANSI-C word that starts at `dollar` closes, found by the shell's
+/// own rule (a backslash escapes the next character) even when an escape in
+/// it cannot be decoded, so `$'\q\''` is skipped as one word and the quotes
+/// after it keep their meaning. An unclosed word runs to the end.
+fn ansi_c_word_close(chars: &[char], dollar: usize) -> usize {
+    let mut index = dollar + 2;
+    while index < chars.len() {
+        match chars[index] {
+            '\\' => index += 2,
+            '\'' => return index,
+            _ => index += 1,
+        }
+    }
+    chars.len() - 1
 }
 
 /// Whether the character at `index` begins a word, where a `#` begins a

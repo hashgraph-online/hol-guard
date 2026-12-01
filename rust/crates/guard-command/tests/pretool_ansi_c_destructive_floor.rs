@@ -38,6 +38,7 @@ fn a_spelled_out_removal_gets_the_plain_spellings_reason() {
             "bash -c \"$'rm' -rf ~/notes\"",
             "bash -c \"rm -rf ~/notes\"",
         ),
+        ("echo $'\\q\\'' ; $'rm' -rf /", "echo $'\\q\\'' ; rm -rf /"),
     ] {
         let plain_result = classify(plain);
         assert_eq!(
