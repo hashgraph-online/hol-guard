@@ -57,6 +57,21 @@ pub(super) struct GenericSignals {
 }
 
 impl GenericSignals {
+    /// Cursor's hook script forwards `beforeMCPExecution` as `PreToolUse` and keeps the source
+    /// event beside it. The call is an MCP call whatever its bare tool name looks like, so it is
+    /// typed as one, as the unforwarded event is.
+    pub(super) fn type_cursor_mcp_source(&mut self, harness: &str, payload: &Value) {
+        let source = payload
+            .get("cursor_source_hook_event")
+            .and_then(Value::as_str);
+        if harness == "cursor"
+            && source == Some("beforeMCPExecution")
+            && self.event_hint.as_deref() == Some("PreToolUse")
+        {
+            self.event_hint = Some("beforeMCPExecution".to_owned());
+        }
+    }
+
     /// Replace the single read target with the local path a `file://` URL
     /// denotes, so every later screen reads the path instead of the URL.
     /// Resolution never relaxes a screen: the decoded path is re-tested for

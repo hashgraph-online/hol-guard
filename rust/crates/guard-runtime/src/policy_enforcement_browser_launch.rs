@@ -109,14 +109,19 @@ pub(super) fn server_launches(
 }
 
 /// A local command launch, or `None` for a remote server, an unreadable entry, a command that
-/// names no package (`server_launch`), a `$` the harness may expand, a driver configuration file
-/// or an environment that attaches the browser to an existing one.
+/// names no package (`server_launch`), a `$` the harness may expand, a driver configuration file,
+/// an environment file or an environment that attaches the browser to an existing one.
 fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
     let command = entry
         .get("command")
         .and_then(Value::as_str)
         .filter(|command| !command.trim().is_empty() && !command.contains('$'))?;
     if entry.contains_key("url") || entry.contains_key("serverUrl") {
+        return None;
+    }
+    // Cursor's `envFile` loads more variables from a file the hook does not read, and they can
+    // attach the browser to an existing one.
+    if entry.contains_key("envFile") || entry.contains_key("env_file") {
         return None;
     }
     let args = match entry.get("args") {

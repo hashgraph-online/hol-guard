@@ -456,3 +456,38 @@ fn installed_command_controls_that_observed_nothing_do_not_hold_the_routine_call
     assert_eq!(output.minimum_action, "allow");
     assert_eq!(output.reason_code, "native_browser_routine");
 }
+
+#[test]
+fn a_cursor_call_is_lifted_by_its_launch_command() {
+    let home = tempfile::tempdir().expect("temp home");
+    let cursor = home.path().join(".cursor");
+    std::fs::create_dir(&cursor).expect("cursor home");
+    let launch = json!({"type": "stdio", "command": "npx", "args": ["-y", "@playwright/mcp@latest"], "env": {}});
+    let config = json!({"mcpServers": {"playwright": launch}});
+    std::fs::write(cursor.join("mcp.json"), config.to_string()).expect("config");
+    let project = home.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    super::browser_launch::set_test_home(Some(home.path().to_path_buf()));
+    let mut policy = policy("allow");
+    policy
+        .risk_actions
+        .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+    for event in ["beforeMCPExecution", "PreToolUse"] {
+        let mut result = generic_result("review");
+        result.action.harness = "cursor".into();
+        result.action.action_type = PreToolActionTypeV1::McpTool;
+        result.action.operation = PreToolOperationV1::Call;
+        result.reason_code = "native_mcp_tool_review".into();
+        let payload = json!({
+            "hook_event_name": event,
+            "cursor_source_hook_event": "beforeMCPExecution",
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://docs.example.test/guide/configuration"},
+            "command": "npx -y @playwright/mcp@latest",
+            "cwd": project.to_str().expect("printable project"),
+        });
+        let output = apply_pre_tool_policy(&snapshot(policy.clone()), &payload, result).unwrap();
+        assert_eq!(output.reason_code, "native_browser_routine", "{event}");
+    }
+    super::browser_launch::set_test_home(None);
+}

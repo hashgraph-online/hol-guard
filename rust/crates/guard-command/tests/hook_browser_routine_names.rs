@@ -128,3 +128,31 @@ fn a_flattened_name_no_profile_names_keeps_the_review() {
         );
     }
 }
+
+#[test]
+fn a_forwarded_cursor_mcp_call_is_typed_as_an_mcp_call() {
+    use guard_command::pretool::evaluate_pre_tool_envelope;
+    use guard_contracts::PreToolActionTypeV1;
+    // Cursor's hook script forwards `beforeMCPExecution` as `PreToolUse` and keeps the source
+    // event beside it; the bare tool name alone would read as a browser tool.
+    let forwarded = |harness: &str| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "cursor_source_hook_event": "beforeMCPExecution",
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://docs.example.test/guide"},
+            "command": "npx -y @playwright/mcp@latest",
+        });
+        let result = evaluate_pre_tool_envelope(harness, "PreToolUse", &payload);
+        (result.action.action_type, result.reason_code)
+    };
+    assert_eq!(
+        forwarded("cursor"),
+        (
+            PreToolActionTypeV1::McpTool,
+            "native_mcp_tool_review".to_owned()
+        )
+    );
+    // The source field is Cursor's; another harness's payload is typed by its tool name.
+    assert_ne!(forwarded("claude-code").0, PreToolActionTypeV1::McpTool);
+}

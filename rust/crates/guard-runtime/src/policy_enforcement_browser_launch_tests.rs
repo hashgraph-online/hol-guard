@@ -177,7 +177,14 @@ fn cursor_reads_every_entry_with_the_reported_command_line() {
     assert_eq!(packages("cursor", command, &[user.clone(), project]), None);
     // So does an entry whose launch cannot be compared.
     let unreadable = ("project/.cursor/mcp.json", json!({"odd": {"command": 7}}));
-    assert_eq!(packages("cursor", command, &[user, unreadable]), None);
+    assert_eq!(
+        packages("cursor", command, &[user.clone(), unreadable]),
+        None
+    );
+    // So does an entry that loads more variables from an environment file the hook does not read.
+    let env_file = json!({"command": "npx", "args": ["@playwright/mcp@latest"], "envFile": ".env"});
+    let project = ("project/.cursor/mcp.json", json!({"shared": env_file}));
+    assert_eq!(packages("cursor", command, &[user, project]), None);
 }
 
 #[test]
