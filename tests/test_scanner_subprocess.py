@@ -78,7 +78,7 @@ def test_scanner_process_preserves_invalid_output_bytes_without_replacement_glyp
         timeout_seconds=5,
     )
 
-    assert result.stdout_bytes == b"prefix\\xffsuffix"
+    assert result.stdout_bytes == b"prefix\xffsuffix"
     assert "�" not in result.stdout
     assert "\\xff" in result.stdout
 

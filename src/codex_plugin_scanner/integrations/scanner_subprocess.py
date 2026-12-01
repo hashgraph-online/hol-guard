@@ -237,13 +237,15 @@ def _run_windows_scanner_through_native(
     )
     if result.containment_failed or (result.returncode is None and not result.timed_out):
         raise RuntimeError("scanner subprocess was not reaped")
+    stdout_bytes = result.stdout_bytes or result.stdout.encode("utf-8")
+    stderr_bytes = result.stderr_bytes or result.stderr.encode("utf-8")
     return ScannerProcessResult(
         -1 if result.returncode is None else result.returncode,
-        result.stdout,
-        result.stderr,
+        _decode_scanner_output(stdout_bytes),
+        _decode_scanner_output(stderr_bytes),
         result.timed_out,
-        result.stdout_bytes,
-        result.stderr_bytes,
+        stdout_bytes,
+        stderr_bytes,
     )
 
 

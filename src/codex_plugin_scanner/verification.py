@@ -1017,7 +1017,7 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
 
     raw = stdout.encode("utf-8") if isinstance(stdout, str) else stdout
     try:
-        text = raw.decode("utf-8")
+        raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("MCP stdio output is not valid UTF-8") from exc
     messages: list[dict[str, object]] = []
