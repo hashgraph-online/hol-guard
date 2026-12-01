@@ -181,13 +181,12 @@ pub(super) fn peel(
         // A `cd ../<dir>` climb from a session directory spelled as it
         // resolves, into a repository outside the workspace, reaches the
         // directory it spells: the classifier checks its absolute spelling
-        // (`workspace_contained::climb_cd`).
+        // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
+        // the request it runs is bound to a hook `cwd` equal to its
+        // workspace, so the climb is read from the directory `base` names.
         let climb = !within
             && root.is_some()
-            && cwd
-                .and_then(|cwd| {
-                    super::directory_targets::sibling::climbed(&target_text, Path::new(cwd))
-                })
+            && super::directory_targets::sibling::climbed(&target_text, base)
                 .is_some_and(|climbed| climbed == directory);
         if !target.is_absolute()
             && !peeled_inside
