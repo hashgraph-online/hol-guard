@@ -110,21 +110,27 @@ fn escaped(chars: &[char], index: usize) -> bool {
 ///
 /// `<<`, `<<<`, `<&` and `<>` are other forms and keep the fail-closed path,
 /// as does a second redirect, a target the shell would expand, or a
-/// redirect [`InputSite`] cannot place.
+/// redirect [`InputSite`] cannot place. `0<` names standard input by number
+/// and is the same redirect; any other word glued to the operator is a
+/// descriptor or text this scan does not read.
 pub(super) fn remove(
     chars: &[char],
     start: usize,
-    out: &str,
+    out: &mut String,
     site: (&InputSite, bool, bool),
     input_source: &mut Option<(String, usize)>,
 ) -> Option<usize> {
     let (site, separated, saw_stdin_data) = site;
     let at = site.start(separated, saw_stdin_data)?;
+    let descriptor = trailing_word(out);
     if input_source.is_some()
         || matches!(chars.get(start + 1), Some('&' | '>'))
-        || !trailing_word(out).is_empty()
+        || !matches!(descriptor, "" | "0")
     {
         return None;
+    }
+    if descriptor == "0" {
+        out.pop();
     }
     let mut index = start + 1;
     while matches!(chars.get(index), Some(' ' | '\t')) {

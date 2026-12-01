@@ -31,6 +31,13 @@ pub(crate) struct ApprovedExecutionBinding {
 }
 
 impl ApprovedExecutionBinding {
+    pub(crate) fn from_digest(digest: String) -> Result<Self, String> {
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("secret_binding_invalid".to_owned());
+        }
+        Ok(Self { digest })
+    }
+
     #[cfg(test)]
     fn fixture() -> Self {
         Self {

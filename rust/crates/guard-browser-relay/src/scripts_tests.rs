@@ -86,7 +86,7 @@ fn only_scripts_in_the_main_documents_page_world_are_inventoried() {
 fn a_new_main_document_starts_a_new_inventory_and_none_shows_while_navigating() {
     let mut tracker = page();
     parsed(&mut tracker, PAGE_WORLD, &hash(1));
-    tracker.note_navigation(None);
+    tracker.note_navigation(None, None);
     assert!(main_document(&tracker).is_empty());
     tracker.observe(
         "Page.frameNavigated",

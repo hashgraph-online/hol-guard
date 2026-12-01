@@ -5,26 +5,53 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .models import ScanResult, Severity
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-SECURITY_SCORE_VERSION = "security-score.v2"
+SECURITY_SCORE_VERSION = "security-score.v3"
 SCORE_DIMENSION_WEIGHTS = {
-    "securityBehavior": 35,
+    "securityBehavior": 30,
     "packageProtocolConformance": 20,
     "sourceDependencyProvenance": 15,
     "runtimeBehavior": 15,
     "maintenanceReliability": 10,
-    "transparency": 5,
+    "transparency": 10,
 }
+EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
 
 
 def _json_hash(value: object) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    try:
+        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=timezone.utc)
+
+
+def _evidence_expiry(collected_at: str, evidence_type: str) -> str | None:
+    timestamp = _parse_timestamp(collected_at)
+    ttl_days = EVIDENCE_TTL_DAYS.get(evidence_type)
+    if timestamp is None or ttl_days is None:
+        return None
+    return (timestamp + timedelta(days=ttl_days)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _evidence_freshness(expires_at: str | None, *, now: datetime) -> str:
+    if expires_at is None:
+        return "unknown"
+    expiry = _parse_timestamp(expires_at)
+    if expiry is None:
+        return "unknown"
+    return "fresh" if expiry > now else "stale"
 
 
 def _incomplete_integrations(result: ScanResult) -> list[str]:
@@ -95,6 +122,60 @@ def _score_dimensions(
     return dimensions, weighted_score, reason_codes
 
 
+def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
+    """Normalize observed transport and capability labels before hashing them."""
+    if not isinstance(trace_entries, list):
+        return None
+    observed: set[str] = set()
+    for trace in trace_entries:
+        if not isinstance(trace, Mapping):
+            continue
+        if trace.get("timed_out") is True or not trace.get("evidenceHash"):
+            continue
+        transport = trace.get("transport")
+        if isinstance(transport, str) and transport:
+            observed.add(f"transport:{transport}")
+        capabilities = trace.get("capabilities")
+        if isinstance(capabilities, list):
+            observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
+    if not observed:
+        return None
+    body = {"declared": [], "observed": sorted(observed)}
+    return {**body, "digest": _json_hash(body)}
+
+
+def _capability_drift(
+    snapshot: Mapping[str, object] | None,
+    previous: Mapping[str, object] | None,
+) -> dict[str, object]:
+    if snapshot is None:
+        return {"status": "unknown", "changedCapabilities": []}
+    observed = snapshot.get("observed")
+    observed_capabilities = (
+        sorted(item for item in observed if isinstance(item, str)) if isinstance(observed, list) else []
+    )
+    result: dict[str, object] = {
+        "status": "observed",
+        "changedCapabilities": [],
+        "observedCapabilities": observed_capabilities,
+        "observedCapabilityDigest": snapshot.get("digest"),
+    }
+    if previous is None:
+        return result
+    previous_observed = previous.get("observed")
+    if not isinstance(previous_observed, list) or not all(isinstance(item, str) for item in previous_observed):
+        return result
+    current_set = set(observed_capabilities)
+    previous_set = set(previous_observed)
+    added = sorted(current_set - previous_set)
+    removed = sorted(previous_set - current_set)
+    result["status"] = "unchanged" if not added and not removed else "changed"
+    result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
+    if isinstance(previous.get("digest"), str):
+        result["baselineCapabilityDigest"] = previous["digest"]
+    return result
+
+
 def build_universal_result(
     result: ScanResult,
     *,
@@ -108,6 +189,8 @@ def build_universal_result(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: Mapping[str, object] | None = None,
+    previous_capability_snapshot: Mapping[str, object] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
@@ -118,8 +201,13 @@ def build_universal_result(
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
+    capability_snapshot = _capability_snapshot(trace_entries)
     has_behavior_evidence = isinstance(trace_entries, list) and any(
-        isinstance(trace, Mapping) and trace.get("timed_out") is not True and bool(trace.get("evidenceHash"))
+        isinstance(trace, Mapping)
+        and trace.get("evidenceType", "behavior") == "behavior"
+        and trace.get("transport") == "stdio"
+        and trace.get("timed_out") is not True
+        and bool(trace.get("evidenceHash"))
         for trace in trace_entries
     )
     runtime_verified = has_behavior_evidence and verify_pass
@@ -130,6 +218,23 @@ def build_universal_result(
         if has_identity
         else "low"
     )
+    now = now or datetime.now(timezone.utc)
+    static_expires_at = _evidence_expiry(result.timestamp, "static")
+    static_freshness = _evidence_freshness(static_expires_at, now=now)
+    remote_evidence = isinstance(trace_entries, list) and any(
+        isinstance(trace, Mapping) and trace.get("evidenceType") == "remote" and bool(trace.get("evidenceHash"))
+        for trace in trace_entries
+    )
+    behavior_expires_at = _evidence_expiry(result.timestamp, "behavior") if has_behavior_evidence else None
+    remote_expires_at = _evidence_expiry(result.timestamp, "remote") if remote_evidence else None
+    evidence_freshness = [static_freshness]
+    if has_behavior_evidence:
+        evidence_freshness.append(_evidence_freshness(behavior_expires_at, now=now))
+    if remote_evidence:
+        evidence_freshness.append(_evidence_freshness(remote_expires_at, now=now))
+    freshness = "stale" if "stale" in evidence_freshness else "unknown" if "unknown" in evidence_freshness else "fresh"
+    if freshness == "stale":
+        confidence = "medium" if has_identity else "low"
     score_dimensions, security_score, score_reason_codes = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
@@ -144,7 +249,7 @@ def build_universal_result(
     if critical_findings > 0 or not policy_pass:
         safety_gate = "blocked"
         tier = "blocked"
-    elif high_findings > 0 or incomplete_integrations or not verify_pass:
+    elif freshness == "stale" or high_findings > 0 or incomplete_integrations or not verify_pass:
         safety_gate = "review"
         tier = "reviewed"
     elif has_identity and runtime_verified and security_score >= 90:
@@ -171,6 +276,8 @@ def build_universal_result(
         reason_codes.append("verification_failed")
     if runtime_verified:
         reason_codes.append("behavior_evidence_verified")
+    if freshness == "stale":
+        reason_codes.append("evidence_stale")
     reason_codes.extend(score_reason_codes)
     if security_result is not None and security_result.findings != result.findings:
         reason_codes.append("repository_policy_applied")
@@ -192,7 +299,7 @@ def build_universal_result(
         "sourceRevision": source_revision,
         "packageDigest": package_digest,
         "collectedAt": result.timestamp,
-        "expiresAt": None,
+        "expiresAt": static_expires_at,
         "redactionState": "redacted",
         "coverage": coverage,
     }
@@ -208,22 +315,27 @@ def build_universal_result(
     if isinstance(verification, Mapping):
         traces = verification.get("traces")
         behavior_receipts: list[dict[str, object]] = []
+        remote_receipts: list[dict[str, object]] = []
         if isinstance(traces, list):
             for trace in traces:
                 if not isinstance(trace, Mapping):
                     continue
                 capabilities = trace.get("capabilities")
-                behavior_receipts.append(
-                    {
-                        "name": None,
-                        "transport": trace.get("transport"),
-                        "protocolVersion": trace.get("protocolVersion"),
-                        "capabilities": capabilities if isinstance(capabilities, list) else [],
-                        "evidenceHash": trace.get("evidenceHash"),
-                        "redacted": trace.get("redacted") is True,
-                        "timedOut": trace.get("timed_out") is True,
-                    }
-                )
+                receipt = {
+                    "name": None,
+                    "transport": trace.get("transport"),
+                    "protocolVersion": trace.get("protocolVersion"),
+                    "capabilities": capabilities if isinstance(capabilities, list) else [],
+                    "evidenceHash": trace.get("evidenceHash"),
+                    "redacted": trace.get("redacted") is True,
+                    "timedOut": trace.get("timed_out") is True,
+                }
+                if trace.get("evidenceType", "behavior") == "remote":
+                    if isinstance(trace.get("returncode"), int):
+                        receipt["statusCode"] = trace["returncode"]
+                    remote_receipts.append(receipt)
+                else:
+                    behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
@@ -233,7 +345,7 @@ def build_universal_result(
                 "sourceRevision": source_revision,
                 "packageDigest": package_digest,
                 "collectedAt": result.timestamp,
-                "expiresAt": None,
+                "expiresAt": behavior_expires_at,
                 "redactionState": "redacted",
                 "coverage": coverage,
                 "verificationPass": verification.get("verify_pass") is True,
@@ -241,6 +353,22 @@ def build_universal_result(
             }
             behavior_hash = _json_hash(behavior_core)
             evidence_entries.append({**behavior_core, "evidenceHash": behavior_hash})
+        if remote_receipts:
+            remote_core = {
+                "type": "remote",
+                "producer": "plugin-scanner",
+                "scannerVersion": __version__,
+                "rulesetVersion": SECURITY_SCORE_VERSION,
+                "sourceRevision": source_revision,
+                "packageDigest": package_digest,
+                "collectedAt": result.timestamp,
+                "expiresAt": remote_expires_at,
+                "redactionState": "redacted",
+                "coverage": coverage,
+                "receipts": remote_receipts,
+            }
+            remote_hash = _json_hash(remote_core)
+            evidence_entries.append({**remote_core, "evidenceHash": remote_hash})
 
     payload: dict[str, Any] = {
         "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,
@@ -255,12 +383,15 @@ def build_universal_result(
             "scoreVersion": SECURITY_SCORE_VERSION,
             "scoreDimensions": score_dimensions,
             "confidence": confidence,
+            "freshness": freshness,
             "tier": tier,
             "reasonCodes": reason_codes,
             "profile": profile,
         },
-        "drift": {"status": "unknown", "changedCapabilities": []},
+        "drift": _capability_drift(capability_snapshot, previous_capability_snapshot),
         "coverage": coverage,
     }
+    if capability_snapshot is not None:
+        payload["capabilitySnapshot"] = capability_snapshot
     payload["resultHash"] = _json_hash(payload)
     return payload

@@ -260,6 +260,8 @@ def build_fixture(root: Path) -> BenignFixture:
     # Larger than the 32 KiB command bound, as many READMEs are. Cursor sends
     # the whole file body with each read of it.
     _write(parent / "docs" / "large-guide.md", "# Guide\n" + "Plain guide paragraph text.\n" * 1600)
+    # A scanner's ignore list: paths the scan skips, no matched values.
+    _write(parent / "docs" / "security" / "secret-scan-ignore.txt", "tests/fixtures/\nvendor/\n")
     # A committed handbook page named for what it documents. Listing `docs`
     # prints the name, so a pattern that prints the same names must too.
     _write(

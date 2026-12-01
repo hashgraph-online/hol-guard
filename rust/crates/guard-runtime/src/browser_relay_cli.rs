@@ -153,7 +153,12 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
         server_name: RELAY_SERVER_NAME.to_owned(),
         server_id: None,
         source_scope: "project".to_owned(),
-        transport: if options.harness == "opencode" { "local" } else { "stdio" }.to_owned(),
+        transport: if options.harness == "opencode" {
+            "local"
+        } else {
+            "stdio"
+        }
+        .to_owned(),
         command,
         args: ["browser", WORD, "--harness", options.harness]
             .map(str::to_owned)
@@ -203,7 +208,11 @@ pub(crate) fn run(argv: &[String]) -> i32 {
         Ok(exe) => exe.to_string_lossy().into_owned(),
         Err(_) => return fail("browser_relay_executable_unavailable", 1),
     };
-    let cwd = match options.workspace.clone().map_or_else(std::env::current_dir, Ok) {
+    let cwd = match options
+        .workspace
+        .clone()
+        .map_or_else(std::env::current_dir, Ok)
+    {
         Ok(cwd) => cwd,
         Err(_) => return fail("browser_relay_cwd_unavailable", 1),
     };

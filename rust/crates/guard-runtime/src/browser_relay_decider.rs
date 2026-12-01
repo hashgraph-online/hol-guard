@@ -109,7 +109,8 @@ fn relay_catalog() -> RelayCatalog {
 }
 
 /// The `tools/call` params for one command. Only a URL-bearing command's bounded destination is
-/// passed as a parameter: the projection reads no other.
+/// passed as a parameter: the projection reads no other. Every command also carries the digest
+/// of its params.
 fn call_params(facts: &CommandFacts) -> Map<String, Value> {
     let mut params = Map::new();
     if let (true, Some(url)) = (facts.url_bearing, facts.destination.as_deref()) {
@@ -118,6 +119,13 @@ fn call_params(facts: &CommandFacts) -> Map<String, Value> {
     let mut arguments = Map::new();
     arguments.insert("method".to_owned(), Value::String(facts.method.clone()));
     arguments.insert("params".to_owned(), Value::Object(params));
+    // An approval binds the command's full params, as Always allow binds an MCP call's
+    // arguments: changed script, typed text or other input asks again. A site-verb grant is the
+    // wider choice for routine commands.
+    arguments.insert(
+        "paramsDigest".to_owned(),
+        Value::String(facts.params_digest.clone()),
+    );
     let mut call = Map::new();
     call.insert("name".to_owned(), Value::String(RELAY_TOOL.to_owned()));
     call.insert("arguments".to_owned(), Value::Object(arguments));

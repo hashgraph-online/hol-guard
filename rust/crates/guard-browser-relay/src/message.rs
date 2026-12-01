@@ -126,7 +126,7 @@ fn close(payload: &[u8]) -> Result<Message, MessageError> {
 
 /// Status codes a peer may put on the wire (RFC 6455 section 7.4).
 fn sendable_close_code(code: u16) -> bool {
-    matches!(code, 1000..=1003 | 1007..=1011 | 3000..=4999)
+    matches!(code, 1000..=1003 | 1007..=1014 | 3000..=4999)
 }
 
 /// The frame that carries `message`. The relay sends every message as one frame.

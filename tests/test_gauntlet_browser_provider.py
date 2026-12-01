@@ -65,6 +65,7 @@ def test_each_provider_case_runs_its_presets_script() -> None:
         "browser-quiet-unverified-caution": "unverified-caution",
         "browser-task-verified-caution": "caution",
         "browser-task-two-providers": "two-providers-caution",
+        "browser-task-caution-storm": "caution",
         "browser-blocked-provider-danger": "danger",
         "browser-blocked-provider-danger-enforced": "danger",
     }.items():

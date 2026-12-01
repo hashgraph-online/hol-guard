@@ -1418,9 +1418,10 @@
     },
     "risk": {
      "risk_categories": [
-      "browser_navigation"
+      "browser_navigation",
+      "browser_privileged"
      ],
-     "summary": "Browser navigation to current page."
+     "summary": "Browser navigation to current page, and it also privileged browser access to current page."
     }
    }
   },

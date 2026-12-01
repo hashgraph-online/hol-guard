@@ -630,10 +630,13 @@ fn answer_request(
     if let Some(request) = request.as_ref().filter(|request| {
         reads.is_standalone() && request.method == "POST" && direct_hook::owns(request.path)
     }) {
+        let asked = std::time::Instant::now();
         if let Some(response) = direct_hook::respond(request, body, config) {
             return write_answer(client, &response, reads, stalled_write);
         }
-        if let Some(response) = hook_review_response(client, request, body, config, reads) {
+        // The client's clock kept running while the resident was asked.
+        let spent = asked.elapsed();
+        if let Some(response) = hook_review_response(client, request, body, config, reads, spent) {
             return write_answer(client, &response, reads, stalled_write);
         }
         return Outcome::Relay(bytes);
@@ -643,7 +646,9 @@ fn answer_request(
     }) {
         // A Codex or Claude Code hook without a redeemed proof, and every
         // hook readiness check.
-        let Some(response) = hook_review_response(client, request, body, config, reads) else {
+        let spent = std::time::Duration::ZERO;
+        let Some(response) = hook_review_response(client, request, body, config, reads, spent)
+        else {
             return Outcome::Relay(bytes);
         };
         return write_answer(client, &response, reads, stalled_write);
@@ -1008,9 +1013,10 @@ fn hook_review_response(
     body: &[u8],
     config: &ReadConfig,
     reads: &NativeReads,
+    spent: std::time::Duration,
 ) -> Option<Vec<u8>> {
     let port = client.local_addr().ok()?.port();
-    hook_review::respond(request, body, port, config, reads, false)
+    hook_review::respond(request, body, port, config, reads, false, spent)
 }
 
 pub(super) fn json_response(
