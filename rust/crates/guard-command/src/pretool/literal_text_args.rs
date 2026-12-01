@@ -228,7 +228,12 @@ fn gh_text_flags(arguments: &[String]) -> Option<&'static [&'static str]> {
 /// `gh` command or a value could expand.
 fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
     let short_flags = gh_text_flags(arguments)?;
-    let mut positions = Vec::new();
+    // `(position, attached)`: `attached` marks a `--flag=TEXT` word.
+    let mut positions: Vec<(usize, bool)> = Vec::new();
+    // Whether the word before is a flag of unknown arity. Its value may be
+    // the next word, so a `-t` there could be a file name rather than a flag,
+    // and the word after it a path `gh` reads.
+    let mut after_unknown_flag = false;
     let mut index = 2;
     while let Some(word) = arguments.get(index) {
         let word = word.as_str();
@@ -239,45 +244,88 @@ fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
             word,
             "--title" | "--body" | "--notes" | "--subject" | "--comment"
         );
+        let attached = TEXT_FLAG_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix));
+        if (long || short_flags.contains(&word) || attached) && after_unknown_flag {
+            return None;
+        }
         if long || short_flags.contains(&word) {
             if index + 1 < arguments.len() {
-                positions.push(index + 1);
+                positions.push((index + 1, false));
             }
+            after_unknown_flag = false;
             index += 2;
             continue;
         }
-        if [
-            "--title=",
-            "--body=",
-            "--notes=",
-            "--subject=",
-            "--comment=",
-        ]
-        .iter()
-        .any(|prefix| word.starts_with(prefix))
-        {
-            positions.push(index);
+        if attached {
+            positions.push((index, true));
         }
+        after_unknown_flag = !attached
+            && word.starts_with('-')
+            && !word.contains('=')
+            && !GH_SWITCHES.contains(&word);
         index += 1;
     }
     if positions
         .iter()
-        .any(|position| arguments[*position].contains(EXPANDABLE))
+        .any(|(position, _)| arguments[*position].contains(EXPANDABLE))
     {
         return None;
     }
-    // The flag of a `--body=TEXT` word is not part of the text it sends.
-    positions.retain(|position| {
+    // The flag of a `--body=TEXT` word is not part of the text it sends. A
+    // separate value is all text, even one spelled `--name=value`.
+    positions.retain(|(position, attached)| {
         let word = arguments[*position].as_str();
-        let text = if word.starts_with("--") {
+        let text = if *attached {
             word.split_once('=').map_or(word, |(_, text)| text)
         } else {
             word
         };
         !names_a_value(text)
     });
-    Some(positions)
+    Some(
+        positions
+            .into_iter()
+            .map(|(position, _)| position)
+            .collect(),
+    )
 }
+
+/// The attached `--flag=TEXT` spellings of the text flags.
+const TEXT_FLAG_PREFIXES: &[&str] = &[
+    "--title=",
+    "--body=",
+    "--notes=",
+    "--subject=",
+    "--comment=",
+];
+
+/// Long `gh pr`, `gh issue` and `gh release` flags that take no value, so the
+/// word after one is never its value.
+const GH_SWITCHES: &[&str] = &[
+    "--admin",
+    "--approve",
+    "--auto",
+    "--delete-branch",
+    "--disable-auto",
+    "--draft",
+    "--dry-run",
+    "--fill",
+    "--fill-first",
+    "--fill-verbose",
+    "--generate-notes",
+    "--latest",
+    "--merge",
+    "--no-maintainer-edit",
+    "--prerelease",
+    "--rebase",
+    "--request-changes",
+    "--squash",
+    "--verify-tag",
+    "--web",
+    "--yes",
+];
 
 /// Whether text spells a `name=value` or `name:value` pair. Text sent to a
 /// file or to GitHub that pairs a name with a value can carry the value of a

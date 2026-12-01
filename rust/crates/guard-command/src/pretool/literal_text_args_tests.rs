@@ -27,6 +27,8 @@ fn a_credential_word_in_posted_text_is_not_a_sensitive_target() {
         "gh pr merge 12 --squash --subject 'redact the api_key header'",
         "gh release create v1.2.0 --notes 'Rotates the credential cache.'",
         "gh pr edit 12 --title=\"secret scan: ignore fixtures\"",
+        "gh pr create --draft --title 'skip the secret-scan fixture' --body 'Plain words.'",
+        "gh pr merge 12 --squash --delete-branch --subject 'redact the token header'",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -92,6 +94,13 @@ fn posted_text_that_is_a_file_or_can_expand_keeps_its_screen() {
         "gh issue create -t audit --body='api_key:example-value'",
         "echo 'secret=example-value' | wc -c",
         "printf '%s\\n' 'password=example-value' >> scan-log.txt",
+        // A separate value spelled `--name=value` is all text.
+        "gh pr comment 12 --body '--password=example-value'",
+        // A flag of unknown arity can take a `-t` as its value, so the word
+        // after it may be a path `gh` reads.
+        "gh release create v1 --notes-file -t ~/.aws/credentials",
+        "gh pr create --body-file -b ~/.aws/credentials",
+        "gh release create v1 --notes-file --title=x ~/.aws/credentials",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
