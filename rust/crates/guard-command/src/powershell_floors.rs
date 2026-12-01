@@ -30,10 +30,13 @@ fn canonical_text(model: &CanonicalCommandV1) -> Option<String> {
 /// it escapes, so `$'r'\m` reads as `rm`, as the shell reads it.
 ///
 /// Quotes and substitutions are followed the way the shell nests them: a `$'`
-/// inside single or double quotes spells no such word and stays as written,
-/// while a `$(…)` or backquoted command inside double quotes is read again
-/// from its own start. A comment is copied as written. A command without
-/// `$'` is unchanged, so this adds no reading of plain text.
+/// inside single quotes spells no such word and stays as written, while a
+/// `$(…)` or backquoted command inside double quotes is read again from its
+/// own start. Inside double quotes a `$'…'` that spells a plain word is
+/// written as that word, since `bash -c "$'rm' -rf ~/notes"` hands it to a
+/// shell that reads it as `rm`; any other stays as written. A comment is
+/// copied as written. A command without `$'` is unchanged, so this adds no
+/// reading of plain text.
 ///
 /// Every dialect is read this way. On Windows a command the POSIX reader
 /// refuses is read again as PowerShell, while Git Bash may be the shell that
@@ -76,6 +79,16 @@ fn ansi_c_spelled_text(model: &CanonicalCommandV1) -> Option<String> {
             (Some('"'), '`') => {
                 open.push('`');
                 text.push(current);
+            }
+            (Some('"'), '$') if next == Some('\'') => {
+                match crate::parser_segments::ansi_c_word(&chars, index) {
+                    Some((word, close)) if is_plain_word(&word) => {
+                        text.push_str(&word);
+                        spelled = true;
+                        step = close + 1 - index;
+                    }
+                    _ => text.push(current),
+                }
             }
             (Some('"'), _) => text.push(current),
             (_, '\\') => {
@@ -134,19 +147,24 @@ fn starts_a_word(chars: &[char], index: usize) -> bool {
         || matches!(chars[index - 1], ';' | '&' | '|' | '(' | ')' | '`')
 }
 
-/// A word with no character the shell treats specially is written bare, as
-/// `shred` is; any other is single-quoted, so `$'rm -rf ~/notes'` is one
-/// quoted argument, as `'rm -rf ~/notes'` is.
+/// Whether `word` has no character the shell treats specially.
+fn is_plain_word(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "_-./~+=:,@%".contains(character))
+}
+
+/// A plain word is written bare, as `shred` is; any other is single-quoted,
+/// so `$'rm -rf ~/notes'` is one quoted argument, as `'rm -rf ~/notes'` is.
+/// A quote inside it is written `'"'"'`, never with a backslash, which the
+/// floor would read as a path separator.
 fn push_spelled_word(text: &mut String, word: &str) {
-    let plain = !word.is_empty()
-        && word.chars().all(|character| {
-            character.is_ascii_alphanumeric() || "_-./~+=:,@%".contains(character)
-        });
-    if plain {
+    if is_plain_word(word) {
         text.push_str(word);
     } else {
         text.push('\'');
-        text.push_str(&word.replace('\'', "'\\''"));
+        text.push_str(&word.replace('\'', "'\"'\"'"));
         text.push('\'');
     }
 }

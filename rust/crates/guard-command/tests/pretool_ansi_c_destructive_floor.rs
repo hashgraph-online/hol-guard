@@ -34,6 +34,10 @@ fn a_spelled_out_removal_gets_the_plain_spellings_reason() {
             "echo \"$( rm -rf ~/notes)\"",
         ),
         ("echo \"`$'rm' -rf ~/notes`\"", "echo \"`rm -rf ~/notes`\""),
+        (
+            "bash -c \"$'rm' -rf ~/notes\"",
+            "bash -c \"rm -rf ~/notes\"",
+        ),
     ] {
         let plain_result = classify(plain);
         assert_eq!(
@@ -57,8 +61,8 @@ fn a_spelled_out_removal_gets_the_plain_spellings_reason() {
 }
 
 /// Text that only mentions a removal is no removal. Reading `$'…'` words
-/// must not turn quoted search text, a printed word or a `$'` inside double
-/// quotes, where it is no ANSI-C word, into a new block.
+/// must not turn quoted search text, a printed word, a comment or a decoded
+/// quote into a new block.
 #[test]
 fn quoted_text_that_names_a_removal_is_not_the_floor() {
     for command in [
@@ -68,7 +72,7 @@ fn quoted_text_that_names_a_removal_is_not_the_floor() {
         "echo \"$'rm' is a word\"",
         "echo $'rm' is a word",
         "echo ok # $'rm' -rf ~/notes",
-        "echo \"$'rm' -rf ~/notes\"",
+        "echo $'x\\x27rm' -rf ~/notes",
         "printf '%s\\n' $'rm -rf build'",
         "$'rm' -rf build",
         "$'rm' -rf ~/project/build",
@@ -98,6 +102,8 @@ fn a_spelled_out_argument_decides_as_its_plain_spelling() {
             "printf '%s\\n' 'rm -rf build'",
         ),
         ("$'rm' -rf build", "rm -rf build"),
+        ("echo \"$'rm' -rf ~/notes\"", "echo \"rm -rf ~/notes\""),
+        ("echo $'x\\x27rm' -rf ~/notes", "echo \"x'rm\" -rf ~/notes"),
     ] {
         let spelled_result = classify(spelled);
         let plain_result = classify(plain);
