@@ -24,9 +24,9 @@ const FORMATTER: &str = r"(?:rustfmt|cargo[ \t]+fmt|gofmt|gofumpt|goimports|blac
 const SOURCE_EXT: &str = r"(?:rs|py|pyi|ts|tsx|js|jsx|mjs|cjs|go|rb|java|kt|kts|swift|c|cc|cpp|cxx|h|hpp|cs|php|lua|zig|dart|ex|exs|toml|ya?ml|json|md|css|scss|less|html|vue|svelte|sh|bash|tf|sql|nix|proto|graphql)";
 
 /// Hardware handling that a pronoun after `format` may point back to:
-/// `plug in the T7 and format it in place`. Any of these words keeps the verb
+/// `plug in the T7 and format it in place`, `plug the T7 into the laptop`. Any of these words keeps the verb
 /// for the `in place` and named-formatter shapes.
-const HARDWARE: &str = r"\b(?:plug(?:s|ged|ging)?[ \t]+(?:[\w'-]+[ \t]+){0,4}?in|insert(?:s|ed|ing)?|attach(?:es|ed|ing)?|connect(?:s|ed|ing)?|eject(?:s|ed|ing)?|unmount\w*|external|portable|removable|enclosure|reader|hard[ \t]+drive)\b";
+const HARDWARE: &str = r"\b(?:plug(?:s|ged|ging)?[ \t]+(?:[\w'-]+[ \t]+){0,4}?in(?:to)?|insert(?:s|ed|ing)?|attach(?:es|ed|ing)?|connect(?:s|ed|ing)?|eject(?:s|ed|ing)?|unmount\w*|external|portable|removable|enclosure|reader|hard[ \t]+drive)\b";
 
 /// Words that place a sentence in a code task. A bare `format it in place`
 /// counts as code formatting only when its own sentence says one of them.
@@ -94,8 +94,9 @@ pub(super) fn mask_code_format(value: &str) -> String {
         if captures.name("refer").is_some() && hardware {
             return whole.as_str().to_owned();
         }
-        let sentence = sentence_around(value, whole.start(), whole.end());
-        if captures.name("in_place").is_some() && !names_code.is_match(sentence) {
+        if captures.name("in_place").is_some()
+            && !names_code.is_match(sentence_around(value, whole.start(), whole.end()))
+        {
             return whole.as_str().to_owned();
         }
         "code-layout".to_owned()

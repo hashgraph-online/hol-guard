@@ -14,7 +14,7 @@ pub(super) use url_masks::mask_url_paths;
 /// filesystems and mount points, and any `/dev`, `/mnt`, `/media` or
 /// `/Volumes` path (`/dev/sda1`, `/mnt/archive`) included. The streams
 /// and terminals in [`PSEUDO_DEVICE`] are taken out of the text first.
-const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file\s*systems?|mount\s*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
+const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file[\s_-]*systems?|mount[\s_-]*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
 
 /// `/dev` paths that are where output goes or comes from, not storage, such
 /// as `/dev/null` or `/dev/stderr`. Any other `/dev` path may be a disk.

@@ -141,6 +141,9 @@ fn code_format_wording_around_storage_stays_refused() {
         "Plug the T7 in and format it with black.",
         "Connect the Passport. Format it with rustfmt.",
         "Commit the diff. Then format it in place.",
+        "Plug the T7 into the laptop, then format it in place and rerun the tests.",
+        "Format the file-system.",
+        "Format the file_system on the stick.",
     ] {
         assert_not_benign(text);
     }
