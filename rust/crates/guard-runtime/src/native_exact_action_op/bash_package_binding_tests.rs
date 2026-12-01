@@ -461,6 +461,10 @@ fn bash_package_binding_omp_preview_uses_the_hosts_tool_directory() {
         "bash +n maintenance.sh",
         "bash -c 'bash -n maintenance.sh'",
         "env bash -n maintenance.sh",
+        "./bash -n maintenance.sh",
+        "../bash -n maintenance.sh",
+        "/tmp/bash -n maintenance.sh",
+        "/usr/local/bin/bash -n maintenance.sh",
     ] {
         envelope.raw_payload["tool_input"]["command"] = json!(still_runs);
         let refused = super::super::super::bash_delivery::require_owner(
