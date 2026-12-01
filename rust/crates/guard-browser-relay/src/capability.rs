@@ -54,8 +54,9 @@ impl Capability {
             return None;
         }
         match rest {
-            "/json/version" => Some(Route::Version),
-            "/json/list" | "/json" => Some(Route::List),
+            // Playwright asks for discovery with a trailing slash.
+            "/json/version" | "/json/version/" => Some(Route::Version),
+            "/json/list" | "/json/list/" | "/json" | "/json/" => Some(Route::List),
             socket if socket_path(socket) => Some(Route::Socket(socket)),
             _ => None,
         }
