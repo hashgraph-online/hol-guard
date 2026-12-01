@@ -43,10 +43,20 @@ const ROOTS: &[&str] = &[
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const ROOTS: &[&str] = &[];
 
+/// Readers that open the file a final symlink names. `ls`, `stat` and
+/// `readlink` describe a matched entry without opening it.
+const FOLLOWERS: &[&str] = &["cat", "head", "tail", "wc", "realpath"];
+
 /// Whether `value`, an operand of `name`, is a path the sandbox reads that a
 /// reader may name. The path must be absolute and spelled without `.` or `..`
-/// steps, so the root it starts with is the root it reads.
+/// steps, so the root it starts with is the root it reads, and whatever part
+/// of it exists must resolve inside a root too: a symlink under `/usr` that
+/// points elsewhere names a directory the sandbox does not read.
 pub(super) fn readable(name: &str, value: &str) -> bool {
+    readable_in(name, value, ROOTS)
+}
+
+fn readable_in<R: AsRef<Path>>(name: &str, value: &str, roots: &[R]) -> bool {
     if !READERS.contains(&name) {
         return false;
     }
@@ -60,12 +70,49 @@ pub(super) fn readable(name: &str, value: &str) -> bool {
     {
         return false;
     }
-    ROOTS.iter().any(|root| path.starts_with(root))
+    let inside = |candidate: &Path| roots.iter().any(|root| candidate.starts_with(root));
+    if !inside(path) {
+        return false;
+    }
+    let glob = value.contains(['*', '?', '[']);
+    if glob {
+        // A pattern's matches are not known here, so only a reader that does
+        // not open them may use one, and only in its last component.
+        if FOLLOWERS.contains(&name)
+            || path
+                .parent()
+                .is_none_or(|parent| parent.to_string_lossy().contains(['*', '?', '[']))
+        {
+            return false;
+        }
+    }
+    let resolved_from = if glob { path.parent() } else { Some(path) };
+    resolved_from.is_some_and(|start| resolves_inside(start, &inside))
+}
+
+/// Whether the longest existing ancestor of `path` (the path itself when it
+/// exists) resolves inside a root. A path with no existing part fails the same
+/// way in and out of the sandbox, so it stays readable.
+fn resolves_inside(path: &Path, inside: &impl Fn(&Path) -> bool) -> bool {
+    let mut current = Some(path);
+    while let Some(candidate) = current {
+        match std::fs::canonicalize(candidate) {
+            Ok(resolved) => {
+                let rest = path.strip_prefix(candidate).unwrap_or(Path::new(""));
+                return inside(&resolved.join(rest));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                current = candidate.parent();
+            }
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 #[cfg(test)]
 mod tests {
-    use super::readable;
+    use super::{readable, readable_in};
 
     // Only the Linux and macOS profiles read system roots; elsewhere the list is empty.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -126,5 +173,31 @@ mod tests {
     #[test]
     fn macos_keeps_the_local_program_root_outside() {
         assert!(!readable("ls", "/usr/local/bin"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_under_a_root_that_points_outside_it_stays_outside() {
+        let base = std::env::temp_dir().join(format!("sysreads-{}", std::process::id()));
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret"), b"x").unwrap();
+        std::fs::write(root.join("plain"), b"x").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("away")).unwrap();
+        // Resolve the base itself so a symlinked temp directory still matches.
+        let root = std::fs::canonicalize(&root).unwrap();
+        let roots = [root.as_path()];
+        let at = |rest: &str| root.join(rest).to_string_lossy().into_owned();
+        assert!(readable_in("cat", &at("plain"), &roots));
+        assert!(readable_in("ls", &at("missing/deeper"), &roots));
+        assert!(readable_in("ls", &at("pl*"), &roots));
+        assert!(!readable_in("cat", &at("away/secret"), &roots));
+        assert!(!readable_in("ls", &at("away"), &roots));
+        assert!(!readable_in("ls", &at("away/*"), &roots));
+        assert!(!readable_in("cat", &at("pl*"), &roots));
+        assert!(!readable_in("ls", &at("aw*/secret"), &roots));
+        std::fs::remove_dir_all(base).unwrap();
     }
 }
