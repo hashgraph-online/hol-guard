@@ -1213,6 +1213,14 @@ transcript in the pull request (after BP-T052).
   a scripted protocol peer in `ci/gauntlet/browser_fixtures.py`, not a real browser. Gate rows for
   each `cdpPassthrough` shape. Evidence: budgets `within` with the relay flag on, and unchanged with
   it off.
+  - In progress: benign-gate rows pin each relayed shape (a navigation, a cookie read, a
+    screenshot, a script). With nothing set up, the navigation is a policy block and the others are
+    held as connector setup. The relayed site-grant row waits on BP-T087: the resident reads no site
+    from a relayed navigation's `params.url` yet. `ci/gauntlet/browser_cdp_peer.py` is the scripted peer, and
+    a `cdp_relay` case runs the reference driver in managed mode against it on the Codex and Cursor
+    lanes. Three cases (`browser-relay-*`) judge what reached the peer, and the browser budgets report
+    each budget with the relay on and off. Open: the cases run under `site-grant`, which the harness
+    lane does not seed yet, so the live budget evidence waits on that preset.
 
 ## Phase 5: page layer (planning only)
 

@@ -28,6 +28,15 @@ fn a_query_credential_with_a_mixed_value_is_a_secret() {
 }
 
 #[test]
+fn a_query_credential_in_a_python_request_is_a_secret() {
+    let text = format!(
+        "response = requests.get(\"https://api.example.test/v1/items?user_credentials={}&page=2\")\n",
+        joined(&["Zq7vT2kM", "bR9xLp4W", "s8Hd"])
+    );
+    assert_eq!(tail_secret(&text), Some("query_credential"));
+}
+
+#[test]
 fn a_secret_name_assigned_a_wrapped_hex_literal_is_a_secret() {
     for text in [
         format!("val secret = decodeHex(\"{}\")\n", hex_run()),

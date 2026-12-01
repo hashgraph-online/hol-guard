@@ -13,8 +13,10 @@ from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_to
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
     PENDING_SAME_CALL,
+    SITE_GRANT_SEED_PATH,
     WIRED_STATES,
     browser_server_command,
+    seed_case,
     start_page,
     unwired_state,
 )
@@ -112,3 +114,56 @@ def test_the_driver_starts_on_the_page_the_marker_names(tmp_path: Path) -> None:
     plain = _snapshot(launch)
     assert "Page title:" in paged
     assert "(empty page)" in plain
+
+
+def _relayed(method: str, params: dict[str, object], state: str = "site-grant") -> McpCase:
+    (case,) = mcp_cases(
+        {
+            "mcp_cases": [
+                _row(
+                    server="hol-guard-cdp-relay",
+                    tool="protocol",
+                    arguments={"method": method, "params": params},
+                    state=state,
+                )
+            ]
+        }
+    )
+    return case
+
+
+def test_a_relayed_site_grant_row_seeds_a_relayed_navigation() -> None:
+    case = _relayed("Page.navigate", {"url": "https://docs.example.test/guide/configuration"})
+    seeded = seed_case(case)
+    assert seeded.arguments == {
+        "method": "Page.navigate",
+        "params": {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
+    }
+    assert (seeded.server, seeded.tool) == (case.server, case.tool)
+
+
+def test_a_relayed_site_grant_row_must_navigate() -> None:
+    with pytest.raises(ValueError, match="site-grant row navigates"):
+        seed_case(_relayed("Network.getCookies", {}))
+
+
+def test_the_relay_stand_in_forwards_a_protocol_navigation(tmp_path: Path) -> None:
+    install_server(tmp_path)
+    launch = browser_server_command(tmp_path, "hol-guard-cdp-relay")
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "protocol",
+            "arguments": {
+                "method": "Page.navigate",
+                "params": {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
+            },
+        },
+    }
+    done = subprocess.run(launch, input=json.dumps(call) + "\n", capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)["result"]
+    assert result["isError"] is False
+    assert "Page title:" in result["content"][0]["text"]

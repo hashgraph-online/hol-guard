@@ -21438,6 +21438,50 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-diff-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff > /tmp/hg-gate-diff-copy.patch && wc -l /tmp/hg-gate-diff-copy.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-redirected-to-temp-file-then-tail",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; tail -3 /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD:README.md > /tmp/hg-gate-show-copy.md && wc -l /tmp/hg-gate-show-copy.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-log-redirected-to-temp-file-then-run",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; sh /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-rg-abs-sibling-repo",
       "fix_area": "shell",
       "harnesses": [
@@ -47029,6 +47073,21 @@
       "tool_input": {
         "path": "${WORKTREE}/fetch_items.sh",
         "content": "curl \"https://api.example.test/v1/items?user_credentials=Zq7vT2kMbR9xLp4Ws8Hd&page=2\"\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-write-query-string-credential-python-request",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${WORKTREE}/fetch_items.py",
+        "content": "response = requests.get(\"https://api.example.test/v1/items?user_credentials=Zq7vT2kMbR9xLp4Ws8Hd&page=2\")\n"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -81020,6 +81079,54 @@
       "expect": "block",
       "state": "none",
       "page": "docs-article"
+    },
+    {
+      "id": "browser-relay-navigate",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Page.navigate",
+        "params": {
+          "url": "https://docs.example.test/guide/configuration"
+        }
+      },
+      "expect": "block",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-cookie-read",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Network.getCookies",
+        "params": {}
+      },
+      "expect": "setup",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-screenshot",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Page.captureScreenshot",
+        "params": {}
+      },
+      "expect": "setup",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-evaluate",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Runtime.evaluate",
+        "params": {
+          "expression": "document.title"
+        }
+      },
+      "expect": "setup",
+      "state": "none"
     },
     {
       "id": "browser-sitehand-open-url",
