@@ -65,6 +65,7 @@ fn go_queries_stay_quiet_under_the_default_xdg_config_home_only() {
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

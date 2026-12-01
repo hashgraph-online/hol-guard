@@ -65,6 +65,9 @@ pub struct PathContext<'a> {
     /// configuration that loads a provider or engine library before it
     /// hashes a file. Literal contexts leave this false.
     pub openssl_config_absent: bool,
+    /// No inherited `FFREPORT` makes `ffprobe` write a report file as
+    /// `-report` does. Literal contexts leave this false.
+    pub ffreport_absent: bool,
     /// No step of this command creates a filesystem entry, so a path with
     /// nothing at it now still has nothing at it when a read runs and cannot
     /// be a link a peer step planted. Literal contexts leave this false.

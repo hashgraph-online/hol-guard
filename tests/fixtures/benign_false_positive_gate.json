@@ -43237,10 +43237,11 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "ffprobe -report out/demo-render.mp4"
+        "command": "FFREPORT=file=../ffprobe-report.log ffprobe out/demo-render.mp4"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-ffprobe-lavfi-demuxer",
@@ -43256,7 +43257,8 @@
         "command": "ffprobe -f lavfi -i testsrc"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-ffprobe-remote-url",
@@ -43272,7 +43274,8 @@
         "command": "ffprobe http://example.invalid/demo-render.mp4"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-ffprobe-hls-playlist",
@@ -43352,10 +43355,11 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "mdls -plist attributes.plist out/demo-render.mov"
+        "command": "mdls -plist ../attributes.plist out/demo-render.mov"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-sips-resample-writes-copy",
@@ -43368,10 +43372,11 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "sips -Z 640 shots/home-screen.png --out shots/small.png"
+        "command": "sips -Z 640 shots/home-screen.png --out ../small.png"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-loop-labels-a-key-read-of-each-name",

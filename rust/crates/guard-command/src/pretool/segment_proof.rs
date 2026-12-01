@@ -124,6 +124,7 @@ fn segment_proofs(
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         creates_nothing: super::search::command_creates_nothing(model),
         cwd: if unproven_cd_transition {
@@ -817,10 +818,13 @@ pub(super) fn exact_safe_segment_with_context(
                 )
         }
         // An unquoted Windows drive path loses its backslashes to the shell,
-        // so the file a media tool opens is not the one the proof screened.
+        // and a quoted `~/` stays literal while the read screen expands it,
+        // so either way the file a media tool opens is not the one the proof
+        // screened.
         name if super::media_reads::media_program(name) => {
             segment.pipeline_index == 0
                 && super::directory_targets::drive_targets_quoted(segment)
+                && super::directory_targets::home_targets_unquoted(segment)
                 && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
         }
         name if super::digest_reads::digest_program(name) => {

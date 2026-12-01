@@ -11,12 +11,16 @@ fn request(command: &str) -> CommandModelRequestV1 {
 }
 
 fn action(command: &str) -> String {
+    decided(command).0
+}
+
+fn decided(command: &str) -> (String, String) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap();
     let root = root.to_str().unwrap();
     evaluate_pre_tool_with_context(&request(command), Some(root), Some(root))
-        .map(|decision| decision.minimum_action)
+        .map(|decision| (decision.minimum_action, decision.reason_code))
         .unwrap_or_default()
 }
 
@@ -88,9 +92,51 @@ fn a_media_tool_that_writes_or_reaches_further_keeps_the_review() {
         "ffprobe ~/.ssh/id_ed25519.png",
         "mdls ~/.aws/credentials",
         "soxi .env",
+        // A quoted `~` stays literal, so the file opened is not the one
+        // the read screen expanded and checked.
+        "sips -g pixelWidth '~/clip.png'",
+        "ffprobe \"~/out/clip.mp4\"",
+        "mdls -name kMDItemDurationSeconds \\~/out/clip.mov",
+        // `FFREPORT` writes the report `-report` would.
+        "FFREPORT=1 ffprobe out/clip.mp4",
+        "env FFREPORT=file=r.log ffprobe out/clip.mp4",
         // A program outside the set.
         "exiftool -overwrite_original -all= shots/screen.png",
     ] {
-        assert_ne!(action(command), "allow", "{command}");
+        let (action, reason) = decided(command);
+        assert_ne!(action, "allow", "{command}: {reason}");
     }
+}
+
+#[test]
+fn an_inherited_ffreport_keeps_ffprobe_reviewed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap();
+    let root = root.to_str().unwrap();
+    let arguments = vec!["-show_format".to_owned(), "out/clip.mp4".to_owned()];
+    let context = |ffreport_absent| crate::pretool::PathContext {
+        home_dir: Some(root),
+        cwd: Some(root),
+        shell_home_matches: true,
+        ffreport_absent,
+        ..Default::default()
+    };
+    assert!(super::safe_media_arguments(
+        "ffprobe",
+        &arguments,
+        context(true)
+    ));
+    assert!(!super::safe_media_arguments(
+        "ffprobe",
+        &arguments,
+        context(false)
+    ));
+    // The variable is ffprobe's own; the other printers ignore it.
+    let arguments = vec!["out/clip.mp4".to_owned()];
+    assert!(super::safe_media_arguments(
+        "mediainfo",
+        &arguments,
+        context(false)
+    ));
 }

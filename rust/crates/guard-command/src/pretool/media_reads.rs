@@ -9,10 +9,11 @@
 //! operand takes the same read screen `cat` takes.
 //!
 //! Only the options that choose what is printed are admitted. The rest reach
-//! further and keep the review: `ffprobe -report` and `mdls -plist` write a
-//! file, `ffprobe -f` picks a demuxer such as `concat` or `lavfi` that opens
-//! more inputs, `mediainfo --LogFile` writes one, a `file://` template reads
-//! one, and every option to `sips` other than `-g` rewrites the image.
+//! further and keep the review: `ffprobe -report` (or an inherited
+//! `FFREPORT`) and `mdls -plist` write a file, `ffprobe -f` picks a demuxer
+//! such as `concat` or `lavfi` that opens more inputs, `mediainfo --LogFile`
+//! writes one, a `file://` template reads one, and every option to `sips`
+//! other than `-g` rewrites the image.
 //!
 //! An operand must name a media file by its extension. A playlist (`.m3u8`,
 //! `.sdp`, `.ffconcat`) lists other inputs to open, and a name with a colon
@@ -44,7 +45,8 @@ pub(in crate::pretool) fn safe_media_arguments(
     }
     let mut operands = Vec::new();
     let options_ok = match program {
-        "ffprobe" => ffprobe_options(arguments, &mut operands),
+        // `FFREPORT` in the environment writes the same file `-report` does.
+        "ffprobe" => context.ffreport_absent && ffprobe_options(arguments, &mut operands),
         "mediainfo" => plain_options(arguments, &mut operands, mediainfo_option),
         "soxi" => plain_options(arguments, &mut operands, soxi_option),
         "afinfo" => plain_options(arguments, &mut operands, afinfo_option),

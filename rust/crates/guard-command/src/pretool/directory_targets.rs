@@ -538,6 +538,7 @@ impl<'a> super::PathContext<'a> {
             gem_config_absent: fields.gem_config_absent,
             http_config_absent: fields.http_config_absent,
             openssl_config_absent: fields.openssl_config_absent,
+            ffreport_absent: fields.ffreport_absent,
             // A session knows its environment, not the command, so the
             // proof that no step creates a filesystem entry is set where a
             // command model is in hand.
@@ -777,6 +778,19 @@ impl<'a> super::PathContext<'a> {
                 .iter()
                 .all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty())),
         };
+        // `ffprobe` writes a report file whenever `FFREPORT` is set, the way
+        // `-report` does. A stamped environment carries names without
+        // values, so the name alone counts.
+        let ffreport_absent = match execution_environment {
+            Some(environment) => {
+                environment.has_valid_shape()
+                    && !environment
+                        .environment_names
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case("FFREPORT"))
+            }
+            None => std::env::var_os("FFREPORT").is_none_or(|value| value.is_empty()),
+        };
         let shell_home_matches = Self::shell_home_matches_for(home_dir, execution_environment);
         let psql_environment =
             super::safe_scalar::psql_environment(execution_environment, shell_home_matches);
@@ -794,6 +808,7 @@ impl<'a> super::PathContext<'a> {
             gem_config_absent,
             http_config_absent,
             openssl_config_absent,
+            ffreport_absent,
             psql_environment,
         }
     }
@@ -815,6 +830,7 @@ pub(super) struct SessionFields {
     gem_config_absent: bool,
     http_config_absent: bool,
     openssl_config_absent: bool,
+    ffreport_absent: bool,
     psql_environment: super::PsqlEnvironment,
 }
 
