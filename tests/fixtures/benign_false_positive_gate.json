@@ -30650,7 +30650,8 @@
       "tool": "shell",
       "tool_input": {"command": "git worktree add ../app-cred-lane -b cred-lane HEAD && cd ../app-cred-lane && cat .codex-plugin/credentials.json"},
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-worktree-add-then-grep-following-links",

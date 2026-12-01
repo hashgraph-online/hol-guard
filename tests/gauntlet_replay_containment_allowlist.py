@@ -371,4 +371,10 @@ CONTAINED_OK_CASES = {
     # contained run has no home access, so the database is never touched.
     "session-neg-sqlite-literal-then-delete-statement",
     "session-neg-sqlite-unclosed-literal",
+    # A tracked credential-named file read after entering the checkout the
+    # same command adds: the read keeps its review, the same contained run a
+    # plain read of that file in the repository gets, and a contained run has
+    # no network and no home, so the file reaches nothing outside the
+    # workspace.
+    "neg-git-worktree-add-then-cd-read-credential-name",
 }
