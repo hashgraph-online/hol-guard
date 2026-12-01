@@ -121,9 +121,9 @@ pub(crate) use loopback_ports::{
     conventional_dev_port, daemon_env_port, daemon_state_port, GUARD_DAEMON_DEFAULT_PORT,
 };
 mod omp_tool_commands;
-mod windows_escaped_paths;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
