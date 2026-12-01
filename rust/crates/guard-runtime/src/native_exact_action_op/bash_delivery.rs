@@ -66,7 +66,7 @@ pub(crate) fn require_owner(
             .as_deref()
             .and_then(|value| std::path::Path::new(value).file_name())
             .is_some_and(|name| name == "bash")
-            && segment.shell_syntax_check_script().is_none()
+            && (!model.wrapper_chain.is_empty() || segment.shell_syntax_check_script().is_none())
     }) {
         return result;
     }
