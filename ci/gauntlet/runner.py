@@ -54,6 +54,7 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -270,6 +271,8 @@ def run_case(
                 case["extension_control"] = configure_extension_allow_controls(
                     daemon, fixture.root / "guard-home", scenario.id
                 )
+            if scenario.id in KUBERNETES_ALLOW_CASES:
+                case["extension_control"] = configure_kubernetes_allow_controls(daemon, fixture.root / "guard-home")
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, fixture.root / "guard-home")
             # Benign first-contact scenarios run with no pre-bound workspace policy, like a fresh install.

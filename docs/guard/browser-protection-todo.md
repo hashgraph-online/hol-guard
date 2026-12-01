@@ -36,10 +36,13 @@ needs phase 1. Phase 4 needs phase 1 and ADR 0017. Phase 5 is planning only.
 - [x] **BP-T001** Write `docs/guard/adr/0018-provider-integration-authority.md`. Record: signals are
   evidence (I2), tightening-only composition (I3), payment independence (I4), fail direction (I10),
   the closed capability and fact lists (6.3, 6.4), and decisions D1, D2, D4. Evidence: ADR merged.
-- [ ] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
+- [x] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
   relay threat model, the WebSocket dependency options with license, size, maintenance and `unsafe`
   review, the sync-versus-async decision (D3), bounds, and the fail-closed rule (5.6). Evidence: ADR
   merged with an explicit accept or defer decision. No relay code before it is accepted.
+  - Landed: ADR 0017 accepted. It chooses a synchronous, in-tree RFC 6455 subset with no new
+    third-party crate, sets the caps, and relays a hosted session's upgrade header from an
+    environment variable that is held only in memory.
 - [x] **BP-T003** Add `rust/crates/guard-contracts/src/browser_action.rs` with `BrowserActionV2`,
   `BrowserVerbV1`, `BrowserTargetV2`, `BrowserElementV1`, `BrowserInputV1`, `BrowserCardV1` (5.1, 5.8).
   Serde round-trip and `deny_unknown_fields` tests. Keep `BrowserAutomationIntentV1` readable.
@@ -1069,7 +1072,7 @@ transcript in the pull request (after BP-T052).
   - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
     reputation but has no cached answer for the origin as "Could not reach the provider", with no
     verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
-- [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
+- [x] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
   (budget 2), `browser-task-caution-storm` (budget 3), `browser-task-two-providers` (budget 2),
@@ -1098,9 +1101,12 @@ transcript in the pull request (after BP-T052).
     After the fixture provider connects, the lane sets its origin reputation to `enforce` through
     the settings preview and apply routes, as the settings page does. The case runs the danger
     differential and also fails when Guard queued an approval row for the stopped tool.
-  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). No live run of the provider cases yet; their proof is unit tests
-    only.
+  - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
+    each, so without the cap the verified fixture provider would cause six reviews. Provider
+    lookups run only on the relayed MCP path, which already sends the relay's session identity
+    (BP-T127), so the hook path needs no session of its own for this case. Two more public-shaped
+    pages (`status.example.com`, `blog.example.com`) back the extra origins.
+  - Open: no live run of the provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
@@ -1168,7 +1174,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
-  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), status proposed. Facts only raise a
+  - Accepted: Safari is out of scope, facts count only when the host's browser process is one Guard
+    tracks for the session, the inventory is capped at 256 entries and 64 KiB, and no permission
+    prompt or `showOpenFilePicker()` fact is added.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), now accepted. Facts only raise a
     decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out
