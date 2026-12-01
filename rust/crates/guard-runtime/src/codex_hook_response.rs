@@ -14,8 +14,8 @@ pub(crate) const FAIL_CLOSED_REASON: &str = "HOL Guard could not authenticate th
 Run `hol-guard daemon repair` from a terminal, then retry.";
 
 pub(crate) const UNAVAILABLE_REASON: &str = "HOL Guard could not authenticate the local daemon \
-(daemon_unavailable). It restarts on its own: retry the same action. If retries keep failing, \
-ask the user to run `hol-guard daemon repair`.";
+(daemon_unavailable). Guard may still be recovering: retry the same action once. If it fails \
+again, ask the user to run `hol-guard daemon repair`.";
 
 const EVENT_KEYS: [&str; 6] = [
     "event",
