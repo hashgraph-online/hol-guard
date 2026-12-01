@@ -44,14 +44,29 @@ pub(crate) fn read_regular_to_string(path: impl AsRef<Path>) -> io::Result<Strin
     Ok(text)
 }
 
+/// Opens `path` for reading without waiting on a named pipe, keeping
+/// whatever it is. For a caller that reports a special file differently from
+/// an unreadable one and so checks the type of the handle itself.
 #[cfg(unix)]
-fn open_nonblocking(path: &Path) -> io::Result<File> {
+pub(crate) fn open_without_waiting(path: impl AsRef<Path>) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     // O_NONBLOCK changes nothing for a regular file's reads.
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)
+}
+
+/// A Windows named pipe lives in its own namespace, not in a reviewed tree,
+/// so an ordinary open cannot wait on one there.
+#[cfg(not(unix))]
+pub(crate) fn open_without_waiting(path: impl AsRef<Path>) -> io::Result<File> {
+    File::open(path)
+}
+
+#[cfg(unix)]
+fn open_nonblocking(path: &Path) -> io::Result<File> {
+    open_without_waiting(path)
 }
 
 #[cfg(not(unix))]

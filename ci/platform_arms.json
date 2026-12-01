@@ -572,6 +572,14 @@
   },
   {
    "verdict": "windows-equivalent",
+   "note": "Plain open on Windows. Windows named pipes live in their own namespace, not in a searched tree, so a path under a workspace cannot make the open wait on a writer; callers classify the opened file type themselves on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "pub(crate) fn open_without_waiting(path: impl AsRef<Path>) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "4bc02095695d"
+  },
+  {
+   "verdict": "windows-equivalent",
    "note": "Check-then-open instead of a non-blocking open. Windows named pipes live in their own namespace, not in a searched tree, so the open cannot wait on a writer; the metadata check follows symlinks as the Unix open does and keeps only a regular file. The type check after the open in open_regular runs on both platforms.",
    "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
    "item": "fn open_nonblocking(path: &Path) -> io::Result<File>",

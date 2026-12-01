@@ -291,8 +291,9 @@ pub(super) fn execution_file_evidence(
     // Python opens the resolved path with O_RDONLY|O_CLOEXEC|O_NOFOLLOW and
     // fstats+reads. Rust: open then metadata + read, treating symlink targets
     // as resolved already. `canonicalize` resolves symlinks so O_NOFOLLOW is
-    // implicitly satisfied.
-    let file = match crate::pretool::regular_file::open_regular(&resolved) {
+    // implicitly satisfied. The open does not wait on a named pipe, and the
+    // type check below still reports one as not regular.
+    let file = match crate::pretool::regular_file::open_without_waiting(&resolved) {
         Ok(file) => file,
         Err(_) => {
             return PackageExecutionFileEvidence {
