@@ -281,7 +281,7 @@ use package_outcomes::{
 mod cloud_packages;
 use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
-    package_from_cloud_result,
+    deciding_packages_first, package_from_cloud_result,
 };
 #[path = "supply_chain_package_eval/local_manifests.rs"]
 mod local_manifests;
