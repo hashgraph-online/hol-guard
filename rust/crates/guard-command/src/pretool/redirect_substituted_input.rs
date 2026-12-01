@@ -35,6 +35,7 @@ enum Quote {
 pub(super) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
+    context: super::super::PathContext<'_>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     if raw.reason_code != "native_command_extension_evaluation_failed" {
@@ -49,7 +50,16 @@ pub(super) fn rejudge(
     let Some(rewritten) = rewrite(&command) else {
         return raw;
     };
-    judge(&super::payload_with_command(payload, &command, &rewritten))
+    let judged = judge(&super::payload_with_command(payload, &command, &rewritten));
+    // The sandbox launcher rebuilds its shape from the raw text, which still
+    // holds the substitution, so a sandbox verdict for the rewritten text
+    // stands only when the raw text launches as judged.
+    if judged.minimum_action == "sandbox-required"
+        && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
+    {
+        return super::chain_literals::launch::reviewed(judged);
+    }
+    judged
 }
 
 /// The text with each substitution body that reads one file through `<`
@@ -166,9 +176,7 @@ fn read_body(body: &str) -> Option<String> {
     if command.is_empty() {
         return Some(format!("cat {target}"));
     }
-    if command.starts_with('!')
-        || command.contains([';', '&', '|', '>', '{', '}', '#', '\t'])
-    {
+    if command.starts_with('!') || command.contains([';', '&', '|', '>', '{', '}', '#', '\t']) {
         return None;
     }
     Some(format!("cat {target} | {command}"))

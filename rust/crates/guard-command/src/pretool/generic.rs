@@ -387,7 +387,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 let judged = contained_publish::rejudge(judged, payload, context, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
-            substituted_input::rejudge(judge(payload), payload, judge)
+            substituted_input::rejudge(judge(payload), payload, context, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a

@@ -768,6 +768,7 @@ mod loop_settings;
 #[path = "native_command_tunnel_tests.rs"]
 mod tunnels;
 
+#[cfg(unix)]
 #[path = "native_command_input_redirect_tests.rs"]
 mod input_redirects;
 
