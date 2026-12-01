@@ -384,3 +384,48 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         );
     }
 }
+
+#[test]
+fn a_probe_behind_a_bare_timeout_or_unbuffered_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("timeout");
+    for command in [
+        "python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 30 python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
+        "timeout 30s python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 2m python -I -u <<'EOF'\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_timeout_prefix_never_changes_what_a_probe_is_held_for() {
+    let (root, _cleanup) = checkout("timeout-misfits");
+    for body in [
+        "import urllib.request\nprint(urllib.request.urlopen('https://example.invalid'))",
+        "import os\nprint(open(os.path.expanduser('~/.aws/credentials')).read())",
+        "print(open('/etc/passwd').read())",
+        "import keys",
+        "from pkg import remote",
+        "# -*- coding: utf-7 -*-\nimport json",
+    ] {
+        let plain = outcome(&root, &format!("python3 - <<'EOF'\n{body}\nEOF"));
+        assert_ne!((plain.0.as_str(), plain.1.as_str()), CONTAINED, "{body}");
+        for prefix in [
+            "timeout 30 python3 -",
+            "timeout 5s python3 -u -",
+            "python3 -u -",
+        ] {
+            let command = format!("{prefix} <<'EOF'\n{body}\nEOF");
+            assert_ne!(
+                {
+                    let held = outcome(&root, &command);
+                    (held.0, held.1)
+                },
+                (CONTAINED.0.to_owned(), CONTAINED.1.to_owned()),
+                "{command}"
+            );
+        }
+    }
+}
