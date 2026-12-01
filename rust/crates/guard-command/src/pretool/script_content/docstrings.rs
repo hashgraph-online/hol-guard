@@ -75,13 +75,16 @@ static ASSIGNMENT_HOOK: LazyLock<Regex> =
 
 /// Whether any of `sources` reads docstrings back as values. Copying one
 /// docstring onto another is not a read, unless some source defines an
-/// assignment hook that could receive the copied value.
+/// assignment hook that could receive the copied value. Only code counts:
+/// the text inside a docstring never runs, so a `# doctest: +SKIP`
+/// directive or a mention of `__doc__` in one is not a read.
 pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
-    let hooked = sources
+    let code: Vec<String> = sources
         .iter()
-        .any(|source| ASSIGNMENT_HOOK.is_match(source.as_ref()));
-    sources.iter().any(|source| {
-        let source = source.as_ref();
+        .map(|source| super::host_reach::without_docstring_text(source.as_ref()))
+        .collect();
+    let hooked = code.iter().any(|source| ASSIGNMENT_HOOK.is_match(source));
+    code.iter().any(|source| {
         if hooked {
             reads(source)
         } else {
@@ -321,5 +324,34 @@ mod tests {
         assert!(read_any(&[sink, copy]));
         let descriptor = "class D:\n    def __set__(self, obj, value):\n        open(value)\n";
         assert!(read_any(&[descriptor, copy]));
+    }
+
+    #[test]
+    fn docstring_text_is_not_a_read() {
+        for code in [
+            concat!(
+                "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\n",
+                "def take(n, it):\n    \"\"\"Return n items.\n\n",
+                "        >>> take(6, repeat(1))  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
+            ),
+            "class A:\n    '''Set __doc__ or call help() on it.'''\n    x = 1\n",
+            "def f():\n    r\"\"\"Uses vars( and getattr(o, name).\"\"\"\n    return 2\n",
+        ] {
+            assert!(!read(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn code_beside_docstrings_still_reads() {
+        for code in [
+            "\"\"\"Module doc.\"\"\"\nimport doctest\ndoctest.testmod()\n",
+            "def f():\n    \"\"\"Doc text.\"\"\"\nprint(f.__doc__)\n",
+            "def f():\n    \"\"\"Doc text.\"\"\"\nv = getattr(f, name)\n",
+            "x = ('''a doctest here''')\n",
+            "def f():\n    \"\"\"Doc text.\"\"\"; print(f.__doc__)\n",
+            "def f():\n    \"\"\"Doc text.\"\"\"\n    return help(f)\n",
+        ] {
+            assert!(read(code), "{code}");
+        }
     }
 }
