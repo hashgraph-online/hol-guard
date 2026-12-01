@@ -71,14 +71,19 @@ pub(super) fn without_version_queries(text: &str) -> String {
 /// `text` with every step that is only a version query read as `true`: a
 /// list or pipeline step such as the `node --version` in
 /// `echo "$(git --version)" && node --version`, or the `node -v` in
-/// `$(node -v | cut -d. -f1)`. A step ends at a list or pipe operator, a
-/// parenthesis, a double quote or a backtick, so it is never more than the
-/// exact two words; single-quoted text is left as written.
+/// `$(node -v | cut -d. -f1)`. Only a command start opens a step that can be
+/// read this way: the start of the text, a list or pipe operator, an opening
+/// parenthesis or an opening backtick. Text after a closing parenthesis or
+/// backtick still belongs to the outer command, so the `node --version` in
+/// `PATH=$(echo x) node --version` keeps its prefix and is left as written.
+/// A double quote never ends a step, because the shell joins quoted text to
+/// the word beside it: `PATH="x" node --version` and `ruby -v"" -e 1` stay
+/// one step each. Single-quoted text is left as written.
 fn without_version_steps(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut step = String::new();
-    let flush = |step: &mut String, out: &mut String| {
-        if version_query(step) {
+    let flush = |step: &mut String, out: &mut String, fresh: bool| {
+        if fresh && version_query(step) {
             let lead = step.len() - step.trim_start().len();
             let tail = step.len() - step.trim_end().len();
             out.push_str(&step[..lead]);
@@ -89,7 +94,9 @@ fn without_version_steps(text: &str) -> String {
         }
         step.clear();
     };
+    let mut fresh = true;
     let mut quoted = false;
+    let mut ticked = false;
     let mut chars = text.chars();
     while let Some(value) = chars.next() {
         if quoted {
@@ -101,14 +108,22 @@ fn without_version_steps(text: &str) -> String {
         } else if value == '\\' {
             step.push(value);
             step.extend(chars.next());
-        } else if matches!(value, '&' | '|' | ';' | '\n' | '(' | ')' | '"' | '`') {
-            flush(&mut step, &mut out);
+        } else if matches!(value, '&' | '|' | ';' | '\n' | '(' | ')' | '`') {
+            flush(&mut step, &mut out, fresh);
             out.push(value);
+            fresh = match value {
+                ')' => false,
+                '`' => {
+                    ticked = !ticked;
+                    ticked
+                }
+                _ => true,
+            };
         } else {
             step.push(value);
         }
     }
-    flush(&mut step, &mut out);
+    flush(&mut step, &mut out, fresh);
     out
 }
 
@@ -134,6 +149,23 @@ mod tests {
             ("node --version|sh", "true|sh"),
             ("node --version; python3 -V", "true; true"),
             ("echo 'a; node --version'", "echo 'a; node --version'"),
+            (
+                r#"echo "out: $(ruby -v"" -e 'puts 1')""#,
+                r#"echo "out: $(ruby -v"" -e 'puts 1')""#,
+            ),
+            (
+                r#"PATH="/tmp/bin" node --version"#,
+                r#"PATH="/tmp/bin" node --version"#,
+            ),
+            (
+                "PATH=$(echo x) node --version",
+                "PATH=$(echo x) node --version",
+            ),
+            (
+                "PATH=`echo x` node --version",
+                "PATH=`echo x` node --version",
+            ),
+            (r#"echo "a" node --version"#, r#"echo "a" node --version"#),
             ("v=$(node -v | cut -d. -f1)", "v=$(true | cut -d. -f1)"),
             ("echo `node --version`", "echo `true`"),
             (

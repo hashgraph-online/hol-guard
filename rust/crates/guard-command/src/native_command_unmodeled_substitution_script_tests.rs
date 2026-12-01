@@ -82,8 +82,11 @@ fn an_interpreter_asked_for_more_than_its_version_keeps_the_failure() {
         "echo $(NODE_OPTIONS=x node --version)",
         "v=$(node -v | sh); echo $v",
         "echo $(node -v | node -e 1)",
+        r#"echo "out: $(ruby -v"" -e 'puts 1')""#,
+        r#"echo "$(PATH="/tmp/bin" node --version)""#,
+        "echo $(PATH=$(echo x) node --version)",
+        r#"echo "$(LUA_INIT="x" lua -v)""#,
     ] {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }
 }
-
