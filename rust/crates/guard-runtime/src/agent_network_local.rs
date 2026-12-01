@@ -12,6 +12,12 @@ use zeroize::Zeroizing;
 
 const SECRET_ID: &str = "agent_network/local_state_v1";
 const SCHEMA: &str = "guard-agent-network-local-state/v1";
+const MAX_NETWORKS: usize = 64;
+const MAX_PENDING_ENVELOPES: usize = 1000;
+const MAX_CONTEXT_PROPOSALS: usize = 1000;
+const MAX_REPLAY_RECORDS: usize = 4096;
+const MAX_HOOK_EFFECTS: usize = 4096;
+const MAX_AUDIT_RECORDS: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +57,10 @@ struct Network {
     network_id: String,
     display_name: String,
     created_at: String,
+    #[serde(default)]
+    owner_public_key: Option<String>,
+    #[serde(default)]
+    owner_fingerprint_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,15 +172,15 @@ fn load(home: &Path) -> State {
         .ok()
         .filter(|state: &State| {
             state.schema_version == SCHEMA
-                && state.networks.len() <= 64
-                && state.pending.len() <= 1000
-                && state.context_proposals.len() <= 1000
-                && state.replay.len() <= 4096
-                && state.epochs.len() <= 64
-                && state.hook_effects.len() <= 4096
+                && state.networks.len() <= MAX_NETWORKS
+                && state.pending.len() <= MAX_PENDING_ENVELOPES
+                && state.context_proposals.len() <= MAX_CONTEXT_PROPOSALS
+                && state.replay.len() <= MAX_REPLAY_RECORDS
+                && state.epochs.len() <= MAX_NETWORKS
+                && state.hook_effects.len() <= MAX_HOOK_EFFECTS
                 && state.work.len() <= 1000
                 && state.agents.len() <= 256
-                && state.audit.len() <= 4096
+                && state.audit.len() <= MAX_AUDIT_RECORDS
         })
         .unwrap_or_else(|| recovery_state("local_state_invalid"))
 }
@@ -249,14 +259,21 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
         return (400, json!({"error":"validation_failed"}));
     }
     let mut state = load(home);
+    if state.networks.len() >= MAX_NETWORKS {
+        return (429, json!({"error":"network_quota"}));
+    }
     let id = format!(
         "network-{}",
         hex::encode(crate::encrypted_secret_store::random_bytes(16))
     );
+    let owner_public_key = invite_public_key(&state.device_secret).unwrap_or_default();
+    let owner_fingerprint_sha256 = invite_public_key_fingerprint(&owner_public_key);
     state.networks.push(Network {
         network_id: id.clone(),
         display_name: name.into(),
         created_at: now(),
+        owner_public_key: Some(owner_public_key.clone()),
+        owner_fingerprint_sha256: Some(owner_fingerprint_sha256.clone()),
     });
     if let Err(error) = save(home, &state) {
         return (500, json!({"error":error}));
@@ -269,7 +286,6 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
     );
     let expires_at = (chrono::Utc::now() + chrono::Duration::minutes(10))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let owner_public_key = invite_public_key(&state.device_secret).unwrap_or_default();
     let signature = invite_signature(&state.device_secret, &id, name, &invite_id, &expires_at);
     (
         201,
@@ -278,7 +294,7 @@ pub(super) fn create(home: &Path, body: &Value) -> (u16, Value) {
             "device_key_id": state.device_key_id,
             "device_fingerprint": hex::encode(fingerprint.finalize()),
             "join_uri": "hol-guard-desktop://networks/join",
-            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "owner_public_key": owner_public_key, "signature": signature}
+            "invite": {"network_id": id, "display_name": name, "invite_id": invite_id, "expires_at": expires_at, "owner_public_key": owner_public_key, "owner_fingerprint_sha256": owner_fingerprint_sha256, "signature": signature}
         }),
     )
 }
@@ -305,6 +321,23 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     let Some(owner_public_key) = bounded_ascii(body.get("owner_public_key"), 64) else {
         return (400, json!({"error":"validation_failed"}));
     };
+    let Some(owner_fingerprint_sha256) = bounded_ascii(body.get("owner_fingerprint_sha256"), 64)
+    else {
+        return (400, json!({"error":"owner_fingerprint_required"}));
+    };
+    let Some(confirmed_owner_fingerprint_sha256) =
+        bounded_ascii(body.get("confirmed_owner_fingerprint_sha256"), 64)
+    else {
+        return (
+            400,
+            json!({"error":"owner_fingerprint_confirmation_required"}),
+        );
+    };
+    if !is_digest(&owner_fingerprint_sha256)
+        || confirmed_owner_fingerprint_sha256 != owner_fingerprint_sha256
+    {
+        return (400, json!({"error":"owner_fingerprint_mismatch"}));
+    }
     let Some(public_key) = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&owner_public_key)
         .ok()
@@ -325,9 +358,18 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
     {
         return (400, json!({"error":"invite_expired_or_invalid"}));
     }
+    if invite_public_key_fingerprint(&owner_public_key) != owner_fingerprint_sha256 {
+        return (403, json!({"error":"owner_fingerprint_mismatch"}));
+    }
     if UnparsedPublicKey::new(&ED25519, &public_key)
         .verify(
-            &invite_signing_bytes(&network_id, &display_name, &invite_id, &expires_at),
+            &invite_signing_bytes(
+                &network_id,
+                &display_name,
+                &invite_id,
+                &expires_at,
+                &owner_fingerprint_sha256,
+            ),
             &signature_bytes,
         )
         .is_err()
@@ -345,13 +387,15 @@ pub(super) fn join(home: &Path, body: &Value) -> (u16, Value) {
             json!({"network_id":network_id,"deduplicated":true,"state":"joined","plaintext":false}),
         );
     }
-    if state.networks.len() >= 64 {
+    if state.networks.len() >= MAX_NETWORKS {
         return (429, json!({"error":"network_quota"}));
     }
     state.networks.push(Network {
         network_id: network_id.clone(),
         display_name,
         created_at: now(),
+        owner_public_key: Some(owner_public_key),
+        owner_fingerprint_sha256: Some(owner_fingerprint_sha256),
     });
     audit_event(&mut state, "network_joined", &invite_id, "joined");
     if let Err(error) = save(home, &state) {
@@ -368,9 +412,21 @@ fn invite_signing_bytes(
     display_name: &str,
     invite_id: &str,
     expires_at: &str,
+    owner_fingerprint_sha256: &str,
 ) -> Vec<u8> {
-    format!("hol-agent-network-invite|v1|{network_id}|{display_name}|{invite_id}|{expires_at}")
-        .into_bytes()
+    let fields = [
+        network_id,
+        display_name,
+        invite_id,
+        expires_at,
+        owner_fingerprint_sha256,
+    ];
+    let mut bytes = b"hol-agent-network-invite|v2|".to_vec();
+    for field in fields {
+        bytes.extend((field.len() as u32).to_be_bytes());
+        bytes.extend(field.as_bytes());
+    }
+    bytes
 }
 
 fn invite_key_pair(device_secret: &str) -> Option<Ed25519KeyPair> {
@@ -385,6 +441,16 @@ fn invite_public_key(device_secret: &str) -> Option<String> {
     )
 }
 
+fn invite_public_key_fingerprint(owner_public_key: &str) -> String {
+    let mut digest = Sha256::new();
+    if let Ok(public_key) =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(owner_public_key)
+    {
+        digest.update(public_key);
+    }
+    hex::encode(digest.finalize())
+}
+
 fn invite_signature(
     device_secret: &str,
     network_id: &str,
@@ -392,6 +458,7 @@ fn invite_signature(
     invite_id: &str,
     expires_at: &str,
 ) -> String {
+    let owner_public_key = invite_public_key(device_secret).unwrap_or_default();
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
         invite_key_pair(device_secret)
             .expect("device secret is a 32-byte seed")
@@ -400,6 +467,7 @@ fn invite_signature(
                 display_name,
                 invite_id,
                 expires_at,
+                &invite_public_key_fingerprint(&owner_public_key),
             )),
     )
 }
@@ -506,6 +574,9 @@ fn record_envelope(
             (409, json!({"error":"message_replay_conflict"}), false)
         };
     }
+    if state.pending.len() >= MAX_PENDING_ENVELOPES || state.replay.len() >= MAX_REPLAY_RECORDS {
+        return (429, json!({"error":"envelope_quota"}), false);
+    }
     if let Some(epoch) = state
         .epochs
         .iter_mut()
@@ -561,6 +632,9 @@ pub(super) fn propose_context(home: &Path, body: &Value) -> (u16, Value) {
             json!({"package_id":package.package_id,"state":"quarantined","deduplicated":true}),
         );
     }
+    if state.context_proposals.len() >= MAX_CONTEXT_PROPOSALS {
+        return (429, json!({"error":"context_quota"}));
+    }
     let package_id = package.package_id.clone();
     state.context_proposals.push(ContextProposal {
         package,
@@ -613,7 +687,10 @@ pub(super) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {
                 state: "prepared".into(),
                 created_at: now(),
             });
-            state.hook_effects.truncate(4096);
+            if state.hook_effects.len() > MAX_HOOK_EFFECTS {
+                let excess = state.hook_effects.len() - MAX_HOOK_EFFECTS;
+                state.hook_effects.drain(..excess);
+            }
             if let Err(error) = save(home, &state) {
                 return (500, json!({"error":error}));
             }
@@ -799,7 +876,12 @@ pub(super) fn work_action(home: &Path, work_id: &str, action: &str, body: &Value
             "pause" if work.state == "running" => "paused",
             "stop" if matches!(work.state.as_str(), "running" | "paused") => "stopped",
             "cancel" if matches!(work.state.as_str(), "awaiting_approval" | "paused") => "canceled",
-            "expire" => {
+            "expire"
+                if matches!(
+                    work.state.as_str(),
+                    "awaiting_approval" | "running" | "paused"
+                ) =>
+            {
                 if chrono::DateTime::parse_from_rfc3339(&work.request.deadline_at)
                     .map(|deadline| deadline.with_timezone(&chrono::Utc) <= chrono::Utc::now())
                     .unwrap_or(false)
@@ -867,7 +949,10 @@ fn audit_event(state: &mut State, action: &str, target: &str, outcome: &str) {
         outcome: outcome.to_owned(),
         at: now(),
     });
-    state.audit.truncate(4096);
+    if state.audit.len() > MAX_AUDIT_RECORDS {
+        let excess = state.audit.len() - MAX_AUDIT_RECORDS;
+        state.audit.drain(..excess);
+    }
 }
 
 /// Register a runtime using metadata only. The private runtime key and any
@@ -1269,12 +1354,21 @@ mod tests {
         let public_key = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(public_key)
             .unwrap();
+        let owner_fingerprint = invite_public_key_fingerprint(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&public_key),
+        );
         let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(signature)
             .unwrap();
         UnparsedPublicKey::new(&ED25519, public_key)
             .verify(
-                &invite_signing_bytes("network-1", "Example", "invite-1", "2099-01-01T00:00:00Z"),
+                &invite_signing_bytes(
+                    "network-1",
+                    "Example",
+                    "invite-1",
+                    "2099-01-01T00:00:00Z",
+                    &owner_fingerprint,
+                ),
                 &signature,
             )
             .expect("invite signature");

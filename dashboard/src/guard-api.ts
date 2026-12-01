@@ -2538,7 +2538,17 @@ export async function fetchAgentNetworkCapability(): Promise<Record<string, unkn
   return readJson<Record<string, unknown>>("/v1/agent-network/capability");
 }
 
-export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: { network_id: string; display_name: string; invite_id: string; expires_at: string; owner_public_key: string; signature: string } }> {
+export type AgentNetworkInvite = {
+  network_id: string;
+  display_name: string;
+  invite_id: string;
+  expires_at: string;
+  owner_public_key: string;
+  owner_fingerprint_sha256: string;
+  signature: string;
+};
+
+export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2546,18 +2556,11 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: {
-  network_id: string;
-  display_name: string;
-  invite_id: string;
-  expires_at: string;
-  owner_public_key: string;
-  signature: string;
-}): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
+export async function joinAgentNetwork(invite: AgentNetworkInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/join", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(invite),
+    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
   });
 }
 

@@ -119,14 +119,9 @@ pub(crate) fn agent_networks_enabled(home: &Path) -> bool {
     if !network_alpha_eligible() {
         return false;
     }
-    let request = LoadRequest {
-        schema: SCHEMA.into(),
-        guard_home: home.to_path_buf(),
-        workspace: None,
-        require_canonical_workspace: false,
-        managed: None,
-    };
-    load(&request)
+    let mut source = ManagedPolicySource::native();
+    source.write_cache = false;
+    effective_config(home, None, &source)
         .ok()
         .and_then(|value| value.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool))
         .unwrap_or(false)

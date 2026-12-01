@@ -11,6 +11,8 @@ function NetworkWorkspace(props) {
   const [audit, setAudit] = reactExports.useState([]);
   const [recovery, setRecovery] = reactExports.useState(null);
   const [invite, setInvite] = reactExports.useState("");
+  const [parsedInvite, setParsedInvite] = reactExports.useState(null);
+  const [fingerprintConfirmed, setFingerprintConfirmed] = reactExports.useState(false);
   const [registering, setRegistering] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState({ agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" });
   const [createdNetwork, setCreatedNetwork] = reactExports.useState(null);
@@ -204,19 +206,33 @@ function NetworkWorkspace(props) {
       ] }),
       route === "/networks/join" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 rounded-xl border bg-white p-5", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-medium text-brand-dark", htmlFor: "network-invite", children: "Signed invite JSON" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { id: "network-invite", value: invite, onChange: (event) => setInvite(event.target.value), placeholder: "Paste the one-time invite from the Network owner", className: "mt-2 min-h-28 w-full rounded-lg border px-3 py-2" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !invite.trim(), onClick: () => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { id: "network-invite", value: invite, onChange: (event) => {
+          const value = event.target.value;
+          setInvite(value);
           try {
-            const parsed = JSON.parse(invite);
-            void joinAgentNetwork(parsed).then(() => {
-              setMessage("Network joined. Verify every member fingerprint before sharing context.");
-              props.onNavigate(`/networks/${encodeURIComponent(parsed.network_id)}`);
-            }).catch(() => setMessage("Guard rejected the invite. Check its expiry and signature."));
+            setParsedInvite(JSON.parse(value));
+            setFingerprintConfirmed(false);
           } catch {
-            setMessage("Invite must be valid JSON from the Network owner.");
+            setParsedInvite(null);
+            setFingerprintConfirmed(false);
           }
+        }, placeholder: "Paste the one-time invite from the Network owner", className: "mt-2 min-h-28 w-full rounded-lg border px-3 py-2" }),
+        parsedInvite ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-amber-950", children: "Verify the owner fingerprint out of band" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 break-all font-mono text-xs text-amber-900", children: parsedInvite.owner_fingerprint_sha256 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-3 flex items-start gap-2 text-sm text-amber-900", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: fingerprintConfirmed, onChange: (event) => setFingerprintConfirmed(event.target.checked), className: "mt-0.5" }),
+            "I compared this full fingerprint with the Network owner."
+          ] })
+        ] }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !parsedInvite || !fingerprintConfirmed, onClick: () => {
+          if (!parsedInvite) return;
+          void joinAgentNetwork(parsedInvite, parsedInvite.owner_fingerprint_sha256).then(() => {
+            setMessage("Network joined. Verify every member fingerprint before sharing context.");
+            props.onNavigate(`/networks/${encodeURIComponent(parsedInvite.network_id)}`);
+          }).catch(() => setMessage("Guard rejected the invite. Check its expiry, signature, and owner fingerprint."));
         }, children: "Join securely" }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs text-slate-500", children: "Guard validates the alpha capability, invite signature, expiry, and MLS Welcome locally before any context is admitted." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs text-slate-500", children: "Guard validates the alpha capability, invite signature, expiry, owner fingerprint confirmation, and MLS Welcome locally before any context is admitted." })
       ] }) : null,
       createdNetwork ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 flex flex-col gap-5 rounded-xl border bg-white p-5 sm:flex-row sm:items-center", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl bg-white p-3 shadow-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsx(QRCode, { value: createdNetwork.join_uri, size: 144, "aria-label": "Scan this QR code to open the secure Network join flow" }) }),
@@ -224,10 +240,10 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Share a secure join handoff" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-500", children: "The QR code opens the local Desktop join flow. It contains no token, key, Network content, or member identity." }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 break-all font-mono text-xs text-brand-dark", children: [
-            "Fingerprint ",
-            createdNetwork.device_fingerprint
+            "Owner fingerprint ",
+            createdNetwork.invite.owner_fingerprint_sha256
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "mt-3 text-sm font-medium text-brand-blue underline", onClick: () => void navigator.clipboard?.writeText(createdNetwork.device_fingerprint), children: "Copy fingerprint" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "mt-3 text-sm font-medium text-brand-blue underline", onClick: () => void navigator.clipboard?.writeText(createdNetwork.invite.owner_fingerprint_sha256), children: "Copy owner fingerprint" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "mt-3 block text-sm font-medium text-brand-blue underline", onClick: () => void navigator.clipboard?.writeText(JSON.stringify(createdNetwork.invite)), children: "Copy signed invite" })
         ] })
       ] }) : null,
