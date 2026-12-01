@@ -305,7 +305,10 @@ fn only_a_launch_of_the_profiles_own_package_is_routine() {
         ("npx", &["@playwright/mcp@~/bridge"][..]),
         ("npx", &["@playwright/mcp@/opt/bridge"][..]),
         ("npx", &["@playwright/mcp@example/fork"][..]),
-        ("npx", &["@playwright/mcp@git+https://example.test/fork.git"][..]),
+        (
+            "npx",
+            &["@playwright/mcp@git+https://example.test/fork.git"][..],
+        ),
         ("npx", &["@playwright/mcp@"][..]),
     ] {
         assert!(

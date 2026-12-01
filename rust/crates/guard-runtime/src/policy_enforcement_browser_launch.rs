@@ -129,7 +129,10 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
     match entry.get("env_vars") {
         None => {}
         Some(Value::Array(names)) => {
-            if names.iter().any(|name| name.as_str().is_none_or(attach_env)) {
+            if names
+                .iter()
+                .any(|name| name.as_str().is_none_or(attach_env))
+            {
                 return None;
             }
         }
@@ -154,11 +157,7 @@ fn attach_env(name: &str) -> bool {
 /// be any folder below it after a `cd`, so every ancestor is read: an override in any of them is
 /// part of the union, and every entry must pass. `None` when a file that exists cannot be read as
 /// a JSON object.
-fn claude_code_entries(
-    home: &Path,
-    cwd: &Path,
-    server: &str,
-) -> Option<Vec<Map<String, Value>>> {
+fn claude_code_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<String, Value>>> {
     let ancestors: Vec<&Path> = cwd.ancestors().collect();
     let mut entries = Vec::new();
     for dir in &ancestors {

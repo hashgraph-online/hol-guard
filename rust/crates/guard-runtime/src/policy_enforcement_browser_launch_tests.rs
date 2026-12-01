@@ -83,7 +83,10 @@ fn a_value_the_harness_may_expand_keeps_the_review() {
         let fixture = Fixture::new(&entry);
         let session = fixture.session();
         for harness in ["claude-code", "codex"] {
-            assert!(!fixture.launches(harness, Some(&session)), "{harness} {entry}");
+            assert!(
+                !fixture.launches(harness, Some(&session)),
+                "{harness} {entry}"
+            );
         }
     }
 }
@@ -100,10 +103,14 @@ fn a_driver_configuration_file_or_passed_through_attach_variable_keeps_the_revie
         let fixture = Fixture::new(&entry);
         let session = fixture.session();
         for harness in ["claude-code", "codex"] {
-            assert!(!fixture.launches(harness, Some(&session)), "{harness} {entry}");
+            assert!(
+                !fixture.launches(harness, Some(&session)),
+                "{harness} {entry}"
+            );
         }
     }
-    let harmless = json!({"command": "npx", "args": ["@playwright/mcp@latest"], "env_vars": ["LANG"]});
+    let harmless =
+        json!({"command": "npx", "args": ["@playwright/mcp@latest"], "env_vars": ["LANG"]});
     let fixture = Fixture::new(&harmless);
     assert!(fixture.launches("codex", Some(&fixture.session())));
 }
