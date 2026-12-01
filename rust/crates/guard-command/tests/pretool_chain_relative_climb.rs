@@ -12,8 +12,12 @@ use std::path::{Path, PathBuf};
 
 const CONTAINED: &str = "native_workspace_containment_required";
 
-/// A mismatch when `command` does not run in the workspace sandbox.
+/// A mismatch when `command` does not run in the workspace sandbox. A host
+/// without the sandbox cannot contain anything, so it reports none.
 fn contained(cwd: &Path, home: &Path, command: &str) -> Option<String> {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return None;
+    }
     let result = decide(cwd, home, command);
     (result.reason_code != CONTAINED)
         .then(|| format!("{command}: {} {}", result.decision, result.reason_code))
