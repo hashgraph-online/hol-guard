@@ -169,7 +169,7 @@ jobs:
     runs-on: ubuntu-24.04
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Required main consumers are the archive producers. Only the two runtime
     # shards share an archive; core/command and PR/Clippy work stay independent.
     concurrency:

@@ -206,7 +206,7 @@ def test_workflow_keeps_all_coverage_artifacts_provenance_and_required_ownership
     assert "coverage_args=(--cov --cov-branch --cov-report=)" in command
     assert "GUARD_PYTEST_DURATION_OUTPUT=pytest-durations.json" in command
     assert "coverage" in workflow["jobs"]["required"]["needs"]
-    assert job["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 25
     assert sum(s.get("name") == "Upload pytest coverage data artifact" for s in job["steps"]) == 1
     assert sum(s.get("name") == "Upload pytest duration artifact" for s in job["steps"]) == 1
 
