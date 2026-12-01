@@ -13,6 +13,7 @@ fn a_credential_word_in_printed_text_is_not_a_sensitive_target() {
         "echo 'secret scan: 3 findings' > /tmp/scan-summary.txt",
         "echo '== secret scan ==' && ls",
         "echo 'rotate the secret scan list' | sort -r",
+        "echo 'rotate the password.'",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -147,6 +148,23 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         "printf '%s\\n' .env >> paths.txt",
         // The projected text still expands.
         "echo \"$AWS_SECRET_ACCESS_KEY\" > notes.txt",
+    ] {
+        assert!(sensitive_command_input(command), "{command}");
+    }
+}
+
+#[test]
+fn printed_credential_paths_keep_their_screen_across_invocations() {
+    for command in [
+        "echo '.env'",
+        "echo 'id_rsa'",
+        "echo 'secret.txt'",
+        "printf '%s\\n' '/fixture/.aws/credentials'",
+        "echo './.aws/credentials' | sort",
+        "echo 'cat .env' > notes.txt",
+        "printf '%s\\n' 'secret.txt' >> notes.txt",
+        "echo '/fixture/.aws/credentials' > notes.txt",
+        "echo '~/.aws/credentials' | sort > notes.txt",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
