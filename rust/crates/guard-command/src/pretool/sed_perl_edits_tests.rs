@@ -51,6 +51,7 @@ fn proven(layout: &Layout, command: &str) -> bool {
     let context = PathContext {
         home_dir: Some(layout.home.as_str()),
         cwd: Some(layout.workspace.as_str()),
+        perl_environment_inert: true,
         ..PathContext::default()
     };
     model.confidence == "exact"
@@ -160,5 +161,34 @@ fn protected_or_outside_targets_stay_reviewed() {
         "PERL5OPT=-Mx perl -pi -e 's/a/b/' docs/release-notes.md".to_owned(),
     ] {
         assert!(!proven(&layout, &command), "{command}");
+    }
+}
+
+#[test]
+fn an_inherited_perl_variable_keeps_the_review() {
+    let layout = layout("inherited");
+    let command = "perl -pi -e 's/Draft/Final/' docs/release-notes.md";
+    let model = model(command);
+    let context = PathContext {
+        home_dir: Some(layout.home.as_str()),
+        cwd: Some(layout.workspace.as_str()),
+        perl_environment_inert: false,
+        ..PathContext::default()
+    };
+    assert!(!model
+        .segments
+        .iter()
+        .any(|segment| safe_perl_in_place_segment(&model, segment, context)));
+}
+
+#[test]
+fn every_perl_variable_counts() {
+    for name in [
+        "PERL5OPT", "PERL5LIB", "PERLLIB", "PERL5DB", "PERLIO", "perl5opt",
+    ] {
+        assert!(super::perl_variable(name), "{name}");
+    }
+    for name in ["PER", "PATH", "SUPERLIB"] {
+        assert!(!super::perl_variable(name), "{name}");
     }
 }

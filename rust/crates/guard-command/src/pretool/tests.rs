@@ -228,6 +228,7 @@ fn read_only_github_predecessor_counts_as_benign_for_git_context() {
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,

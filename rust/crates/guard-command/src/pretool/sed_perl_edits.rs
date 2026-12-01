@@ -36,8 +36,10 @@ pub(in crate::pretool) fn safe_perl_in_place_segment(
     model.dialect == "posix"
         && segment.pipeline_index == 0
         && segment.executable.as_deref() == Some("perl")
-        // `PERL5OPT`, `PERL5LIB` or a wrapper would load code before the script.
+        // `PERL5OPT`, `PERL5LIB` or a wrapper would load code before the script,
+        // whether the command sets it or the shell inherits it.
         && segment.environment_names.is_empty()
+        && context.perl_environment_inert
         && segment.wrapper_chain.is_empty()
         && !segment.path_overridden
         && shell_text_literal(&segment.text)
@@ -52,6 +54,32 @@ pub(in crate::pretool) fn safe_perl_in_place_segment(
                 context,
             )
         })
+}
+
+/// No `PERL*` variable reaches the interpreter. `PERL5OPT` adds switches
+/// such as `-M`, `PERL5LIB` and `PERLLIB` move the module path, `PERL5DB`
+/// names debugger code, and `PERLIO` can load layer modules, so every name
+/// in the family counts. A stamped environment carries names without values,
+/// so any such name counts there; an inherited one counts unless it is empty.
+pub(in crate::pretool) fn environment_inert(
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    match execution_environment {
+        Some(environment) => {
+            environment.has_valid_shape()
+                && !environment
+                    .environment_names
+                    .iter()
+                    .any(|name| perl_variable(name))
+        }
+        None => !std::env::vars_os()
+            .any(|(name, value)| !value.is_empty() && perl_variable(&name.to_string_lossy())),
+    }
+}
+
+fn perl_variable(name: &str) -> bool {
+    name.get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("PERL"))
 }
 
 /// The file operands of an accepted `perl -pi -e SCRIPT FILE...` spelling.

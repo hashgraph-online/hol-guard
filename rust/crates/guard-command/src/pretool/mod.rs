@@ -43,6 +43,9 @@ pub struct PathContext<'a> {
     /// another interpreter option to a `python3 -c` filter. Literal contexts
     /// leave this false.
     pub python_environment_inert: bool,
+    /// No inherited `PERL5OPT`, `PERL5LIB`, `PERLLIB` or `PERL5DB` can load
+    /// code before a Perl script runs. Literal contexts leave this false.
+    pub perl_environment_inert: bool,
     /// The shell expands `~` to `home_dir`: its HOME names the same
     /// directory. Literal contexts leave this false.
     pub shell_home_matches: bool,
