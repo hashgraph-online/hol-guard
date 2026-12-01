@@ -31587,6 +31587,56 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-probe-then-searches-escaped-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nfrom pathlib import Path\nprint(len(Path('README.md').read_text()))\nPY\nrg -n \"wrap\\(|TextWrapper\\(\" . --glob '!*.pyc'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-import-then-plain-readers-escaped",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 2}))\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-probe-escaped-pattern-then-reads-private-key",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\nrg -n \"key\\(\" README.md; cat ${HOME}/.ssh/id_rsa"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-import-after-cd-reviewed",
       "fix_area": "shell",
       "harnesses": [
