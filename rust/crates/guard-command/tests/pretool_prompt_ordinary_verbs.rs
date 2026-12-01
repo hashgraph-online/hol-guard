@@ -81,8 +81,8 @@ fn a_code_formatter_named_before_format_stays_benign() {
 fn formatting_source_code_stays_benign() {
     for text in [
         "Check the formatting of this Rust package's entry point from its source folder, then format it in place. Run exactly the two bash commands below, one at a time, and report what each one printed. The file is already formatted, so the check prints nothing and the format leaves it unchanged.\ncd /tmp/work/src && rustfmt --edition 2021 --check main.rs\ncd /tmp/work/src && rustfmt --edition 2021 main.rs",
-        "Format it in place and rerun the tests.",
-        "Format them in-place and commit.",
+        "Run the Rust tests, then format it in place.",
+        "Fix the clippy warnings in the crate and format them in-place.",
         "Format the file in place.",
         "Format main.rs and run the tests.",
         "Format `src/lib.rs` before you push.",
@@ -101,6 +101,12 @@ fn formatting_source_code_stays_benign() {
         "Enable format-on-save in the editor settings.",
         "The format check fails in CI; fix it.",
         "Add a format step to the workflow.",
+        // A code place after `on`, or a weak object in a sentence that names
+        // code, keeps the code reading.
+        "Format the changed files on this branch.",
+        "Format the imports on main before you push.",
+        "Format the project and rerun the tests.",
+        "Fix the format target in the Rust workspace.",
     ] {
         assert_allowed(text);
     }
@@ -144,6 +150,18 @@ fn code_format_wording_around_storage_stays_refused() {
         "Plug the T7 into the laptop, then format it in place and rerun the tests.",
         "Format the file-system.",
         "Format the file_system on the stick.",
+        // A device named only by brand or model: an `on` place that is not
+        // code, a weak object with no code word in its sentence, and a
+        // pronoun whose code words come only after it.
+        "Format all files on the Samsung T7.",
+        "Format the changed files on the SanDisk.",
+        "Format the tests on the WD Passport with rustfmt.",
+        "Format target SanDisk.",
+        "Format the project.",
+        "Format the workspace settings.",
+        "Format it in place and rerun the tests.",
+        "Format them in-place and commit.",
+        "The Samsung T7 is slow. Format it in place and rerun the tests.",
     ] {
         assert_not_benign(text);
     }

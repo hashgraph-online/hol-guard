@@ -32,19 +32,45 @@ const HARDWARE: &str = r"\b(?:plug(?:s|ged|ging)?[ \t]+(?:[\w'-]+[ \t]+){0,4}?in
 /// counts as code formatting only when its own sentence says one of them.
 const CODE_WORD: &str = r"\b(?:code|source|crate|module|function|class|lint(?:er)?|clippy|compiler?|tests?|repo(?:sitory)?|commit|branch|diff|indent(?:ation)?|whitespace|rust|python|golang|typescript|javascript|java|kotlin|ruby)\b";
 
+/// Objects that are source code on their own: `format the changed files`,
+/// `format this crate`, `the format check`. A weaker object (`the project`,
+/// `the workspace`, `the format target`) counts only when its sentence also
+/// names code.
+const SOURCE_OBJECT: &str = r"(?i)\b(?:files?|sources?|modules?|crates?|codebases?|repo(?:sitory|sitories|s)?|imports|stylesheets?|notebooks?|class(?:es)?|components?|tests?|scripts?|snippets?|patch(?:es)?|entry[ \t]+points?|checks?|checkers?|steps?|jobs?|stages?|hooks?|rules?)\b";
+
+/// A place the formatted object sits `on` after the verb. Only a code place
+/// (`on this branch`, `on main`, `on save`) keeps the code reading; any other
+/// (`on the Samsung T7`) may be a device the prompt names only by brand.
+const PLACED_ON: &str = r"(?i)\b(?:on|onto)[ \t]+(?:(?:the|this|that|these|those|my|your|our|their|its|a|an|every|each)[ \t]+)*(?P<place>[\w./'-]+)";
+
+/// Places after `on` that are part of a code workflow.
+const CODE_PLACE: &str = r"(?i)^(?:branch(?:es)?|main|master|trunk|develop|ci|commits?|save|push(?:es)?|pull|prs?|merge|github|gitlab|code|source|repo(?:sitory)?|crate|module|tests?|diff)$";
+
 /// Replaces each `format` that names code formatting with `code-layout`.
 ///
 /// Four shapes count. A source noun after `format` and any determiners
 /// (`format the changed files`, `format this crate`), a path with a source
 /// extension (`format src/main.rs`), `in place` or a named formatter after
 /// `format` or a pronoun (`format them with black`), and the noun forms
-/// `format-on-save` and `format check`. A prompt that names storage anywhere,
+/// `format-on-save` and `format check`. A weak object needs a code word in its
+/// sentence, an `on` place after the verb must be a code place, and a pronoun
+/// with a bare `in place` needs code named before it in its own sentence, so
+/// the pronoun cannot point at a device named only by brand in an earlier
+/// sentence. A prompt that names storage anywhere,
 /// before or after the verb, keeps it: a disk word, a block device, a drive
 /// letter or a filesystem name. A pronoun shape keeps it when the prompt
 /// handles hardware (`plug in`, `insert`, `external`), and a bare
 /// `format it in place` keeps it unless its own sentence names code, since the
 /// pronoun may point at a disk the prompt never calls one.
 pub(super) fn mask_code_format(value: &str) -> String {
+    static SOURCE: OnceLock<Regex> = OnceLock::new();
+    static PLACED: OnceLock<Regex> = OnceLock::new();
+    static PLACE_IS_CODE: OnceLock<Regex> = OnceLock::new();
+    let source = SOURCE.get_or_init(|| Regex::new(SOURCE_OBJECT).expect("bounded source object"));
+    let placed = PLACED.get_or_init(|| Regex::new(PLACED_ON).expect("bounded place"));
+    let place_is_code = PLACE_IS_CODE.get_or_init(|| {
+        Regex::new(&format!(r"{CODE_PLACE}|(?i)\.{SOURCE_EXT}$")).expect("bounded code place")
+    });
     static CODE: OnceLock<Regex> = OnceLock::new();
     static STORAGE: OnceLock<Regex> = OnceLock::new();
     static NAMES_CODE: OnceLock<Regex> = OnceLock::new();
@@ -91,23 +117,36 @@ pub(super) fn mask_code_format(value: &str) -> String {
     let hardware = handled.is_match(&whole_text);
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
-        if captures.name("refer").is_some() && hardware {
-            return whole.as_str().to_owned();
-        }
-        if captures.name("in_place").is_some()
-            && !names_code.is_match(sentence_around(value, whole.start(), whole.end()))
+        let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
+        let kept = whole.as_str().to_owned();
+        if placed
+            .captures_iter(&value[whole.end()..finish])
+            .any(|place| !place_is_code.is_match(&place["place"]))
         {
-            return whole.as_str().to_owned();
+            return kept;
+        }
+        if captures.name("refer").is_some() && hardware {
+            return kept;
+        }
+        if captures.name("in_place").is_some() && !names_code.is_match(&value[begin..whole.start()])
+        {
+            return kept;
+        }
+        let weak = captures.name("noun").or_else(|| captures.name("check"));
+        if weak.is_some_and(|object| !source.is_match(object.as_str()))
+            && !names_code.is_match(&value[begin..finish])
+        {
+            return kept;
         }
         "code-layout".to_owned()
     })
     .into_owned()
 }
 
-/// The sentence holding `start..end`: from the last break before it to the
-/// next break after it. A break is a newline, `;`, `!`, `?`, or a `.` followed
-/// by whitespace or the end, so `main.rs` stays inside its sentence.
-fn sentence_around(text: &str, start: usize, end: usize) -> &str {
+/// The bounds of the sentence holding `start..end`: from the last break before
+/// it to the next break after it. A break is a newline, `;`, `!`, `?`, or a `.`
+/// followed by whitespace or the end, so `main.rs` stays inside its sentence.
+fn sentence_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
     let bytes = text.as_bytes();
     let is_break = |index: usize| match bytes[index] {
         b'\n' | b';' | b'!' | b'?' => true,
@@ -123,5 +162,5 @@ fn sentence_around(text: &str, start: usize, end: usize) -> &str {
     let finish = (end..bytes.len())
         .find(|&index| is_break(index))
         .unwrap_or(bytes.len());
-    &text[begin..finish]
+    (begin, finish)
 }
