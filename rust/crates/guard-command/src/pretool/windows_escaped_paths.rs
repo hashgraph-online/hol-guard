@@ -40,7 +40,10 @@ fn native_spellings_absent(text: &str, cwd: Option<&str>) -> bool {
 }
 
 /// Whether `each` holds for every escaped word in `text`, given the text of
-/// the word before its first escape and the text from that escape on.
+/// the word before its first escape and the text from that escape on. Quotes
+/// are followed as Git Bash reads them: a backslash inside double quotes, or
+/// one before a quote outside them, takes the next character as text, so an
+/// escaped quote never opens or closes quoted text that could hide a word.
 fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let mut quote: Option<char> = None;
@@ -49,6 +52,10 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
     while index < chars.len() {
         let value = chars[index];
         if let Some(closing) = quote {
+            if closing == '"' && value == '\\' {
+                index += 2;
+                continue;
+            }
             if value == closing {
                 quote = None;
             }
@@ -66,16 +73,42 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
                 }
                 // Only the first entry of the Windows reading can be opened:
                 // with it missing, nothing after it is reached.
-                while index < chars.len() && !chars[index].is_whitespace() {
-                    index += 1;
-                }
+                index = word_end(&chars, index);
                 word_start = index + 1;
             }
+            '\\' if quoted_escape(&chars, index) => index += 1,
             _ => {}
         }
         index += 1;
     }
     true
+}
+
+/// Whether the backslash at `index`, outside quotes, makes the quote after it
+/// plain text.
+fn quoted_escape(chars: &[char], index: usize) -> bool {
+    matches!(chars.get(index + 1), Some('\'' | '"'))
+        && crate::command_tokens::windows_backslash_escapes(chars, index)
+}
+
+/// The index of the whitespace that ends the word holding `index`, or the
+/// end of `chars`. Quoted text, with a space inside it, stays in the word.
+fn word_end(chars: &[char], mut index: usize) -> usize {
+    let mut quote: Option<char> = None;
+    while index < chars.len() {
+        let value = chars[index];
+        match quote {
+            Some('"') if value == '\\' => index += 1,
+            Some(closing) if value == closing => quote = None,
+            Some(_) => {}
+            None if value.is_whitespace() => break,
+            None if value == '\\' && quoted_escape(chars, index) => index += 1,
+            None if matches!(value, '\'' | '"') => quote = Some(value),
+            None => {}
+        }
+        index += 1;
+    }
+    index.min(chars.len())
 }
 
 fn first_entry_missing(prefix: &[char], rest: &[char], cwd: Option<&str>) -> bool {
@@ -127,6 +160,8 @@ mod tests {
             r"cat 'notes.md' app/items/\[slug\]/page.tsx",
             r"ls app/docs/\[\[...slug\]\]",
             "rg -n . notes.md",
+            r#"rg -n "\"" app/items/\[slug\]/page.tsx"#,
+            r#"rg -n . app/items/\[slug\]/"page name.tsx" app/items/\[slug\]/a.tsx"#,
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
@@ -142,6 +177,12 @@ mod tests {
             r"rg --path=app/items/\[slug\]/page.tsx",
             r"cat ~/app/items/\[slug\]/page.tsx",
             r"cat $ROOT/items/\[slug\]/page.tsx",
+            r#"rg -n "\"" app/other/\[id\]/page.tsx"#,
+            r#"rg -n '"' app/other/\[id\]/page.tsx"#,
+            r#"rg -n \" app/other/\[id\]/page.tsx \""#,
+            r#"rg -n . app/items/\[slug\]/"page name.tsx" app/other/\[id\]/page.tsx"#,
+            r#"rg -n . app/items/\[slug\]/'a b'\"c app/other/\[id\]/page.tsx"#,
+            r#"rg -n . app/items/\[slug\]/"a \" b" app/other/\[id\]/page.tsx"#,
         ] {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
