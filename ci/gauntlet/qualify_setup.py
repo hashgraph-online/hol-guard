@@ -128,7 +128,7 @@ def default_work_parent(cache_root: Path) -> Path:
     default is a plain folder in the operator's home, and an explicit
     ``--cache-root`` keeps its fixtures beside its caches.
     """
-    if cache_root == DEFAULT_CACHE_ROOT:
+    if cache_root.resolve() == DEFAULT_CACHE_ROOT.resolve():
         return DEFAULT_WORK_PARENT
     return cache_root / "w"
 
