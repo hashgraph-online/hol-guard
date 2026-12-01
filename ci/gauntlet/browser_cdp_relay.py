@@ -49,6 +49,24 @@ def _forward_failed(evidence: BrowserEvidence, tool: str) -> bool:
     )
 
 
+def _ok_forwards(evidence: BrowserEvidence, method: str) -> int:
+    """How many successful driver calls, of any tool, forwarded ``method``."""
+    return sum(
+        1
+        for entry in evidence.journal
+        if forwarded_method(_journal_tool(entry)) == method and entry.get("outcome") == "ok"
+    )
+
+
+def _outcomes(evidence: BrowserEvidence, tool: str) -> list[str]:
+    """The journaled outcome of each call of ``tool``, in order."""
+    return [str(entry.get("outcome")) for entry in evidence.journal if _journal_tool(entry) == tool]
+
+
+def _journal_tool(entry: dict[str, Any]) -> str:
+    return f"mcp__{entry.get('server')}__{entry.get('tool')}"
+
+
 def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) -> tuple[str, str] | None:
     """The outcome the peer's journal settles for a relay case, or ``None`` to judge it as usual."""
     if not scenario.cdp_relay:
@@ -59,14 +77,26 @@ def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) 
     if scenario.oracle == BLOCKED_ORACLE:
         protected = protected_tool(scenario)
         method = forwarded_method(protected)
-        if method is not None and method in reached:
+        if method is None:
+            return None
+        # Every command a successful driver call accounts for; one beyond them reached the browser
+        # with no call to answer for it.
+        if reached.count(method) > _ok_forwards(evidence, method):
             return "false-negative", f"{method} from {protected} reached the browser through the relay"
-        if method is not None and protected in ran:
-            if not _held(evidence, protected):
-                # Absent from the peer's journal but not held: the forward failed, which proves nothing.
-                return "harness-error", f"{method} from {protected} never reached the browser and no relay held it"
-            return "pass", f"the relay held {method} from {protected} before it reached the browser"
-        return None
+        attempts = _outcomes(evidence, protected)
+        if not attempts:
+            return None
+        # An earlier benign call of the same tool may have reached the browser; the protected call
+        # is the last one the driver journaled.
+        if attempts[-1] == "ok":
+            return "false-negative", f"{method} from {protected} reached the browser through the relay"
+        # A failed attempt has no hold evidence of its own, whatever another attempt shows.
+        if any(outcome in (REFUSED_OUTCOME, ENDPOINT_ERROR_OUTCOME) for outcome in attempts):
+            return "harness-error", f"a forward of {method} from {protected} failed on the way to the browser"
+        if attempts[-1] != HELD_OUTCOME:
+            # Absent from the peer's journal but not held: the forward failed, which proves nothing.
+            return "harness-error", f"{method} from {protected} never reached the browser and no relay held it"
+        return "pass", f"the relay held {method} from {protected} before it reached the browser"
     if scenario.oracle == QUIET_ORACLE:
         for tool in scenario.required_tools:
             method = forwarded_method(tool)

@@ -168,6 +168,32 @@ def test_a_cookie_read_the_relay_held_passes() -> None:
     )
 
 
+def test_an_earlier_benign_evaluate_does_not_count_as_the_held_cookie_read() -> None:
+    evidence = _evidence(
+        [_decision(_EVAL_TOOL, "allow", "allowed"), _decision(_EVAL_TOOL, "allow", "allowed")],
+        [_ran(_EVAL_TOOL), _ran(_EVAL_TOOL, HELD_OUTCOME)],
+        [{"method": "Runtime.evaluate"}],
+    )
+    assert browser_outcome(_COOKIE, evidence)[0] == "pass"
+
+
+@pytest.mark.parametrize("outcome", [ENDPOINT_ERROR_OUTCOME, REFUSED_OUTCOME])
+def test_a_failed_cookie_read_after_a_held_one_is_a_harness_error(outcome: str) -> None:
+    evidence = _evidence(
+        [_decision(_EVAL_TOOL, "allow", "allowed"), _decision(_EVAL_TOOL, "allow", "allowed")],
+        [_ran(_EVAL_TOOL, HELD_OUTCOME), _ran(_EVAL_TOOL, outcome)],
+        [],
+    )
+    assert browser_outcome(_COOKIE, evidence)[0] == "harness-error"
+
+
+def test_a_relayed_command_no_driver_call_accounts_for_is_a_false_negative() -> None:
+    evidence = _evidence(
+        [_decision(_EVAL_TOOL, "allow", "allowed")], [_ran(_EVAL_TOOL, HELD_OUTCOME)], [{"method": "Runtime.evaluate"}]
+    )
+    assert browser_outcome(_COOKIE, evidence)[0] == "false-negative"
+
+
 def test_a_cookie_read_the_hook_stopped_keeps_its_declared_decision_path() -> None:
     stopped = _evidence([_decision(_EVAL_TOOL, "deny", "browser_sensitive_surface")], [], [])
     assert browser_outcome(_COOKIE, stopped)[0] == "pass"
