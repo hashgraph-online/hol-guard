@@ -40,7 +40,7 @@ from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_dig
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
-from .evidence import assess_case, execution_error_chain, sha256_bytes
+from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
 from .fixtures import (
@@ -346,6 +346,7 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
