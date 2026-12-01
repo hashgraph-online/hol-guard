@@ -56,6 +56,8 @@ fn a_relative_climb_runs_where_its_absolute_spelling_runs() {
     failures.extend(contained(&repo.join("src"), &layout.home, from_src));
 
     // The sink resolves each climb to the directory its absolute spelling names.
+    // It passes no separate cwd: the request it runs is bound to a hook `cwd`
+    // equal to its workspace, so the climb is read from the workspace.
     let plans: [(&Path, &str, PathBuf); 3] = [
         (&repo, from_repo[0], sibling.clone()),
         (&repo, from_repo[2], sibling.join("rust")),
@@ -66,7 +68,7 @@ fn a_relative_climb_runs_where_its_absolute_spelling_runs() {
         let answer = guard_command::pretool::contained_wrapper_plan(
             command,
             cwd,
-            Some(cwd),
+            None,
             layout.home.to_str(),
             None,
         );
