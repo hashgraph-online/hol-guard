@@ -118,7 +118,11 @@ fn loadable_prefix<'a, 'b>(words: &'b [&'a str]) -> Option<&'b [&'a str]> {
     let (_, flags) = INTERPRETERS.iter().find(|(known, _)| *known == name)?;
     let script = words[1..].iter().position(|word| !flags.contains(word))? + 1;
     let operand = words[script];
-    (!operand.starts_with(['-', '+'])).then(|| &words[..=script])
+    // A device or descriptor path such as `/dev/stdin` or `/proc/self/fd/0`
+    // runs whatever reaches the interpreter's input, so every word of the
+    // stage keeps counting.
+    let reads_input = operand.starts_with("/dev/") || operand.starts_with("/proc/");
+    (!operand.starts_with(['-', '+']) && !reads_input).then(|| &words[..=script])
 }
 
 /// The pipelines of the text, each as its stages. `;`, `&`, `&&`, `||` and a

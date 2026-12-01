@@ -180,6 +180,14 @@ fn a_redirect_that_writes_a_file_the_text_runs_is_not_a_log() {
             "python3 a.py && cat out.sh | sh",
         ),
         (
+            "python3 a.py > out.sh && cat out.sh | sh /dev/stdin",
+            "python3 a.py && cat out.sh | sh /dev/stdin",
+        ),
+        (
+            "python3 a.py > out.py && cat out.py | python3 /dev/fd/0",
+            "python3 a.py && cat out.py | python3 /dev/fd/0",
+        ),
+        (
             "python3 a.py > b.py && python3 b.py out.json",
             "python3 a.py && python3 b.py out.json",
         ),
