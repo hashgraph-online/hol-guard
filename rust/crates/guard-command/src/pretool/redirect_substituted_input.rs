@@ -167,8 +167,7 @@ fn read_body(body: &str) -> Option<String> {
         return Some(format!("cat {target}"));
     }
     if command.starts_with('!')
-        || command
-            .contains(|value: char| matches!(value, ';' | '&' | '|' | '>' | '{' | '}' | '#' | '\t'))
+        || command.contains([';', '&', '|', '>', '{', '}', '#', '\t'])
     {
         return None;
     }
