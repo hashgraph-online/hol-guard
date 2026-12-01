@@ -213,7 +213,10 @@ fn a_guard_page_in_another_spelling_is_held_with_no_configured_origin() {
             "Runtime.evaluate"
         };
         let decision = decider.decide(&facts(method, site, destination));
-        assert!(matches!(decision, RelayDecision::Hold { .. }), "{site:?} {destination:?}");
+        assert!(
+            matches!(decision, RelayDecision::Hold { .. }),
+            "{site:?} {destination:?}"
+        );
     }
     assert!(decider.authority.decided.is_empty());
 }
@@ -241,7 +244,10 @@ fn a_page_confirmation_is_the_tracked_site_once() {
     );
     assert_eq!(
         confirmed.authority.probes,
-        vec![page("https://shop.example.com"), page("https://shop.example.com")]
+        vec![
+            page("https://shop.example.com"),
+            page("https://shop.example.com")
+        ]
     );
 
     let mut twice = decider(&["confirm", "confirm"]);
@@ -277,4 +283,23 @@ fn each_command_gets_its_own_call_id() {
     decider.decide(&facts("DOM.getDocument", site, None));
     let ids: Vec<&Value> = decider.authority.decided.iter().map(|m| &m["id"]).collect();
     assert_eq!(ids, vec![&json!(1), &json!(2)]);
+}
+
+#[test]
+fn the_page_script_inventory_rides_with_the_confirmed_page_only() {
+    let mut decider = decider(&["forward"]);
+    let mut command = facts("Runtime.evaluate", Some("https://docs.example.com"), None);
+    command.script_hashes = vec!["b".repeat(64)];
+    decider.decide(&command);
+    let authority = &decider.authority;
+    assert_eq!(
+        authority.probes,
+        vec![Some(json!({"result": {"structuredContent": {
+            "pageUrl": "https://docs.example.com",
+            "scriptHashes": ["b".repeat(64)],
+        }}}))]
+    );
+    assert!(authority.completed[0]["result"]["structuredContent"]
+        .get("scriptHashes")
+        .is_none());
 }

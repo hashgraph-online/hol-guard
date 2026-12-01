@@ -283,6 +283,7 @@ fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<Strin
         catalog: None,
         provider_store: None,
         page_url: None,
+        page_script_hashes: &[],
     };
     let risks = vec!["browser_interaction".to_owned()];
     selectors_in_order(&ctx, Phase::Initial, &subject, Some(&intent), &risks)

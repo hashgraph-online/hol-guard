@@ -121,18 +121,7 @@ pub(crate) struct McpRelayDecideRequestV1 {
     pub(crate) noise_session: Option<String>,
 }
 
-/// The page a relayed browser session is on, as its driver last reported it.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct BrowserPageV1 {
-    pub(crate) url: String,
-    /// Read from the page probe just before this decide (`mcp_relay_decide_page.rs`).
-    #[serde(default)]
-    pub(crate) confirmed: bool,
-    /// On a site other than the one a grant last covered (`mcp_relay_browser_page.rs`).
-    #[serde(default)]
-    pub(crate) left_granted_site: bool,
-}
+pub(crate) use page::BrowserPageV1;
 
 /// What the relay knows about the client's inline elicitation prompt.
 #[derive(Debug, Clone, Default, Deserialize)]

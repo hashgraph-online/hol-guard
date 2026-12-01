@@ -96,6 +96,7 @@ pub(crate) fn with_provider_floor(
         providers,
         managed: managed.as_ref(),
         origin,
+        scripts: questions::page_scripts(ctx, origin),
         now_ms: now_ms(),
         current,
         noise: ctx.memo.and_then(|memo| memo.noise_for(subject)),
@@ -108,6 +109,8 @@ pub(crate) struct Floor<'a> {
     /// The managed provider settings, or `None` when they cannot be known.
     pub(crate) managed: Option<&'a ManagedProviderSettings>,
     pub(crate) origin: &'a str,
+    /// The script hashes of the page the call acts on, when it is on `origin` (BP-T086).
+    pub(crate) scripts: &'a [String],
     pub(crate) now_ms: u64,
     pub(crate) current: Current,
     /// The call's provider noise session, when the caller names one (`provider_noise_session.rs`).
@@ -134,20 +137,50 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
         return current;
     }
     let connected = connected_providers(input.connection, input.providers);
-    let missing = without_live_answer(input, &connected, &subject.digest);
-    let (raised, effect) = raised_in_snapshot(input, &connected, &subject.digest, current.action);
+    let site = Question {
+        capability: ProviderCapabilityV1::OriginReputation,
+        subject_digest: &subject.digest,
+        words: &SITE_WORDS,
+    };
+    let missing = without_live_answer(input, &connected, &site);
+    let (raised, effect) = raised_in_snapshot(input, &connected, &site, current.action);
+    // BP-T086: the page's scripts are a second question, asked only of providers that take the
+    // page's own inventory.
+    let set = questions::script_set_of(input);
+    let scripted = set.as_ref().map(|set| {
+        let answering = questions::answering(input.providers, &connected);
+        let question = questions::scripts(set);
+        let missing = without_live_answer(input, &answering, &question);
+        let (raised, effect) = raised_in_snapshot(input, &answering, &question, current.action);
+        (missing, raised, effect)
+    });
     let _ = input
         .connection
         .execute_batch("rollback to provider_floor; release provider_floor");
     let deadline = Instant::now() + QUEUE_BUSY_WAIT;
     queue_lookups(input.connection, &missing, input, deadline);
     record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+    let mut current = applied(current, raised);
+    if let (Some(set), Some((missing, raised, effect))) = (set.as_ref(), scripted) {
+        questions::queue_lookups(input.connection, &missing, set, input.now_ms, deadline);
+        record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+        current = applied(current, raised);
+    }
+    current
+}
+
+/// `current` with `raised` applied: the stricter action, and the provider's words when the
+/// provider set it.
+fn applied(current: Current, raised: Option<Raised>) -> Current {
     let Some(raised) = raised else {
         return current;
     };
     let action = crate::mcp_tool_policy_flow::most_restrictive(current.action, raised.action);
     let mut signals = current.signals.clone();
     signals.push(raised.signal);
+    if action == current.action && current.source.starts_with("provider-integration-") {
+        return Current { signals, ..current };
+    }
     Current {
         action,
         source: raised.source.to_owned(),
@@ -180,9 +213,10 @@ impl Raised {
 fn raised_in_snapshot(
     input: &Floor<'_>,
     connected: &[DecideProvider<'_>],
-    subject_digest: &str,
+    question: &Question<'_>,
     action: GuardAction,
 ) -> (Option<Raised>, Option<EffectRecord>) {
+    let subject_digest = question.subject_digest;
     if connected.is_empty() {
         return (None, None);
     }
@@ -203,7 +237,7 @@ fn raised_in_snapshot(
     };
     let request = DecideRequest {
         baseline,
-        capability: ProviderCapabilityV1::OriginReputation,
+        capability: question.capability,
         subject_digest,
         providers: connected,
         now_ms: input.now_ms,
@@ -233,7 +267,7 @@ fn raised_in_snapshot(
             connected.iter().map(|provider| provider.provider_id),
         );
     }
-    let effect = effect_record(&decided, subject_digest);
+    let effect = effect_record(&decided, question);
     if decided.decision <= baseline {
         return (None, effect);
     }
@@ -244,21 +278,19 @@ fn raised_in_snapshot(
         (BaselineDecision::Block, _) => Raised::new(
             GuardAction::Block,
             PROVIDER_BLOCK_SOURCE,
-            "A connected security provider reports this site as dangerous, and its blocks are \
-             enforced.",
+            question.words.block,
             provider,
         ),
         (_, ProviderEffect::Review | ProviderEffect::Block) => Raised::new(
             GuardAction::Review,
             PROVIDER_REVIEW_SOURCE,
-            "A connected security provider flagged this site. Review it before the agent opens it.",
+            question.words.review,
             provider,
         ),
         _ => Raised::new(
             GuardAction::Review,
             PROVIDER_FRESH_CHECK_SOURCE,
-            "A security provider set to require a fresh check has no current answer for this \
-             site. Review it before the agent opens it.",
+            question.words.fresh_check,
             &decided.fresh_check_required.join(","),
         ),
     };
@@ -268,7 +300,7 @@ fn raised_in_snapshot(
 /// What the noise view records for a decision: the effect of the fresh answer that leads the card.
 /// An answer that changed nothing, and one that only joins a review Guard raises anyway, are not
 /// recorded.
-fn effect_record(decided: &ProviderDecision, subject_digest: &str) -> Option<EffectRecord> {
+fn effect_record(decided: &ProviderDecision, question: &Question<'_>) -> Option<EffectRecord> {
     let provider = decided.deciding_provider.as_deref()?;
     let answer = decided
         .answers
@@ -287,8 +319,8 @@ fn effect_record(decided: &ProviderDecision, subject_digest: &str) -> Option<Eff
     };
     Some(EffectRecord {
         provider_id: provider.to_owned(),
-        capability: ProviderCapabilityV1::OriginReputation,
-        subject_digest: subject_digest.to_owned(),
+        capability: question.capability,
+        subject_digest: question.subject_digest.to_owned(),
         revision: answer.revision,
         effect,
         reason_codes: answer.reason_codes.clone(),
@@ -332,12 +364,12 @@ fn with_store_wait(connection: &Connection, body: impl FnOnce()) {
 fn without_live_answer(
     input: &Floor<'_>,
     connected: &[DecideProvider<'_>],
-    subject_digest: &str,
+    question: &Question<'_>,
 ) -> Vec<String> {
     let Ok(stored) = signals_for_subject(
         input.connection,
-        ProviderCapabilityV1::OriginReputation,
-        subject_digest,
+        question.capability,
+        question.subject_digest,
     ) else {
         return Vec::new();
     };
@@ -435,6 +467,10 @@ fn managed_policy_source() -> ManagedPolicySource {
 fn managed_policy_source() -> ManagedPolicySource {
     crate::codex_live_wait_build::managed_policy_source()
 }
+
+#[path = "mcp_tool_policy_provider_questions.rs"]
+mod questions;
+use questions::{Question, SITE_WORDS};
 
 #[cfg(test)]
 #[path = "mcp_tool_policy_provider_tests.rs"]

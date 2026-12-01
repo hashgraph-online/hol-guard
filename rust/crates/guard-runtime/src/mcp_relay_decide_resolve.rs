@@ -90,7 +90,20 @@ fn resolve_saved(
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
     let page_url = request.browser_page.as_ref().map(|page| page.url.as_str());
-    let (mut decision, noise) = run_policy(&subject, saved, connection, &catalog, page_url)?;
+    // BP-T086: script hashes count only on a page the probe confirmed just before this decide.
+    let page_scripts = request
+        .browser_page
+        .as_ref()
+        .filter(|page| page.confirmed)
+        .map_or(&[][..], |page| page.script_hashes.as_slice());
+    let (mut decision, noise) = run_policy(
+        &subject,
+        saved,
+        connection,
+        &catalog,
+        page_url,
+        page_scripts,
+    )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
         &decision,

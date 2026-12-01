@@ -1251,6 +1251,7 @@ pub mod provider_integration_shipped;
 pub mod provider_integration_store;
 pub mod provider_integration_worker;
 mod provider_noise_session;
+pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
 mod supply_chain_bundle_cache_op;
