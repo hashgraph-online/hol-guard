@@ -117,6 +117,14 @@ place to put its cases.
     cannot name the server and their quiet rows stay `known_gaps`. A click names no page, so the
     policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
     need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
+  - Landed: the hook route also asks the relay's browser rule for what it blocks and files
+    (`browser_hook_mcp.rs`, read from `pretool/generic_browser_mcp.rs`). A browser action on Guard's
+    own approval center is blocked, as on the relay, and it reads the server and tool from each hook
+    shape, including Cursor's bare tool name and Oh My Pi's flattened name. A reviewed hook browser
+    call whose row is bound to its exact-action token files the browser intent with its risk
+    categories (`hook_direct_review_browser.rs`), so the card shows the browser review. A
+    `javascript:` navigation now scores `browser_privileged` on both routes. Routine page work is
+    left to the launch-checked lift above.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`

@@ -58,6 +58,7 @@ pub(super) fn segment_sensitive(
                 .iter()
                 .position(|candidate| std::ptr::eq(candidate, segment))?;
             super::name_pattern_text::segment_without_patterns(model, index)
+                .or_else(|| super::literal_text_args::segment_without_text(model, index))
         })
         .map(|rest| names::screened(model, rest, names::segment_words(segment), cwd));
     sensitive_beyond_patterns(&text, rest)

@@ -20,7 +20,7 @@ use lex::{identifier, items, names_variable, opaque, tokenize, Token};
 #[path = "chain_literals_inert.rs"]
 pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
-mod launch;
+pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_home.rs"]
 mod home;
