@@ -57,6 +57,7 @@ jobs:
     outputs:
       lanes: ${{ steps.plan.outputs.lanes || steps.plan_fallback.outputs.lanes }}
       data_only: ${{ steps.plan.outputs.data_only || steps.plan_fallback.outputs.data_only }}
+      platform_required: ${{ steps.plan.outputs.platform_required || steps.plan_fallback.outputs.platform_required }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -83,7 +84,7 @@ jobs:
             HEAD="$GITHUB_SHA"
             if ! printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$'; then
               # First push / branch create has no before-SHA: full plan.
-              printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"escalate_reason":"no-push-base","changed":[]}\n' "$HEAD" > ci-plan.json
+              printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"no-push-base","changed":[]}\n' "$HEAD" > ci-plan.json
               echo "PLAN_READY=1" >> "$GITHUB_ENV"
               exit 0
             fi
@@ -96,7 +97,7 @@ jobs:
           PARENTS=$(git rev-list --parents -n 1 "$GITHUB_SHA" | wc -w)
           HEAD="${{ github.event.pull_request.head.sha }}"
           if [ "$PARENTS" -ne 3 ]; then
-            printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"escalate_reason":"ambiguous-merge","changed":[]}\n' "$HEAD" > ci-plan.json
+            printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"ambiguous-merge","changed":[]}\n' "$HEAD" > ci-plan.json
             echo "PLAN_READY=1" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -111,7 +112,7 @@ jobs:
             elif [ "$f" = "scripts/ci/plan_changes.py" ]; then
               introduced=1
               echo "planner absent at trusted base; forcing full plan"
-              printf '{"base":"%s","head":"%s","lanes":["full"],"data_only":false,"escalate_reason":"planner-introduced","changed":[]}\n' "$BASE" "$HEAD" > ci-plan.json
+              printf '{"base":"%s","head":"%s","lanes":["full"],"data_only":false,"platform_required":true,"escalate_reason":"planner-introduced","changed":[]}\n' "$BASE" "$HEAD" > ci-plan.json
               echo "PLAN_READY=1" >> "$GITHUB_ENV"
             else
               : > "trusted/$f"
@@ -127,6 +128,7 @@ jobs:
           cat ci-plan.json
           echo "lanes=full" >> "$GITHUB_OUTPUT"
           echo "data_only=false" >> "$GITHUB_OUTPUT"
+          echo "platform_required=true" >> "$GITHUB_OUTPUT"
       - name: Compute change plan
         id: plan
         if: env.PLAN_READY != '1'
@@ -136,8 +138,10 @@ jobs:
           python "${PLANNER_DIR:?trusted planner dir unset}/scripts/ci/plan_changes.py" --root "$PWD" --base "${PLAN_BASE_SHA:-}" --head "${PLAN_HEAD_SHA:-}" --output ci-plan.json
           LANES=$(python -c "import json;print(' '.join(json.load(open('ci-plan.json'))['lanes']))")
           DATA_ONLY=$(python -c "import json;print(str(json.load(open('ci-plan.json'))['data_only']).lower())")
+          PLATFORM_REQUIRED=$(python -c "import json;print(str(json.load(open('ci-plan.json')).get('platform_required', True)).lower())")
           echo "lanes=$LANES" >> "$GITHUB_OUTPUT"
           echo "data_only=$DATA_ONLY" >> "$GITHUB_OUTPUT"
+          echo "platform_required=$PLATFORM_REQUIRED" >> "$GITHUB_OUTPUT"
       - name: Upload ci-plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -713,7 +717,12 @@ jobs:
 
   native-gates:
     name: native-gates (${{ matrix.shard-index }})
-    needs: native-command-evaluators
+    needs: [plan, native-command-evaluators]
+    if: >-
+      !cancelled() &&
+      needs.native-command-evaluators.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the shard. The gate gains cases with each
     # false-positive fix, so a slower runner cancelled shards whose tests had
@@ -1257,7 +1266,7 @@ jobs:
       needs.native-command-evaluators.result == 'success' &&
       needs.windows-native-runtime.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -1280,7 +1289,7 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -1295,7 +1304,7 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
     # Runtime and MCP test executables otherwise compile serially. Keep all
     # three contract families independent and require every matrix outcome.
@@ -1347,7 +1356,7 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: macos-latest
     # Raised 15 -> 25 for the one-time cold crate-graph compile on this branch:
     # the new catalog-data/host-build crates have no main-seeded sccache
@@ -1368,7 +1377,7 @@ jobs:
       needs.native-command-evaluators.result == 'success' &&
       needs.macos-native-runtime.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -1439,6 +1448,7 @@ jobs:
           PLAN_SHARD_COUNT: ${{ needs.native-command-evaluators.outputs.shard-count }}
           EXPECTED_SHARDS: ${{ env.CI_PYTEST_COVERAGE_SHARDS }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
+          PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
           RESULTS: ${{ toJson(needs) }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -1450,6 +1460,7 @@ jobs:
               print(f"::error::plan job result: {plan_result}")
               sys.exit(1)
           data_only = os.environ.get("PLAN_DATA_ONLY") == "true"
+          platform_required = os.environ.get("PLAN_PLATFORM_REQUIRED", "true") != "false"
           # The planner and quality provider stay active for every PR. Native
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
@@ -1457,6 +1468,9 @@ jobs:
           data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
+          platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
+                                "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
+                                "macos-skill-identity", "macos-gates"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["coverage","compatibility","scheduling-sensitive",
@@ -1478,14 +1492,18 @@ jobs:
                   return result in ("success", "skipped")
               if data_only and name in data_only_providers:
                   return result in ("success", "skipped")
+              if not platform_required and name in platform_providers:
+                  return result in ("success", "skipped")
               return result == "success"
           bad_providers = [j for j in always_on + data_only_providers if not _provider_ok(j)]
           allowed_required = {"success", "skipped"} if data_only else {"success"}
           bad_required = [j for j in required
                           if needs.get(j, {}).get("result") not in allowed_required
+                          and not (not platform_required and j in platform_providers
+                                   and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
-          print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only}")
+          print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required}")
           for j in providers:
               print(f"  {j}: {needs.get(j,{}).get('result')}")
           if bad_providers:
