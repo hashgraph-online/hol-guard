@@ -180,17 +180,53 @@ pub(crate) fn comparison_is_inert(chars: &[char], operator: usize) -> bool {
     let Some(operand) = right_operand(chars, operator) else {
         return false;
     };
-    let named_by_number = || {
-        operand.len() <= NUMBER_LIMIT
-            && operand
-                .split('.')
-                .all(|part| !part.is_empty() && part.chars().all(|value| value.is_ascii_digit()))
-    };
     match chars[operator] {
         '<' => cmd_command_is_inert(chars, operator),
-        '>' => named_by_number() && cmd_command_is_inert(chars, operator),
+        '>' => named_by_number(&operand) && cmd_command_is_inert(chars, operator),
         _ => false,
     }
+}
+
+/// Whether `operand` is a plain number, such as a date, a time or a version.
+fn named_by_number(operand: &str) -> bool {
+    operand.len() <= NUMBER_LIMIT
+        && operand
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|value| value.is_ascii_digit()))
+}
+
+/// Whether no file cmd would empty for a numbered `>` comparison in `text`
+/// already exists in `cwd`.
+///
+/// [`comparison_is_inert`] reads `[ "$t" \> "20200101" ]` as a comparison
+/// because cmd, given the same line, at worst leaves an empty file with that
+/// number for a name. That holds only while no such file exists: cmd opens an
+/// existing one for output and empties it. The parse has no working folder,
+/// so the segment proof asks this before it treats the comparison as inert.
+/// Without a folder to look in, a numbered target keeps the review.
+pub(crate) fn numbered_targets_absent(text: &str, cwd: Option<&str>) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len())
+        .filter(|index| chars[*index] == '>')
+        .all(|index| {
+            // A respelled `'>'` operator ends at its closing quote.
+            let end =
+                if index > 0 && chars[index - 1] == '\'' && chars.get(index + 1) == Some(&'\'') {
+                    index + 1
+                } else {
+                    index
+                };
+            let Some(operand) = right_operand(&chars, end).filter(|value| named_by_number(value))
+            else {
+                return true;
+            };
+            cwd.is_some_and(|cwd| {
+                matches!(
+                    std::fs::symlink_metadata(std::path::Path::new(cwd).join(&operand)),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                )
+            })
+        })
 }
 
 /// The text a rewrite made of `original`, with each comparison operator

@@ -1,5 +1,8 @@
 //! Which comparisons the Windows reader takes as Git Bash comparisons.
-use super::{comparison_is_inert, escaped_comparisons, rewrite_with_quoted_comparisons};
+use super::{
+    comparison_is_inert, escaped_comparisons, numbered_targets_absent,
+    rewrite_with_quoted_comparisons,
+};
 
 fn backslashes(text: &str) -> Vec<usize> {
     text.char_indices()
@@ -139,5 +142,29 @@ fn a_rewrite_of_an_unproved_line_keeps_the_literal_reading() {
             None,
             "{original}"
         );
+    }
+}
+
+#[test]
+fn a_numbered_target_that_exists_keeps_the_review() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("20200101"), "kept").unwrap();
+    let cwd = root.path().to_str();
+    for text in [
+        r#"[ "$(date +%Y%m%d)" \> "20200101" ]"#,
+        r#"[ "$(date +%Y%m%d)" '>' "20200101" ]"#,
+        r#"[ "$(date +%Y%m%d)" \> 20200101 ]"#,
+    ] {
+        assert!(!numbered_targets_absent(text, cwd), "{text}");
+        assert!(!numbered_targets_absent(text, None), "{text}");
+    }
+    for text in [
+        r#"[ "$(date +%Y%m%d)" \> "20300101" ]"#,
+        r#"[ "$(date +%Y%m%d)" '>' "20300101" ]"#,
+        r#"[ "$a" \< "20200101" ]"#,
+        "echo ok > /dev/null 2>&1",
+        "ls",
+    ] {
+        assert!(numbered_targets_absent(text, cwd), "{text}");
     }
 }
