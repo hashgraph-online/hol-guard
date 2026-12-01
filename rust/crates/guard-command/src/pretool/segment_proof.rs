@@ -429,7 +429,9 @@ pub(super) fn exact_safe_segment_with_context(
     let segment = stripped.as_ref().unwrap_or(segment);
     // A native Windows program reads `\[slug\]` as separators, not escapes.
     if cfg!(windows)
-        && !super::windows_escaped_paths::native_spellings_absent(&segment.text, context.cwd)
+        && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
+            no_peer_creates(model, segment)
+        })
     {
         return false;
     }

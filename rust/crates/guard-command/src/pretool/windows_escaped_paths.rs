@@ -14,9 +14,34 @@
 
 use std::path::Path;
 
+/// Whether the Git Bash reading of every escaped word in `text` holds for a
+/// native Windows program: each word's Windows twin is missing from `cwd`,
+/// and, when there is such a word, `peers_create_nothing` confirms that no
+/// other step of the command line could create that twin before this one
+/// runs. A missing entry is a snapshot taken during the proof, so a step such
+/// as `ln -s` beside the read could otherwise plant it first.
+pub(in crate::pretool) fn escapes_hold(
+    text: &str,
+    cwd: Option<&str>,
+    peers_create_nothing: impl FnOnce() -> bool,
+) -> bool {
+    native_spellings_absent(text, cwd) && (!holds_escaped_word(text) || peers_create_nothing())
+}
+
+/// Whether `text` holds a word with a Git Bash bracket escape.
+fn holds_escaped_word(text: &str) -> bool {
+    !every_escaped_word(text, |_, _| false)
+}
+
 /// Whether every word in `text` that holds a Git Bash bracket escape leaves
 /// nothing for the Windows reading to open from `cwd`.
-pub(in crate::pretool) fn native_spellings_absent(text: &str, cwd: Option<&str>) -> bool {
+fn native_spellings_absent(text: &str, cwd: Option<&str>) -> bool {
+    every_escaped_word(text, |prefix, rest| first_entry_missing(prefix, rest, cwd))
+}
+
+/// Whether `each` holds for every escaped word in `text`, given the text of
+/// the word before its first escape and the text from that escape on.
+fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let mut quote: Option<char> = None;
     let mut word_start = 0;
@@ -36,7 +61,7 @@ pub(in crate::pretool) fn native_spellings_absent(text: &str, cwd: Option<&str>)
             '\\' if chars.get(index + 1) == Some(&'[')
                 && crate::command_tokens::windows_backslash_escapes(&chars, index) =>
             {
-                if !first_entry_missing(&chars[word_start..index], &chars[index + 1..], cwd) {
+                if !each(&chars[word_start..index], &chars[index + 1..]) {
                     return false;
                 }
                 // Only the first entry of the Windows reading can be opened:
@@ -83,7 +108,7 @@ fn first_entry_missing(prefix: &[char], rest: &[char], cwd: Option<&str>) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::native_spellings_absent;
+    use super::{escapes_hold, native_spellings_absent};
 
     fn tree() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
@@ -121,5 +146,16 @@ mod tests {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
         assert!(!native_spellings_absent(r"ls app/items/\[slug\]", None));
+    }
+
+    #[test]
+    fn a_peer_that_could_create_the_twin_keeps_the_review() {
+        let root = tree();
+        let cwd = root.path().to_str();
+        let escaped = r"ls app/items/\[slug\]";
+        assert!(escapes_hold(escaped, cwd, || true));
+        assert!(!escapes_hold(escaped, cwd, || false));
+        assert!(escapes_hold("rg -n . notes.md", cwd, || false));
+        assert!(!escapes_hold(r"ls app/other/\[id\]", cwd, || true));
     }
 }
