@@ -89,3 +89,14 @@ def test_driver_resolves_relative_roots_before_setup(tmp_path: Path, monkeypatch
     assert result["run_root"] == str((tmp_path / "rel-run").resolve())
     assert result["sdk"]["root"] == str((tmp_path / "sdk").resolve())
     assert result["attempts"][0]["work_root"] == str((tmp_path / "rel-w" / "1").resolve())
+
+
+def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Guard only treats ~/.local/bin as an execution root when no folder above
+    # it is writable by other users. Real homes never sit under the sticky,
+    # world-writable /tmp, so neither may the fixtures that stand in for them.
+    work_parent = qualify_setup.default_work_parent()
+    assert work_parent.is_relative_to(qualify_setup.DEFAULT_CACHE_ROOT)
+    assert not work_parent.resolve().is_relative_to(qualify_setup.default_tmp_root().resolve())
+    assert not work_parent.resolve().is_relative_to(Path("/tmp").resolve())
+    assert qualify_setup.driver_owned(work_parent)
