@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cK as HiMiniKey, K as HiMiniLockClosed, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, S as SectionLabel, as as Badge, h as HiMiniMagnifyingGlass, cL as HiMiniTrash, an as HiMiniCloud, ak as HiMiniXMark, b as HiMiniCommandLine, a0 as HiMiniClipboardDocument, cM as HiMiniInformationCircle } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cK as HiMiniKey, K as HiMiniLockClosed, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, S as SectionLabel, as as Badge, h as HiMiniMagnifyingGlass, cL as HiMiniTrash, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, ak as HiMiniXMark, b as HiMiniCommandLine, a0 as HiMiniClipboardDocument, cM as HiMiniInformationCircle } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const STORAGE_KEY = "hol-guard-vault-references";
 const segmentPattern = /^[A-Za-z0-9._-]+$/;
@@ -27,7 +27,7 @@ const formatDate = (value) => {
   }).format(date);
 };
 function VaultWorkspace({
-  onNavigate: _onNavigate
+  onNavigate
 }) {
   const [references, setReferences] = reactExports.useState([]);
   const [open, setOpen] = reactExports.useState(false);
@@ -230,7 +230,7 @@ function VaultWorkspace({
       [
         "Storage boundary",
         "Native",
-        "Checked when saving",
+        "OS secure store",
         HiMiniShieldCheck
       ],
       [
@@ -380,21 +380,57 @@ function VaultWorkspace({
         }
       ) : null
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "flex flex-col gap-4 rounded-2xl border border-dashed border-brand-dark/20 bg-surface-1/70 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          HiMiniCloud,
-          {
-            className: "mt-0.5 h-5 w-5 shrink-0 text-brand-attention",
-            "aria-hidden": "true"
-          }
-        ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "overflow-hidden rounded-2xl border border-brand-dark/10 bg-white", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4 border-b border-brand-dark/10 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-sm font-semibold text-brand-dark", children: "External provider connections" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-6 text-slate-500", children: "Optional connections can be enabled by a local administrator after review. They remain unavailable by default." })
-        ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Provider connections" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-2xl font-semibold tracking-tight text-brand-dark", children: "Plan a trusted vault connection." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: "External provider connections are not available yet. When they ship, they will stay off until a local administrator enables a reviewed connection." })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            onClick: () => onNavigate("/extensions/integrations"),
+            className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30",
+            children: [
+              "Browse provider integrations",
+              /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "h-4 w-4", "aria-hidden": "true" })
+            ]
+          }
+        )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Coming later" })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 p-5 sm:grid-cols-2 sm:p-7", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "rounded-xl border border-brand-dark/10 bg-surface-1/60 p-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-white text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCloud, { className: "h-5 w-5", "aria-hidden": "true" }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Not yet available" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-5 text-base font-semibold text-brand-dark", children: "External vault providers" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "Browse provider contributions and review their declared scope, connection model, and bounded read capability." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => onNavigate("/extensions/integrations"),
+              className: "mt-5 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand-blue hover:bg-white hover:text-brand-dark",
+              children: [
+                "Open provider catalog",
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowTopRightOnSquare, { className: "h-4 w-4", "aria-hidden": "true" })
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "rounded-xl border border-dashed border-brand-dark/20 bg-white p-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "h-5 w-5", "aria-hidden": "true" }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Contribution guide" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-5 text-base font-semibold text-brand-dark", children: "Build an integration" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm leading-6 text-slate-500", children: "Provider authors can ship a typed manifest, synthetic conformance fixture, and setup guide without handling agent prompts." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400", children: "Disabled by default · resident delivery only" })
+        ] })
+      ] })
     ] }),
     open ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       "div",

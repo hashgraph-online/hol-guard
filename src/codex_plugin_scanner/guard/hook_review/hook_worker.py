@@ -174,6 +174,7 @@ class HookWorker(HookWorkerNativeMixin):
         observe_local_cli: bool = False,
         record_receipt: bool = False,
         record_activity: bool = False,
+        record_pre_tool_activity: bool = False,
         structured_output_config: Mapping[str, object] | None = None,
         containment_sink: bool = False,
     ) -> dict[str, object] | None:
@@ -194,6 +195,7 @@ class HookWorker(HookWorkerNativeMixin):
             observe_local_cli=observe_local_cli,
             record_receipt=record_receipt,
             record_activity=record_activity,
+            record_pre_tool_activity=record_pre_tool_activity,
             **({"request_id": request_id} if request_id is not None else {}),
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and

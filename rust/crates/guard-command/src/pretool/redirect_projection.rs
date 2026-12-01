@@ -80,6 +80,8 @@ pub(super) fn project(
     context: super::super::PathContext<'_>,
 ) -> Option<RedirectProjection> {
     let chars: Vec<char> = raw.chars().collect();
+    // `[[ a < b ]]` compares two words and opens nothing.
+    let compares = crate::shell_conditional::comparison_positions(raw);
     let mut out = String::with_capacity(raw.len());
     let mut quote = Quote::None;
     let mut escaped = false;
@@ -155,6 +157,7 @@ pub(super) fn project(
         beyond_pipeline |= separates
             && (!targets.is_empty() || !super::super::chain_temporary::plain_pipe(&chars, index));
         match current {
+            '<' | '>' if compares.contains(&index) => {}
             '\'' => quote = Quote::Single,
             '"' => quote = Quote::Double,
             '\\' => escaped = true,

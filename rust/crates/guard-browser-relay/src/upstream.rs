@@ -78,9 +78,9 @@ fn valid_host(host: &str) -> bool {
         && port.bytes().all(|byte| byte.is_ascii_digit())
         && port.parse::<u16>().is_ok_and(|port| port != 0);
     let name_ok = if let Some(inner) = name.strip_prefix('[') {
-        inner.strip_suffix(']').is_some_and(|inner| {
-            !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
-        })
+        inner
+            .strip_suffix(']')
+            .is_some_and(|inner| inner.parse::<std::net::Ipv6Addr>().is_ok())
     } else {
         !name.is_empty()
             && name
