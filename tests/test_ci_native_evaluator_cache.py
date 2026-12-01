@@ -14,7 +14,7 @@ MISS = "steps.evaluator-cache.outputs.cache-hit != 'true'"
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
-WRITE = f"{MISS} && {TRUSTED_MAIN}"
+WRITE = f"{MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
 PREVIOUS_MISS = "steps.previous-cache.outputs.cache-hit != 'true'"
 PREVIOUS_WRITE = f"{PREVIOUS_MISS} && {TRUSTED_MAIN}"
 
