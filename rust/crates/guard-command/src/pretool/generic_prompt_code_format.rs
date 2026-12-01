@@ -39,12 +39,18 @@ const CODE_WORD: &str = r"\b(?:code|source|crate|module|function|class|lint(?:er
 const SOURCE_OBJECT: &str = r"(?i)\b(?:files?|sources?|modules?|crates?|codebases?|repo(?:sitory|sitories|s)?|imports|stylesheets?|notebooks?|class(?:es)?|components?|tests?|scripts?|snippets?|patch(?:es)?|entry[ \t]+points?|checks?|checkers?|steps?|jobs?|stages?|hooks?|rules?)\b";
 
 /// A place the formatted object sits `on` after the verb. Only a code place
-/// (`on this branch`, `on main`, `on save`) keeps the code reading; any other
-/// (`on the Samsung T7`) may be a device the prompt names only by brand.
-const PLACED_ON: &str = r"(?i)\b(?:on|onto)[ \t]+(?:(?:the|this|that|these|those|my|your|our|their|its|a|an|every|each)[ \t]+)*(?P<place>[\w./'-]+)";
+/// (`on this branch`, `on the current branch`, `on main`, `on save`) keeps the
+/// code reading; any other (`on the Samsung T7`) may be a device the prompt
+/// names only by brand. The phrase is read up to three words so a modifier
+/// before the head noun does not hide it.
+const PLACED_ON: &str = r"(?i)\b(?:on|onto)[ \t]+(?:(?:the|this|that|these|those|my|your|our|their|its|a|an|every|each)[ \t]+)*(?P<place>[\w./'-]+(?:[ \t]+[\w./'-]+){0,2})";
+
+/// Words that end a place phrase before its head noun: `on the T7 then push`
+/// names the T7, not a push.
+const PLACE_STOP: &str = r"(?i)^(?:and|or|then|before|after|to|into|with|using|via|through|so|but|from|in|at|for|of|by|when|while|if|once)$";
 
 /// Places after `on` that are part of a code workflow.
-const CODE_PLACE: &str = r"(?i)^(?:branch(?:es)?|main|master|trunk|develop|ci|commits?|save|push(?:es)?|pull|prs?|merge|github|gitlab|code|source|repo(?:sitory)?|crate|module|tests?|diff)$";
+const CODE_PLACE: &str = r"(?i)^(?:branch(?:es)?|main|master|trunk|develop|ci|commits?|save|push(?:es)?|pull|prs?|merge|github|gitlab|code|source|repo(?:sitory)?|crate|module|tests?|diff|(?:ubuntu|windows|macos)-[\w.]+)$";
 
 /// Replaces each `format` that names code formatting with `code-layout`.
 ///
@@ -70,6 +76,15 @@ pub(super) fn mask_code_format(value: &str) -> String {
     let placed = PLACED.get_or_init(|| Regex::new(PLACED_ON).expect("bounded place"));
     let place_is_code = PLACE_IS_CODE.get_or_init(|| {
         Regex::new(&format!(r"{CODE_PLACE}|(?i)\.{SOURCE_EXT}$")).expect("bounded code place")
+    });
+    static PLACE_ENDS: OnceLock<Regex> = OnceLock::new();
+    let place_ends = PLACE_ENDS.get_or_init(|| Regex::new(PLACE_STOP).expect("bounded stop"));
+    static TOOL_AFTER: OnceLock<Regex> = OnceLock::new();
+    let tool_after = TOOL_AFTER.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)\b(?:with|using|via|through|run)[ \t]+`?{FORMATTER}"
+        ))
+        .expect("bounded tool after")
     });
     static CODE: OnceLock<Regex> = OnceLock::new();
     static STORAGE: OnceLock<Regex> = OnceLock::new();
@@ -121,14 +136,16 @@ pub(super) fn mask_code_format(value: &str) -> String {
         let kept = whole.as_str().to_owned();
         if placed
             .captures_iter(&value[whole.end()..finish])
-            .any(|place| !place_is_code.is_match(&place["place"]))
+            .any(|place| !code_place(&place["place"], place_is_code, place_ends))
         {
             return kept;
         }
         if captures.name("refer").is_some() && hardware {
             return kept;
         }
-        if captures.name("in_place").is_some() && !names_code.is_match(&value[begin..whole.start()])
+        if captures.name("in_place").is_some()
+            && !names_code.is_match(&value[begin..whole.start()])
+            && !tool_after.is_match(&value[whole.end()..finish])
         {
             return kept;
         }
@@ -141,6 +158,22 @@ pub(super) fn mask_code_format(value: &str) -> String {
         "code-layout".to_owned()
     })
     .into_owned()
+}
+
+/// Whether a place phrase after `on` names a code place: its first word, or a
+/// later one reached only across plain modifiers (`current`, `feature`). A
+/// word with a digit or a joining word ends the phrase first, so `on the T7
+/// then push` stays a device.
+fn code_place(phrase: &str, place_is_code: &Regex, place_ends: &Regex) -> bool {
+    for word in phrase.split_whitespace() {
+        if place_is_code.is_match(word) {
+            return true;
+        }
+        if place_ends.is_match(word) || word.bytes().any(|byte| !byte.is_ascii_alphabetic()) {
+            return false;
+        }
+    }
+    false
 }
 
 /// The bounds of the sentence holding `start..end`: from the last break before

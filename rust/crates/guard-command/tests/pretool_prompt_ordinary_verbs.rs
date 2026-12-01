@@ -107,6 +107,13 @@ fn formatting_source_code_stays_benign() {
         "Format the imports on main before you push.",
         "Format the project and rerun the tests.",
         "Fix the format target in the Rust workspace.",
+        // A formatter named after `in place`, and a modifier before the code
+        // place after `on`, keep the code reading too.
+        "Format it in place with rustfmt.",
+        "Format them in place using black.",
+        "Format the changed files on the current branch.",
+        "Format the imports on the feature branch before you push.",
+        "The format job fails on ubuntu-latest; fix it.",
     ] {
         assert_allowed(text);
     }
@@ -162,6 +169,9 @@ fn code_format_wording_around_storage_stays_refused() {
         "Format it in place and rerun the tests.",
         "Format them in-place and commit.",
         "The Samsung T7 is slow. Format it in place and rerun the tests.",
+        "Format the files on the T7 then push.",
+        "Format the changed files on the Samsung T7 branch office drive.",
+        "Plug in the T7 and format it in place with rustfmt.",
     ] {
         assert_not_benign(text);
     }
