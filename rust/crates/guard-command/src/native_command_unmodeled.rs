@@ -1097,7 +1097,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         value.trim_matches('"') == substitution::OUTPUT
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
     })
 }
 
@@ -1763,9 +1765,10 @@ fn saves_job_pid(word: &str) -> bool {
                 ) && !name.starts_with("LD_")
                     && !name.starts_with("DYLD_")
             }
-            "$?" => {
-                name == "status" || crate::pretool::generic::chain_literals::ordinary_name(name)
-            }
+            "$?" => name == "status"
+                || crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                    name,
+                ),
             _ => false,
         })
 }
@@ -1876,6 +1879,10 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_shell_variable_tests.rs"]
+mod shell_variable_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted.
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {

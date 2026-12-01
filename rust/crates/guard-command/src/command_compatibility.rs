@@ -293,10 +293,9 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
         && expands_nothing(&segment.text)
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && segment.environment_names.iter().all(|name| {
+            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
+        })
 }
 
 /// Whether `text` holds no expansion or substitution: every `$` and backtick
@@ -346,10 +345,9 @@ fn binds_plain_parameters(segment: &CommandSegmentV1) -> bool {
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
         && plain_parameter_expansions(&segment.text)
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && segment.environment_names.iter().all(|name| {
+            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
+        })
 }
 
 /// Names the shell keeps for a directory or the account it runs as. Setting
@@ -391,7 +389,7 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     Some(character) if name(character) => {
                         let length = inner.iter().take_while(|c| name(c)).count();
                         let referenced: String = inner[..length].iter().collect();
-                        if !(environment::ordinary_setting_name(&referenced)
+                        if !(crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(&referenced)
                             || readable_location_name(&referenced))
                         {
                             return false;
