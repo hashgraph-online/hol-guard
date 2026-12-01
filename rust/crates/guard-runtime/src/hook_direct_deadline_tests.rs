@@ -46,6 +46,7 @@ fn claude_request(lane: &Lane, budget_ms: u64, session: &str) -> HookDirectReque
         home_dir: Some(HOME.to_owned()),
         workspace: None,
         deadline_budget_ms: Some(budget_ms),
+        deadline_at_unix_micros: None,
         emergency_safe_only: false,
         lifecycle_only: false,
         payload,
@@ -77,7 +78,9 @@ fn an_answer_in_time_is_counted_and_recorded() {
 fn an_answer_settled_after_the_bridge_gave_up_is_left_to_the_daemon() {
     let lane = lane("deadline-missed", serde_json::json!({}));
     // No direct answer is settled inside a millisecond.
-    let result = answer(&lane, claude_request(&lane, 1, "late"));
+    let mut request = claude_request(&lane, 1, "late");
+    request.deadline_at_unix_micros = Some(1);
+    let result = answer(&lane, request);
     assert_eq!(deferred(&result), "direct_hook_deadline_missed");
     // The daemon counts and records the call; the resident keeps none of it.
     assert_eq!(counted_sessions(&lane), 0);

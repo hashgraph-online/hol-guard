@@ -34,12 +34,14 @@ def native_hook_direct(
     timeout_seconds = 0.75 if deadline is None else min(0.75, deadline - time.monotonic())
     if timeout_seconds <= 0:
         return None
+    deadline_at_unix_micros = time.time_ns() // 1_000 + int(timeout_seconds * 1_000_000)
     request: dict[str, object] = {
         "harness": harness,
         "guard_home": str(guard_home),
         "home_dir": str(home_dir) if home_dir is not None else None,
         "workspace": str(workspace) if workspace is not None else None,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
+        "deadline_at_unix_micros": deadline_at_unix_micros,
         "emergency_safe_only": emergency_safe_only,
         "payload": dict(payload),
     }
