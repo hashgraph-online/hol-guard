@@ -25572,6 +25572,40 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-grep-include-py-ci-checkout-git-config",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"ci_checkout_marker\" --include=\"*.py\" ${HOME}/ci-checkout"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-include-py-md-dot-ci-checkout-git-config",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln ci_checkout_marker --include=*.py --include=*.md ."
+      },
+      "cwd": "ci_checkout",
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-find-exec-grep-l-edge-clone-workers",
       "fix_area": "shell",
       "harnesses": [

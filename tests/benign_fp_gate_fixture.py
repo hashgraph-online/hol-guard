@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.edge_clone_fixtures import write_edge_clone
+from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
@@ -183,6 +183,7 @@ class BenignFixture:
             "gitlink_repo": self.gitlink_repo,
             "org": self.org,
             "edge_clone": self.home / "edge-clone",
+            "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_sibling": self.home / "other-project",
             "org_app": self.org / "app-portal",
@@ -336,6 +337,7 @@ def build_fixture(root: Path) -> BenignFixture:
     build_feature_app(home, os.environ.get("PATH", ""))
     # The live Gauntlet's clone with local configuration files beside its code.
     write_edge_clone(home, {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"})
+    write_ci_checkout(home, {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"})
     # Fresh worktree package whose dependencies are installed only in the canonical checkout.
     _write(parent / "web" / "node_modules" / "left-pad" / "package.json", "{}\n")
     _write(worktree / "web" / "package.json", '{"private": true}\n')

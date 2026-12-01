@@ -19,7 +19,7 @@ from .cargo_package_fixtures import add_cargo_package, add_rustup_home
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
-from .edge_clone_fixtures import write_edge_clone
+from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
@@ -933,6 +933,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     add_package_store_checkout(home, scenario_id)
     # A clone with ignored local configuration files beside its code.
     write_edge_clone(home, environment)
+    # A checkout whose `.git/config` holds a CI job's auth header.
+    write_ci_checkout(home, environment)
     add_checkout_origin(main, environment, scenario_id)
     if scenario_id == BENCH_SEARCH_CASE:
         # Outside the home directory, as a scratch benchmark clone under /tmp is.
