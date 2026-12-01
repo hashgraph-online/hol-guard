@@ -55,7 +55,7 @@ LANE_FULL = "full"
 # Do not classify policy sources from their JSON contents or import PR code:
 # new/unknown contribution directories must fail closed.
 _DATA_GLOBS = (
-    re.compile(r"^(?:README|CHANGELOG)\.md$"),
+    re.compile(r"^CHANGELOG\.md$"),
     re.compile(r"^contributions/extension-listings/[^/]+\.json$"),
     re.compile(r"^tests/fixtures/command-source-.*\.v1\.json$"),
     re.compile(r"^tests/fixtures/extension-listings/[^/]+\.json$"),
