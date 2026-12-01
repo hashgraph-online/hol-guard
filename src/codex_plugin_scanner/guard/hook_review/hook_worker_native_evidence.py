@@ -99,7 +99,8 @@ def _record_unavailable_native(
     if not isinstance(native_response, Mapping):
         raise RuntimeError("native_hook_unavailable_event_render_failed")
     response = dict(native_response)
-    if watch_continue and event_name == "PreToolUse" and native.get("watch_continue") is not True:
+    rust_watch_continue = native.get("watch_continue") is True if isinstance(native, dict) else False
+    if watch_continue and event_name == "PreToolUse" and not rust_watch_continue:
         # Only a superseded Watch snapshot (resident reachable) keeps recording,
         # through the resident-rendered continue; any render failure keeps the
         # fixed deny above. Real outages never take this path.

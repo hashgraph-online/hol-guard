@@ -151,7 +151,7 @@ def native_unavailable_event_response(
     response = document.get("response")
     if not isinstance(event_name, str) or not event_name or not isinstance(response, Mapping):
         return None
-    result = {
+    result: dict[str, object] = {
         "event_name": event_name,
         "response": {str(key): value for key, value in response.items()},
         "activity_recorded": document.get("activity_recorded") is True,
