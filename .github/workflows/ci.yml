@@ -244,7 +244,7 @@ jobs:
         if: >-
           steps.runtime-archive.outputs.cache-hit != 'true' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
           key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
@@ -438,7 +438,7 @@ jobs:
           !startsWith(matrix.check, 'test-runtime-') &&
           steps.runtime-archive.outputs.cache-hit != 'true' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
           key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
@@ -553,7 +553,7 @@ jobs:
         if: >-
           steps.pytest-plan-cache.outputs.cache-hit != 'true' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: pytest-shards
           key: ${{ steps.pytest-plan-cache.outputs.cache-primary-key }}
@@ -642,7 +642,7 @@ jobs:
           steps.previous-cache.outputs.cache-hit != 'true' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             rust/target/previous-client/release/guard-command-source
