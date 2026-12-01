@@ -88,6 +88,7 @@ def build_json_payload(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: VerificationResult | None = None,
+    previous_capability_snapshot: dict[str, object] | None = None,
     now: datetime | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
@@ -193,6 +194,7 @@ def build_json_payload(
             release_version=release_version,
             package_digest=package_digest,
             verification=build_verification_payload(verification) if verification is not None else None,
+            previous_capability_snapshot=previous_capability_snapshot,
             now=now,
         ),
     }
@@ -253,6 +255,7 @@ def format_json(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: VerificationResult | None = None,
+    previous_capability_snapshot: dict[str, object] | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -269,6 +272,7 @@ def format_json(
             release_version=release_version,
             package_digest=package_digest,
             verification=verification,
+            previous_capability_snapshot=previous_capability_snapshot,
         ),
         indent=2,
     )
