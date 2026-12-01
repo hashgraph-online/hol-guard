@@ -13,17 +13,16 @@ import os
 import platform
 import shutil
 import signal
-import stat
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from scripts.release.workspace_opt_profile import render_profile, workspace_member_names
 
-from .fixtures import digest_file, mkdir_private
+from .fixtures import digest_file
+from .qualify_roots import driver_owned, file_lock, private_dir
 
 REQUIRED_TOOLS = ("git", "uv", "bun", "npm", "rg", "curl")
 DEV_WHEEL_MARKER = "HOL_GUARD_DEV_WHEEL"
@@ -101,87 +100,6 @@ def git_show(repo: Path, sha: str, path: str) -> bytes:
     return subprocess.check_output(
         ["git", "show", f"{sha}:{path}"], cwd=repo, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}, timeout=120
     )
-
-
-DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "hol-guard-gauntlet"
-# Case fixtures, and so each case's HOME and project folders, are built here.
-DEFAULT_WORK_PARENT = Path.home() / "hol-guard-gauntlet-work"
-
-
-def default_tmp_root() -> Path:
-    """The per-user private temporary root; POSIX only (``os.getuid``)."""
-    return Path("/tmp") / f"hol-guard-gauntlet-{os.getuid()}"
-
-
-def default_work_parent(cache_root: Path) -> Path:
-    """Where case fixtures, and so each case's HOME, are built by default.
-
-    A real user's home has no world-writable ancestor, and Guard's sealed
-    ancestry checks depend on that: a launcher under ``~/.local/bin`` is only
-    an execution root when every folder above it is closed to other users. A
-    work parent under the sticky, world-writable ``/tmp`` would deny every
-    home launcher.
-
-    Nor do real projects sit below a hidden folder, and Guard reads paths
-    there more carefully: a search inside a checkout under ``~/.cache`` asks
-    for review where the same search in ``~/projects`` does not. So the
-    default is a plain folder in the operator's home, and an explicit
-    ``--cache-root`` keeps its fixtures beside its caches.
-    """
-    if cache_root.resolve() == DEFAULT_CACHE_ROOT.resolve():
-        return DEFAULT_WORK_PARENT
-    return cache_root / "w"
-
-
-def hidden_component(path: Path) -> str | None:
-    """The first hidden folder name in ``path``, if any."""
-    return next((part for part in path.parts if part.startswith(".") and part not in (".", "..")), None)
-
-
-def driver_owned(path: Path) -> bool:
-    """Whether path sits inside one of the driver's own default roots."""
-    resolved = path.resolve()
-    defaults = (DEFAULT_CACHE_ROOT.resolve(), DEFAULT_WORK_PARENT.resolve(), default_tmp_root().resolve())
-    return any(resolved.is_relative_to(root) for root in defaults)
-
-
-def private_dir(path: Path, *, tighten: bool = False) -> Path:
-    """Create or verify a directory only this user can enter.
-
-    Missing components are created with mode 0o700. An existing directory with
-    group or other permissions is only tightened when ``tighten`` is set (the
-    driver's own default roots); every other location is verified, never
-    modified, and rejected outright.
-    """
-    mkdir_private(path)
-    info = os.lstat(path)
-    if not stat.S_ISDIR(info.st_mode):
-        raise RuntimeError("not a real directory: " + str(path))
-    if info.st_uid != os.getuid():
-        raise RuntimeError("not owned by this user: " + str(path))
-    if info.st_mode & 0o077:
-        if tighten:
-            # An older version left group/other bits on this user's own roots.
-            with suppress(OSError):
-                os.chmod(path, 0o700)
-        if os.lstat(path).st_mode & 0o077:
-            raise RuntimeError("directory is not private to this user: " + str(path))
-    return path
-
-
-@contextmanager
-def file_lock(path: Path) -> Iterator[None]:
-    """Serialize cache writers across driver processes; POSIX flock only."""
-    import fcntl
-
-    private_dir(path.parent, tighten=driver_owned(path.parent))
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def gnu_sed_dir(*, probe=subprocess.run) -> Path | None:

@@ -7,22 +7,22 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet import fixtures, qualify, qualify_setup
+from ci.gauntlet import fixtures, qualify, qualify_roots
 from tests.test_guard_gauntlet_qualify import _args, _fake_setup, _summary
 
 
 def test_private_dir_requires_an_owned_mode_700_directory(tmp_path: Path) -> None:
     path = tmp_path / "private"
-    assert qualify_setup.private_dir(path) == path
+    assert qualify_roots.private_dir(path) == path
     assert (path.stat().st_mode & 0o777) == 0o700
     link = tmp_path / "link"
     link.symlink_to(path, target_is_directory=True)
     with pytest.raises(RuntimeError, match="real directory"):
-        qualify_setup.private_dir(link)
+        qualify_roots.private_dir(link)
     not_dir = tmp_path / "file"
     not_dir.write_text("x")
     with pytest.raises(RuntimeError, match="real directory"):
-        qualify_setup.private_dir(not_dir)
+        qualify_roots.private_dir(not_dir)
 
 
 def test_private_dir_rejects_a_shared_directory_it_does_not_own(tmp_path: Path) -> None:
@@ -31,7 +31,7 @@ def test_private_dir_rejects_a_shared_directory_it_does_not_own(tmp_path: Path) 
     before = shared.stat().st_mode & 0o777
     assert before & 0o077
     with pytest.raises(RuntimeError, match="not private"):
-        qualify_setup.private_dir(shared)
+        qualify_roots.private_dir(shared)
     # The directory is never modified, only verified.
     assert (shared.stat().st_mode & 0o777) == before
 
@@ -41,20 +41,20 @@ def test_private_dir_tightens_only_inside_the_driver_roots(tmp_path: Path, monke
     shared.mkdir(mode=0o770)
     assert shared.stat().st_mode & 0o077
     with pytest.raises(RuntimeError, match="not private"):
-        qualify_setup.private_dir(shared, tighten=False)
+        qualify_roots.private_dir(shared, tighten=False)
     # Explicit tighten (granted by the caller for driver-owned roots) fixes the mode.
-    assert qualify_setup.private_dir(shared, tighten=True) == shared
+    assert qualify_roots.private_dir(shared, tighten=True) == shared
     assert (shared.stat().st_mode & 0o777) == 0o700
     # driver_owned marks paths inside the monkeypatched default roots.
-    monkeypatch.setattr(qualify_setup, "default_tmp_root", lambda: tmp_path / "tmp-root")
-    assert qualify_setup.driver_owned(tmp_path / "tmp-root" / "w" / "1")
-    assert not qualify_setup.driver_owned(tmp_path / "elsewhere")
+    monkeypatch.setattr(qualify_roots, "default_tmp_root", lambda: tmp_path / "tmp-root")
+    assert qualify_roots.driver_owned(tmp_path / "tmp-root" / "w" / "1")
+    assert not qualify_roots.driver_owned(tmp_path / "elsewhere")
     nested = tmp_path / "tmp-root" / "nested"
-    monkeypatch.setattr(qualify_setup, "DEFAULT_CACHE_ROOT", tmp_path / "cache-root")
-    assert qualify_setup.driver_owned(nested)
+    monkeypatch.setattr(qualify_roots, "DEFAULT_CACHE_ROOT", tmp_path / "cache-root")
+    assert qualify_roots.driver_owned(nested)
     nested.mkdir(mode=0o755, parents=True)
-    tighten = qualify_setup.driver_owned(nested)
-    assert qualify_setup.private_dir(nested, tighten=tighten) == nested
+    tighten = qualify_roots.driver_owned(nested)
+    assert qualify_roots.private_dir(nested, tighten=tighten) == nested
     assert (nested.stat().st_mode & 0o777) == 0o700
 
 
@@ -100,14 +100,14 @@ def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest
     # the check does not depend on the runner's HOME.
     home = Path("/home/gauntlet-operator")
     cache_root = home / ".cache" / "hol-guard-gauntlet"
-    monkeypatch.setattr(qualify_setup, "DEFAULT_CACHE_ROOT", cache_root)
-    monkeypatch.setattr(qualify_setup, "DEFAULT_WORK_PARENT", home / "hol-guard-gauntlet-work")
-    work_parent = qualify_setup.default_work_parent(cache_root)
+    monkeypatch.setattr(qualify_roots, "DEFAULT_CACHE_ROOT", cache_root)
+    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", home / "hol-guard-gauntlet-work")
+    work_parent = qualify_roots.default_work_parent(cache_root)
     assert work_parent == home / "hol-guard-gauntlet-work"
-    assert qualify_setup.hidden_component(work_parent) is None
-    assert not work_parent.is_relative_to(qualify_setup.default_tmp_root())
+    assert qualify_roots.hidden_component(work_parent) is None
+    assert not work_parent.is_relative_to(qualify_roots.default_tmp_root())
     assert not work_parent.is_relative_to(Path("/tmp"))
-    assert qualify_setup.driver_owned(work_parent)
+    assert qualify_roots.driver_owned(work_parent)
 
 
 def test_default_work_parent_resolves_symlinked_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,23 +117,23 @@ def test_default_work_parent_resolves_symlinked_home(tmp_path: Path, monkeypatch
     alias.symlink_to(home, target_is_directory=True)
     cache_root = alias / ".cache" / "hol-guard-gauntlet"
     work_parent = alias / "hol-guard-gauntlet-work"
-    monkeypatch.setattr(qualify_setup, "DEFAULT_CACHE_ROOT", cache_root)
-    monkeypatch.setattr(qualify_setup, "DEFAULT_WORK_PARENT", work_parent)
+    monkeypatch.setattr(qualify_roots, "DEFAULT_CACHE_ROOT", cache_root)
+    monkeypatch.setattr(qualify_roots, "DEFAULT_WORK_PARENT", work_parent)
     # main resolves the cache path before asking for a default work parent.
-    assert qualify_setup.default_work_parent(cache_root.resolve()) == work_parent
-    assert qualify_setup.hidden_component(work_parent.resolve()) is None
+    assert qualify_roots.default_work_parent(cache_root.resolve()) == work_parent
+    assert qualify_roots.hidden_component(work_parent.resolve()) is None
 
 
 def test_case_homes_follow_an_explicit_cache_root(tmp_path: Path) -> None:
     # A host whose home cache is read-only still runs with --cache-root alone.
-    assert qualify_setup.default_work_parent(tmp_path / "cache") == tmp_path / "cache" / "w"
+    assert qualify_roots.default_work_parent(tmp_path / "cache") == tmp_path / "cache" / "w"
 
 
 def test_a_hidden_work_parent_is_refused_before_any_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Fixtures below ~/.cache turned ordinary reads into reviews across the
     # whole catalog; the driver now stops before building anything.
-    assert qualify_setup.hidden_component(Path("/home/op/.cache/hol-guard-gauntlet/w")) == ".cache"
-    assert qualify_setup.hidden_component(tmp_path / "w") is None
+    assert qualify_roots.hidden_component(Path("/home/op/.cache/hol-guard-gauntlet/w")) == ".cache"
+    assert qualify_roots.hidden_component(tmp_path / "w") is None
     _fake_setup(monkeypatch, tmp_path, [_summary([{"id": "a", "outcome": "pass"}], True)])
     args = _args(tmp_path, work_parent=tmp_path / ".cache" / "w")
     with pytest.raises(ValueError, match="hidden folder"):
