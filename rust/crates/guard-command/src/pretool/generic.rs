@@ -77,6 +77,8 @@ mod redirect_projection;
 mod redirect_tee;
 #[path = "generic_result.rs"]
 mod result;
+#[path = "redirect_substituted_input.rs"]
+mod substituted_input;
 #[path = "venv_activation_projection.rs"]
 mod venv_activation_projection;
 #[path = "workspace_redirects.rs"]
@@ -380,9 +382,12 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                     true,
                 )
             };
-            let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            let judged = contained_publish::rejudge(judged, payload, context, evaluate);
-            windows_host_steps::rejudge(judged, payload, context, evaluate)
+            let judge = |payload: &Value| {
+                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
+                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                windows_host_steps::rejudge(judged, payload, context, evaluate)
+            };
+            substituted_input::rejudge(judge(payload), payload, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a

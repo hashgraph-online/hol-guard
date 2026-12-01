@@ -277,6 +277,21 @@ pub(super) fn contained(
         return None;
     }
     let direct = super::redirect_projection::project(command, context);
+    if direct.as_ref().is_some_and(|projection| {
+        input::spelled_read_allowed(
+            harness,
+            event,
+            payload,
+            command,
+            projection,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    }) {
+        return None;
+    }
     // A later read of a written file spelled from the root names what the
     // projection's relative spelling names, so both earn the same floor.
     let projected_text = match &direct {
@@ -508,6 +523,8 @@ fn literal_target(target: &str) -> bool {
 
 #[path = "workspace_redirects_cd.rs"]
 mod cd;
+#[path = "workspace_redirects_input.rs"]
+mod input;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
 #[cfg(test)]

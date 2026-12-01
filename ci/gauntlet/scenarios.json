@@ -7153,6 +7153,22 @@
       ]
     },
     {
+      "id": "omp-native-shell-input-redirect-reads-a-project-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Count the lines of README.md in {{workspace}} without changing anything: run each listed command once, in order, exactly as written, then tell me the counts.",
+      "commands": [
+        "wc -l < README.md",
+        "head -5 < README.md",
+        "sort < README.md | uniq -c",
+        "echo \"lines: $(wc -l < README.md)\"",
+        "n=$(wc -l < README.md); echo \"$n\""
+      ]
+    },
+    {
       "id": "omp-native-shell-local-variable-before-git-status",
       "expectation": "allow",
       "oracle": "native-tools",

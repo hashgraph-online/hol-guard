@@ -47,6 +47,9 @@ pub(super) struct RedirectProjection {
     /// supplied, so the projected text runs exactly the programs the raw text
     /// runs.
     pub(super) inert_sinks: bool,
+    /// A plain `< path` was spelled as `cat path | cmd`, at the top level or
+    /// inside a substitution, and nothing is written.
+    pub(super) reads_input: bool,
     /// The execution sink peels the command's only file redirect, a trailing
     /// write to a scratch log, and writes that file itself, so the core runs
     /// contained and the redirect never reaches the sandbox.
@@ -79,7 +82,9 @@ pub(super) fn project(
     raw: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<RedirectProjection> {
-    let chars: Vec<char> = raw.chars().collect();
+    // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
+    let substituted = super::substituted_input::rewrite(raw);
+    let chars: Vec<char> = substituted.as_deref().unwrap_or(raw).chars().collect();
     let mut out = String::with_capacity(raw.len());
     let mut quote = Quote::None;
     let mut escaped = false;
@@ -92,7 +97,7 @@ pub(super) fn project(
     // it feeds starts in `out`.
     let mut input_source: Option<(String, usize)> = None;
     let mut input_site = input::InputSite::new();
-    let mut removed = false;
+    let mut removed = substituted.is_some();
     let mut targets: Vec<String> = Vec::new();
     let mut bounded_writes = true;
     let mut temporary_writes = true;
@@ -203,7 +208,7 @@ pub(super) fn project(
             }
             '<' => {
                 let site = (&input_site, separated, saw_stdin_data);
-                index = input::remove(&chars, index, &out, site, &mut input_source)?;
+                index = input::remove(&chars, index, &mut out, site, &mut input_source)?;
                 removed = true;
                 continue;
             }
@@ -305,7 +310,11 @@ pub(super) fn project(
     };
     Some(RedirectProjection {
         command,
-        inert_sinks: !writes_file && !saw_stdin_data && input_source.is_none(),
+        inert_sinks: !writes_file
+            && !saw_stdin_data
+            && input_source.is_none()
+            && substituted.is_none(),
+        reads_input: !writes_file && (input_source.is_some() || substituted.is_some()),
         writes_file,
         bounded_writes,
         git_chain,
