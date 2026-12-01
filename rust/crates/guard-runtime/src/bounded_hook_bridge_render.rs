@@ -21,9 +21,9 @@ use crate::pyjson::PyVal;
 /// The harnesses whose Python bridge the native bridge answers for. Grok
 /// runs its own generated client, which `bounded_hook_bridge_grok` answers.
 /// Pi and OMP reach it from their Windows extension route.
-pub(crate) const NATIVE_HARNESSES: [&str; 11] = [
+pub(crate) const NATIVE_HARNESSES: [&str; 12] = [
     "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "muse", "pi",
-    "omp",
+    "omp", "qoder",
 ];
 
 pub(crate) const FAILURE_REASON: &str =
@@ -237,7 +237,10 @@ pub(crate) fn failure_payload(harness: &str, event_name: &str, reason: &str) -> 
             ])
         } else {
             str_dict(vec![
-                ("decision", text("block")),
+                (
+                    "decision",
+                    text(if harness == "qoder" { "deny" } else { "block" }),
+                ),
                 ("reason", text(PROMPT_UNAVAILABLE_REASON)),
                 ("systemMessage", text(PROMPT_UNAVAILABLE_REASON)),
                 ("policy_action", text("block")),
@@ -296,9 +299,13 @@ pub(crate) fn failure_payload(harness: &str, event_name: &str, reason: &str) -> 
                 ("permissionDecisionReason", text(reason)),
             ]),
         )]),
-        // Muse reads the JSON envelope on exit 0; exit 2 would discard it
-        // and show stderr instead, so its deny travels in the envelope.
-        if harness == "muse" { 0 } else { 2 },
+        // Muse and Qoder read the JSON envelope on exit 0; exit 2 would discard
+        // it and show stderr instead, so their deny travels in the envelope.
+        if harness == "muse" || harness == "qoder" {
+            0
+        } else {
+            2
+        },
     )
 }
 
@@ -672,7 +679,11 @@ pub(crate) fn daemon_response_to_native(
     let mut payload: Vec<(String, PyVal)> = Vec::new();
     if event_name == "UserPromptSubmit" {
         if RESTRICTIVE.contains(&action.as_str()) {
-            payload.push(("decision".to_owned(), text("block")));
+            // Qoder honors allow/deny only; "block" is not a value it reads.
+            payload.push((
+                "decision".to_owned(),
+                text(if harness == "qoder" { "deny" } else { "block" }),
+            ));
             let shown = if reason.is_empty() {
                 &default_reason
             } else {

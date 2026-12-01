@@ -18,7 +18,7 @@ they do not maintain independent exit-code tables.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
-| Codex, Claude Code, Copilot, Pi, OMP, Muse | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
+| Codex, Claude Code, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
 | Cursor, Devin, Kimi, Hermes | `2` | `0` |
 | OpenCode, Superagent | `1` | `0` |
 | Grok, ZCode | Adapter-defined event/recording-mode behavior, through the shared authority. | Adapter-defined |
@@ -168,6 +168,12 @@ Current Guard support in this repo:
   - blocks with a `hookSpecificOutput.permissionDecision: "deny"` envelope on exit `0` (Muse reads hook JSON on exit 0 and rejects a bare `permissionDecision: "allow"`, so an allow is empty stdout); prompt blocks use `{"decision":"block","reason":"..."}`
   - waits inside the pending `PreToolUse` hook for a queued approval and then lets the identical call run, like Oh My Pi's approval resume; `PostToolUse` is observation-only
   - fails closed when hook input is malformed or the Guard authority denies, so a wedged Guard cannot authorize a protected Muse tool call
+- `qoder`
+  - detects `~/.qoder/settings.json` (`$QODER_CONFIG_DIR/settings.json` when set) and the project `.qoder/settings.json` and `.qoder/settings.local.json` layers Qoder merges; Guard-managed hook handlers are excluded from the user hook inventory
+  - installs Guard-managed `PreToolUse`, `UserPromptSubmit`, and `PostToolUse` catch-all hooks in the `hooks` section of the user settings file without touching `provider`, `model`, `mcpServers`, or pre-existing hooks; refuses to rewrite a settings file that does not parse as a JSON object
+  - blocks with a `hookSpecificOutput.permissionDecision: "deny"` envelope on exit `0`; prompt blocks use `{"decision":"deny","reason":"..."}` because Qoder honors `allow`/`deny` only and never reads `decision: "block"`
+  - waits inside the pending `PreToolUse` hook for a queued approval and then lets the identical call run; Qoder cannot ask in chat, so Guard opens the approval center; `PostToolUse` is observation-only
+  - fails closed when hook input is malformed or the Guard authority denies; Qoder treats any hook exit other than `0` or `2` as a non-blocking error, so a crashed or timed-out hook process fails open
 
 ## Reported to Cloud
 
@@ -197,6 +203,7 @@ plugin rows from the same local inventory. `hol-guard mcp list` prints the MCP s
 | `zcode` | `mcp_server`, `plugin`, `hook`, `skill` |
 | `devin` | `mcp_server`, `hook`, `skill` |
 | `muse` | `mcp_server`, `hook`, `skill` |
+| `qoder` | `mcp_server`, `hook` |
 | `paseo` | none |
 
 For `codex`, `claude-code`, `cursor`, `gemini`, `kimi`, `grok`, `opencode`, `pi`, `omp`, `zcode`, `devin` and `muse`, `skill`
@@ -279,6 +286,7 @@ Generated from `src/codex_plugin_scanner/guard/setup_contracts.py`.
 | `zcode` | `zcode`, `zai`, `z-code`, `zai-zcode` | ❌ | ✅ | ❌ | shell, prompt, mcp_tool, file_read |
 | `devin` | `devin`, `devin-cli`, `cognition-devin` | ❌ | ✅ | ❌ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
 | `muse` | `muse`, `muse-code` | ✅ | ✅ | ✅ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
+| `qoder` | `qoder`, `qoder-cli`, `qodercli` | ❌ | ✅ | ✅ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
 | `paseo` | `paseo` | ❌ | ❌ | ❌ | — |
 
 ## Versioned Event Capability Report

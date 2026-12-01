@@ -36,6 +36,7 @@ ROUTE_HARNESS_SLOTS: Final = (
     "pi",
     "omp",
     "muse",
+    "qoder",
     "other",
 )
 _LOG_EVENT: Final = "hook_direct_counters"

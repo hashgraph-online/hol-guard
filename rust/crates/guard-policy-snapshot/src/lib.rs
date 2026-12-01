@@ -345,6 +345,7 @@ pub fn normalized_harness_selector(value: &str) -> Option<String> {
         "oh-my-pi" => "omp",
         "zai" | "z-code" | "zai-zcode" => "zcode",
         "devin-cli" | "cognition-devin" => "devin",
+        "qoder-cli" | "qodercli" => "qoder",
         _ => normalized.as_str(),
     };
     Some(canonical.to_owned())

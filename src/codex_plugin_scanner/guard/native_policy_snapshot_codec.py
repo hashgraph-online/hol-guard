@@ -68,6 +68,8 @@ def _normalized_harness_selector_v3(value: object) -> str | None:
         "devin-cli": "devin",
         "cognition-devin": "devin",
         "muse-code": "muse",
+        "qoder-cli": "qoder",
+        "qodercli": "qoder",
     }.get(normalized, normalized)
 
 

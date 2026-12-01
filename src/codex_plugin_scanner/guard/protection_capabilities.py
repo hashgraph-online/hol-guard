@@ -68,6 +68,7 @@ HARNESS_PROTECTION_CAPABILITIES: tuple[HarnessProtectionCapability, ...] = (
     HarnessProtectionCapability("devin", True, False, False, True),
     HarnessProtectionCapability("muse", True, True, False, False),
     HarnessProtectionCapability("paseo", True, False, False, True, True),
+    HarnessProtectionCapability("qoder", True, False, False, False),
 )
 
 _CAPABILITY_BY_HARNESS = {item.harness: item for item in HARNESS_PROTECTION_CAPABILITIES}
