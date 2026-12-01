@@ -1,8 +1,7 @@
 //! Content inspection: credentials, injection signal, personal data, bounds.
 
-use std::time::Instant;
-
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 use crate::cloud_action_inspect::{
     inspect, inspect_until, INSPECT_REQUEST_SCHEMA, INSPECT_RESULT_SCHEMA, MAX_INSPECT_BYTES,
@@ -279,7 +278,7 @@ fn requests_at_the_size_bound_are_read_and_over_it_refused() {
     let overhead = request(json!(null), json!("")).len();
     let at_bound = request(json!(null), json!("a".repeat(MAX_INSPECT_BYTES - overhead)));
     assert_eq!(at_bound.len(), MAX_INSPECT_BYTES);
-    let output = inspect(&at_bound);
+    let output = inspect_until(&at_bound, Instant::now() + Duration::from_secs(5));
     assert_eq!(output["error"], Value::Null);
     assert_eq!(output["complete"], true);
     let over = request(
