@@ -378,6 +378,84 @@ fn a_config_outside_the_managed_root_is_refused() {
 }
 
 #[test]
+fn qoder_install_honors_a_config_dir_outside_the_home() {
+    let home = Home::new();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let answer = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": outside.to_string_lossy()}),
+    );
+    // The managed root is the env-selected config dir, not the caller's home.
+    assert!(answer.get("refusal").is_none(), "{answer}");
+    let config = outside.join("settings.json");
+    assert!(answer["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|file| file["path"] == json!(config.to_string_lossy())));
+}
+
+#[test]
+fn qoder_uninstall_cleans_the_recorded_path_after_the_config_dir_moves() {
+    let home = Home::new();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let config = outside.join("settings.json");
+    fs::write(&config, "{}\n").unwrap();
+    let install = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": outside.to_string_lossy()}),
+    );
+    for file in install["files"].as_array().unwrap() {
+        let path = Path::new(file["path"].as_str().unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, after(file)).unwrap();
+    }
+    // The env no longer names the install-time dir; the recorded path governs.
+    let uninstall = home.ask_env("qoder", "prepare_uninstall", json!({}), json!({"PATH": ""}));
+    let cleaned = uninstall["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|write| write["path"] == json!(config.to_string_lossy()))
+        .unwrap_or_else(|| panic!("uninstall ignored the recorded path: {uninstall}"));
+    assert!(!cleaned["text"]
+        .as_str()
+        .unwrap()
+        .contains("HOL_GUARD_MANAGED_QODER"));
+}
+
+#[test]
+#[cfg(unix)]
+fn qoder_install_refuses_a_settings_symlink_out_of_the_config_dir() {
+    let home = Home::new();
+    let config_dir = home.home().join(".qoder");
+    fs::create_dir_all(&config_dir).unwrap();
+    let outside = home.root.join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("settings.json"), "{}\n").unwrap();
+    std::os::unix::fs::symlink(
+        outside.join("settings.json"),
+        config_dir.join("settings.json"),
+    )
+    .unwrap();
+    let answer = home.ask(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["x"]}),
+    );
+    assert_eq!(
+        answer["refusal"],
+        "Qoder settings path escapes the managed root"
+    );
+}
+
+#[test]
 fn openclaw_install_writes_the_bundle_and_launch_reads_it_back() {
     let home = Home::new();
     let answer = home.ask(

@@ -71,15 +71,17 @@ without authorizing anything.
 
 ## Approval resume
 
-When Guard queues a `PreToolUse` review, the bounded bridge waits for the
-approval inside the hook: the user approves in the Guard approval center,
-and the original tool call then proceeds unchanged — no manual retry and
-no retyped command. A denial keeps the call blocked. If the approval is
-still pending when the wait ends, Qoder shows the block; the saved Allow
-once / Always allow approval answers the identical retry under the
+Qoder cannot ask in chat and does not wait inside the hook. A review-tier
+`PreToolUse` verdict is denied at exit 0 (`permissionDecision: "deny"`) and
+Guard opens the approval center. Waiting inside the hook would be unsafe
+here: Qoder treats a timed-out or crashed hook as a non-blocking error and
+continues, so a held call would run unjudged when the host timeout fires.
+
+The user approves in the Guard approval center (Allow once / Always allow).
+The original call was denied, so the identical command is retried; the
+saved approval answers that retry under the
 [approval invariant](./approval-invariant.md) until the user removes it or
-the command's hash changes. Qoder cannot ask in chat, so Guard opens the
-approval center rather than an inline prompt.
+the command's hash changes. A denial keeps the call blocked.
 
 ## Known blind spots
 

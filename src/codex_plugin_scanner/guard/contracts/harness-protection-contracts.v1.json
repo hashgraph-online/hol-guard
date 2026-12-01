@@ -1854,7 +1854,7 @@
       ],
       "native_approval": false,
       "browser_fallback": true,
-      "resume_support": true,
+      "resume_support": false,
       "known_blind_spots": "Guard manages Qoder hooks in the user and project settings files; hooks contributed by other sources run beside Guard's and are inventoried but not rewritten. Qoder treats any hook exit other than 0 or 2 as a non-blocking error and continues, so a crashed or timed-out hook process fails open. Inline edits applied without a tool call, and background shell output after a call returns, are not visible to Guard.",
       "smoke_command": "hol-guard install qoder --dry-run",
       "docs_path": "docs/guard/qoder.md",

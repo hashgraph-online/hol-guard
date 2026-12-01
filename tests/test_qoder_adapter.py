@@ -93,8 +93,9 @@ class TestQoderAdapterIdentity:
         contract = contract_for("qoder")
         assert contract is not None
         assert contract.harness == "qoder"
-        assert contract.resume_support is True
-        # Qoder cannot ask in chat; Guard opens the approval center instead.
+        # Qoder denies immediately and cannot ask in chat; an approval resumes
+        # the call through a saved-decision retry, not an in-hook wait.
+        assert contract.resume_support is False
         assert contract.native_approval is False
         assert contract.smoke_command == "hol-guard install qoder --dry-run"
         setup = setup_contract_for("qoder-cli")
@@ -111,6 +112,20 @@ class TestQoderAdapterIdentity:
         assert contract is not None
         events = {row.event for row in contract.capability_events}
         assert {"PreToolUse", "UserPromptSubmit", "PostToolUse"} <= events
+
+    def test_capability_reports_fail_open_on_hook_failure(self) -> None:
+        from codex_plugin_scanner.guard.protection_capabilities import capability_for
+
+        capability = capability_for("qoder")
+        assert capability is not None
+        # Qoder treats any hook exit other than 0 or 2 as a non-blocking error
+        # and continues, so a crashed or timed-out hook process fails open.
+        assert capability.fail_open_on_hook_failure is True
+        payload = capability.to_dict()
+        assert payload["limited"] is True
+        assert payload["honesty_sentence"] == (
+            "Limited in Qoder. This app cannot ask in chat. If Guard is down, this app continues."
+        )
 
 
 class TestQoderDetect:
@@ -296,6 +311,39 @@ class TestQoderInstallUninstall:
         assert "echo user-pretool" in pretool_commands
         assert payload["mcpServers"]["local-stdio"]["command"] == "python3"
         assert not (ctx.guard_home / "managed" / "qoder" / "install.state.json").exists()
+
+    def test_install_honors_a_config_dir_outside_the_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        outside = tmp_path / "elsewhere"
+        outside.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("QODER_CONFIG_DIR", str(outside))
+        self._patch_shims(monkeypatch, ctx)
+        harness_support.install("qoder", ctx)
+        # The managed root is the env-selected config dir, not the caller's home.
+        payload = json.loads((outside / "settings.json").read_text(encoding="utf-8"))
+        assert len(_managed_commands(payload)) == QODER_GUARD_EVENT_COUNT
+        assert not _settings_path(ctx).exists()
+
+    def test_uninstall_cleans_the_recorded_path_after_the_config_dir_moves(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        outside = tmp_path / "elsewhere"
+        outside.mkdir(parents=True, exist_ok=True)
+        config = outside / "settings.json"
+        _write(config, {"provider": "example"})
+        monkeypatch.setenv("QODER_CONFIG_DIR", str(outside))
+        self._patch_shims(monkeypatch, ctx)
+        harness_support.install("qoder", ctx)
+        assert len(_managed_commands(json.loads(config.read_text(encoding="utf-8")))) == QODER_GUARD_EVENT_COUNT
+        # The env no longer names the install-time dir; the recorded path governs.
+        monkeypatch.delenv("QODER_CONFIG_DIR")
+        harness_support.uninstall("qoder", ctx)
+        payload = json.loads(config.read_text(encoding="utf-8"))
+        assert _managed_commands(payload) == []
+        assert payload["provider"] == "example"
 
 
 class TestQoderHookRender:

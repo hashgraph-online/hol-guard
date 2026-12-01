@@ -6,7 +6,7 @@
 //! the settings text; this module picks the paths, snapshots the file and
 //! builds the plan.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
@@ -52,6 +52,22 @@ fn state_paths(ctx: &Ctx) -> Step<(PathBuf, PathBuf)> {
     Ok((backup, state))
 }
 
+/// The recorded install state, `{}` when it is unreadable or not an object.
+fn json_payload(bytes: Option<&[u8]>) -> Map<String, Value> {
+    match bytes.map(serde_json::from_slice::<Value>) {
+        Some(Ok(Value::Object(state))) => state,
+        _ => Map::new(),
+    }
+}
+
+fn read_state(ctx: &Ctx, state: &Path) -> Map<String, Value> {
+    let path = ctx.absolute(state);
+    if !path.is_file() {
+        return Map::new();
+    }
+    json_payload(std::fs::read(path).ok().as_deref())
+}
+
 /// The renderer's new settings text, or the refusal it answers.
 fn hook_config(request: Value) -> Step<String> {
     let answer = crate::qoder_hook_config::dispatch(&request).map_err(|_| Failure::Invalid)?;
@@ -70,7 +86,7 @@ fn hook_config(request: Value) -> Step<String> {
 fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let shim = files::shim_manifest(fields)?;
     let config = managed_config(ctx);
-    files::within_root(ctx, &ctx.home, &config, "Qoder")?;
+    files::within_root(ctx, &qoder_config_dir(ctx), &config, "Qoder")?;
     let command = hook_command(ctx, fields)?;
     let before = files::snapshot(ctx, &config)?;
     let existing = match &before {
@@ -134,11 +150,22 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
 }
 
 fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
-    let config = managed_config(ctx);
+    let (_, state) = state_paths(ctx)?;
+    // Clean where the install wrote the hooks, not where the current
+    // QODER_CONFIG_DIR points: the env may have moved since install.
+    let config = read_state(ctx, &state)
+        .get("managed_settings_path")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| managed_config(ctx));
     let absolute = ctx.absolute(&config);
     let mut writes = Vec::new();
     if absolute.is_file() {
-        files::within_root(ctx, &ctx.home, &config, "Qoder")?;
+        let root = absolute
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| absolute.clone());
+        files::within_root(ctx, &root, &config, "Qoder")?;
         let existing = std::fs::read(&absolute).map_err(|error| Failure::Os(error.to_string()))?;
         let existing = utf8(existing, "Qoder settings")?;
         let answer =
@@ -148,7 +175,6 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
             writes.push(json!({"path": path_text(&config), "text": cleaned, "mode": null}));
         }
     }
-    let (_, state) = state_paths(ctx)?;
     let deletes: Vec<String> = ctx
         .absolute(&state)
         .is_file()

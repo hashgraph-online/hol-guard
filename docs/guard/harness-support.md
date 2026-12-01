@@ -172,7 +172,7 @@ Current Guard support in this repo:
   - detects `~/.qoder/settings.json` (`$QODER_CONFIG_DIR/settings.json` when set) and the project `.qoder/settings.json` and `.qoder/settings.local.json` layers Qoder merges; Guard-managed hook handlers are excluded from the user hook inventory
   - installs Guard-managed `PreToolUse`, `UserPromptSubmit`, and `PostToolUse` catch-all hooks in the `hooks` section of the user settings file without touching `provider`, `model`, `mcpServers`, or pre-existing hooks; refuses to rewrite a settings file that does not parse as a JSON object
   - blocks with a `hookSpecificOutput.permissionDecision: "deny"` envelope on exit `0`; prompt blocks use `{"decision":"deny","reason":"..."}` because Qoder honors `allow`/`deny` only and never reads `decision: "block"`
-  - waits inside the pending `PreToolUse` hook for a queued approval and then lets the identical call run; Qoder cannot ask in chat, so Guard opens the approval center; `PostToolUse` is observation-only
+  - denies a review-tier `PreToolUse` call at exit `0` and opens the approval center because Qoder cannot ask in chat; it does not wait inside the hook (a timed-out hook would fail open), so the saved Allow once / Always allow approval answers the identical retry under the approval invariant; `PostToolUse` is observation-only
   - fails closed when hook input is malformed or the Guard authority denies; Qoder treats any hook exit other than `0` or `2` as a non-blocking error, so a crashed or timed-out hook process fails open
 
 ## Reported to Cloud
