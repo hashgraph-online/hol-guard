@@ -19,9 +19,7 @@ fn the_relay_word_is_found_after_the_guard_home() {
 
 #[test]
 fn a_full_launch_parses() {
-    let parsed = parse(&words(&format!(
-        "{BASE} --listen-port 9333 --experimental"
-    )));
+    let parsed = parse(&words(&format!("{BASE} --listen-port 9333 --experimental")));
     assert_eq!(
         parsed,
         Ok(Parsed::Run(Options {
@@ -72,7 +70,10 @@ fn bad_launches_are_refused() {
 
 #[test]
 fn help_wins() {
-    assert_eq!(parse(&words("--guard-home /guard relay --help")), Ok(Parsed::Help));
+    assert_eq!(
+        parse(&words("--guard-home /guard relay --help")),
+        Ok(Parsed::Help)
+    );
     assert_eq!(parse(&words("relay -h")), Ok(Parsed::Help));
 }
 

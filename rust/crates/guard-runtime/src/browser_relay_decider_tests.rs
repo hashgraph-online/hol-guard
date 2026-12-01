@@ -212,7 +212,10 @@ fn a_guard_page_in_another_spelling_is_held_with_no_configured_origin() {
             "Runtime.evaluate"
         };
         let decision = decider.decide(&facts(method, site, destination));
-        assert!(matches!(decision, RelayDecision::Hold { .. }), "{site:?} {destination:?}");
+        assert!(
+            matches!(decision, RelayDecision::Hold { .. }),
+            "{site:?} {destination:?}"
+        );
     }
     assert!(decider.authority.decided.is_empty());
 }
@@ -240,7 +243,10 @@ fn a_page_confirmation_is_the_tracked_site_once() {
     );
     assert_eq!(
         confirmed.authority.probes,
-        vec![page("https://shop.example.com"), page("https://shop.example.com")]
+        vec![
+            page("https://shop.example.com"),
+            page("https://shop.example.com")
+        ]
     );
 
     let mut twice = decider(&["confirm", "confirm"]);

@@ -16,10 +16,10 @@
 //! in the Guard inbox.
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
 };
-use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::mcp_tool_signals::GUARD_ORIGIN_SUMMARY;
 use guard_contracts::McpCatalogCursorV1;
 use serde_json::{json, Map, Value};
@@ -132,7 +132,9 @@ fn page_report(url: Option<&str>) -> Option<Value> {
 /// The page the command acts on before it runs: its tracked site. A URL-bearing command leaves
 /// its page, so it is decided on its destination and no page.
 fn page_before(facts: &CommandFacts) -> Option<&str> {
-    (!facts.url_bearing).then_some(facts.site.as_deref()).flatten()
+    (!facts.url_bearing)
+        .then_some(facts.site.as_deref())
+        .flatten()
 }
 
 /// The page the command leaves the session on once forwarded.
