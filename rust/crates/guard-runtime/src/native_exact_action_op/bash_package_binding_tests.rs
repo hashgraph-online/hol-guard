@@ -470,6 +470,25 @@ fn bash_package_binding_omp_preview_uses_the_hosts_tool_directory() {
         );
         assert_eq!(refused.minimum_action, "block", "{still_runs}");
     }
+    // A loader variable that injects code at process start reaches Bash before
+    // it parses anything, so even a bare syntax check stays on the owner path.
+    for injecting in ["DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "BASH_ENV"] {
+        let mut injected = envelope.clone();
+        injected
+            .source
+            .execution_environment
+            .as_mut()
+            .unwrap()
+            .environment_names
+            .push(injecting.into());
+        injected.raw_payload["tool_input"]["command"] = json!("bash -n maintenance.sh");
+        let refused = super::super::super::bash_delivery::require_owner(
+            &injected,
+            Some(&current),
+            decision.clone(),
+        );
+        assert_eq!(refused.minimum_action, "block", "{injecting}");
+    }
     let mut deny = decision;
     deny.minimum_action = "block".into();
     deny.reason_code = "current_extension_denied".into();
