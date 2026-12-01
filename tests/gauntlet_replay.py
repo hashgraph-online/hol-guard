@@ -347,6 +347,26 @@ def environment_overlay(kind: str, home: Path) -> dict[str, str]:
 _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@example.invalid\n"
 
 
+def write_mcp_launches(home: Path) -> None:
+    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it.
+
+    The hook lifts a routine browser call only for a server whose plain launch it can read, so a
+    replayed call needs the same declaration a real install has.
+    """
+    servers = {}
+    toml = []
+    for server, launch in MCP_LAUNCH.items():
+        command, *args = launch.split()
+        servers[server] = {"type": "stdio", "command": command, "args": args, "env": {}}
+        toml.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    codex = home / ".codex"
+    codex.mkdir(parents=True, exist_ok=True)
+    config = codex / "config.toml"
+    existing = config.read_text(encoding="utf-8") + "\n" if config.exists() else ""
+    config.write_text(existing + "\n".join(toml), encoding="utf-8")
+
+
 def write_global_gitconfig(kind: str, home: Path) -> None:
     """Identity only for clean; the Gauntlet's LFS, gpg and hooksPath settings for realistic.
 

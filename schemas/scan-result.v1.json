@@ -526,6 +526,7 @@
         "evidence": {"type": "array", "items": {"$ref": "#/$defs/universalEvidence"}},
         "decision": {"$ref": "#/$defs/universalDecision"},
         "drift": {"$ref": "#/$defs/universalDrift"},
+        "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
@@ -615,8 +616,21 @@
       "additionalProperties": false,
       "required": ["status", "changedCapabilities"],
       "properties": {
-        "status": {"const": "unknown"},
-        "changedCapabilities": {"type": "array", "items": {"type": "string"}}
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "baselineCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"type": "array", "items": {"type": "string"}},
+        "observed": {"type": "array", "items": {"type": "string"}},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
     "universalCoverage": {

@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 from urllib.error import HTTPError
 
+import pytest
+
 from scripts.ci import install_nextest
 
 
@@ -31,3 +33,21 @@ def test_download_archive_retries_expired_release_redirect(monkeypatch, tmp_path
         ("https://example.test/nextest.tar.gz", 60),
     ]
     assert sleeps == [1, 2]
+
+
+def test_download_archive_reports_exhausted_retries(monkeypatch, tmp_path):
+    attempts = []
+
+    def response(url, *, timeout):
+        attempts.append((url, timeout))
+        raise HTTPError(url, 503, "temporarily unavailable", {}, None)
+
+    monkeypatch.setattr(install_nextest, "urlopen", response)
+    monkeypatch.setattr(install_nextest.time, "sleep", lambda _delay: None)
+
+    destination = tmp_path / "cargo-nextest.tar.gz"
+    with pytest.raises(RuntimeError, match="failed after 3 attempts"):
+        install_nextest.download_archive("https://example.test/nextest.tar.gz", destination)
+
+    assert len(attempts) == 3
+    assert not destination.exists()

@@ -45,6 +45,7 @@ pub mod browser_mcp_intent;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
 pub mod browser_provider_switches;
+pub mod browser_relay_action;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;

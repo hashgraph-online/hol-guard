@@ -770,3 +770,6 @@ mod tunnels;
 
 #[path = "native_command_input_redirect_tests.rs"]
 mod input_redirects;
+
+#[path = "native_command_wait_loop_tests.rs"]
+mod wait_loop;
