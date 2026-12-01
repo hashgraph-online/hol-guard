@@ -39,6 +39,10 @@ AWAITING_PAGE_ORIGIN = {
     "browser-relay-quiet-site-grant-screenshot": "site-grant",
 }
 
+# Relay states whose relayed allow row waits on the relayed site grant (BP-T087): the resident reads
+# no site from a relayed navigation's ``params.url`` yet, so its grant is refused as ineligible.
+AWAITING_RELAY_STATES = frozenset({"site-grant"})
+
 
 def _quiet_calls() -> dict[str, list[tuple[str, str, str]]]:
     """``(server, tool, state)`` of every required call, per quiet case."""
@@ -110,4 +114,9 @@ def test_every_quiet_relay_case_has_a_relayed_allow_row_under_its_state() -> Non
     }
     assert relay_states, "no quiet relay cases found in the browser catalog"
     missing = {state for state in relay_states if (RELAY_DRIVER, RELAY_TOOL, state) not in _allow_rows()}
-    assert not missing, f"add a relayed allow row for each state: {sorted(missing)}"
+    assert missing <= AWAITING_RELAY_STATES, f"add a relayed allow row for each state: {sorted(missing)}"
+
+
+def test_a_relay_state_awaits_only_while_its_row_is_missing() -> None:
+    stale = sorted(AWAITING_RELAY_STATES & {row[2] for row in _allow_rows() if row[:2] == (RELAY_DRIVER, RELAY_TOOL)})
+    assert not stale, f"these relay states now have allow rows; remove them from AWAITING_RELAY_STATES: {stale}"

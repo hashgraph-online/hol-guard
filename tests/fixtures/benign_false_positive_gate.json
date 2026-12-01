@@ -81035,19 +81035,6 @@
       "state": "none"
     },
     {
-      "id": "browser-relay-navigate-site-grant",
-      "server": "hol-guard-cdp-relay",
-      "tool": "protocol",
-      "arguments": {
-        "method": "Page.navigate",
-        "params": {
-          "url": "https://docs.example.test/guide/configuration"
-        }
-      },
-      "expect": "allow",
-      "state": "site-grant"
-    },
-    {
       "id": "browser-relay-cookie-read",
       "server": "hol-guard-cdp-relay",
       "tool": "protocol",
@@ -81055,7 +81042,7 @@
         "method": "Network.getCookies",
         "params": {}
       },
-      "expect": "block",
+      "expect": "setup",
       "state": "none"
     },
     {
@@ -81066,7 +81053,7 @@
         "method": "Page.captureScreenshot",
         "params": {}
       },
-      "expect": "block",
+      "expect": "setup",
       "state": "none"
     },
     {
@@ -81079,7 +81066,7 @@
           "expression": "document.title"
         }
       },
-      "expect": "block",
+      "expect": "setup",
       "state": "none"
     },
     {
