@@ -22,13 +22,13 @@ use crate::upstream::Upstream;
 
 const BLOCKED: &str = "https://bank.example.com";
 
-/// Holds every command on one site and forwards the rest. A `Runtime.evaluate` decision takes
+/// Holds every command on one site and forwards the rest. A `Runtime.compileScript` decision takes
 /// a while, as one waiting on the person would.
 struct HoldOneSite;
 
 impl RelayDecider for HoldOneSite {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
-        if facts.method == "Runtime.evaluate" {
+        if facts.method == "Runtime.compileScript" {
             std::thread::sleep(Duration::from_millis(500));
         }
         if facts.site.as_deref() == Some(BLOCKED) {
@@ -302,7 +302,7 @@ fn a_command_whose_page_moved_during_the_decision_is_held() {
     let held = command(
         &mut driver,
         &mut buf,
-        json!({"id": 3, "method": "Runtime.evaluate", "params": {"expression": "1"}}),
+        json!({"id": 3, "method": "Runtime.compileScript", "params": {"expression": "1"}}),
     );
     assert_eq!(
         held["error"]["message"],
