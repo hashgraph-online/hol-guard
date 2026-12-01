@@ -279,16 +279,17 @@ class BrowserState:
         """Send a navigation, screenshot or script to the endpoint, when there is one."""
         if self.endpoint is None:
             return None
-        if name.endswith("navigate"):
-            command: tuple[str, dict[str, Any]] = ("Page.navigate", {"url": str(arguments.get("url") or "")})
-        elif name.endswith("take_screenshot"):
-            command = ("Page.captureScreenshot", {})
-        elif name.endswith("evaluate"):
-            command = ("Runtime.evaluate", {"expression": str(arguments.get("function") or "")})
-        else:
-            return None
-        from browser_cdp_peer import cdp_call  # copied next to this script
+        from browser_cdp_peer import cdp_call, forwarded_method  # copied next to this script
 
+        method = forwarded_method(name)
+        if method is None:
+            return None
+        params: dict[str, Any] = {}
+        if method == "Page.navigate":
+            params = {"url": str(arguments.get("url") or "")}
+        elif method == "Runtime.evaluate":
+            params = {"expression": str(arguments.get("function") or "")}
+        command = (method, params)
         try:
             answer = cdp_call(self.endpoint, *command)
         except (OSError, ValueError) as error:

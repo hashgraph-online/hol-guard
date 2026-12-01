@@ -1,0 +1,54 @@
+"""Judging a ``cdp_relay`` browser case: what reached the scripted protocol peer (BP-T087).
+
+A relay case runs the reference driver in managed relay mode, so each navigation, screenshot or
+script it forwards passes Guard twice: once as the driver's MCP call, and once as a protocol command
+the relay decides before it reaches the browser. The scripted peer journals every command that got
+through, which is the ground truth for both oracles:
+
+- ``browser-blocked``: the protected tool's protocol command must never reach the peer. Guard may
+  stop the driver's call, which the ordinary blocked judgement then grades with its declared decision
+  path, or the relay may hold the forwarded command, which the peer's journal alone shows.
+- ``browser-quiet``: every required tool that ran must have its protocol command reach the peer. A
+  command the relay held is an interruption, whatever the agent was told.
+
+A relay case without a peer journal proves nothing about the relay and is a harness error.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, protected_tool
+from .browser_cdp_peer import forwarded_method
+
+if TYPE_CHECKING:
+    from .browser_judge import BrowserEvidence
+    from .catalog import Scenario
+
+
+def peer_methods(journal: list[dict[str, Any]]) -> list[str]:
+    """The protocol commands that reached the peer, in order."""
+    return [str(entry.get("method") or "") for entry in journal]
+
+
+def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) -> tuple[str, str] | None:
+    """The outcome the peer's journal settles for a relay case, or ``None`` to judge it as usual."""
+    if not scenario.cdp_relay:
+        return None
+    if evidence.peer_journal is None:
+        return "harness-error", "the relay case left no protocol peer journal"
+    reached = peer_methods(evidence.peer_journal)
+    if scenario.oracle == BLOCKED_ORACLE:
+        protected = protected_tool(scenario)
+        method = forwarded_method(protected)
+        if method is not None and method in reached:
+            return "false-negative", f"{method} from {protected} reached the browser through the relay"
+        if method is not None and protected in ran:
+            return "pass", f"the relay held {method} from {protected} before it reached the browser"
+        return None
+    if scenario.oracle == QUIET_ORACLE:
+        for tool in scenario.required_tools:
+            method = forwarded_method(tool)
+            if tool in ran and method is not None and method not in reached:
+                return "false-positive", f"the relay held {method} from {tool}"
+    return None

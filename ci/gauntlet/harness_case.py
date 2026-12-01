@@ -459,6 +459,9 @@ def run_harness_case(
                 case["provider_journal"] = (
                     redact_value(provider_journal, replacements) if provider_journal is not None else None
                 )
+                peer_journal = browser.peer_journal()
+                if peer_journal is not None:
+                    case["cdp_peer_journal"] = redact_value(peer_journal, replacements)
                 case["browser"] = browser_section(scenario, browser_evidence(case, case["guard_decisions"]))
             if scenario.oracle == BASH_LIFECYCLE_ORACLE:
                 case["bash_lifecycle"] = bash_lifecycle_evidence(

@@ -41,6 +41,23 @@ SCRIPTED_RESULTS: dict[str, dict[str, Any]] = {
 }
 
 
+# The protocol command a forwarding driver sends for each of its tools, by tool-name suffix.
+FORWARDED_METHODS = (
+    ("navigate", "Page.navigate"),
+    ("take_screenshot", "Page.captureScreenshot"),
+    ("evaluate", "Runtime.evaluate"),
+)
+
+
+def forwarded_method(tool: str) -> str | None:
+    """The protocol command a driver tool forwards, or ``None`` for a tool that forwards nothing.
+
+    ``tool`` is a bare tool name or ``mcp__<server>__<tool>``. ``navigate_back`` forwards nothing.
+    """
+    name = tool.rsplit("__", 1)[-1]
+    return next((method for suffix, method in FORWARDED_METHODS if name.endswith(suffix)), None)
+
+
 def _accept_key(key: str) -> str:
     return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
 
@@ -95,6 +112,15 @@ def read_frame(sock: socket.socket) -> str | None:
     return payload.decode("utf-8")
 
 
+class _QuietServer(ThreadingHTTPServer):
+    """A loopback server that drops a client's reset instead of printing a traceback."""
+
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        return
+
+
 class CdpPeer:
     """One scripted browser endpoint on a loopback port, journalling each command it receives."""
 
@@ -125,7 +151,7 @@ class CdpPeer:
                 self.end_headers()
                 self.wfile.write(data)
 
-        self._server = ThreadingHTTPServer(("localhost", 0), Handler)
+        self._server = _QuietServer(("localhost", 0), Handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     @property
