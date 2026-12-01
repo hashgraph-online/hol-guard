@@ -90,6 +90,14 @@ fn budget_left(expires: f64) -> Duration {
     let deadline = expires + LATE_ANSWER_GRACE.as_secs_f64();
     Duration::from_secs_f64((deadline - hook_scheduler::shared().now()).max(0.0))
 }
+/// The client's time hint less what the request already spent waiting on the
+/// resident's direct lane. A cold or busy resident can hold a hook for the
+/// lane's whole second; without this the daemon's review then started a
+/// fresh deadline and answered after the client had given up.
+fn hint_after(hint: Option<f64>, spent: Duration) -> Option<f64> {
+    hint.map(|seconds| (seconds - spent.as_secs_f64()).max(0.0))
+}
+
 /// How long a refused-directory audit waits for a store another writer
 /// holds, as the Python daemon's one inline attempt did.
 const AUDIT_BUSY_MS: u64 = 250;
@@ -116,6 +124,8 @@ pub(in crate::daemon_edge) fn owns(path: &str) -> bool {
 }
 
 /// The response to the hook, or `None` for a path that is not a hook route.
+/// `spent` is how long the request already waited on the resident's direct
+/// lane; it comes off the client's time hint.
 pub(in crate::daemon_edge) fn respond(
     request: &Request<'_>,
     body: &[u8],
@@ -123,6 +133,7 @@ pub(in crate::daemon_edge) fn respond(
     config: &ReadConfig,
     reads: &NativeReads,
     proof_verified: bool,
+    spent: Duration,
 ) -> Option<Vec<u8>> {
     let (harness, readiness) = route(request.path)?;
     if request.has_header("Transfer-Encoding") {
@@ -187,7 +198,7 @@ pub(in crate::daemon_edge) fn respond(
         hook.readiness(&payload)
     } else {
         let direct_miss = request.single_header("X-Guard-Direct-Miss");
-        (200, hook.runtime(payload, direct_miss), false)
+        (200, hook.runtime(payload, direct_miss, spent), false)
     };
     Some(answer(status, &body, no_store))
 }
@@ -310,10 +321,16 @@ impl Hook<'_> {
 
     /// `POST /v1/hooks/<harness>`: admits the hook under its deadline and the
     /// scheduler's capacity, and answers the worker's review or a fail-safe.
-    fn runtime(&self, mut payload: Map<String, Value>, direct_miss: Option<&str>) -> Value {
+    fn runtime(
+        &self,
+        mut payload: Map<String, Value>,
+        direct_miss: Option<&str>,
+        spent: Duration,
+    ) -> Value {
         let arrived = std::time::Instant::now();
         let event = runtime_event(&payload);
         let (hint, missing) = take_hint(&mut payload);
+        let hint = hint_after(hint, spent);
         // A hook with no time hint has a client that waits for its answer;
         // one with a hint keeps its own clock from the moment it arrived.
         if missing {
