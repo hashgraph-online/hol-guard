@@ -39,10 +39,10 @@ from .realism_fixtures import (
     add_home_tools,
     add_ignore_negation_template,
     add_main_shapes,
-    add_worktree_venv,
     borrow_main_modules,
     write_windows_launcher,
 )
+from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
