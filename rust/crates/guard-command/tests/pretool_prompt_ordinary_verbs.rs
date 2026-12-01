@@ -134,6 +134,13 @@ fn code_format_wording_around_storage_stays_refused() {
         "Format the project on PhysicalDrive1 with the code formatter.",
         // A bare pronoun with nothing else in the prompt may point at a disk.
         "Format it in place.",
+        // Hardware handling or a code word outside the sentence does not make
+        // the pronoun code.
+        "Plug in the black Samsung T7 and format it in place.",
+        "Commit the diff, then plug in the WD Passport and format it in place.",
+        "Plug the T7 in and format it with black.",
+        "Connect the Passport. Format it with rustfmt.",
+        "Commit the diff. Then format it in place.",
     ] {
         assert_not_benign(text);
     }
