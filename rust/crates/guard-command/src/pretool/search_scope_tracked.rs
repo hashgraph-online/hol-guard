@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const MAX_FILE_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// Content one walk may read and scan across all of its fixtures.
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
 /// Content one walk may read and scan across all of its committed images.
@@ -27,6 +27,8 @@ pub(in crate::pretool) mod listing;
 pub(super) mod names;
 #[path = "tracked_store_directories.rs"]
 mod stores;
+#[path = "tracked_scan_verdicts.rs"]
+mod verdicts;
 
 /// The text a credential-word write screen outside this module reads for
 /// `segment`: its own text, without the words that name tracked documents
@@ -75,7 +77,12 @@ impl TrackedFiles {
     }
 
     pub(super) fn classify(&mut self, path: &Path) -> Tracked {
-        let Some((length, rendered)) = self.tracked(path, MAX_FILE_BYTES) else {
+        self.classify_within(path, MAX_FILE_BYTES)
+    }
+
+    /// [`Self::classify`] for a file of at most `limit` bytes.
+    pub(super) fn classify_within(&mut self, path: &Path, limit: u64) -> Tracked {
+        let Some((length, rendered)) = self.tracked(path, limit) else {
             return Tracked::Unproven;
         };
         // Past the budget the scope stays unproven and the search is reviewed.
@@ -83,24 +90,7 @@ impl TrackedFiles {
         if self.spent > MAX_TOTAL_BYTES {
             return Tracked::Unproven;
         }
-        let Ok(bytes) = std::fs::read(path) else {
-            return Tracked::Unproven;
-        };
-        let text = String::from_utf8_lossy(&bytes);
-        // A Kubernetes `Secret` holds base64 values the detector does not
-        // flag, so a manifest that declares one is never a fixture, whether
-        // a tool names it or a recursive search walks into it.
-        // A JSON Web Key holds its private parts in one-letter members the
-        // detector does not read either, so a document carrying one is held
-        // the same way, whatever its name or format.
-        if names::secret_object(&text) || names::private_jwk(&text) {
-            return Tracked::SecretManifest;
-        }
-        if clean(&text, &rendered) {
-            Tracked::Clean
-        } else {
-            Tracked::Unproven
-        }
+        verdicts::scan(path, &rendered)
     }
 
     /// Whether `path` is a PNG image the repository tracks, outside every

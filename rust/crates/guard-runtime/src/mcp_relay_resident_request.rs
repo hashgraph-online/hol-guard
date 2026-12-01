@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use guard_command::browser_mcp_intent::classify_operation;
 use guard_command::mcp_decision::{build_configured_environment_hash, build_mcp_server_identity};
 use guard_contracts::{McpToolArgumentsV1, McpToolCallServerIdentityV1};
 use serde_json::{json, Map, Value};
@@ -104,6 +105,9 @@ pub(super) fn relay_facts(
             .as_ref()
             .and_then(|cwd| cwd.to_str())
             .map(str::to_owned),
+        // A failed draw leaves the session unset: the resident then counts
+        // this relay's calls from zero, which can only add reviews.
+        noise_session: noise_session(),
     })
 }
 
@@ -239,7 +243,26 @@ pub(super) fn decide_request(
             .as_object_mut()?
             .insert("resident_provider_catalog".to_owned(), Value::Bool(true));
     }
+    // BP-T127: only a browser call names the session, so every other request still reads the same
+    // to a resident that predates it.
+    if let Some(session) = facts
+        .noise_session
+        .as_ref()
+        .filter(|_| classify_operation(name, &facts.server_name).is_some())
+    {
+        request
+            .as_object_mut()?
+            .insert("noise_session".to_owned(), Value::String(session.clone()));
+    }
     Some((request, expected))
+}
+
+/// A random id for this relay's agent session: 128 bits as lowercase hex. The resident counts
+/// provider-caused reviews per session under it (`provider_noise_session.rs`).
+fn noise_session() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(hex::encode(bytes))
 }
 
 /// One decide request as the bytes the resident reads it from.

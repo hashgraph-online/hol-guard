@@ -1,0 +1,179 @@
+//! Driver commands: parsing, the facts a decision needs, and the hold answer.
+//!
+//! The relay decides nothing itself. [`facts`] reduces a command to its method and site, and a
+//! [`RelayDecider`] (the runtime, through the browser action model) answers forward or hold. A
+//! held command is answered with the protocol error from ADR 0017 and never forwarded.
+
+use serde_json::{json, Map, Value};
+
+use crate::targets::{origin, Scope, Tracker};
+
+/// Longest method name the relay accepts.
+const MAX_METHOD_BYTES: usize = 128;
+/// Longest hold reason put on the wire.
+const MAX_REASON_CHARS: usize = 120;
+
+/// Commands whose destination is the URL they carry. They are decided on that URL's origin, and
+/// the target counts as navigating once one is forwarded.
+const URL_BEARING: [&str; 2] = ["Page.navigate", "Target.createTarget"];
+/// Commands that start a navigation without naming a URL.
+const NAVIGATING: [&str; 2] = ["Page.reload", "Page.navigateToHistoryEntry"];
+/// Parameters that pick a context, call frame, object or node the tracker cannot place. The
+/// object, node or paused frame may live in a cross-origin frame, so a command naming one has no
+/// site. Any key ending in one of [`UNPLACED_SUFFIXES`] counts too (`promiseObjectId`,
+/// `prototypeObjectId`, and ones the protocol adds later).
+const UNPLACED_SELECTORS: [&str; 2] = ["uniqueContextId", "callFrameId"];
+/// Key endings that name a remote object or a DOM node.
+const UNPLACED_SUFFIXES: [&str; 6] = [
+    "objectId", "ObjectId", "nodeId", "NodeId", "nodeIds", "NodeIds",
+];
+
+/// One command from the driver.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Command {
+    pub id: u64,
+    pub method: String,
+    pub session_id: Option<String>,
+    pub params: Map<String, Value>,
+}
+
+/// Why a driver message is not a command the relay can decide. Each closes the connection: a
+/// message without a usable id cannot be answered, so it cannot be held either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandError {
+    NotJson,
+    NotObject,
+    MissingId,
+    InvalidMethod,
+    InvalidSession,
+    InvalidParams,
+}
+
+/// What a decision is made on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandFacts {
+    pub method: String,
+    /// The origin the command acts on: the destination for a URL-bearing command, else the
+    /// current origin of its frame or target. `None` means no site, so no grant covers it.
+    pub site: Option<String>,
+    /// The command names a destination URL.
+    pub url_bearing: bool,
+}
+
+/// A decision on one command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelayDecision {
+    Forward,
+    /// Answer with the hold error. The reason is short operator text, never page text.
+    Hold {
+        reason: String,
+    },
+}
+
+/// Decides commands. The runtime implements this with the tool-call layer's browser model.
+pub trait RelayDecider {
+    fn decide(&mut self, facts: &CommandFacts) -> RelayDecision;
+}
+
+/// Parses one text message from the driver as a command.
+pub fn parse_command(text: &str) -> Result<Command, CommandError> {
+    let value: Value = serde_json::from_str(text).map_err(|_| CommandError::NotJson)?;
+    let Value::Object(mut object) = value else {
+        return Err(CommandError::NotObject);
+    };
+    let id = object
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or(CommandError::MissingId)?;
+    let method = match object.get("method") {
+        Some(Value::String(method)) if valid_method(method) => method.clone(),
+        _ => return Err(CommandError::InvalidMethod),
+    };
+    let session_id = match object.get("sessionId") {
+        None => None,
+        Some(Value::String(session)) if !session.is_empty() && session.len() <= 128 => {
+            Some(session.clone())
+        }
+        Some(_) => return Err(CommandError::InvalidSession),
+    };
+    let params = match object.remove("params") {
+        None => Map::new(),
+        Some(Value::Object(params)) => params,
+        Some(_) => return Err(CommandError::InvalidParams),
+    };
+    Ok(Command {
+        id,
+        method,
+        session_id,
+        params,
+    })
+}
+
+/// The facts a decision on `command` needs, from the tracker's current state.
+pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
+    let url_bearing = URL_BEARING.contains(&command.method.as_str());
+    let site = if url_bearing {
+        command
+            .params
+            .get("url")
+            .and_then(Value::as_str)
+            .and_then(origin)
+    } else if command.params.keys().any(|key| unplaced_selector(key)) {
+        None
+    } else {
+        tracker.origin(Scope {
+            session_id: command.session_id.as_deref(),
+            frame_id: command.params.get("frameId").and_then(Value::as_str),
+            context_id: command
+                .params
+                .get("contextId")
+                .or_else(|| command.params.get("executionContextId"))
+                .and_then(Value::as_i64),
+        })
+    };
+    CommandFacts {
+        method: command.method.clone(),
+        site,
+        url_bearing,
+    }
+}
+
+/// Updates the tracker for a command the relay forwards.
+pub fn note_forwarded(command: &Command, tracker: &mut Tracker) {
+    let method = command.method.as_str();
+    if method == "Page.navigate" || NAVIGATING.contains(&method) {
+        tracker.note_navigation(command.session_id.as_deref());
+    }
+}
+
+/// The answer to a held command (ADR 0017), carrying the command's session when it has one.
+pub fn hold_reply(command: &Command, reason: &str) -> String {
+    let reason: String = reason
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(MAX_REASON_CHARS)
+        .collect();
+    let mut reply = json!({
+        "id": command.id,
+        "error": {"code": -32000, "message": format!("Held by HOL Guard: {reason}")},
+    });
+    if let (Some(session), Value::Object(object)) = (&command.session_id, &mut reply) {
+        object.insert("sessionId".to_owned(), Value::String(session.clone()));
+    }
+    reply.to_string()
+}
+
+fn unplaced_selector(key: &str) -> bool {
+    UNPLACED_SELECTORS.contains(&key) || UNPLACED_SUFFIXES.iter().any(|end| key.ends_with(end))
+}
+
+fn valid_method(method: &str) -> bool {
+    let Some((domain, name)) = method.split_once('.') else {
+        return false;
+    };
+    method.len() <= MAX_METHOD_BYTES
+        && !domain.is_empty()
+        && !name.is_empty()
+        && domain.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}

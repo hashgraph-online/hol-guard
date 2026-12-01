@@ -108,8 +108,6 @@ fn package_scripts_disabled(payload: &Value, result: &PreToolResultV1) -> bool {
 /// The native allow for a frozen install whose lockfile pins every package
 /// and integrity hash and whose lifecycle scripts are off.
 const LOCKFILE_INSTALL_REASON: &str = "native_exact_safe_lockfile_install";
-/// The pretool reason for a routine browser MCP call (`generic_browser_mcp.rs`).
-const BROWSER_ROUTINE_REASON: &str = "native_browser_routine";
 
 /// Whether `payload` runs Guard's own approval inspection on the Guard home
 /// the hook reports, the wait Guard tells the agent to run after a review
@@ -327,21 +325,32 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     facts.publisher_relevant = false;
                 }
             }
-            // BP-T163: a routine browser call is the review the unreviewed-tool
-            // setting asks for, as the relay decides the same call
-            // (`browser_hook_mcp.rs`). A block setting, a stronger publisher
-            // action and every configured artifact or harness action still
-            // apply; a custom extension's review or block already replaced the
-            // reason above.
-            let routine_browser = result.reason_code == BROWSER_ROUTINE_REASON
-                && result.minimum_action == "allow"
+            // BP-T163: routine page work the shipped browser policy runs with no card is the
+            // review the unreviewed-tool setting asks for, as on the relay. A custom tool
+            // setting, the user's own unreviewed-tool setting, a block setting and every other
+            // floor still apply.
+            if !operator_allowed_mcp_tool
+                && !composio_execution
+                && choice.is_none()
                 && result.action.bounded
                 && !facts.sensitive_target
                 && !facts.changed_hash
                 && result.command_extensions.as_ref().is_none_or(|evidence| {
                     evidence.binding.observation_count == 0 && evidence.evaluation_error.is_none()
-                });
-            if routine_browser {
+                })
+                && browser::liftable(&result)
+                && browser::shipped_mcp_tool_setting(
+                    &snapshot.effective_policy,
+                    snapshot.compiled.harness_risk_actions.get(&harness),
+                )
+                && browser::routine_browser_call(
+                    payload,
+                    &result.action.harness,
+                    &result.action.event,
+                    cwd,
+                )
+            {
+                browser::lift(&mut result);
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
                     && snapshot.effective_policy.unknown_publisher_action == "review"
@@ -464,6 +473,10 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     Ok(output)
 }
 
+#[path = "policy_enforcement_browser.rs"]
+mod browser;
+#[path = "policy_enforcement_browser_launch.rs"]
+mod browser_launch;
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]

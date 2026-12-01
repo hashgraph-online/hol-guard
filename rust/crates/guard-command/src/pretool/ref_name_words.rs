@@ -9,7 +9,7 @@
 //! main:config/secrets.json` keeps its screen), it is not spelled as a path,
 //! and nothing of that name exists next to the session.
 
-use crate::CanonicalCommandV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -20,9 +20,23 @@ const REF_POSITIONAL_VERBS: &[&str] = &[
     "branch", "fetch", "merge", "pull", "push", "rebase", "switch", "tag",
 ];
 
-/// `git log` revisions are ref names, but only before `--`, which starts its
-/// paths. The verb is listed apart so the walk knows to stop there.
-const LOG_VERB: &str = "log";
+/// Git verbs that read revisions: `git log -1 feat/token-refresh`, `git diff
+/// main...feat/token-refresh`, `git rev-parse --verify feat/api-key`. Their
+/// bare operands are revisions or ranges, but only before `--`, which starts
+/// their paths, so they are listed apart and the walk stops there. A bare
+/// operand naming a file that exists still keeps its screen through
+/// [`names_no_path`].
+const REVISION_VERBS: &[&str] = &[
+    "cherry",
+    "describe",
+    "diff",
+    "log",
+    "merge-base",
+    "rev-list",
+    "rev-parse",
+    "shortlog",
+    "show",
+];
 
 /// Options whose value `gh` reads as a branch or ref name.
 const GH_REF_OPTIONS: &[&str] = &["-B", "-H", "-b", "--base", "--branch", "--head", "--ref"];
@@ -156,20 +170,117 @@ pub(in crate::pretool) fn ref_names(
     };
     let mut names = Vec::new();
     for segment in &model.segments {
-        let Some(executable) = segment.executable.as_deref() else {
-            continue;
-        };
-        match crate::pretool::executable_basename(executable) {
-            "git" => git_refs(&segment.arguments, &mut names),
-            "gh" => gh_refs(&segment.arguments, &mut names),
-            _ => {}
-        }
+        segment_refs(segment, &mut names);
     }
     names
         .into_iter()
         .filter(|candidate| names_no_path(&candidate.name, cwd))
         .map(|candidate| candidate.word)
         .collect()
+}
+
+/// Whether `word`, one argument of `segment`, is a ref name that segment's
+/// own grammar fixes, proven the way [`ref_names`] proves one for the whole
+/// command. The per-argument path screen asks this of a single step, so a
+/// word another step of the command spells as a ref proves nothing here.
+pub(in crate::pretool) fn segment_ref_word(
+    model: &CanonicalCommandV1,
+    segment: &CommandSegmentV1,
+    word: &str,
+    cwd: Option<&str>,
+) -> bool {
+    let moves = crate::pretool::search_scope_tracked::names::moves_directory(model);
+    let Some(cwd) = cwd.filter(|_| !moves) else {
+        return false;
+    };
+    let mut names = Vec::new();
+    segment_refs(segment, &mut names);
+    names
+        .iter()
+        .any(|candidate| candidate.word == word && names_no_path(&candidate.name, cwd))
+}
+
+/// Whether the git argument at `index` is a ref name its verb fixes, for the
+/// argument screen that sees only one step's words. The caller's `cwd` is
+/// the directory the step runs in, or `None` once a hop could not be
+/// followed, and nothing the command does may create an entry first.
+pub(in crate::pretool) fn git_argument_ref(
+    arguments: &[String],
+    index: usize,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    let (Some(cwd), Some(word)) = (context.cwd, arguments.get(index)) else {
+        return false;
+    };
+    if !context.creates_nothing {
+        return false;
+    }
+    let mut names = Vec::new();
+    git_refs(arguments, &mut names);
+    names
+        .iter()
+        .any(|candidate| &candidate.word == word && names_no_path(&candidate.name, cwd))
+}
+
+/// Whether `segment` sends no output to a file. Only the quiet spellings
+/// that discard output are set aside; any other `>`, even one inside a
+/// quoted word, counts as a redirect.
+pub(in crate::pretool) fn writes_through_no_redirect(segment: &CommandSegmentV1) -> bool {
+    let text = ["2>&1", "2>/dev/null", ">/dev/null"]
+        .iter()
+        .fold(segment.text.clone(), |text, quiet| text.replace(quiet, ""));
+    !text.contains('>') && segment.wrapper_chain.is_empty() && !segment.path_overridden
+}
+
+/// Whether no step of `model` other than `segment` can create an entry
+/// before it runs, and `segment` itself writes through no redirect. Beside
+/// the read-only programs, a git revision read counts as creating nothing
+/// when it starts with its verb, inherits no variable from its own prefix,
+/// writes through no redirect and names none of the options that write a
+/// file or run a program: `git log -1 feat/a; git show feat/b` plants no
+/// name for the other step to find.
+pub(in crate::pretool) fn no_other_step_creates(
+    model: &CanonicalCommandV1,
+    segment: &CommandSegmentV1,
+) -> bool {
+    writes_through_no_redirect(segment)
+        && model
+            .segments
+            .iter()
+            .filter(|other| other.span != segment.span)
+            .all(|other| {
+                crate::pretool::search::grep::creates_nothing(other)
+                    || git_revision_read_creates_nothing(other)
+            })
+}
+
+fn git_revision_read_creates_nothing(segment: &CommandSegmentV1) -> bool {
+    segment
+        .executable
+        .as_deref()
+        .is_some_and(|executable| executable == "git")
+        && segment.environment_names.is_empty()
+        && writes_through_no_redirect(segment)
+        && segment
+            .arguments
+            .first()
+            .is_some_and(|verb| REVISION_VERBS.contains(&verb.as_str()))
+        && !segment
+            .arguments
+            .iter()
+            .any(|argument| crate::pretool::git_reads::names_refused_option(argument))
+}
+
+/// The ref names one `git` or `gh` step spells.
+fn segment_refs(segment: &CommandSegmentV1, names: &mut Vec<RefWord>) {
+    let Some(executable) = segment.executable.as_deref() else {
+        return;
+    };
+    match crate::pretool::executable_basename(executable) {
+        "git" => git_refs(&segment.arguments, names),
+        "gh" => gh_refs(&segment.arguments, names),
+        _ => {}
+    }
 }
 
 /// Whether `name` can be read as a ref alone: it spells no path, holds no
@@ -214,13 +325,21 @@ fn git_refs(arguments: &[String], names: &mut Vec<RefWord>) {
         "switch" => &["--create", "--force-create", "-C", "-c"],
         _ => &[],
     };
-    let operands = REF_POSITIONAL_VERBS.contains(&verb);
+    let revisions = REVISION_VERBS.contains(&verb);
+    // `git diff --no-index` compares two files, so its operands are paths.
+    if verb == "diff"
+        && arguments[start + 1..]
+            .iter()
+            .any(|word| word == "--no-index")
+    {
+        return;
+    }
     let values: &[&str] = match verb {
-        LOG_VERB => LOG_VALUE_OPTIONS,
+        _ if revisions => LOG_VALUE_OPTIONS,
         _ if MESSAGE_VERBS.contains(&verb) => OPERAND_VERB_VALUE_OPTIONS,
         _ => &[],
     };
-    let operands = operands || verb == LOG_VERB;
+    let operands = revisions || REF_POSITIONAL_VERBS.contains(&verb);
     let mut index = start + 1;
     while index < arguments.len() {
         let token = arguments[index].as_str();

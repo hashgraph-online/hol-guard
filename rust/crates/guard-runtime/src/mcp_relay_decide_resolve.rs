@@ -90,7 +90,7 @@ fn resolve_saved(
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
     let page_url = request.browser_page.as_ref().map(|page| page.url.as_str());
-    let mut decision = run_policy(&subject, saved, connection, &catalog, page_url)?;
+    let (mut decision, noise) = run_policy(&subject, saved, connection, &catalog, page_url)?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
         &decision,
@@ -168,6 +168,7 @@ fn resolve_saved(
             redaction_level: admitted
                 .redaction_level(view.receipt_redaction_level.as_deref())
                 .map(str::to_owned),
+            noise,
         },
         packaged,
     ))

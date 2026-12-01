@@ -1,10 +1,9 @@
 //! BP-T163: a browser MCP call a harness hook carries is answered with the
 //! relay's rule (`browser_hook_mcp.rs`). Guard's own approval center is
-//! blocked, and a routine call is allowed under its own reason, which the
-//! runtime's policy floor reads as the review the unreviewed-tool setting asks
-//! for. A block setting, and every artifact, publisher and harness action the
-//! user configured, still applies there. Every other browser call keeps the
-//! ordinary MCP review.
+//! blocked. Every other browser call keeps the ordinary MCP review here; the
+//! runtime's policy floor lifts that review for routine page work only when it
+//! reads the server's launch from the harness's own configuration
+//! (`policy_enforcement_browser.rs`).
 //!
 //! The host-only source bootstrap (`guard-command-build`) mounts no browser
 //! normalizer, so there every browser call keeps the ordinary MCP review.
@@ -19,9 +18,6 @@ use guard_contracts::PreToolResultV1;
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1};
 use serde_json::Value;
 
-/// The runtime's policy floor reads this reason (`policy_enforcement.rs`).
-#[cfg(not(guard_source_bootstrap))]
-const ROUTINE_REASON_CODE: &str = "native_browser_routine";
 #[cfg(not(guard_source_bootstrap))]
 const GUARD_ORIGIN_REASON_CODE: &str = "native_browser_guard_origin";
 
@@ -67,12 +63,6 @@ pub(super) fn evaluate(
             GUARD_ORIGIN_REASON_CODE,
             "HOL Guard blocked a browser action on its own approval center.",
         )),
-        HookBrowserDecision::Routine => Some(generic_result(
-            action,
-            "allow",
-            ROUTINE_REASON_CODE,
-            "The Rust authority found a routine browser call: navigation or inspection, or a routine action on a local development page.",
-        )),
-        HookBrowserDecision::Review(_) => None,
+        HookBrowserDecision::Routine | HookBrowserDecision::Review(_) => None,
     }
 }

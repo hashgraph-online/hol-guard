@@ -141,6 +141,7 @@ fn subject(ext: McpExtensionInputV1) -> McpToolPolicySubjectV1 {
         artifact_hash: "h".to_owned(),
         arguments: McpToolArgumentsV1::Other { value: Value::Null },
         extension: Some(ext),
+        noise_session: None,
     }
 }
 

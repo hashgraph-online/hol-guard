@@ -77,6 +77,7 @@ fn run_as(connection: &Connection, verified: bool) -> Current {
         origin: SITE,
         now_ms: NOW,
         current: current(GuardAction::Allow),
+        noise: None,
     })
 }
 
@@ -124,6 +125,7 @@ fn a_verified_caution_the_user_allowed_through_does_not_ask_again() {
         origin: SITE,
         now_ms: NOW,
         current: current(GuardAction::Review),
+        noise: None,
     });
     assert_eq!(reviewed.action, GuardAction::Review);
 }
@@ -183,4 +185,89 @@ fn the_purge_forgets_the_record() {
     assert_eq!(recorded(&connection), 1);
     assert_eq!(forget_all_providers(&connection).unwrap(), 1);
     assert_eq!(recorded(&connection), 0);
+}
+
+fn run_in(connection: &Connection, call: NoiseCall) -> Current {
+    let mut shield = provider();
+    shield.verified = true;
+    let providers = [shield];
+    let result = floor(&Floor {
+        connection,
+        providers: &providers,
+        managed: Some(&ManagedProviderSettings::none()),
+        origin: SITE,
+        now_ms: NOW,
+        current: current(GuardAction::Allow),
+        noise: Some(&call),
+    });
+    call.commit();
+    result
+}
+
+#[test]
+fn a_session_stops_asking_about_caution_at_the_cap() {
+    // BP-T127: three verified caution reviews per provider per session, then a finding.
+    let connection = connected(V::Caution);
+    let session = format!("{:032x}", 0xca07_0001_u64);
+    let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
+    for _ in 0..cap {
+        let call = NoiseCall::open(Some(&session)).unwrap();
+        assert_eq!(run_in(&connection, call).action, GuardAction::Review);
+    }
+    let call = NoiseCall::open(Some(&session)).unwrap();
+    unchanged(&run_in(&connection, call), GuardAction::Allow);
+    // Another session, and a call with no session, still ask.
+    let other = NoiseCall::open(Some(&format!("{:032x}", 0xca07_0002_u64))).unwrap();
+    assert_eq!(run_in(&connection, other).action, GuardAction::Review);
+    assert_eq!(run_as(&connection, true).action, GuardAction::Review);
+}
+
+#[test]
+fn a_session_never_caps_danger() {
+    let connection = connected(V::Danger);
+    let session = format!("{:032x}", 0xda90_0001_u64);
+    for _ in 0..guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION + 2 {
+        let call = NoiseCall::open(Some(&session)).unwrap();
+        assert_eq!(run_in(&connection, call).source, PROVIDER_REVIEW_SOURCE);
+    }
+}
+
+#[test]
+fn no_shipped_provider_leaves_the_call_as_guard_decided() {
+    // This build ships no provider manifest and the test process starts with no fixture origin, so
+    // neither the hook nor the relay opens or reads anything for a provider, whatever the call.
+    assert!(served_providers().is_empty());
+    let connection = connected(V::Danger);
+    let ctx = Ctx {
+        observations: &[],
+        lookup: None,
+        memo: None,
+        catalog: None,
+        provider_store: Some(&connection),
+        page_url: None,
+    };
+    let subject = McpToolPolicySubjectV1 {
+        config: serde_json::Map::new(),
+        workspace: None,
+        artifact: guard_contracts::BrowserMcpArtifactV1 {
+            name: "playwright".to_owned(),
+            command: Some("browser_navigate".to_owned()),
+            metadata: serde_json::Map::new(),
+        },
+        artifact_type: "mcp_tool".to_owned(),
+        artifact_id: "codex:project:playwright:browser_navigate".to_owned(),
+        harness: "codex".to_owned(),
+        publisher: None,
+        artifact_hash: "exact-hash".to_owned(),
+        arguments: guard_contracts::McpToolArgumentsV1::Mapping {
+            entries: Default::default(),
+        },
+        extension: None,
+        noise_session: None,
+    };
+    for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
+        let result = with_provider_floor(&ctx, &subject, None, current(action));
+        unchanged(&result, action);
+    }
+    assert!(open_provider_store(None).is_none());
 }

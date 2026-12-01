@@ -55,6 +55,7 @@ mod app_container;
 pub use app_container::AppContainer;
 mod desktop;
 mod publish;
+pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 
 /// Builds and releases the activation context of a DLL's embedded manifest

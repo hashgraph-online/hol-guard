@@ -267,6 +267,7 @@ fn subject() -> McpToolPolicySubjectV1 {
             entries: element_arguments().into_iter().collect(),
         },
         extension: None,
+        noise_session: None,
     }
 }
 

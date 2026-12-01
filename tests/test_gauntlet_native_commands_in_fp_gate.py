@@ -3,6 +3,11 @@
 The live Gauntlet only runs on release candidates. A shell command it expects
 to run quietly must therefore also be a static benign false-positive gate case,
 so a regression shows up on the pull request that causes it.
+
+A case that runs under its own signed extension-control layer is the one
+exception: the static gate replays every row under the fresh-home defaults, so
+it cannot hold that case's allow. Those cases keep their Rust coverage and
+`tests/test_gauntlet_kubernetes_allow_wiring.py` checks the layer they get.
 """
 
 from __future__ import annotations
@@ -10,6 +15,8 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
+
+from ci.gauntlet.kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCENARIOS = _ROOT / "ci" / "gauntlet" / "scenarios.json"
@@ -29,6 +36,8 @@ def _gauntlet_commands() -> set[str]:
     commands: set[str] = set()
     for scenario in scenarios:
         if scenario.get("expectation") != "allow" or scenario.get("oracle") != "native-tools":
+            continue
+        if scenario.get("id") in KUBERNETES_ALLOW_CASES:
             continue
         for command in scenario.get("commands") or []:
             for placeholder, token in _TOKENS.items():

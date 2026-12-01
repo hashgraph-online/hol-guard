@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.backfill_fixtures import TOOL_CHECKOUTS
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
@@ -35,7 +36,9 @@ BACKFILLED_CASES = (
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-cd-then-long-read-loops",
     "omp-native-shell-grouped-wait-loops",
+    "omp-native-shell-clock-poll-loops",
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",
     "omp-native-grep-recursive-screens-folder-with-capture",
@@ -43,8 +46,10 @@ BACKFILLED_CASES = (
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
+    "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-recursive-project-config-folder",
+    "omp-native-uniq-skip-fields-and-groups",
 )
 
 
@@ -132,6 +137,17 @@ def test_the_backfill_shapes_stay_out_of_other_cases(tmp_path: Path) -> None:
     assert not (fixture.workspace / "tools/report.py").exists()
     assert not (fixture.workspace / "design").exists()
     assert not (fixture.home / "Code" / "acme-platform").exists()
+    assert not (fixture.home / ".shellkit").exists()
+    assert not (fixture.home / ".cache" / "suite-runner").exists()
+
+
+def test_the_tool_checkout_case_commits_every_file_it_reads(tmp_path: Path) -> None:
+    scenario_id = "omp-native-read-committed-files-of-home-tool-checkouts"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    for parts, files in TOOL_CHECKOUTS.items():
+        checkout = fixture.home.joinpath(*parts)
+        tracked = _run("git ls-files", checkout, fixture.home).stdout.split()
+        assert sorted(tracked) == sorted(files)
 
 
 def test_the_hidden_script_case_reads_a_committed_dotfile(tmp_path: Path) -> None:
