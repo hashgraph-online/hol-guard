@@ -16,12 +16,13 @@
 //! in the Guard inbox.
 
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_command::browser_cdp_methods::cdp_method_verb;
+use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
     relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
 };
-use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::mcp_tool_signals::GUARD_ORIGIN_SUMMARY;
-use guard_contracts::McpCatalogCursorV1;
+use guard_contracts::{BrowserVerbV1, McpCatalogCursorV1};
 use serde_json::{json, Map, Value};
 
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
@@ -109,7 +110,8 @@ fn relay_catalog() -> RelayCatalog {
 }
 
 /// The `tools/call` params for one command. Only a URL-bearing command's bounded destination is
-/// passed as a parameter: the projection reads no other.
+/// passed as a parameter: the projection reads no other. A script-running command also carries
+/// the digest of its params.
 fn call_params(facts: &CommandFacts) -> Map<String, Value> {
     let mut params = Map::new();
     if let (true, Some(url)) = (facts.url_bearing, facts.destination.as_deref()) {
@@ -118,6 +120,14 @@ fn call_params(facts: &CommandFacts) -> Map<String, Value> {
     let mut arguments = Map::new();
     arguments.insert("method".to_owned(), Value::String(facts.method.clone()));
     arguments.insert("params".to_owned(), Value::Object(params));
+    if cdp_method_verb(&facts.method).verb == BrowserVerbV1::Evaluate {
+        // Script the page runs: an approval binds the script itself, so changed script asks
+        // again. Other commands leave it out, so Always allow keeps covering them.
+        arguments.insert(
+            "paramsDigest".to_owned(),
+            Value::String(facts.params_digest.clone()),
+        );
+    }
     let mut call = Map::new();
     call.insert("name".to_owned(), Value::String(RELAY_TOOL.to_owned()));
     call.insert("arguments".to_owned(), Value::Object(arguments));
@@ -132,7 +142,9 @@ fn page_report(url: Option<&str>) -> Option<Value> {
 /// The page the command acts on before it runs: its tracked site. A URL-bearing command leaves
 /// its page, so it is decided on its destination and no page.
 fn page_before(facts: &CommandFacts) -> Option<&str> {
-    (!facts.url_bearing).then_some(facts.site.as_deref()).flatten()
+    (!facts.url_bearing)
+        .then_some(facts.site.as_deref())
+        .flatten()
 }
 
 /// The page the command leaves the session on once forwarded.

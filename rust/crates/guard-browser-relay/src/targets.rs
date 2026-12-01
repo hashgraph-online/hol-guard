@@ -16,6 +16,9 @@ struct Target {
     /// The main frame's origin, `None` while unknown or opaque.
     origin: Option<String>,
     navigating: bool,
+    /// The driver turned the `Page` domain off, so navigations go unreported until the browser
+    /// reports a main-frame navigation again.
+    blind: bool,
     main_frame: Option<String>,
     frames: HashMap<String, Frame>,
     /// Execution context id -> frame id.
@@ -67,11 +70,18 @@ impl Tracker {
     /// The origin a command in `scope` acts on, or `None` when it has no site.
     pub fn origin(&self, scope: Scope<'_>) -> Option<String> {
         let target = self.target(scope.session_id)?;
-        if target.navigating {
+        if target.navigating || target.blind {
             return None;
         }
         let frame_id = match (scope.frame_id, scope.context_id) {
-            (Some(frame_id), _) => Some(frame_id),
+            // A command naming both acts where they agree; when they disagree it has no site.
+            (Some(frame_id), Some(context_id)) => {
+                if target.contexts.get(&context_id).map(String::as_str) != Some(frame_id) {
+                    return None;
+                }
+                Some(frame_id)
+            }
+            (Some(frame_id), None) => Some(frame_id),
             (None, Some(context_id)) => Some(target.contexts.get(&context_id)?.as_str()),
             (None, None) => None,
         };
@@ -87,11 +97,30 @@ impl Tracker {
         }
     }
 
-    /// Marks the main frame of `session_id`'s target as navigating, for a URL-bearing command
-    /// the relay forwards. The mark clears when the browser reports the navigation committed.
-    pub fn note_navigation(&mut self, session_id: Option<&str>) {
+    /// Marks the frame a forwarded navigation acts on as navigating: the named child frame, or
+    /// else the target's main frame. The mark clears when the browser reports the navigation
+    /// committed.
+    pub fn note_navigation(&mut self, session_id: Option<&str>, frame_id: Option<&str>) {
+        let Some(target) = self.target_mut(session_id) else {
+            return;
+        };
+        match (frame_id, target.main_frame.as_deref()) {
+            (Some(frame_id), Some(main)) if frame_id != main => {
+                match frame_entry(target, frame_id) {
+                    Some(entry) => entry.navigating = true,
+                    // A frame past the cap cannot be marked, so the whole target is.
+                    None => target.navigating = true,
+                }
+            }
+            _ => target.navigating = true,
+        }
+    }
+
+    /// Marks `session_id`'s target blind after the driver turns the `Page` domain off: its origin
+    /// is unknown until the browser reports a main-frame navigation again.
+    pub fn note_page_disabled(&mut self, session_id: Option<&str>) {
         if let Some(target) = self.target_mut(session_id) {
-            target.navigating = true;
+            target.blind = true;
         }
     }
 
@@ -144,6 +173,7 @@ impl Tracker {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
                     target.navigating = false;
+                    target.blind = false;
                 } else if let Some(entry) = frame_entry(target, frame_id) {
                     entry.origin = origin(url);
                     entry.navigating = false;
@@ -206,9 +236,14 @@ impl Tracker {
             return;
         }
         let target = self.targets.entry(target_id.to_owned()).or_default();
+        let reported = text(info, "url").and_then(origin);
         if target.main_frame.is_none() {
             // Before the first committed navigation the target's own URL is all there is.
-            target.origin = text(info, "url").and_then(origin);
+            target.origin = reported;
+        } else if reported != target.origin {
+            // The target moved to another origin without a frame event the tracker saw: it has
+            // no site until the browser reports the main frame's navigation.
+            target.origin = None;
         }
     }
 

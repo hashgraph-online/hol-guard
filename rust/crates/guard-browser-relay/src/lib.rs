@@ -51,6 +51,8 @@ mod frame_tests;
 #[cfg(test)]
 mod handshake_tests;
 #[cfg(test)]
+mod http_tests;
+#[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 mod peer_tests;
