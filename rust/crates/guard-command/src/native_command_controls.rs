@@ -720,7 +720,7 @@ pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::parameters_only_root_paths;
 pub(crate) use unmodeled::{
     bounds_its_owners, launcher_body, prefix_reads_a_program_file, python_is_builtin_only,
-    python_stdin, unread_file_interpreter, Handover,
+    python_stdin, unread_file_interpreter, without_python_timeouts, Handover,
 };
 
 #[cfg(test)]

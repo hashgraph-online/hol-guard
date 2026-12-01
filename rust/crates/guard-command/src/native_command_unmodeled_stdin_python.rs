@@ -1,0 +1,119 @@
+//! Python reading its program from a heredoc on standard input.
+
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+/// A bare `timeout DURATION` right before a Python command.
+static PYTHON_TIMEOUT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|[\s;&|(])timeout +[0-9]+[smh]? +(python3?[ <\n])").expect("valid regex")
+});
+
+/// Interpreters whose standard-input program is a heredoc this module reads:
+/// `python` or `python3`, optionally after a bare `timeout DURATION`, with at
+/// most `-I` and `-u` and an optional `-` naming standard input. `-I` only
+/// takes away what Python would otherwise load (the `PYTHON*` environment,
+/// the user's site directory and the current directory on the import path),
+/// `-u` only unbuffers output and a bare `timeout` only stops the program
+/// late, so none of them changes which program runs or what it can reach.
+pub(super) fn heredoc_python(command: &str) -> bool {
+    let mut words = command.split(' ').peekable();
+    if words.peek() == Some(&"timeout") {
+        words.next();
+        let duration = words.next().unwrap_or_default();
+        let digits = duration.strip_suffix(['s', 'm', 'h']).unwrap_or(duration);
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+    }
+    if !matches!(words.next(), Some("python" | "python3")) {
+        return false;
+    }
+    let (mut isolated, mut unbuffered, mut stdin) = (false, false, false);
+    for word in words {
+        let seen = match word {
+            "-I" if !stdin => &mut isolated,
+            "-u" if !stdin => &mut unbuffered,
+            "-" => &mut stdin,
+            _ => return false,
+        };
+        if std::mem::replace(seen, true) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `command`, the whole simple command a heredoc feeds, is Python
+/// reading its program from standard input. With no script operand Python
+/// reads it from standard input whether or not it is named as `-`.
+pub(crate) fn python_stdin(command: &str) -> bool {
+    heredoc_python(command)
+}
+
+/// `command` with each bare `timeout DURATION` before Python removed. The
+/// checks that read what a fed program does see through no wrapper, so they
+/// read this text as well as the command as sent: a `timeout` prefix only
+/// stops the program late and must not hide what the program does.
+pub(crate) fn without_python_timeouts(command: &str) -> Cow<'_, str> {
+    PYTHON_TIMEOUT.replace_all(command, "$1$2")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{python_stdin, without_python_timeouts};
+
+    #[test]
+    fn python_timeouts_are_peeled_for_the_scan() {
+        for (command, peeled) in [
+            ("timeout 5 python - <<'PY'", "python - <<'PY'"),
+            (
+                "git diff && timeout 30s python3 -u -",
+                "git diff && python3 -u -",
+            ),
+            ("(timeout 2m python3 <<PY", "(python3 <<PY"),
+            ("timeout 5 sh -c x", "timeout 5 sh -c x"),
+            ("timeout -s KILL 5 python3 -", "timeout -s KILL 5 python3 -"),
+        ] {
+            assert_eq!(without_python_timeouts(command), peeled, "{command}");
+        }
+    }
+
+    #[test]
+    fn plain_wrappers_keep_python_reading_stdin() {
+        for command in [
+            "python",
+            "python3 -",
+            "python3 -I -",
+            "python -u -",
+            "python3 -I -u",
+            "timeout 5 python3 -",
+            "timeout 30s python -u -",
+            "timeout 2m python3 -I -u -",
+        ] {
+            assert!(python_stdin(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn other_words_are_not_python_reading_stdin() {
+        for command in [
+            "python3 script.py",
+            "python3 -c pass",
+            "python3 - -u",
+            "python3 -u -u -",
+            "python3 -m http.server",
+            "python3  -",
+            "timeout python3 -",
+            "timeout -s KILL 5 python3 -",
+            "timeout 5 sh -",
+            "timeout 1.5x python3 -",
+            "timeout 5 timeout 5 python3 -",
+            "nice python3 -",
+            "python3 -X importtime -",
+        ] {
+            assert!(!python_stdin(command), "{command}");
+        }
+    }
+}

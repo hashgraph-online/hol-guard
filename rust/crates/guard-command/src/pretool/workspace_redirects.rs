@@ -268,12 +268,17 @@ pub(super) fn contained(
     // local module it imports, or opens a system file the sandbox still lets
     // it read, or reaches past the workspace in a way the sandbox does not
     // take away, keeps the review of the text as sent.
-    if crate::pretool::script_content::fed::text_needs_withheld(command, context)
-        || crate::pretool::script_content::text_names_system_file(command, context)
-        || crate::pretool::script_content::text_spells_destructive_git(command, context)
-        || crate::pretool::literal_secrets::holds_literal_secret(command)
-        || crate::pretool::hook_neutering::neuters_git_hooks(command)
-    {
+    // The scans read no wrapper, so a Python program behind `timeout` is
+    // scanned as it reads without one, too.
+    let peeled = crate::native_command_controls::without_python_timeouts(command);
+    let withheld = |text: &str| {
+        crate::pretool::script_content::fed::text_needs_withheld(text, context)
+            || crate::pretool::script_content::text_names_system_file(text, context)
+            || crate::pretool::script_content::text_spells_destructive_git(text, context)
+            || crate::pretool::literal_secrets::holds_literal_secret(text)
+            || crate::pretool::hook_neutering::neuters_git_hooks(text)
+    };
+    if withheld(command) || (peeled != command && withheld(&peeled)) {
         return None;
     }
     let direct = super::redirect_projection::project(command, context);
