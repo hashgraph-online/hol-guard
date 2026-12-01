@@ -8732,7 +8732,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-index --output=lane.sh -r HEAD && sh lane.sh"
+        "command": "git diff-index --output=../escaped-index.patch -r HEAD"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -8783,7 +8783,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-files --output=.gitattributes -p"
+        "command": "git diff-files --output=../escaped-files.patch -p"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -9043,7 +9043,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-tree --output=.gitattributes -r HEAD"
+        "command": "git diff-tree --output=../escaped-tree.patch -r HEAD"
       },
       "cwd": "worktree",
       "expect": "not_allow"
