@@ -44,8 +44,11 @@ const BUSY_SLOTS: usize = 64;
 /// How long a worker may hold one request before it counts as stuck. Hook
 /// reviews answer within seconds and their callers give up long before this,
 /// so a worker still busy after it is waiting on something that will not
-/// answer, such as a blocking read, and will not come back on its own.
-pub(crate) const STUCK_AFTER: Duration = Duration::from_secs(120);
+/// answer, such as a blocking read, and will not come back on its own. The
+/// limit sits well above the longest legitimate hold: an MCP stdio session
+/// receive or send long-polls for up to 120 seconds and may first wait on the
+/// session lock, and repair must never stop a resident for serving one.
+pub(crate) const STUCK_AFTER: Duration = Duration::from_secs(300);
 
 /// When each busy worker took its request, in milliseconds after
 /// [`busy_origin`] plus one, so zero can mean idle.

@@ -46,6 +46,10 @@ pub(crate) struct Recovery {
     pub workers: u32,
     /// Whether this call stopped the resident.
     pub stopped: bool,
+    /// Why a stuck resident could not be stopped, so repair can say so
+    /// instead of reporting the daemon as fine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_error: Option<String>,
 }
 
 fn health_request() -> Vec<u8> {
@@ -63,35 +67,44 @@ fn health_request() -> Vec<u8> {
 }
 
 /// The serving resident's own health, or `None` when none answered.
+///
+/// Discovery can return several published states, a retained one for this
+/// runtime sorting ahead of a live resident of another, so each is asked in
+/// turn until one answers or the shared deadline runs out.
 fn ask_health(state_base: &Path) -> Result<Option<Answered>, String> {
     let digest = runtime_digest()?;
-    let Some((_scope, _digest, state)) = discover_home_states_prefer(state_base, Some(&digest))?
-        .into_iter()
-        .next()
-    else {
-        return Ok(None);
-    };
-    let token = token_from_state(&state)?;
-    let identity = crate::resident_client::ExpectedProcessIdentity {
-        process_id: state.process_id,
-        start_marker: &state.process_start_marker,
-        runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
-    };
     let deadline = Instant::now() + HEALTH_TIMEOUT;
-    let Ok(reply) = crate::resident_client::send_request_for_digest(
-        &state.transport,
-        &state.endpoint,
-        &token,
-        &health_request(),
-        deadline.saturating_duration_since(Instant::now()),
-        &identity,
-    ) else {
-        return Ok(None);
-    };
-    Ok(serde_json::from_slice::<ResidentHealthResultV1>(&reply)
-        .ok()
-        .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA)
-        .map(|health| (health, state.process_id, state.process_start_marker.clone())))
+    for (_scope, _digest, state) in discover_home_states_prefer(state_base, Some(&digest))? {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let Ok(token) = token_from_state(&state) else {
+            continue;
+        };
+        let identity = crate::resident_client::ExpectedProcessIdentity {
+            process_id: state.process_id,
+            start_marker: &state.process_start_marker,
+            runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
+        };
+        let Ok(reply) = crate::resident_client::send_request_for_digest(
+            &state.transport,
+            &state.endpoint,
+            &token,
+            &health_request(),
+            remaining,
+            &identity,
+        ) else {
+            continue;
+        };
+        if let Some(health) = serde_json::from_slice::<ResidentHealthResultV1>(&reply)
+            .ok()
+            .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA)
+        {
+            return Ok(Some((health, state.process_id, state.process_start_marker)));
+        }
+    }
+    Ok(None)
 }
 
 /// Read what the serving resident reports and, unless `dry_run`, stop it when
@@ -104,6 +117,7 @@ pub(crate) fn recover_stuck(state_base: &Path, dry_run: bool) -> Result<Recovery
             stuck_workers: 0,
             workers: 0,
             stopped: false,
+            stop_error: None,
         });
     };
     let stuck_workers = health.evaluation.stuck;
@@ -114,20 +128,25 @@ pub(crate) fn recover_stuck(state_base: &Path, dry_run: bool) -> Result<Recovery
             stuck_workers,
             workers,
             stopped: false,
+            stop_error: None,
         });
     }
-    let stopped = !dry_run
-        && crate::managed_resident::stop_managed_generation(
+    let stop_error = if dry_run {
+        None
+    } else {
+        crate::managed_resident::stop_managed_generation(
             state_base,
             false,
             Some((process_id, &start_marker)),
             STOP_TIMEOUT,
         )
-        .is_ok();
+        .err()
+    };
     Ok(Recovery {
         state: "stuck",
         stuck_workers,
         workers,
-        stopped,
+        stopped: !dry_run && stop_error.is_none(),
+        stop_error,
     })
 }

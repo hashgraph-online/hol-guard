@@ -78,8 +78,6 @@ def test_a_dry_run_reports_a_stuck_resident_without_stopping_it(
     [
         {"state": "serving", "stuck_workers": 0, "workers": 15, "stopped": False},
         {"state": "absent", "stuck_workers": 0, "workers": 0, "stopped": False},
-        # A stuck resident the runtime could not stop is not reported restarted.
-        {"state": "stuck", "stuck_workers": 15, "workers": 15, "stopped": False},
         None,
     ],
 )
@@ -92,3 +90,27 @@ def test_a_serving_or_unreachable_resident_keeps_the_daemon_status(
     result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
 
     assert result == {"step": "daemon", "runtime_status": "current"}
+
+
+def test_a_stuck_resident_that_would_not_stop_fails_the_daemon_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    guard_home = _guard_home(tmp_path)
+    _runtime(
+        monkeypatch,
+        tmp_path,
+        {
+            "state": "stuck",
+            "stuck_workers": 15,
+            "workers": 15,
+            "stopped": False,
+            "stop_error": "native_resident_generation_changed",
+        },
+    )
+
+    result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
+
+    assert result["step"] == "daemon"
+    assert result["error_type"] == "StuckResidentNotStoppedError"
+    assert "native_resident_generation_changed" in str(result["error_message"])
+    assert "runtime_status" not in result

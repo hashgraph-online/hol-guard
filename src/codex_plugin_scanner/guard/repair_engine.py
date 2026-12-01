@@ -76,6 +76,10 @@ _RECOVER_TIMEOUT_SECONDS = 20.0
 _RECOVER_OUTPUT_LIMIT = 8 * 1024
 
 
+class StuckResidentNotStoppedError(RuntimeError):
+    """A resident had stuck review workers and the runtime could not stop it."""
+
+
 def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
     """Ask the native runtime to stop a resident whose review workers are stuck.
 
@@ -84,6 +88,9 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
     time. Rust decides whether any worker is stuck and stops the resident; this
     only runs it. Returns ``stuck`` when a stuck resident was found (and, unless
     ``dry_run``, stopped), and ``ok`` otherwise, including when it cannot ask.
+    Raises ``StuckResidentNotStoppedError`` when a stuck resident was found
+    but the stop failed, so repair reports the daemon step as failed instead
+    of leaving the stuck resident looking healthy.
     """
 
     import json
@@ -108,7 +115,11 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
         return "ok"
     if not isinstance(payload, dict) or payload.get("state") != "stuck":
         return "ok"
-    return "stuck" if dry_run or payload.get("stopped") is True else "ok"
+    if dry_run or payload.get("stopped") is True:
+        return "stuck"
+    reason = payload.get("stop_error")
+    detail = reason if isinstance(reason, str) and reason else "the resident did not stop"
+    raise StuckResidentNotStoppedError(f"stuck resident was not stopped: {detail}")
 
 
 def _daemon_result(guard_home: Path, *, home_dir: Path, dry_run: bool) -> dict[str, object]:

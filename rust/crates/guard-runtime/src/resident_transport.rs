@@ -261,27 +261,26 @@ impl Drop for InlineEvaluation {
     }
 }
 
-/// How long an evaluation may run before the last authentication worker stops
-/// taking evaluations itself. Reviews under an ordinary burst finish in well
-/// under a second, so this only holds once something has stopped answering.
-const INLINE_RESERVE_AFTER: Duration = Duration::from_secs(5);
+/// Authentication workers spawned beyond [`crate::auth_workers`]. The inline
+/// fallback below never takes more than `auth_workers()` of them at once, so
+/// this many always stay free to accept a health check or a stop, even when a
+/// review that never returns holds every worker that took one. Burst capacity
+/// is unchanged: as many workers may evaluate inline as before the reserve.
+const RESERVED_AUTH_WORKERS: usize = 1;
 
-/// Take an inline evaluation for this authentication worker. Once an
-/// evaluation has been held past [`INLINE_RESERVE_AFTER`], the last free
-/// authentication worker no longer takes one, so it stays able to accept a
-/// health check or a stop.
+/// Take an inline evaluation for this authentication worker unless the
+/// workers outside the reserve are all already evaluating.
 fn reserve_inline_evaluation() -> bool {
-    let workers = crate::auth_workers();
-    let (_, held) = counters::busy_workers(QueueLane::Evaluation, INLINE_RESERVE_AFTER);
+    let limit = crate::auth_workers();
     INLINE_EVALUATIONS
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
-            may_inline(running, workers, held > 0).then_some(running + 1)
+            may_inline(running, limit).then_some(running + 1)
         })
         .is_ok()
 }
 
-fn may_inline(running: usize, auth_workers: usize, evaluation_held: bool) -> bool {
-    !evaluation_held || running.saturating_add(1) < auth_workers
+fn may_inline(running: usize, limit: usize) -> bool {
+    running < limit
 }
 
 /// Only a resume retry sends a continuation; the other resume calls are
@@ -539,9 +538,9 @@ fn dispatch_authenticated(
         // evaluates it as it did before the hand-off existed. A fragmented one
         // would hold the auth worker in a payload read, so it is answered with
         // retryable overload instead.
-        // Once an evaluation is held by a review that does not return, one
-        // authentication worker stays out of evaluation so a health check or a
-        // stop still gets through.
+        // The reserved authentication workers stay out of evaluation, so a
+        // health check or a stop still gets through when every other worker
+        // is held by a review that does not return.
         Err(TrySendError::Full(returned))
             if returned.payload_prefix.len() == returned.length && reserve_inline_evaluation() =>
         {
@@ -618,7 +617,7 @@ pub(crate) fn start_resident_workers(
         sync_channel::<BoxedResidentStream>(crate::auth_queue_capacity());
     let authentication_context_lane = Arc::clone(&context_lane);
     workers.extend(spawn_workers(
-        crate::auth_workers(),
+        crate::auth_workers() + RESERVED_AUTH_WORKERS,
         authentication_receiver,
         move |mut stream| {
             if observe(Phase::ResidentAuthenticate, || {
