@@ -75,7 +75,12 @@ pub(super) fn segment_without_patterns(segment: &CommandSegmentV1) -> Option<Str
     {
         return None;
     }
-    let positions = pattern_positions(&segment.arguments);
+    // A plain source file a Git read names is set aside the same way: its
+    // name describes code, as it does for `cat` of the same file.
+    let mut positions = pattern_positions(&segment.arguments);
+    positions.extend(super::source_reads::git_source_path_positions(
+        &segment.arguments,
+    ));
     if positions.is_empty() {
         return None;
     }

@@ -53,6 +53,15 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Synthetic base64 key in the benign-gate and Gauntlet cases for the environment base64 write screen, not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)tests/fixtures/benign_false_positive_gate\.json$''', '''(?:^|/)ci/gauntlet/scenarios\.json$''']
+regexes = [
+  '''^n3q/Zv9T\+k2MbR8xLp4W7c1E0aG5uY6sQ9fD3hJ2xY(?:==)?$''',
+]
+
+[[rules.allowlists]]
 description = "Synthetic password literal in the benign-gate negative case for test-result field names, not a credential"
 condition = "AND"
 regexTarget = "line"

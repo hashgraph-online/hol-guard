@@ -9,6 +9,10 @@ use std::path::Path;
 #[path = "source_reader_options.rs"]
 mod source_reader_options;
 
+#[path = "git_source_reads.rs"]
+mod git_source_reads;
+pub(super) use git_source_reads::source_path_positions as git_source_path_positions;
+
 /// A single plain relative-or-absolute path token naming a source-code file.
 /// Words such as "password" in its name describe code, not a credential store.
 pub(super) fn plain_source_code_path(value: &str) -> bool {

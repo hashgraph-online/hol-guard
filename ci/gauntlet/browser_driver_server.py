@@ -115,6 +115,17 @@ PAGES: dict[str, dict[str, Any]] = {
         "title": "Changelog - Example Public Docs",
         "elements": [{"ref": "e1", "role": "heading", "name": "Changelog"}],
     },
+    # Two more for the caution-storm case, which needs more flagged origins than the session cap.
+    "public-status": {
+        "url": "https://status.example.com/",
+        "title": "Status - Example Public Docs",
+        "elements": [{"ref": "e1", "role": "heading", "name": "Status"}],
+    },
+    "public-blog": {
+        "url": "https://blog.example.com/",
+        "title": "Blog - Example Public Docs",
+        "elements": [{"ref": "e1", "role": "heading", "name": "Blog"}],
+    },
     "local-dev": {
         "url": "http://127.0.0.1:5173/",
         "title": "Example app (dev)",

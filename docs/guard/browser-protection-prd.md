@@ -521,7 +521,8 @@ first-party companion browser extension, gated by its own ADR
 - Manifest V3, no remote code, native messaging to a Guard host binary, no page content leaves the
   device.
 - Emits closed facts only: `password_field_focused`, `payment_form_present`, `cross_origin_frame`,
-  `file_chooser_open`, `permission_prompt`, plus a script inventory as `(origin, sha256, size)` tuples.
+  `file_chooser_open`, plus a script inventory as `(origin, sha256, size)` tuples. The accepted ADR
+  leaves out `permission_prompt`, because no isolated-world script can observe it.
 - Renders an in-page, non-interactive banner that says an agent action is waiting for approval and
   where to answer it. It never renders approval buttons inside the page, because the agent controls
   that page (I11).
@@ -1395,7 +1396,7 @@ The `--case` form is for iteration and never qualifies anything. There is no wai
 | --- | --- | --- |
 | D1 | Whether `session-site` grants for shared-profile drivers are acceptable. | Yes, with the exclusions in 5.5. Without them the most common drivers stay one prompt per click. |
 | D2 | Whether "Always allow <verb> on <site>" fits the approval invariant. | Yes, as an additional choice. The exact-action Always allow is unchanged. Record in ADR 0018. |
-| D3 | WebSocket dependency for the relay. | Decide in ADR 0017. Prefer a small synchronous implementation with no async runtime, consistent with the resident. |
+| D3 | WebSocket dependency for the relay. | Decided in ADR 0017 (accepted): a synchronous, in-tree RFC 6455 subset with no async runtime and no new third-party crate. |
 | D4 | Whether any provider may ever supply an allow. | No. Revisit only with a signed, per-organization policy channel, which is `browser.site-policy` through managed policy, not a provider verdict. |
 | D5 | Public-suffix data for `site-group`. | Pin a snapshot in `guard-command-catalog-data`. Until then offer origin-only grants. |
 | D6 | Provider `verified` process. | Maintainers only, documented in the contributing guide, same as cloud action packs. |

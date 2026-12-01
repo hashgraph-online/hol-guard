@@ -1,5 +1,6 @@
 //! What the walk counted, put together once it stops, and the whole-word
 //! test behind its count of the files holding a name exactly.
+use super::drafts::finals_first;
 use super::{ranked, scores, Seen, Walk};
 
 /// The walk's result from the files it saw, what it checked, and per term
@@ -27,7 +28,12 @@ pub(super) fn finish(
     let quoting = (0..phrases)
         .map(|i| seen.iter().filter(|s| s.quoted[i]).count())
         .collect();
+    let named: Vec<String> = (seen.iter())
+        .filter(|s| s.named.is_some())
+        .map(|s| s.relative.clone())
+        .collect();
     let (files, tests) = ranked(scores(seen, checked, terms.len(), phrases));
+    let files = finals_first(files, terms, &named);
     Walk {
         files,
         tests,

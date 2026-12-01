@@ -307,11 +307,51 @@ fn hashed(text: &str) -> u64 {
 
 /// Whether the prompt points at code itself: a quoted phrase, a file it
 /// names, or a name written as code (`parse_basic_str`, `IntRange`).
-pub(super) fn anchored(prompt: &str) -> bool {
+fn anchored(prompt: &str) -> bool {
     use crate::context_assistance_prompt_files::{named, phrases};
     !(phrases(prompt).is_empty()
         && named(prompt).is_empty()
         && crate::context_assistance_prompt_words::spellings(prompt).is_empty())
+}
+
+/// Whether the prompt points somewhere a note can show. Code by name, a file
+/// or a quote some file holds always does. Otherwise, when every file the
+/// walk matched is a document or data (a brand guide, a CRM export, a price
+/// list, meeting notes), the request is about those files, not about code a
+/// guess would crowd out, so two of the prompt's words are enough: "write
+/// the launch email for the Burr Pro 2" in a marketing folder, even when it
+/// names the new file to save.
+pub(super) fn pointed(
+    prompt: &str,
+    root: &Path,
+    (quoting, complete): (&[usize], bool),
+    found: &[String],
+    words: &[String],
+) -> bool {
+    if anchored(prompt) && !points_nowhere(prompt, root, quoting, complete) {
+        return true;
+    }
+    // A quote no file holds points nowhere. A named file that does not exist
+    // yet is where the work goes ("save it as `outbox/follow-up.md`"), quoted
+    // or not, so a quote that is only a file name the prompt gives is no text.
+    use crate::context_assistance_prompt_files::{named, phrases};
+    let names = named(prompt);
+    let quotes_text = (phrases(prompt).into_iter())
+        .any(|quote| !names.iter().any(|name| name.eq_ignore_ascii_case(&quote)));
+    !quotes_text && words.len() >= 2 && !found.is_empty() && found.iter().all(|file| document(file))
+}
+
+/// Prose and data files people write and keep, not code.
+const DOCUMENTS: [&str; 16] = [
+    "md", "markdown", "mdx", "txt", "rst", "adoc", "csv", "tsv", "json", "yaml", "yml", "toml",
+    "eml", "html", "htm", "svg",
+];
+
+pub(super) fn document(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| DOCUMENTS.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 /// True when what points the prompt at code is not in this project: quoted
@@ -322,7 +362,7 @@ pub(super) fn anchored(prompt: &str) -> bool {
 /// machine ends with a file here. A walk cut short by its time or size
 /// budget may have missed the file holding a quote, so its zero counts only
 /// mean "held nowhere" when it read every file.
-pub(super) fn points_nowhere(prompt: &str, root: &Path, quoting: &[usize], complete: bool) -> bool {
+fn points_nowhere(prompt: &str, root: &Path, quoting: &[usize], complete: bool) -> bool {
     (quoting.is_empty() || (complete && quoting.iter().all(|&files| files == 0)))
         && only_quoted(prompt, root)
 }
@@ -334,17 +374,25 @@ pub(super) fn points_nowhere(prompt: &str, root: &Path, quoting: &[usize], compl
 /// CIGAR's own search can still find the quote in a file the walk did not
 /// reach, and a note that shows it is kept. Only what files hold counts:
 /// a quote such as "project" or "lines" that only Guard's own words in the
-/// note hold is not shown.
+/// note hold is not shown. A quote that is a file the prompt names, such as
+/// a save path in backticks, is that path, not text a file should hold.
 pub(super) fn quote_unshown(
     prompt: &str,
     root: &Path,
     (quoted, quoting): (&[String], &[usize]),
     note: &str,
 ) -> bool {
+    let names = crate::context_assistance_prompt_files::named(prompt);
+    let path = |quote: &String| names.iter().any(|name| name.eq_ignore_ascii_case(quote));
+    let (quoted, quoting): (Vec<String>, Vec<usize>) = (quoted.iter().zip(quoting))
+        .filter(|(quote, _)| !path(quote))
+        .map(|(quote, &files)| (quote.clone(), files))
+        .unzip();
     !quoted.is_empty()
         && quoting.iter().all(|&files| files == 0)
         && only_quoted(prompt, root)
-        && !crate::context_assistance_prompt_words::quoted(&file_text(note), quoted).contains(&true)
+        && !crate::context_assistance_prompt_words::quoted(&file_text(note), &quoted)
+            .contains(&true)
 }
 
 /// How the lines Guard writes between a note's excerpts start, lowercased.
