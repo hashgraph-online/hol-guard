@@ -8,6 +8,15 @@ import ssl
 import threading
 import time
 import urllib.parse
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedHTTPSResponse:
+    status: int
+    headers: tuple[tuple[str, str], ...]
+    body: bytes
+    body_truncated: bool
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -66,7 +75,23 @@ def probe_pinned_https(
     *,
     timeout_seconds: float,
 ) -> int:
-    """Issue one GET without redirects or a second hostname resolution."""
+    """Issue one bounded GET without redirects or a second hostname resolution."""
+    return probe_pinned_https_response(
+        parsed,
+        addresses,
+        timeout_seconds=timeout_seconds,
+        max_body_bytes=0,
+    ).status
+
+
+def probe_pinned_https_response(
+    parsed: urllib.parse.ParseResult,
+    addresses: tuple[str, ...],
+    *,
+    timeout_seconds: float,
+    max_body_bytes: int = 32 * 1024,
+) -> PinnedHTTPSResponse:
+    """Issue one bounded GET and return redaction-ready response metadata."""
     hostname = parsed.hostname
     if hostname is None or not addresses:
         raise ValueError("validated HTTPS hostname and address are required")
@@ -82,7 +107,13 @@ def probe_pinned_https(
             if connection.sock is not None:
                 connection.sock.settimeout(_remaining_seconds(deadline))
             response = connection.getresponse()
-            return response.status
+            body = response.read(max_body_bytes + 1) if max_body_bytes > 0 else b""
+            return PinnedHTTPSResponse(
+                status=response.status,
+                headers=tuple((str(name).lower(), str(value).strip()) for name, value in response.getheaders()),
+                body=body[:max_body_bytes],
+                body_truncated=len(body) > max_body_bytes,
+            )
         except (OSError, ssl.SSLError) as error:
             last_error = error
         finally:

@@ -5,18 +5,20 @@ import os
 import socket
 import sys
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.pinned_https import probe_pinned_https
+from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse, probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     RuntimeTrace,
     _check_mcp_http,
     _parse_mcp_messages,
     _prefixed_traces,
+    _probe_remote_authorization_metadata,
     _resolve_mcp_stdio_command,
     _validate_remote_url,
     build_doctor_report,
@@ -106,6 +108,55 @@ def test_online_mcp_verification_pins_the_validated_address(monkeypatch):
     assert traces[0].evidence_type == "remote"
     assert traces[0].transport == "streamable-http"
     assert traces[0].returncode == 200
+
+
+def test_remote_auth_metadata_verifies_same_origin_issuer_and_pkce(monkeypatch):
+    endpoint = urllib.parse.urlparse("https://example.com/mcp")
+
+    def _response(parsed, _addresses, **_kwargs):
+        if parsed.path == "/.well-known/oauth-protected-resource/mcp":
+            body = json.dumps({"authorization_servers": ["https://example.com"]}).encode()
+            return PinnedHTTPSResponse(200, (("content-type", "application/json"),), body, False)
+        if parsed.path == "/.well-known/oauth-authorization-server":
+            body = json.dumps(
+                {
+                    "issuer": "https://example.com",
+                    "authorization_endpoint": "https://example.com/authorize",
+                    "token_endpoint": "https://example.com/token",
+                    "code_challenge_methods_supported": ["S256"],
+                }
+            ).encode()
+            return PinnedHTTPSResponse(200, (("content-type", "application/json"),), body, False)
+        return PinnedHTTPSResponse(404, (), b"", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https_response", _response)
+
+    cases, details = _probe_remote_authorization_metadata(
+        endpoint,
+        ("93.184.216.34",),
+        deadline=time.monotonic() + 1.0,
+        headers=(),
+    )
+
+    assert all(case.passed for case in cases)
+    assert details["metadataStatus"] == "verified"
+    assert details["pkceS256"] is True
+    assert "example.com" not in json.dumps(details)
+
+
+def test_remote_auth_metadata_rejects_cross_origin_challenge():
+    endpoint = urllib.parse.urlparse("https://example.com/mcp")
+
+    cases, details = _probe_remote_authorization_metadata(
+        endpoint,
+        ("93.184.216.34",),
+        deadline=time.monotonic() + 1.0,
+        headers=(("www-authenticate", 'Bearer resource_metadata="https://auth.example/metadata"'),),
+    )
+
+    assert cases[0].passed is False
+    assert cases[0].classification == "unsafe-authorization-metadata"
+    assert details["metadataStatus"] == "unsafe"
 
 
 def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
