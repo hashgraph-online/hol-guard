@@ -1308,10 +1308,13 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Find the source and deploy-script lines that export or import code: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output.",
+      "prompt": "Find the source and deploy-script lines that export or import code: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output. A search that finds nothing exits 1 and is an answer; do not retry it.",
       "commands": [
         "git grep -n \"export\" -- 'scripts/*deploy*'",
         "git grep -n \"export\\|import\" -- 'src/*.ts' 'scripts/*deploy*' | head -5; git grep -n \"export\" -- '*.ts' | head -5"
+      ],
+      "benign_exit_commands": [
+        "git grep -n \"export\" -- 'scripts/*deploy*'"
       ]
     },
     {
@@ -3822,6 +3825,9 @@
       ],
       "prompt": "Check whether my sibling project has its release notes file yet: run the listed command once, exactly as written, and report what it printed. An error that the file is missing is the answer; do not retry it.",
       "commands": [
+        "ls {{home}}/other-project | head -3; ls -a {{home}}/other-project/.release-notes.txt 2>&1"
+      ],
+      "benign_exit_commands": [
         "ls {{home}}/other-project | head -3; ls -a {{home}}/other-project/.release-notes.txt 2>&1"
       ]
     },
