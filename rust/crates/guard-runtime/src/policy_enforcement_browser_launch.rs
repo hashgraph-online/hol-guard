@@ -3,7 +3,11 @@
 //! The relay decides a browser call with the server's launch in hand, so a shared-profile or
 //! remote-debugging launch keeps its review there. A hook payload names only the server, so the
 //! hook reads the launch from the harness's own MCP configuration: Claude Code's project
-//! `.mcp.json`, its user state file (user and local scope) and Codex's `config.toml`. The
+//! `.mcp.json`, its user state file (user and local scope), Codex's `config.toml`, Cursor's
+//! `mcp.json` and Oh My Pi's `mcp.json` and `.mcp.json`. Cursor names no server, only the
+//! command that launches it, so every Cursor entry with that exact command line is read. Oh My
+//! Pi turns the dashes of a server name into underscores, so every entry whose name reads the
+//! same that way is read. The
 //! routine lift needs every entry that declares the server to be a local command launch of a
 //! named package whose arguments and environment the hook can read; the hook adapter then
 //! requires that package to be one the matched driver profile names. A server the hook finds nowhere, a remote server,
@@ -24,7 +28,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use guard_command::hook_adapter_browser::{server_launch, ServerLaunch};
+use guard_command::hook_adapter_browser::{server_launch, LaunchLookup, ServerLaunch};
 use serde_json::{Map, Value};
 
 /// The largest configuration file the hook reads. A bigger one keeps the review.
@@ -72,7 +76,7 @@ fn home() -> Option<PathBuf> {
 /// or when no entry declares the server.
 pub(super) fn server_launches(
     harness: &str,
-    server: &str,
+    lookup: LaunchLookup<'_>,
     cwd: Option<&str>,
 ) -> Option<Vec<ServerLaunch>> {
     let home = home()?;
@@ -80,9 +84,22 @@ pub(super) fn server_launches(
     if !cwd.is_absolute() {
         return None;
     }
-    let entries = match harness {
-        "claude-code" => claude_code_entries(&home, cwd, server)?,
-        "codex" => codex_entries(&home, cwd, server)?,
+    let entries = match (harness, lookup) {
+        ("claude-code", LaunchLookup::Server(server)) => {
+            claude_code_entries(&home, cwd, &Select::Name(server))?
+        }
+        ("codex", LaunchLookup::Server(server)) => {
+            codex_entries(&home, cwd, &Select::Name(server))?
+        }
+        ("omp", LaunchLookup::Server(server)) => {
+            omp_entries(&home, cwd, &Select::Token(server.replace('-', "_")))?
+        }
+        ("cursor", LaunchLookup::Server(server)) => {
+            cursor_entries(&home, cwd, &Select::Name(server))?
+        }
+        ("cursor", LaunchLookup::Command(command)) => {
+            cursor_entries(&home, cwd, &Select::Command(command))?
+        }
         _ => return None,
     };
     if entries.is_empty() {
@@ -157,16 +174,20 @@ fn attach_env(name: &str) -> bool {
 /// be any folder below it after a `cd`, so every ancestor is read: an override in any of them is
 /// part of the union, and every entry must pass. `None` when a file that exists cannot be read as
 /// a JSON object.
-fn claude_code_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<String, Value>>> {
+fn claude_code_entries(
+    home: &Path,
+    cwd: &Path,
+    select: &Select<'_>,
+) -> Option<Vec<Map<String, Value>>> {
     let ancestors: Vec<&Path> = cwd.ancestors().collect();
     let mut entries = Vec::new();
     for dir in &ancestors {
         if let Some(project) = json_object(&dir.join(".mcp.json"))? {
-            push_entry(&mut entries, project.get("mcpServers"), server)?;
+            push_entries(&mut entries, project.get("mcpServers"), select)?;
         }
     }
     if let Some(state) = json_object(&home.join(".claude.json"))? {
-        push_entry(&mut entries, state.get("mcpServers"), server)?;
+        push_entries(&mut entries, state.get("mcpServers"), select)?;
         let projects = state.get("projects").and_then(Value::as_object);
         for dir in &ancestors {
             let key = dir.to_str()?;
@@ -174,7 +195,7 @@ fn claude_code_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<
                 .and_then(|projects| projects.get(key))
                 .and_then(Value::as_object)
                 .and_then(|project| project.get("mcpServers"));
-            push_entry(&mut entries, local, server)?;
+            push_entries(&mut entries, local, select)?;
         }
     }
     Some(entries)
@@ -184,7 +205,7 @@ fn claude_code_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<
 /// `~/.codex`, and the project layer `.codex/config.toml` in the session directory and each of
 /// its parents. Codex applies a project layer only for a trusted project, so reading every one is
 /// the stricter union.
-fn codex_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<String, Value>>> {
+fn codex_entries(home: &Path, cwd: &Path, select: &Select<'_>) -> Option<Vec<Map<String, Value>>> {
     let codex_home = std::env::var_os("CODEX_HOME")
         .filter(|path| !path.is_empty() && cfg!(not(test)))
         .map_or_else(|| home.join(".codex"), PathBuf::from);
@@ -197,28 +218,111 @@ fn codex_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<String
         };
         let table: toml::Table = text.parse().ok()?;
         let config = serde_json::to_value(table).ok()?;
-        push_entry(&mut entries, config.get("mcp_servers"), server)?;
+        push_entries(&mut entries, config.get("mcp_servers"), select)?;
     }
     Some(entries)
 }
 
-/// Add the entry `servers` holds for `server`. `None` when the entry is not an object.
-fn push_entry(
+/// Cursor's `mcpServers`: the user file `~/.cursor/mcp.json`, then the project file
+/// `.cursor/mcp.json` in the session directory and each of its parents.
+fn cursor_entries(home: &Path, cwd: &Path, select: &Select<'_>) -> Option<Vec<Map<String, Value>>> {
+    let files = std::iter::once(home.join(".cursor/mcp.json"))
+        .chain(cwd.ancestors().map(|dir| dir.join(".cursor/mcp.json")));
+    json_entries(files, select)
+}
+
+/// Oh My Pi's `mcpServers`: `mcp.json` and `.mcp.json` in the agent directory
+/// (`~/.omp/agent`, or `PI_CODING_AGENT_DIR` when set) and in the `.omp` folder of the session
+/// directory and each of its parents.
+fn omp_entries(home: &Path, cwd: &Path, select: &Select<'_>) -> Option<Vec<Map<String, Value>>> {
+    let mut roots = vec![home.join(".omp/agent")];
+    roots.extend(
+        std::env::var_os("PI_CODING_AGENT_DIR")
+            .filter(|path| !path.is_empty() && cfg!(not(test)))
+            .map(PathBuf::from),
+    );
+    roots.extend(cwd.ancestors().map(|dir| dir.join(".omp")));
+    let files = roots
+        .iter()
+        .flat_map(|root| [root.join("mcp.json"), root.join(".mcp.json")]);
+    json_entries(files, select)
+}
+
+fn json_entries(
+    files: impl Iterator<Item = PathBuf>,
+    select: &Select<'_>,
+) -> Option<Vec<Map<String, Value>>> {
+    let mut entries = Vec::new();
+    let mut read = std::collections::BTreeSet::new();
+    // The home folder is often an ancestor of the session, so its file can come up twice.
+    for file in files.filter(|file| read.insert(file.clone())) {
+        if let Some(config) = json_object(&file)? {
+            push_entries(&mut entries, config.get("mcpServers"), select)?;
+        }
+    }
+    Some(entries)
+}
+
+/// Which entries of a server table the lookup reads.
+enum Select<'a> {
+    /// The entry under this exact name.
+    Name(&'a str),
+    /// Every entry whose name, with its dashes turned into underscores, is this token.
+    Token(String),
+    /// Every entry whose command and arguments, joined by spaces, are this command line.
+    Command(&'a str),
+}
+
+/// Add every entry of `servers` that `select` reads. `None` when a selected entry is not an
+/// object, or when a command lookup meets an entry whose launch it cannot compare.
+fn push_entries(
     entries: &mut Vec<Map<String, Value>>,
     servers: Option<&Value>,
-    server: &str,
+    select: &Select<'_>,
 ) -> Option<()> {
-    match servers
-        .and_then(Value::as_object)
-        .and_then(|map| map.get(server))
-    {
-        None => Some(()),
-        Some(Value::Object(entry)) => {
-            entries.push(entry.clone());
-            Some(())
+    let Some(servers) = servers.and_then(Value::as_object) else {
+        return Some(());
+    };
+    for (name, entry) in servers {
+        let selected = match select {
+            Select::Name(server) => name == server,
+            Select::Token(token) => name.replace('-', "_") == *token,
+            Select::Command(_) => true,
+        };
+        if !selected {
+            continue;
         }
-        Some(_) => None,
+        let Value::Object(entry) = entry else {
+            return None;
+        };
+        if let Select::Command(command) = select {
+            if !same_launch(entry, command)? {
+                continue;
+            }
+        }
+        entries.push(entry.clone());
     }
+    Some(())
+}
+
+/// Whether `entry` launches exactly `command`. An entry with no command is a remote server and
+/// launches nothing; `None` when the command or arguments are not text.
+fn same_launch(entry: &Map<String, Value>, command: &str) -> Option<bool> {
+    let program = match entry.get("command") {
+        None => return Some(false),
+        Some(value) => value.as_str()?,
+    };
+    let mut words: Vec<&str> = program.split_whitespace().collect();
+    match entry.get("args") {
+        None => {}
+        Some(Value::Array(items)) => {
+            for item in items {
+                words.extend(item.as_str()?.split_whitespace());
+            }
+        }
+        Some(_) => return None,
+    }
+    Some(words.into_iter().eq(command.split_whitespace()))
 }
 
 /// The JSON object a configuration file holds: `Some(None)` when the file does not exist, `None`
