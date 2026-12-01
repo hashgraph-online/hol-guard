@@ -76,11 +76,18 @@ fn a_cd_below_a_sibling_root_runs_from_that_root() {
     let workspace = projects.join("app");
     let workspace = workspace.to_str().unwrap();
     let report = projects.join("report");
-    let entered = format!("cd {}/packages/web && npm test", report.display());
-    assert_eq!(
-        sibling_root(&entered, workspace, &home),
-        Some(report.clone())
-    );
+    // The absolute spelling and the relative climb that names the same
+    // directory both root at the sibling.
+    for entered in [
+        format!("cd {}/packages/web && npm test", report.display()),
+        "cd ../report/packages/web && npm test".to_owned(),
+    ] {
+        assert_eq!(
+            sibling_root(&entered, workspace, &home),
+            Some(report.clone()),
+            "{entered}"
+        );
+    }
     for command in [
         // The root itself is authorized again for the rest, by Guard's sink.
         format!("cd {} && npm test", report.display()),
@@ -88,8 +95,8 @@ fn a_cd_below_a_sibling_root_runs_from_that_root() {
         format!("cd {}/web && npm test", projects.join("app").display()),
         // A directory in no repository roots nothing.
         format!("cd {}/plain && npm test", projects.display()),
-        // A relative spelling is not peeled below a sibling root.
-        "cd ../report/packages/web && npm test".to_owned(),
+        // A climb into a directory in no repository roots nothing.
+        "cd ../plain && npm test".to_owned(),
     ] {
         assert_eq!(sibling_root(&command, workspace, &home), None, "{command}");
     }

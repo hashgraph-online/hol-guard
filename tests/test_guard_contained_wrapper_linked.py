@@ -76,6 +76,20 @@ def test_a_sequence_after_cd_into_a_sibling_root_peels_like_an_and_list(tmp_path
         peel_contained_wrapper(f"cd {home / 'gone'}; npm test", workspace=workspace, home=home, cwd=workspace)
 
 
+def test_a_climb_below_a_sibling_root_peels_like_its_absolute_spelling(tmp_path: Path) -> None:
+    # `cd ../<sibling>/<dir>` names the directory its absolute spelling names,
+    # so the sink plans both the same way.
+    home, workspace, worktree = linked_home(tmp_path)
+    (worktree / "scripts").mkdir(exist_ok=True)
+    climbed = peel_contained_wrapper(
+        "cd ../project-report/scripts && node report.mjs", workspace=workspace, home=home, cwd=workspace
+    )
+    absolute = peel_contained_wrapper(
+        f"cd {worktree}/scripts && node report.mjs", workspace=workspace, home=home, cwd=workspace
+    )
+    assert climbed == absolute
+
+
 @pytest.mark.parametrize(
     ("command", "core"),
     [
@@ -112,10 +126,9 @@ def test_a_sequenced_sibling_list_is_rejoined_with_its_separators(tmp_path: Path
 @pytest.mark.parametrize(
     "command",
     [
-        # Relative targets inside the workspace, below a sibling root, or outside any repository.
+        # Relative targets inside the workspace or outside any repository.
         "cd web && pytest -q",
         "cd ./web && pytest -q",
-        "cd ../project-report/scripts && node report.mjs",
         "cd ../loose && pytest -q",
         "cd .. && pytest -q",
         # Lists other than plain `&&` words, each bounded by at most three plain filters.
