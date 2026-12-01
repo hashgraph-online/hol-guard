@@ -18,7 +18,15 @@ fn find_exec_accepts_flat_read_only_shape() {
 #[test]
 fn a_directory_type_test_narrows_the_walk_without_claiming_regular_files() {
     let a = args(&[
-        ".", "-maxdepth", "1", "-type", "d", "-exec", "basename", "{}", ";",
+        ".",
+        "-maxdepth",
+        "1",
+        "-type",
+        "d",
+        "-exec",
+        "basename",
+        "{}",
+        ";",
     ]);
     let parsed = find_exec(&a).unwrap();
     assert!(!parsed.shape.regular_files_only);
