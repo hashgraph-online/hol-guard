@@ -264,7 +264,7 @@ jobs:
     # Required main consumers are the archive producers. Only the two runtime
     # shards share an archive; core/command and PR/Clippy work stay independent.
     concurrency:
-      group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
+      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
@@ -419,7 +419,7 @@ jobs:
                 # Main's archive step already timed this compilation. Preserve
                 # its HTML instead of replacing it with incremental run timings.
                 timing_args=()
-                if [[ "${GITHUB_EVENT_NAME:-}" != push || "${GITHUB_REF:-}" != refs/heads/main ]]; then
+                if [[ ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ) || "${GITHUB_REF:-}" != refs/heads/main ]]; then
                   timing_args=(--timings)
                 fi
                 PATH="$nextest_bin:$PATH" cargo nextest run --manifest-path rust/Cargo.toml --locked --all-targets "${packages[@]}" \
@@ -480,7 +480,7 @@ jobs:
       shard-indices: ${{ steps.shard-indices.outputs.indices }}
       shard-count: ${{ steps.shard-indices.outputs.count }}
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
       cancel-in-progress: false
     # Build and verify both binaries, regenerate their matching public projections,
     # then publish artifacts before running Python contract and replay gates.
@@ -1286,7 +1286,7 @@ jobs:
 
   windows-native-runtime:
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
       cancel-in-progress: false
     needs: [plan]
     if: >-
@@ -1353,7 +1353,7 @@ jobs:
 
   macos-native-runtime:
     concurrency:
-      group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-macos', github.sha) || format('native-ci-build-run-{0}-macos', github.run_id) }}
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-macos', github.sha) || format('native-ci-build-run-{0}-macos', github.run_id) }}
       cancel-in-progress: false
     needs: [plan]
     if: >-

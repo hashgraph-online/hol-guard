@@ -55,7 +55,10 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert ci["concurrency"]["queue"] == "max"
     assert ci["concurrency"]["cancel-in-progress"] is False
     group = ci["concurrency"]["group"]
-    assert "github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.check != 'clippy' &&" in group
+    assert (
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' &&"
+        in group
+    )
     # The same selector binds lock identity and the exact archive family. Both
     # runtime shards use runtime, while distinct source SHAs remain independent.
     assert f"format('trusted-rust-tests-{{0}}-{{1}}', github.sha, {PARTITION})" in group

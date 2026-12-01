@@ -41,7 +41,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
         ("pull_request", "refs/pull/1/merge", False, True),
         ("push", "refs/heads/main", False, False),
         ("schedule", "refs/heads/main", False, True),
-        ("workflow_dispatch", "refs/heads/main", False, True),
+        ("workflow_dispatch", "refs/heads/main", False, False),
         ("push", "refs/heads/release/3.2", False, True),
         ("pull_request", "refs/pull/1/merge", True, False),
         ("push", "refs/heads/main", True, False),
