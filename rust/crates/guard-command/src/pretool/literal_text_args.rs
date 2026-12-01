@@ -35,7 +35,7 @@ const EXPANDABLE: [char; 9] = ['$', '`', '{', '}', '*', '?', '[', '<', '>'];
 
 /// Later pipeline stages that read their input as lines of data. None of them
 /// opens or runs a line it is handed, apart from the `--files0-from` reader
-/// [`data_consumer`] refuses.
+/// and the `sort -o` writer [`data_consumer`] refuses.
 const DATA_FILTERS: [&str; 14] = [
     "cat", "column", "cut", "egrep", "fgrep", "fold", "grep", "head", "nl", "rg", "sort", "tail",
     "tr", "wc",
@@ -166,6 +166,21 @@ fn data_consumer(segment: &CommandSegmentV1) -> bool {
             .arguments
             .iter()
             .any(|word| word.contains("files0") || word.starts_with("--pre"))
+        && !writes_output_file(segment)
+}
+
+/// Whether a `sort` stage writes its lines to a file (`-o FILE`, a short
+/// cluster holding `o`, or `--output`). That file can be read back by a later
+/// step as paths or a script, and the redirect rule never sees it.
+fn writes_output_file(segment: &CommandSegmentV1) -> bool {
+    segment
+        .executable
+        .as_deref()
+        .is_some_and(|executable| super::executable_basename(executable) == "sort")
+        && segment.arguments.iter().any(|word| {
+            word.starts_with("--o")
+                || (word.starts_with('-') && !word.starts_with("--") && word.contains('o'))
+        })
 }
 
 /// Whether a segment's words hold a redirect. The model keeps a redirect
@@ -188,7 +203,7 @@ fn literal_positions(arguments: &[String]) -> Vec<usize> {
             && word
                 .chars()
                 .all(|character| "0123456789<>&|".contains(character));
-        if !after_operator && !word.contains(EXPANDABLE) {
+        if !after_operator && !word.contains(EXPANDABLE) && !names_a_value(word) {
             positions.push(position);
         }
         after_operator = operator;
@@ -251,7 +266,32 @@ fn gh_text_positions(arguments: &[String]) -> Option<Vec<usize>> {
     {
         return None;
     }
+    // The flag of a `--body=TEXT` word is not part of the text it sends.
+    positions.retain(|position| {
+        let word = arguments[*position].as_str();
+        let text = if word.starts_with("--") {
+            word.split_once('=').map_or(word, |(_, text)| text)
+        } else {
+            word
+        };
+        !names_a_value(text)
+    });
     Some(positions)
+}
+
+/// Whether text spells a `name=value` or `name:value` pair. Text sent to a
+/// file or to GitHub that pairs a name with a value can carry the value of a
+/// credential, so such a word keeps its screen. A rule of `=` signs with no
+/// name before them (`== reset flow ==`) and prose such as `flow: done` pair
+/// nothing.
+fn names_a_value(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(3).any(|window| {
+        (window[0].is_alphanumeric() || window[0] == '_')
+            && matches!(window[1], '=' | ':')
+            && !window[2].is_whitespace()
+            && !matches!(window[2], '=' | ':')
+    })
 }
 
 #[cfg(test)]

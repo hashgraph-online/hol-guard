@@ -12,6 +12,7 @@ fn a_credential_word_in_printed_text_is_not_a_sensitive_target() {
         "echo -n 'private_key parser' | tr a-z A-Z | tail -1",
         "echo 'secret scan: 3 findings' > /tmp/scan-summary.txt",
         "echo '== secret scan ==' && ls",
+        "echo 'rotate the secret scan list' | sort -r",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -46,6 +47,11 @@ fn printed_text_that_can_be_read_back_keeps_its_screen() {
         // A file the same command reads back.
         "echo ~/.aws/credentials > list.txt && xargs cat < list.txt",
         "echo 'cat ~/.aws/credentials' > run.sh; sh run.sh",
+        // `sort` writing its lines to a file a later step reads back.
+        "echo ~/.aws/credentials | sort -o /tmp/l && xargs -a /tmp/l cat",
+        "echo 'cat ~/.aws/credentials' | sort -o r.sh && sh r.sh",
+        "echo 'cat ~/.aws/credentials' | sort -uo r.sh && sh r.sh",
+        "echo ~/.aws/credentials | sort --output=/tmp/l && xargs -a /tmp/l cat",
         // A shell variable a later step expands.
         "printf -v f '%s' ~/.aws/credentials; cat \"$f\"",
         // Text the shell expands or opens.
@@ -81,6 +87,11 @@ fn posted_text_that_is_a_file_or_can_expand_keeps_its_screen() {
         "gh secret set NAME",
         "gh pr create --title note --body 'see notes' > ~/.aws/credentials",
         "echo 'rotate (secret) list' | wc -c > ~/.ssh/authorized_keys",
+        // A `name=value` pair can carry a credential's value into the text.
+        "gh pr create -b 'password=example-value'",
+        "gh issue create -t audit --body='api_key:example-value'",
+        "echo 'secret=example-value' | wc -c",
+        "printf '%s\\n' 'password=example-value' >> scan-log.txt",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
