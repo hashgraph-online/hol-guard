@@ -140,7 +140,7 @@ def test_a_dispatched_run_on_another_release_ref_is_held(tmp_path: Path, ref: st
 
 def test_maintenance_branches_match_the_ci_push_branches() -> None:
     triggers = load("ci.yml")[True]
-    assert set(triggers["push"]["branches"]) - {"main"} == freeze._MAINTENANCE_BRANCHES
+    assert set(triggers["push"]["branches"]) - {"main", "feat/**"} == freeze._MAINTENANCE_BRANCHES
 
 
 def test_a_dispatched_run_with_an_unreadable_event_is_held(tmp_path: Path) -> None:
