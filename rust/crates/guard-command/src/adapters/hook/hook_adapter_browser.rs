@@ -6,13 +6,15 @@
 //! built-ins stay `network_request` with their hosts, which is the fallback when no profile matches
 //! or the profile does not list the call's action.
 
-use serde_json::{Map, Value};
+use guard_contracts::{BrowserMcpArtifactV1, BrowserVerbV1, McpToolPolicyRequestV1};
+use serde_json::{json, Map, Value};
 
 use crate::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
 };
 use crate::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use crate::browser_first_party_drivers::first_party_browser_drivers;
+use crate::browser_launch_args::debugging_or_shared_launch;
 use crate::hook_adapter_envelope::{canonical_harness, EnvelopeRequest};
 use crate::hook_adapter_envelope_text::{
     mcp_details, payload_with_default_event, tool_call_from_payload, tool_input_from_payload,
@@ -21,12 +23,190 @@ use crate::hook_adapter_envelope_text::{
 use crate::hook_adapter_prepare::{prepare_payload, string_value, AdapterError};
 use crate::hook_adapter_pytext::{py_lower, py_strip};
 use crate::hook_adapter_value::OValue;
+use crate::mcp_tool_policy::evaluate_tool_policy;
 
 /// The browser projection for one hook payload: `None` when no driver profile names the tool,
 /// otherwise the classified action or the reason the profile could not classify it.
 pub fn hook_browser_action(
     request: &EnvelopeRequest<'_>,
 ) -> Result<Option<BrowserProjection>, AdapterError> {
+    Ok(hook_browser_call(request)?.map(|call| call.projection))
+}
+
+/// One hook payload's browser call: the projection, the MCP names it was matched under and the
+/// tool's own arguments.
+struct HookBrowserCall {
+    projection: BrowserProjection,
+    mcp_server: Option<String>,
+    mcp_tool: Option<String>,
+    arguments: Map<String, Value>,
+    /// The packages the matched driver profile names.
+    driver_packages: Vec<String>,
+}
+
+/// Launchers whose first plain word is the package the server runs.
+const LAUNCHERS: [&str; 3] = ["npx", "bunx", "pnpx"];
+/// Launcher options that change nothing about which package runs.
+const LAUNCHER_OPTIONS: [&str; 3] = ["-y", "--yes", "--quiet"];
+
+/// One configured launch of an MCP server: the package it runs and the arguments that package
+/// receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerLaunch {
+    pub package: String,
+    pub args: Vec<String>,
+}
+
+/// The package a configured MCP launch runs. A launcher (`npx -y @scope/name@1 --flag`) runs the
+/// package its first plain word names; a bare executable name (`chrome-devtools-mcp --flag`) is
+/// the package that installed it. A path-qualified executable, a wrapper script, a launcher option
+/// that picks another package, and a spec that is a path, URL or git source name no package, so
+/// the hook cannot tie the launch to a driver profile.
+pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
+    let command = command.trim();
+    let program = command.rsplit(['/', '\\']).next()?;
+    let program = program
+        .strip_suffix(".cmd")
+        .or_else(|| program.strip_suffix(".exe"))
+        .unwrap_or(program);
+    if !LAUNCHERS.contains(&program) {
+        let bare = !command.contains(['/', '\\']) && !program.is_empty();
+        return bare.then(|| ServerLaunch {
+            package: program.to_owned(),
+            args: args.to_vec(),
+        });
+    }
+    let mut words = args.iter();
+    let spec = loop {
+        let word = words.next()?;
+        if LAUNCHER_OPTIONS.contains(&word.as_str()) {
+            continue;
+        }
+        if word.starts_with('-') {
+            return None;
+        }
+        break word;
+    };
+    if spec.starts_with('.') || spec.contains(':') || spec.contains('\\') {
+        return None;
+    }
+    let version_at = spec
+        .char_indices()
+        .skip(1)
+        .find_map(|(index, ch)| (ch == '@').then_some(index));
+    let package = version_at.map_or(spec.as_str(), |index| &spec[..index]);
+    let unscoped_path = !package.starts_with('@') && package.contains('/');
+    if package.is_empty() || unscoped_path {
+        return None;
+    }
+    // Only a registry version, range or tag. `@./dir`, `@~/dir`, `@/abs`, `@owner/repo` and
+    // `@git+...` name a local folder or another source the hook cannot see into.
+    if let Some(index) = version_at {
+        if !registry_version(&spec[index + 1..]) {
+            return None;
+        }
+    }
+    Some(ServerLaunch {
+        package: package.to_owned(),
+        args: words.cloned().collect(),
+    })
+}
+
+/// A version, range or dist-tag after a package's `@` (`0.0.86`, `^0.0.80`, `~0.0.80`, `latest`):
+/// no path or source separator, and no leading `.`. A `~/dir` home path has a `/`.
+fn registry_version(version: &str) -> bool {
+    !version.is_empty() && !version.starts_with('.') && !version.contains(['/', ':', '\\'])
+}
+
+/// BP-T163: whether one hook payload is a routine browser MCP call the shipped browser policy
+/// runs with no review, as the relay decides it.
+///
+/// A first-party driver profile must name the server and list the tool, the projected verb must
+/// be one that only moves, reads or looks at a page (navigate, read, click, scroll, screenshot)
+/// with no sensitive surface and no raw protocol command, and the shipped browser policy must
+/// answer `allow` or `warn` under a fresh Guard home's settings. Anything else, including a call
+/// the profile cannot classify, a click on a page the hook cannot name, a `javascript:`
+/// navigation or Guard's own approval center, is `false` and keeps the ordinary MCP review.
+///
+/// The hook payload never says how the server was launched, and the relay decides with the
+/// launch in hand. `launches` names every launch the harness's own MCP configuration declares for
+/// the server, or `None` when the caller cannot establish them. `None`, no launch, or a launch
+/// whose package the matched driver profile does not name keeps the review, so a wrapper the
+/// hook cannot see into is never routine. The arguments reach the policy as the relay's do, so a
+/// shared-profile or remote-debugging launch keeps it as well.
+pub fn hook_browser_routine(
+    request: &EnvelopeRequest<'_>,
+    launches: impl FnOnce(&str) -> Option<Vec<ServerLaunch>>,
+) -> Result<bool, AdapterError> {
+    let Some(call) = hook_browser_call(request)? else {
+        return Ok(false);
+    };
+    let (Some(server), Some(tool)) = (call.mcp_server, call.mcp_tool) else {
+        return Ok(false);
+    };
+    let BrowserProjection::Classified(action) = &call.projection else {
+        return Ok(false);
+    };
+    let routine_verb = matches!(
+        action.verb,
+        BrowserVerbV1::Navigate
+            | BrowserVerbV1::Read
+            | BrowserVerbV1::Click
+            | BrowserVerbV1::Scroll
+            | BrowserVerbV1::Screenshot
+    );
+    if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
+        return Ok(false);
+    }
+    let Some(launches) = launches(&server) else {
+        return Ok(false);
+    };
+    let named_package = |launch: &ServerLaunch| call.driver_packages.contains(&launch.package);
+    if launches.is_empty() || !launches.iter().all(named_package) {
+        return Ok(false);
+    }
+    let args: Vec<String> = launches
+        .into_iter()
+        .flat_map(|launch| launch.args)
+        .collect();
+    if debugging_or_shared_launch(args.iter().map(String::as_str)) {
+        return Ok(false);
+    }
+    let mut metadata = Map::new();
+    metadata.insert("args".to_owned(), json!(args));
+    metadata.insert("server_name".to_owned(), json!(server));
+    metadata.insert("mcp_tool_identity".to_owned(), json!({"tool_name": tool}));
+    let harness = canonical_harness(request.harness).unwrap_or("unknown");
+    let policy = evaluate_tool_policy(&McpToolPolicyRequestV1 {
+        artifact: BrowserMcpArtifactV1 {
+            name: format!("{server}:{tool}"),
+            command: Some(tool.clone()),
+            metadata,
+        },
+        arguments: Value::Object(call.arguments),
+        config: fresh_home_config(),
+        harness: harness.to_owned(),
+        artifact_id: format!("{server}:{tool}"),
+        publisher: None,
+    });
+    // A fresh home's `warn` default turns the routine `allow` into `warn`, which runs the call
+    // with no card; `review` and `block` do not.
+    Ok(policy.is_ok_and(|policy| matches!(policy.action.as_str(), "allow" | "warn")))
+}
+
+/// The settings a fresh Guard home starts with (`GuardConfig` defaults), as `browser explain`
+/// evaluates a call: prompt mode, the balanced level and a `warn` default action.
+fn fresh_home_config() -> Map<String, Value> {
+    let mut config = Map::new();
+    config.insert("mode".to_owned(), json!("prompt"));
+    config.insert("security_level".to_owned(), json!("balanced"));
+    config.insert("default_action".to_owned(), json!("warn"));
+    config
+}
+
+fn hook_browser_call(
+    request: &EnvelopeRequest<'_>,
+) -> Result<Option<HookBrowserCall>, AdapterError> {
     let Some(canonical) = canonical_harness(request.harness) else {
         return Err(AdapterError::UnsupportedHarness(request.harness.to_owned()));
     };
@@ -71,12 +251,20 @@ pub fn hook_browser_action(
     let Value::Object(arguments) = plain_json(&OValue::Map(arguments)) else {
         return Ok(None);
     };
-    Ok(Some(project_screened_browser_action(
+    let projection = project_screened_browser_action(
         &matched,
         &arguments,
         &Map::new(),
         &BrowserProjectionContext::default(),
-    )))
+    );
+    let driver_packages = matched.driver.matches.packages.clone();
+    Ok(Some(HookBrowserCall {
+        projection,
+        mcp_server,
+        mcp_tool,
+        arguments,
+        driver_packages,
+    }))
 }
 
 /// Plain JSON for a hook value. `OValue::to_wire` is the tagged-array form the Python bridge reads,

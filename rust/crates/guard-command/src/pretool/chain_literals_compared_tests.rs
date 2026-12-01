@@ -66,6 +66,40 @@ fn a_value_compared_as_a_string_takes_the_display_stand_in() {
             "[ -n \"$(git log -1 --format='format:\"')\" ] && echo quoted",
             format!("[ -n \"{v}\" ] && echo quoted"),
         ),
+        // A wait loop compares the value again on every pass.
+        (
+            "while [ -n \"$(git status --porcelain)\" ]; do sleep 1; done",
+            format!("while [ -n \"{v}\" ]; do sleep 1; done"),
+        ),
+        (
+            "until [ \"$(cat out.log)\" = done ]; do sleep 1; done",
+            format!("until [ \"{v}\" = done ]; do sleep 1; done"),
+        ),
+        // A count compared as a number holds only digits and blanks.
+        (
+            "[ \"$(git rev-list --count HEAD)\" -gt 1 ] && echo many",
+            format!("[ \"{v}\" -gt 1 ] && echo many"),
+        ),
+        (
+            "[ \"$(git rev-list --count HEAD)\" -eq 1 ] && echo one",
+            format!("[ \"{v}\" -eq 1 ] && echo one"),
+        ),
+        (
+            "until [ \"$(grep -c ok out.log)\" -gt 0 ]; do sleep 1; done",
+            format!("until [ \"{v}\" -gt 0 ]; do sleep 1; done"),
+        ),
+        (
+            "while [ \"$(pgrep cargo | wc -l)\" -gt 0 ]; do sleep 5; done",
+            format!("while [ \"{v}\" -gt 0 ]; do sleep 5; done"),
+        ),
+        (
+            "until [ \"$(sysctl -n vm.loadavg | awk '{print int($2)}')\" -lt 30 ]; do sleep 30; done; uptime",
+            format!("until [ \"{v}\" -lt 30 ]; do sleep 30; done; uptime"),
+        ),
+        (
+            "[ \"$(grep -c ok a.log)\" -ne \"$(grep -c ok b.log)\" ] && echo differ",
+            format!("[ \"{v}\" -ne \"{v}\" ] && echo differ"),
+        ),
     ] {
         assert_eq!(projected(command), Some(expected), "{command}");
     }
@@ -77,9 +111,16 @@ fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
         // Split and globbed.
         "[ -n $(git status --porcelain) ] && echo dirty",
         "[ \"x$(git status --porcelain)\" = x ] && echo clean",
-        // Numeric operands are arithmetic in zsh; file tests read a path.
-        "[ \"$(git rev-list --count HEAD)\" -gt 1 ] && echo many",
-        "[ \"$(git rev-list --count HEAD)\" -eq 1 ] && echo one",
+        // Numeric operands are arithmetic in zsh, so a value that is not a
+        // count, or an operand that is not a number, keeps the review.
+        "[ \"$(git branch --show-current)\" -gt 1 ] && echo many",
+        "[ \"$(cat out.log)\" -eq 1 ] && echo one",
+        "[ \"$(grep -c ok out.log)\" -gt x ] && echo many",
+        "[ \"$(grep -c ok out.log)\" -gt -1 ] && echo many",
+        "[ \"$(grep -c ok out.log)\" -gt \"$(cat out.log)\" ] && echo many",
+        "[ \"$(wc -l out.log)\" -gt 1 ] && echo many",
+        "[[ \"$(grep -c ok out.log)\" -gt 1 ]] && echo many",
+        // File tests read a path.
         "[ -f \"$(git rev-parse --show-toplevel)\" ] && echo file",
         "test -d \"$(git rev-parse --show-toplevel)\" && echo dir",
         "[ -v \"$(git branch --show-current)\" ] && echo set",
@@ -104,13 +145,19 @@ fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
         "cd /tmp && [ -n \"$(git status --porcelain)\" ] && echo dirty",
         "GIT_DIR=/tmp/other; [ -n \"$(git status --porcelain)\" ] && echo dirty",
         "alias git=rm; [ -n \"$(git status --porcelain)\" ] && echo dirty",
-        // The test runs again in a loop.
-        "while [ -n \"$(git status --porcelain)\" ]; do sleep 1; done",
+        // The test runs again in a loop after something steers it.
+        "while [ -n \"$(git status --porcelain)\" ]; do cd ..; done",
+        "until [ \"$(cat out.log)\" = done ]; do GIT_DIR=/tmp/other; done",
+        "while [ -n \"$(git status --porcelain)\" ]; do alias git=rm; done",
+        "repeat 3 [ -n \"$(git status --porcelain)\" ]",
         // Quoting and comments this scan does not read.
         "[ -n \"$(git status --porcelain)\" ] # dirty?",
         "[ -n \"$(git status --porcelain)\" ] && echo $'\\x61'",
         // A body that expands or nests.
         "[ -n \"$(cat $HOME/.ssh/id_rsa)\" ] && echo key",
+        "[ -n \"$(cat \"$HOME/.ssh/id_rsa\")\" ] && echo key",
+        "[ -n \"$(grep \"it's\" $HOME/a \"b'c\")\" ] && echo key",
+        "[ -n \"$(cat \\$HOME)\" ] && echo key",
         "[ -n \"$(git log $(git rev-parse HEAD))\" ] && echo x",
     ] {
         assert_eq!(projected(command), None, "{command}");
