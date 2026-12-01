@@ -79,8 +79,11 @@ pub(crate) fn fetch(stream: &mut TcpStream, host: &str, path: &str) -> io::Resul
     Ok(body)
 }
 
+/// A response head's status and declared length, and the bytes the head used.
+type ResponseHead = ((u16, Option<usize>), usize);
+
 /// The status and declared length of a response head.
-fn parse_response(buf: &[u8]) -> Result<Option<((u16, Option<usize>), usize)>, ()> {
+fn parse_response(buf: &[u8]) -> Result<Option<ResponseHead>, ()> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut response = httparse::Response::new(&mut headers);
     let used = match response.parse(buf) {
