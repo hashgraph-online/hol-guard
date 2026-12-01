@@ -93,6 +93,7 @@ fn home_result(
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -215,6 +216,7 @@ fn the_home_projection_answers_for_a_sibling_root() {
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };

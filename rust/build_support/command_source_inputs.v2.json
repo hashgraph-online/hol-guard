@@ -637,6 +637,7 @@
       "src/pretool/lookup_reads.rs",
       "src/pretool/manager_usage.rs",
       "src/pretool/loopback_ports.rs",
+      "src/pretool/media_reads.rs",
       "src/pretool/metadata_reads.rs",
       "src/pretool/metadata_reads_windows_tests.rs",
       "src/pretool/mkdir_targets.rs",
