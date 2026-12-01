@@ -252,10 +252,7 @@ pub(crate) fn parse_posix_command(
     // `[[ a < b ]]` compares strings. The splitter sees each such operator as
     // the plain word it is, and the segment spells it `\<` the way `[` does,
     // or quoted where a Windows reader keeps the backslash.
-    let compares = ComparisonSpelling::new(
-        &read,
-        preserve_unquoted_backslash,
-    );
+    let compares = ComparisonSpelling::new(&read, preserve_unquoted_backslash);
     let split_source = compares.split_source(&read);
     let raw_segments = if let Some(value) = contained_compile_check_segments(&read) {
         value
