@@ -427,6 +427,12 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // A native Windows program reads `\[slug\]` as separators, not escapes.
+    if cfg!(windows)
+        && !super::windows_escaped_paths::native_spellings_absent(&segment.text, context.cwd)
+    {
+        return false;
+    }
     let Some(executable) = segment.executable.as_deref() else {
         // A list item such as `OUT=build/report.json` runs no program: it binds
         // shell variables and returns, so there is nothing to attribute and

@@ -840,6 +840,7 @@
       "src/pretool/venv_command_position.rs",
       "src/pretool/venv_program_path.rs",
       "src/pretool/version_probes.rs",
+      "src/pretool/windows_escaped_paths.rs",
       "src/pretool/windows_host_steps.rs",
       "src/pretool/windows_pytest_base.rs",
       "src/pretool/windows_workspace.rs",
