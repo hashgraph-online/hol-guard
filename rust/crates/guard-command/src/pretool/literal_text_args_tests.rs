@@ -152,6 +152,13 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         "echo 'secret password' > list.txt",
         "printf '%s\\n' 'xargs cat < secrets list' > run.sh",
         "echo 'source secrets' >> run.sh",
+        // A saved script whose opener or operator is not its first word, and
+        // a list of more than two names on separate lines.
+        "echo 'true && cat secrets' > run.sh",
+        "echo 'make all | tee secrets' > run.sh",
+        "printf 'a\\nsecrets\\nb\\n' > list.txt",
+        "printf 'alpha beta\\nsecrets\\ngamma delta\\n' > list.txt",
+        "echo 'alpha beta\nsecrets\ngamma delta' > list.txt",
         // The projected text still expands.
         "echo \"$AWS_SECRET_ACCESS_KEY\" > notes.txt",
     ] {

@@ -193,20 +193,38 @@ const FILE_OPENERS: [&str; 22] = [
     "openssl", "rsync", "scp", "sed", "sh", "source", "ssh", "tail", "xargs",
 ];
 
-/// Whether saved text reads as a command or a short list of names rather than
-/// prose: `cat secrets` saved as a script, or `secret password` saved as a
-/// list `xargs` splits into two file names. In either shape a credential word
-/// standing alone can be a bare relative file name, so it keeps the screen.
-/// Longer prose that does not start with a program that opens files, such as
-/// `secret scan: 3 findings`, stays text.
+/// Whether saved text reads as a command or a list of names rather than
+/// prose: `cat secrets` or `true && cat secrets` saved as a script, or
+/// `secret password` saved as a list `xargs` splits into two file names. In
+/// any of these shapes a credential word standing alone can be a bare relative
+/// file name, so it keeps the screen.
+///
+/// Text is read as a command when any word is a program that opens files or a
+/// shell operator, wherever it stands, and as a list when it is two words or
+/// fewer or spans more than one line (a real line break or `printf`'s `\n`).
+/// Single-line prose with neither, such as `secret scan: 3 findings`, stays
+/// text.
 fn names_bare_files(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
-    let command_or_list = words.len() <= 2
-        || words
-            .first()
-            .is_some_and(|first| FILE_OPENERS.contains(&super::executable_basename(first)));
-    command_or_list && words.iter().any(|word| super::sensitive_command(word))
+    if !words.iter().any(|word| super::sensitive_command(word)) {
+        return false;
+    }
+    let lines = text
+        .replace("\\n", "\n")
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count();
+    words.len() <= 2
+        || lines > 1
+        || words.iter().any(|word| {
+            SHELL_OPERATORS.contains(word)
+                || word.ends_with(';')
+                || FILE_OPENERS.contains(&super::executable_basename(word))
+        })
 }
+
+/// Words that join or redirect the steps of a saved script.
+const SHELL_OPERATORS: [&str; 7] = ["&&", "||", ";", "|", "<", ">", ">>"];
 
 /// A top-level segment the parser read as one program and its own words:
 /// no wrapper, no environment assignment, no rewritten `PATH`.
