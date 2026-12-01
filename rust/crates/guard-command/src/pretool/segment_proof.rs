@@ -435,6 +435,12 @@ pub(super) fn exact_safe_segment_with_context(
     {
         return false;
     }
+    // cmd empties an existing file that a numbered `>` comparison names.
+    if cfg!(windows)
+        && !crate::shell_conditional_windows::numbered_targets_absent(&segment.text, context.cwd)
+    {
+        return false;
+    }
     let Some(executable) = segment.executable.as_deref() else {
         // A list item such as `OUT=build/report.json` runs no program: it binds
         // shell variables and returns, so there is nothing to attribute and

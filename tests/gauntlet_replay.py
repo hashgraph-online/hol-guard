@@ -348,7 +348,8 @@ _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@exampl
 
 
 def write_mcp_launches(home: Path) -> None:
-    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it.
+    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
+    and in Cursor's and Oh My Pi's user ``mcp.json``.
 
     The hook lifts a routine browser call only for a server whose plain launch it can read, so a
     replayed call needs the same declaration a real install has.
@@ -360,6 +361,9 @@ def write_mcp_launches(home: Path) -> None:
         servers[server] = {"type": "stdio", "command": command, "args": args, "env": {}}
         toml.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
     (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    for config_dir in (home / ".cursor", home / ".omp" / "agent"):
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     codex = home / ".codex"
     codex.mkdir(parents=True, exist_ok=True)
     config = codex / "config.toml"

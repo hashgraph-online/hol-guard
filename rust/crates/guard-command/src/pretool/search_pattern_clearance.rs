@@ -139,7 +139,7 @@ impl PatternClearance {
         if self.files.get() > MAX_FILES || self.spent.get() > MAX_TOTAL_BYTES {
             return false;
         }
-        let Ok(file) = std::fs::File::open(path) else {
+        let Ok(file) = crate::pretool::regular_file::open_regular(path) else {
             return false;
         };
         let mut bytes = Vec::new();

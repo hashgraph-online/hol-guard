@@ -30,7 +30,7 @@ fn read_config(path: &Path, follow: bool) -> Result<Option<String>, ()> {
         Ok(_) => {}
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .map_err(|_| ())?
         .take(MAX_CONFIG_BYTES + 1)
         .read_to_end(&mut bytes)

@@ -291,6 +291,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
 mod search_pattern_clearance;
@@ -327,6 +328,7 @@ pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool
 #[path = "credential_keyword_scan_list_tests.rs"]
 mod credential_keyword_scan_list_tests;
 mod search_scope_walk;
+mod search_scope_walk_git;
 mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
@@ -1324,6 +1326,17 @@ fn evaluate_rewritten(
             guard_home,
             round,
         ));
+    };
+    // cmd runs the submitted line, not the rewrite, so a comparison proven
+    // inert there stays a word wherever the rewrite moves it.
+    let rewritten = if cfg!(windows) {
+        crate::shell_conditional_windows::rewrite_with_quoted_comparisons(
+            &request.command,
+            &rewritten,
+        )
+        .unwrap_or(rewritten)
+    } else {
+        rewritten
     };
     let rewritten_request = CommandModelRequestV1 {
         command: rewritten,

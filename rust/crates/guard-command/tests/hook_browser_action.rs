@@ -8,7 +8,7 @@ use guard_command::browser_first_party_drivers::{
     COMPUTER_USE_DRIVER_ID, HARNESS_BUILTINS_DRIVER_ID,
 };
 use guard_command::hook_adapter_browser::{
-    hook_browser_action, hook_browser_routine, server_launch, ServerLaunch,
+    hook_browser_action, hook_browser_routine, server_launch, LaunchLookup, ServerLaunch,
 };
 use guard_command::hook_adapter_envelope::{
     normalize_harness_envelope, EnvelopeRequest, IntentSummary,
@@ -264,7 +264,7 @@ fn routine_command(
 ) -> bool {
     let payload = payload(harness, tool, &input);
     hook_browser_routine(&request(harness, &payload), |server| {
-        assert_eq!(server, "playwright");
+        assert_eq!(server, LaunchLookup::Server("playwright"));
         let (command, args) = launch?;
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         Some(server_launch(command, &args).into_iter().collect())

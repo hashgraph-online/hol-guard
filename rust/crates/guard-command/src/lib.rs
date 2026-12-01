@@ -486,6 +486,7 @@ mod sfrs_typescript_graphql;
 mod sfrs_upload_arguments;
 mod shell_command_wrappers;
 mod shell_conditional;
+mod shell_conditional_windows;
 pub mod shell_execution_context;
 mod shell_execution_context_support;
 pub mod shell_helpers;
