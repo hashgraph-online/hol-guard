@@ -1,0 +1,228 @@
+//! `while true; do ...; if TEST; then STEP; break; fi; sleep N; done`, a poll.
+//!
+//! An agent that waits for a moment or a state and then acts once writes this
+//! loop: every pass reads a value, asks one question about it, and sleeps; the
+//! pass whose answer is yes takes its step and leaves. The loop never ends on
+//! its own, but it reaches nothing one pass does not. Each pass binds the same
+//! names to fresh values, asks the same question and prints or sleeps, so no
+//! pass leaves anything behind for the next to build on, and the step after
+//! `then` runs at most once, on the pass that ends the loop. A flat
+//! `BINDINGS; TEST; STEP; sleep N` therefore holds everything the loop can do,
+//! and each command in it still faces the ordinary proofs.
+//!
+//! The reading is narrow on purpose. The loop's own test is a constant
+//! (`true` or `:` for `while`, `false` for `until`), the body holds plain
+//! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
+//! besides, and no item opens a file. An expansion may only read a name an
+//! earlier binding of the same pass filled, so the flat list reads the value
+//! the loop read. Every other shape keeps its review.
+
+use super::super::for_loop_unroll::body::{body_items, body_items_keeping_substitutions};
+use super::super::for_loop_unroll::{ordinary_loop_name, valid_identifier};
+use super::loops::{asks_the_same_question_each_pass, only_waits, opens_no_file, trailing_list};
+use super::{assemble, collect};
+
+/// Words that start a construct or leave one. A step or a body item spelled
+/// with one is a shape this reading does not follow.
+const CONTROL: &[&str] = &[
+    "if", "then", "elif", "else", "fi", "while", "until", "for", "do", "done", "case", "esac",
+    "break", "continue", "exit", "return", "{", "}", "(", ")",
+];
+
+/// The flat list of a poll, or `None` when `rest` (the text after `while` or
+/// `until`) is any other loop.
+pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
+    let (test, _, after_test) = body_items(rest, "", &["do"])?;
+    let [(condition, separator)] = test.as_slice() else {
+        return None;
+    };
+    let forever = if until {
+        condition == "false"
+    } else {
+        matches!(condition.as_str(), "true" | ":")
+    };
+    if !forever || *separator != "; " {
+        return None;
+    }
+    let (body, _, tail) = body_items_keeping_substitutions(after_test, &["done"])?;
+    let mut bound: Vec<String> = Vec::new();
+    let mut parts: Vec<(String, &'static str)> = Vec::new();
+    let (mut exits, mut waits) = (0usize, 0usize);
+    let mut items = body.into_iter().peekable();
+    while let Some((text, separator)) = items.next() {
+        if let Some(test) = text.strip_prefix("if ") {
+            // `if TEST; then [STEP;]... break; fi`
+            if separator != "; " || !asks(test, &bound) {
+                return None;
+            }
+            parts.push((test.trim().to_owned(), "; "));
+            let (first, separator) = items.next()?;
+            let mut step = first.strip_prefix("then ")?.trim().to_owned();
+            let mut separator = separator;
+            loop {
+                if separator != "; " {
+                    return None;
+                }
+                if step == "break" {
+                    break;
+                }
+                if !plain_step(&step, &bound) {
+                    return None;
+                }
+                parts.push((step, "; "));
+                (step, separator) = items.next()?;
+            }
+            let (closing, separator) = items.next()?;
+            if closing != "fi" || separator != "; " {
+                return None;
+            }
+            exits += 1;
+        } else if separator == " && " {
+            // `TEST && break`
+            let (exit, after) = items.next()?;
+            if exit != "break" || after != "; " || !asks(&text, &bound) {
+                return None;
+            }
+            parts.push((text, "; "));
+            exits += 1;
+        } else if separator != "; " {
+            return None;
+        } else if let Some(name) = binding(&text) {
+            // A binding after the exit runs only on passes that stay in the
+            // loop, so the flat list would read a later value than the
+            // pass that leaves.
+            if exits > 0 {
+                return None;
+            }
+            parts.push((text, "; "));
+            bound.push(name);
+        } else if only_waits(&text) {
+            parts.push((text, "; "));
+            waits += 1;
+        } else if prints(&text, &bound) {
+            parts.push((text, "; "));
+        } else {
+            return None;
+        }
+    }
+    // A poll with no way out, or with no pause between asks, is some other
+    // loop: one spins, the other never stops on its own terms.
+    if exits != 1 || waits == 0 {
+        return None;
+    }
+    let after = trailing_list(tail)?;
+    if !after.is_empty() {
+        collect(&mut parts, after, "")?;
+    }
+    assemble(&parts, "")
+}
+
+/// The question a pass asks: one command that opens no file, changes no shell
+/// state and reads only names this pass bound.
+fn asks(test: &str, bound: &[String]) -> bool {
+    let test = test.trim();
+    !test.is_empty()
+        && !starts_with_control(test)
+        && reads_only(test, bound, true)
+        && opens_no_file(test)
+        && asks_the_same_question_each_pass(&[(test.to_owned(), "; ")])
+        && test
+            .split('|')
+            .all(|stage| !super::command_word_changes_shell_state(stage.trim()))
+}
+
+/// The step the exiting pass takes. It runs once, so it is any plain command
+/// the ordinary proofs read, as long as it reads only names this pass bound.
+fn plain_step(step: &str, bound: &[String]) -> bool {
+    !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
+}
+
+/// `echo` or `printf` with no redirection, which prints a progress line each
+/// pass and leaves nothing behind.
+fn prints(text: &str, bound: &[String]) -> bool {
+    matches!(text.split_whitespace().next(), Some("echo" | "printf"))
+        && reads_only(text, bound, false)
+        && opens_no_file(text)
+}
+
+/// `NAME=VALUE`, where the name is an ordinary lowercase loop name and the
+/// value is a literal word or one whole command substitution. The name it
+/// returns is the one later items may read.
+fn binding(text: &str) -> Option<String> {
+    let (name, value) = text.split_once('=')?;
+    if !valid_identifier(name) || !ordinary_loop_name(name) {
+        return None;
+    }
+    let inner = value
+        .strip_prefix("\"$(")
+        .and_then(|rest| rest.strip_suffix(")\""))
+        .or_else(|| {
+            value
+                .strip_prefix("$(")
+                .and_then(|rest| rest.strip_suffix(')'))
+        });
+    let plain = match inner {
+        Some(inner) => {
+            !inner.contains(['$', '`', '(', ')', ';', '|', '&', '<', '>', '"', '\'', '\\'])
+        }
+        None => {
+            !value.is_empty()
+                && value.chars().all(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '+' | '/')
+                })
+        }
+    };
+    plain.then(|| name.to_owned())
+}
+
+fn starts_with_control(text: &str) -> bool {
+    text.split_whitespace()
+        .next()
+        .is_some_and(|word| CONTROL.contains(&word) || word.starts_with(['(', '{']))
+}
+
+/// Whether every `$` in `text` reads a name in `bound`, spelled `$name` or
+/// `${name}`, and no backtick appears. `substitutions` also lets a whole
+/// `$(...)` through, which the ordinary proofs read in the flat list.
+fn reads_only(text: &str, bound: &[String], substitutions: bool) -> bool {
+    if text.contains('`') {
+        return false;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] != '$' {
+            index += 1;
+            continue;
+        }
+        let rest = &chars[index + 1..];
+        let (name, width) = match rest.first() {
+            Some('(') if substitutions => {
+                index += 2;
+                continue;
+            }
+            Some('{') => {
+                let Some(close) = rest.iter().position(|c| *c == '}') else {
+                    return false;
+                };
+                (rest[1..close].iter().collect::<String>(), close + 1)
+            }
+            _ => {
+                let length = rest
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
+                    .count();
+                (rest[..length].iter().collect::<String>(), length)
+            }
+        };
+        if name.is_empty() || !bound.contains(&name) {
+            return false;
+        }
+        index += 1 + width;
+    }
+    true
+}
+
+#[cfg(test)]
+#[path = "control_flow_flatten_poll_tests.rs"]
+mod tests;
