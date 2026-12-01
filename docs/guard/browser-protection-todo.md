@@ -1158,6 +1158,11 @@ transcript in the pull request (after BP-T052).
     driver with the protocol error and its review waits in the Guard inbox.
 - [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
+  In progress: the relay crate enforces the frame, buffer, queue, target and frame-tree caps and
+  stores no payloads. A soak test runs 3,000 commands through one connection, a tenth of them held,
+  and checks every reply and that no held command reached the browser. A release-mode timing test
+  puts the relay's own overhead at about 17 µs at p95 with an in-process decider. Open: the same
+  measurement with the resident deciding each command under a live site grant.
 - [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
 - [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding

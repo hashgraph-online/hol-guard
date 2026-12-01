@@ -39,13 +39,13 @@ impl RelayDecider for HoldOneSite {
 
 /// A fake browser: answers discovery, upgrades sockets, records each command's method, answers
 /// each with an empty result and reports a navigation as a committed main-frame navigation.
-struct Browser {
-    address: String,
-    methods: Arc<Mutex<Vec<String>>>,
+pub(crate) struct Browser {
+    pub(crate) address: String,
+    pub(crate) methods: Arc<Mutex<Vec<String>>>,
     connections: Arc<AtomicUsize>,
 }
 
-fn browser() -> Browser {
+pub(crate) fn browser() -> Browser {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let methods = Arc::new(Mutex::new(Vec::new()));
@@ -134,7 +134,7 @@ fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
 }
 
 /// A relay for `browser`, served on its own thread: its listen address and capability prefix.
-fn relay(browser: &Browser) -> (String, String) {
+pub(crate) fn relay(browser: &Browser) -> (String, String) {
     let config = RelayConfig {
         upstream: Upstream::parse(&format!("http://{}", browser.address)).unwrap(),
         listen_port: 0,
@@ -164,7 +164,7 @@ fn http_get(listen: &str, path: &str) -> String {
 }
 
 /// Opens a driver socket through the relay; `None` when the upgrade is refused.
-fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+pub(crate) fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
     let mut stream = TcpStream::connect(listen).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -192,7 +192,7 @@ fn open_when_free(listen: &str, path: &str) -> (TcpStream, Vec<u8>) {
     panic!("the relay never freed its driver slot");
 }
 
-fn command(stream: &mut TcpStream, buf: &mut Vec<u8>, text: Value) -> Value {
+pub(crate) fn command(stream: &mut TcpStream, buf: &mut Vec<u8>, text: Value) -> Value {
     let id = text["id"].as_u64().unwrap();
     send(stream, &Message::Text(text.to_string()), true);
     loop {
