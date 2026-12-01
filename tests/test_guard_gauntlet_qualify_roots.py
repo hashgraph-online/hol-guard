@@ -110,6 +110,20 @@ def test_case_homes_default_to_a_folder_a_real_home_could_be(monkeypatch: pytest
     assert qualify_setup.driver_owned(work_parent)
 
 
+def test_default_work_parent_resolves_symlinked_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "real-home"
+    home.mkdir()
+    alias = tmp_path / "home-link"
+    alias.symlink_to(home, target_is_directory=True)
+    cache_root = alias / ".cache" / "hol-guard-gauntlet"
+    work_parent = alias / "hol-guard-gauntlet-work"
+    monkeypatch.setattr(qualify_setup, "DEFAULT_CACHE_ROOT", cache_root)
+    monkeypatch.setattr(qualify_setup, "DEFAULT_WORK_PARENT", work_parent)
+    # main resolves the cache path before asking for a default work parent.
+    assert qualify_setup.default_work_parent(cache_root.resolve()) == work_parent
+    assert qualify_setup.hidden_component(work_parent.resolve()) is None
+
+
 def test_case_homes_follow_an_explicit_cache_root(tmp_path: Path) -> None:
     # A host whose home cache is read-only still runs with --cache-root alone.
     assert qualify_setup.default_work_parent(tmp_path / "cache") == tmp_path / "cache" / "w"
