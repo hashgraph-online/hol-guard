@@ -85,7 +85,7 @@ fn programs_that_reach_the_host_are_held() {
         "print(open('\\u002fetc/passwd').read())\n",
         "print(open('\\N{SOLIDUS}etc/passwd').read())\n",
         "print(open(b'\\x2fetc/passwd').read())\n",
-        "print(open(b'\\N{SOLIDUS}' + '/etc/passwd').read())\n",
+        "print(b'\\N{SNOWMAN}', open(b'\\x2fetc/passwd').read())\n",
         // A `#` line inside a triple-quoted string is text, not a comment.
         "x = \"\"\"\n# note; text\n\"\"\"\nimport os\nos.kill(1, 9)\n",
         "import os\nprint(os.listdir('\\x2f'))\n",
