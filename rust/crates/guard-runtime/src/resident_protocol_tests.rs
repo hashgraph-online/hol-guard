@@ -1,4 +1,4 @@
-use super::{evaluate_resident_bytes, safe_error_response};
+use super::{error_response, evaluate_resident_bytes, is_retryable_refusal, safe_error_response};
 use guard_contracts::NATIVE_APPROVAL_MAX_BYTES;
 use serde_json::Value;
 use std::fs;
@@ -195,4 +195,19 @@ fn command_admission_failures_reach_the_publisher_unchanged() {
         );
         assert_eq!(response["retryable"], false);
     }
+}
+
+#[test]
+fn only_a_retryable_error_reply_is_a_retryable_refusal() {
+    assert!(is_retryable_refusal(&error_response(
+        "native_overloaded",
+        true
+    )));
+    assert!(!is_retryable_refusal(&error_response(
+        "native_overloaded",
+        false
+    )));
+    assert!(!is_retryable_refusal(br#"{"schema":"x","retryable":true}"#));
+    assert!(!is_retryable_refusal(br#"{"ok":true}"#));
+    assert!(!is_retryable_refusal(b"not json"));
 }

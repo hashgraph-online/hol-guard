@@ -16,8 +16,16 @@ use sha2::{Digest, Sha256};
 mod context;
 #[path = "resident_control_dispatch.rs"]
 mod control;
+#[path = "resident_inline_reserve.rs"]
+mod inline_reserve;
 #[path = "resident_worker_pool.rs"]
 mod worker_pool;
+#[cfg(test)]
+use inline_reserve::may_inline;
+use inline_reserve::{
+    evaluation_held, reserve_inline_evaluation, should_wait_for_queue, FULL_QUEUE_POLL,
+    FULL_QUEUE_WAIT, RESERVED_AUTH_WORKERS,
+};
 #[cfg(all(test, unix))]
 use std::os::unix::net::UnixStream;
 use worker_pool::spawn_workers;
@@ -247,63 +255,6 @@ fn reserve_continuation_slot() -> bool {
         }
     }
     false
-}
-
-/// Authentication workers evaluating a request themselves because the
-/// evaluation queue was full.
-static INLINE_EVALUATIONS: AtomicUsize = AtomicUsize::new(0);
-
-struct InlineEvaluation;
-
-impl Drop for InlineEvaluation {
-    fn drop(&mut self) {
-        INLINE_EVALUATIONS.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// Authentication workers spawned beyond [`crate::auth_workers`]. The inline
-/// fallback below never takes more than `auth_workers()` of them at once, so
-/// this many always stay free to accept a health check or a stop, even when a
-/// review that never returns holds every worker that took one. Burst capacity
-/// is unchanged: as many workers may evaluate inline as before the reserve.
-const RESERVED_AUTH_WORKERS: usize = 1;
-
-/// Take an inline evaluation for this authentication worker unless the
-/// workers outside the reserve are all already evaluating.
-fn reserve_inline_evaluation() -> bool {
-    let limit = crate::auth_workers();
-    INLINE_EVALUATIONS
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
-            may_inline(running, limit).then_some(running + 1)
-        })
-        .is_ok()
-}
-
-fn may_inline(running: usize, limit: usize) -> bool {
-    running < limit
-}
-
-/// How long an authentication worker waits for evaluation queue space once
-/// the inline limit is reached. Before the reserve, such a request sat in the
-/// authentication queue until a worker freed up; answering it with overload at
-/// once would turn a burst into client retries and back-off. The bound keeps a
-/// reserved worker free well inside the health check's deadline.
-const FULL_QUEUE_WAIT: Duration = Duration::from_millis(500);
-const FULL_QUEUE_POLL: Duration = Duration::from_millis(1);
-
-/// An evaluation held this long is waiting on something that may not answer,
-/// so a full queue is not a burst that is about to drain.
-const HELD_EVALUATION: Duration = Duration::from_secs(5);
-
-/// Keep waiting for queue space only during an ordinary burst: within the
-/// bound and while no evaluation looks held. A held evaluation means the queue
-/// may never drain, and a waiting reserved worker could not answer health.
-fn should_wait_for_queue(now: Instant, wait_until: Instant, evaluation_held: bool) -> bool {
-    !evaluation_held && now < wait_until
-}
-
-fn evaluation_held() -> bool {
-    counters::busy_workers(QueueLane::Evaluation, HELD_EVALUATION).1 > 0
 }
 
 /// Only a resume retry sends a continuation; the other resume calls are
@@ -568,23 +519,23 @@ fn dispatch_authenticated(
             // or a stop still gets through when every other worker is held by
             // a review that does not return.
             Err(TrySendError::Full(returned))
-                if returned.payload_prefix.len() == returned.length
-                    && reserve_inline_evaluation() =>
+                if returned.payload_prefix.len() == returned.length =>
             {
-                drop(charge);
-                let _inline = InlineEvaluation;
-                let _busy = counters::enter_busy(QueueLane::Evaluation);
-                return handle_pending_request(
-                    returned,
-                    policy_store.cloned(),
-                    Some(control_sender),
-                    Some(context_lane),
-                );
-            }
-            Err(TrySendError::Full(returned))
-                if returned.payload_prefix.len() == returned.length
-                    && should_wait_for_queue(Instant::now(), wait_until, evaluation_held()) =>
-            {
+                if let Some(_inline) = reserve_inline_evaluation() {
+                    drop(charge);
+                    let _busy = counters::enter_busy(QueueLane::Evaluation);
+                    return handle_pending_request(
+                        returned,
+                        policy_store.cloned(),
+                        Some(control_sender),
+                        Some(context_lane),
+                    );
+                }
+                if !should_wait_for_queue(Instant::now(), wait_until, evaluation_held()) {
+                    let mut returned = returned;
+                    drop(charge);
+                    return write_overload(&mut returned);
+                }
                 pending = returned;
                 thread::sleep(FULL_QUEUE_POLL);
             }

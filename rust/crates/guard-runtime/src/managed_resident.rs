@@ -154,16 +154,7 @@ pub(crate) fn stop_managed_generation(
         start_marker: &state.process_start_marker,
         runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
     };
-    if crate::resident_client::send_request_for_digest(
-        &state.transport,
-        &state.endpoint,
-        &token,
-        request,
-        deadline.saturating_duration_since(Instant::now()),
-        &identity,
-    )
-    .is_ok()
-    {
+    if send_stop(&state, &token, request, &identity, deadline) {
         stop_snapshot::wait_for_stop(&scope, &digest, deadline, &stopped, &state, retire_clients)?;
         // The children are gone; clear the budget only under the startup
         // lock, since a start that got there first has already charged it.
@@ -182,6 +173,38 @@ pub(crate) fn stop_managed_generation(
     // still writing in the scope; "nothing to stop" must not race it.
     exit_record::wait_for_scope_quiesce(&scope, deadline);
     Err("native_resident_stop_unavailable".to_owned())
+}
+
+/// Send the shutdown request, retrying a retryable refusal such as a full
+/// queue until the deadline, so a burst is not mistaken for an accepted stop
+/// that then never happens. Returns whether the resident accepted it.
+fn send_stop(
+    state: &crate::resident_state::ResidentState,
+    token: &[u8],
+    request: &[u8],
+    identity: &crate::resident_client::ExpectedProcessIdentity<'_>,
+    deadline: Instant,
+) -> bool {
+    let pause = crate::resident_protocol::REFUSAL_RETRY_PAUSE;
+    loop {
+        let Ok(reply) = crate::resident_client::send_request_for_digest(
+            &state.transport,
+            &state.endpoint,
+            token,
+            request,
+            deadline.saturating_duration_since(Instant::now()),
+            identity,
+        ) else {
+            return false;
+        };
+        if !crate::resident_protocol::is_retryable_refusal(&reply) {
+            return true;
+        }
+        if deadline.saturating_duration_since(Instant::now()) <= pause {
+            return false;
+        }
+        std::thread::sleep(pause);
+    }
 }
 
 /// Select the authenticated discovery record for the checked identity, even

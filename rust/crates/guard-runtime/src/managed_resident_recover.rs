@@ -70,41 +70,51 @@ fn health_request() -> Vec<u8> {
 ///
 /// Discovery can return several published states, a retained one for this
 /// runtime sorting ahead of a live resident of another, so each is asked in
-/// turn until one answers or the shared deadline runs out.
+/// turn until one answers or the shared deadline runs out. A resident that
+/// refuses the probe as retryable, as a full queue does, is asked again
+/// within the same deadline rather than recorded as not answering.
 fn ask_health(state_base: &Path) -> Result<Option<Answered>, String> {
     let digest = runtime_digest()?;
     let deadline = Instant::now() + HEALTH_TIMEOUT;
-    for (_scope, _digest, state) in discover_home_states_prefer(state_base, Some(&digest))? {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            break;
+    loop {
+        let mut refused = false;
+        for (_scope, _digest, state) in discover_home_states_prefer(state_base, Some(&digest))? {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            let Ok(token) = token_from_state(&state) else {
+                continue;
+            };
+            let identity = crate::resident_client::ExpectedProcessIdentity {
+                process_id: state.process_id,
+                start_marker: &state.process_start_marker,
+                runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
+            };
+            let Ok(reply) = crate::resident_client::send_request_for_digest(
+                &state.transport,
+                &state.endpoint,
+                &token,
+                &health_request(),
+                remaining,
+                &identity,
+            ) else {
+                continue;
+            };
+            if let Some(health) = serde_json::from_slice::<ResidentHealthResultV1>(&reply)
+                .ok()
+                .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA)
+            {
+                return Ok(Some((health, state.process_id, state.process_start_marker)));
+            }
+            refused |= crate::resident_protocol::is_retryable_refusal(&reply);
         }
-        let Ok(token) = token_from_state(&state) else {
-            continue;
-        };
-        let identity = crate::resident_client::ExpectedProcessIdentity {
-            process_id: state.process_id,
-            start_marker: &state.process_start_marker,
-            runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
-        };
-        let Ok(reply) = crate::resident_client::send_request_for_digest(
-            &state.transport,
-            &state.endpoint,
-            &token,
-            &health_request(),
-            remaining,
-            &identity,
-        ) else {
-            continue;
-        };
-        if let Some(health) = serde_json::from_slice::<ResidentHealthResultV1>(&reply)
-            .ok()
-            .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA)
-        {
-            return Ok(Some((health, state.process_id, state.process_start_marker)));
+        let pause = crate::resident_protocol::REFUSAL_RETRY_PAUSE;
+        if !refused || deadline.saturating_duration_since(Instant::now()) <= pause {
+            return Ok(None);
         }
+        std::thread::sleep(pause);
     }
-    Ok(None)
 }
 
 /// Read what the serving resident reports and, unless `dry_run`, stop it when
