@@ -62,6 +62,10 @@ pub struct CommandFacts {
     /// The destination URL itself, for a URL-bearing command whose `url` is a string of at most
     /// [`MAX_DESTINATION_BYTES`]. The decision reads its scheme (a `javascript:` URL runs script).
     pub destination: Option<String>,
+    /// The `page.script_hashes` fact: the sorted SHA-256 inventory of the main document the
+    /// command acts on, when the command has a site and the browser reported one. A provider
+    /// fact, never a decision input. Empty for a URL-bearing command.
+    pub script_hashes: Vec<String>,
     /// Lowercase hex SHA-256 of the command's `params` as relayed. An approval of a command that
     /// runs script binds this, so a different script asks again.
     pub params_digest: String,
@@ -128,27 +132,35 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         .and_then(Value::as_str)
         .filter(|_| url_bearing);
     let destination = url.filter(|url| url.len() <= MAX_DESTINATION_BYTES);
+    let scope = Scope {
+        session_id: command.session_id.as_deref(),
+        frame_id: command.params.get("frameId").and_then(Value::as_str),
+        context_id: command
+            .params
+            .get("contextId")
+            .or_else(|| command.params.get("executionContextId"))
+            .and_then(Value::as_i64),
+    };
+    let placed = !url_bearing && !command.params.keys().any(|key| unplaced_selector(key));
     let site = if url_bearing {
         // The site comes from the whole URL, so an oversized one still names where it goes.
         url.and_then(origin)
-    } else if command.params.keys().any(|key| unplaced_selector(key)) {
-        None
+    } else if placed {
+        tracker.origin(scope)
     } else {
-        tracker.origin(Scope {
-            session_id: command.session_id.as_deref(),
-            frame_id: command.params.get("frameId").and_then(Value::as_str),
-            context_id: command
-                .params
-                .get("contextId")
-                .or_else(|| command.params.get("executionContextId"))
-                .and_then(Value::as_i64),
-        })
+        None
+    };
+    let script_hashes = if placed && site.is_some() {
+        tracker.script_hashes(scope)
+    } else {
+        Vec::new()
     };
     CommandFacts {
         method: command.method.clone(),
         site,
         url_bearing,
         destination: destination.map(str::to_owned),
+        script_hashes,
         params_digest: params_digest(&command.params),
     }
 }
