@@ -145,6 +145,8 @@ def test_dataranger_remote_warehouse_and_unlisted_tools_require_review() -> None
         "local-file-write",
         "local-data-access",
     ]
+    assert mcp_tool_state(payload, "patrol_snowflake") == "review"
+    assert mcp_tool_state(payload, "patrol_dbt") == "review"
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
