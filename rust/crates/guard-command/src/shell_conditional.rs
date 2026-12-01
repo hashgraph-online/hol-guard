@@ -17,9 +17,12 @@
 //! closes counts for nothing. Quoted text and escaped characters are never
 //! taken, and a separator or `[[` inside quotes never opens a conditional.
 //! A `$(...)` or backtick substitution inside the test is a command of its
-//! own, so a `>` there stays that command's redirect. A comment is skipped to
-//! the end of its line, so a `[[` or `)` written in one opens or closes
-//! nothing.
+//! own, so a `>` there stays that command's redirect. A substitution holding a
+//! `case` or a here-document can end on an unmatched `)`, so its conditional
+//! counts for nothing. A comment is skipped to the end of its line, so a `[[`
+//! or `)` written in one opens or closes nothing; an escaped blank before `#`
+//! joins the word and starts no comment. Words split only at space, tab and
+//! newline, the blanks the shell itself splits at.
 //!
 //! The same file holds the rewrite of a whole `[[ ... ]]` segment into the
 //! `[ ... ]` the model already reads.
@@ -48,8 +51,13 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
     // redirect, never a comparison of the test.
     let (mut depth, mut backtick) = (0usize, false);
     // A comment runs to the end of its line and is never read: a `[[` or
-    // `)` in it opens or closes nothing.
-    let mut comment = false;
+    // `)` in it opens or closes nothing. A `#` starts one only where a word
+    // could begin: after an unquoted, unescaped blank or operator.
+    let (mut comment, mut boundary) = (false, true);
+    // A conditional whose substitution holds a `case` or a here-document can
+    // close that substitution early on an unmatched `)`. None of its
+    // comparisons is trusted.
+    let mut poisoned = false;
     let mut word = String::new();
     for (index, &character) in chars.iter().enumerate() {
         if comment {
@@ -58,6 +66,8 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
                 continue;
             }
         }
+        let at_boundary = boundary;
+        boundary = false;
         if escaped {
             escaped = false;
             word.push(character);
@@ -78,20 +88,18 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
             word.push(character);
             continue;
         }
-        if character == '#'
-            && (index == 0
-                || chars[index - 1].is_whitespace()
-                || matches!(chars[index - 1], ';' | '&' | '|' | '(' | ')'))
-        {
+        if character == '#' && at_boundary {
             comment = true;
             continue;
         }
+        boundary = blank(character) || matches!(character, ';' | '&' | '|' | '(' | ')');
         if conditional
             && (depth > 0
                 || backtick
                 || character == '`'
                 || (character == '(' && word.ends_with('$')))
         {
+            let open = depth > 0 || backtick;
             match character {
                 '\\' => escaped = true,
                 '"' => double = true,
@@ -105,6 +113,9 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
                 _ => {}
             }
             word.push(character);
+            if open && depth == 0 && !backtick && (word.contains("case") || word.contains("<<")) {
+                poisoned = true;
+            }
             continue;
         }
         // An operator character ends the word before it, so `]]>out` closes
@@ -112,8 +123,8 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
         if conditional && word == "]]" && matches!(character, '<' | '>' | ';' | '&' | '|' | ')') {
             finish(&mut word, &mut command_position, &mut conditional);
         }
-        let blank_before = index == 0 || chars[index - 1].is_whitespace();
-        let blank_after = chars.get(index + 1).is_none_or(|next| next.is_whitespace());
+        let blank_before = index == 0 || blank(chars[index - 1]);
+        let blank_after = chars.get(index + 1).is_none_or(|next| blank(*next));
         match character {
             '<' | '>' if conditional && word.is_empty() && blank_before && blank_after => {
                 positions.push(index);
@@ -136,18 +147,29 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
                 finish(&mut word, &mut command_position, &mut conditional);
                 command_position = true;
             }
-            c if c.is_whitespace() => finish(&mut word, &mut command_position, &mut conditional),
+            c if blank(c) => finish(&mut word, &mut command_position, &mut conditional),
             _ => word.push(character),
         }
         if !conditional {
+            if poisoned {
+                positions.truncate(closed);
+                poisoned = false;
+            }
             closed = positions.len();
         }
     }
     finish(&mut word, &mut command_position, &mut conditional);
-    if conditional {
+    if conditional || poisoned {
         positions.truncate(closed);
     }
     positions
+}
+
+/// Whether the shell splits words at this character. Only space, tab and
+/// newline do: a no-break space or another Unicode blank is part of a word,
+/// so `[[<U+00A0>a` is one command name.
+fn blank(character: char) -> bool {
+    matches!(character, ' ' | '\t' | '\n')
 }
 
 /// `text` with each comparison operator of a `[[ ... ]]` written as `_`, a
@@ -279,6 +301,16 @@ mod tests {
             // A `[[` or `)` inside a comment opens or closes nothing.
             "true # ; [[ a\necho b > out ]]",
             "[[ $(echo # )\nprintf x > out) == x ]]",
+            // An escaped blank joins the word, so `#` starts no comment.
+            "[[ x\\ # ]]\nprintf a > out ]]",
+            // A `case` pattern or here-document `)` can end the substitution
+            // early.
+            "[[ $(case x in x) printf x > out;; esac) == x ]]",
+            "[[ `case x in x) printf x > out;; esac` == x ]]",
+            "[[ $(cat <<E\n)\nE\nprintf x > out\n) == x ]]",
+            // A no-break space is part of a word: `[[\u{a0}a` is a command.
+            "[[\u{a0}a > out ]]",
+            "true; [[\u{a0}a > out ]]",
         ] {
             assert_eq!(comparison_positions(text), Vec::<usize>::new(), "{text}");
         }
@@ -286,5 +318,10 @@ mod tests {
         assert_eq!(comparison_positions("[[ a < b ]]>out"), vec![5]);
         // A comment after the conditional is skipped.
         assert_eq!(comparison_positions("[[ a < b ]] # c > d"), vec![5]);
+        // Only the conditional with the `case` loses its comparisons.
+        assert_eq!(
+            comparison_positions("[[ $(case x in x) echo;; esac) > b ]]; [[ a < b ]]"),
+            vec![44]
+        );
     }
 }
