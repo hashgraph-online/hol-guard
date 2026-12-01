@@ -1160,7 +1160,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
-  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), status proposed. Facts only raise a
+  - Accepted: Safari is out of scope, facts count only when the host's browser process is one Guard
+    tracks for the session, the inventory is capped at 256 entries and 64 KiB, and no permission
+    prompt or `showOpenFilePicker()` fact is added.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), now accepted. Facts only raise a
     decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out
