@@ -162,7 +162,10 @@ mod tests {
         assert_eq!((decoded.busy, decoded.stuck), (2, 1));
         for field in ["busy", "stuck"] {
             let mut incomplete = lane.clone();
-            incomplete.as_object_mut().expect("lane object").remove(field);
+            incomplete
+                .as_object_mut()
+                .expect("lane object")
+                .remove(field);
             assert!(
                 from_value::<ResidentLaneV1>(incomplete).is_err(),
                 "missing {field}"

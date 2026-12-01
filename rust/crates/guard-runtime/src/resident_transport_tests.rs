@@ -400,3 +400,15 @@ fn a_reserved_authentication_worker_always_stays_out_of_inline_evaluation() {
         assert!(limit + RESERVED_AUTH_WORKERS > admitted);
     }
 }
+
+#[test]
+fn a_full_queue_waits_only_during_an_ordinary_burst() {
+    let now = Instant::now();
+    let until = now + FULL_QUEUE_WAIT;
+    assert!(should_wait_for_queue(now, until, false));
+    // A held evaluation may never return, so the worker answers at once.
+    assert!(!should_wait_for_queue(now, until, true));
+    // The bound keeps a reserved worker free for a health check.
+    assert!(!should_wait_for_queue(until, until, false));
+    assert!(FULL_QUEUE_WAIT < Duration::from_secs(2));
+}

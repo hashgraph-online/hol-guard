@@ -283,6 +283,29 @@ fn may_inline(running: usize, limit: usize) -> bool {
     running < limit
 }
 
+/// How long an authentication worker waits for evaluation queue space once
+/// the inline limit is reached. Before the reserve, such a request sat in the
+/// authentication queue until a worker freed up; answering it with overload at
+/// once would turn a burst into client retries and back-off. The bound keeps a
+/// reserved worker free well inside the health check's deadline.
+const FULL_QUEUE_WAIT: Duration = Duration::from_millis(500);
+const FULL_QUEUE_POLL: Duration = Duration::from_millis(1);
+
+/// An evaluation held this long is waiting on something that may not answer,
+/// so a full queue is not a burst that is about to drain.
+const HELD_EVALUATION: Duration = Duration::from_secs(5);
+
+/// Keep waiting for queue space only during an ordinary burst: within the
+/// bound and while no evaluation looks held. A held evaluation means the queue
+/// may never drain, and a waiting reserved worker could not answer health.
+fn should_wait_for_queue(now: Instant, wait_until: Instant, evaluation_held: bool) -> bool {
+    !evaluation_held && now < wait_until
+}
+
+fn evaluation_held() -> bool {
+    counters::busy_workers(QueueLane::Evaluation, HELD_EVALUATION).1 > 0
+}
+
 /// Only a resume retry sends a continuation; the other resume calls are
 /// store reads and writes that stay on the evaluation workers.
 fn is_codex_resume_retry(request: &[u8]) -> bool {
@@ -532,39 +555,51 @@ fn dispatch_authenticated(
         return;
     }
     let charge = QueueCharge::take(QueueLane::Evaluation);
-    match evaluation_sender.try_send(pending) {
-        Ok(()) => charge.queued(),
-        // A fully buffered request needs no further reads, so the auth worker
-        // evaluates it as it did before the hand-off existed. A fragmented one
-        // would hold the auth worker in a payload read, so it is answered with
-        // retryable overload instead.
-        // The reserved authentication workers stay out of evaluation, so a
-        // health check or a stop still gets through when every other worker
-        // is held by a review that does not return.
-        Err(TrySendError::Full(returned))
-            if returned.payload_prefix.len() == returned.length && reserve_inline_evaluation() =>
-        {
-            drop(charge);
-            let _inline = InlineEvaluation;
-            let _busy = counters::enter_busy(QueueLane::Evaluation);
-            handle_pending_request(
-                returned,
-                policy_store.cloned(),
-                Some(control_sender),
-                Some(context_lane),
-            );
-        }
-        Err(TrySendError::Full(mut returned)) => {
-            drop(charge);
-            write_overload(&mut returned);
-        }
-        Err(TrySendError::Disconnected(returned)) => {
-            drop(charge);
-            resident_diagnostics::finish_since(
-                Phase::ResidentDispatchWait,
-                Status::Error,
-                returned.accepted_at,
-            );
+    let wait_until = Instant::now() + FULL_QUEUE_WAIT;
+    let mut pending = pending;
+    loop {
+        match evaluation_sender.try_send(pending) {
+            Ok(()) => return charge.queued(),
+            // A fully buffered request needs no further reads, so the auth
+            // worker evaluates it as it did before the hand-off existed. A
+            // fragmented one would hold the auth worker in a payload read, so
+            // it is answered with retryable overload instead. The reserved
+            // authentication workers stay out of evaluation, so a health check
+            // or a stop still gets through when every other worker is held by
+            // a review that does not return.
+            Err(TrySendError::Full(returned))
+                if returned.payload_prefix.len() == returned.length
+                    && reserve_inline_evaluation() =>
+            {
+                drop(charge);
+                let _inline = InlineEvaluation;
+                let _busy = counters::enter_busy(QueueLane::Evaluation);
+                return handle_pending_request(
+                    returned,
+                    policy_store.cloned(),
+                    Some(control_sender),
+                    Some(context_lane),
+                );
+            }
+            Err(TrySendError::Full(returned))
+                if returned.payload_prefix.len() == returned.length
+                    && should_wait_for_queue(Instant::now(), wait_until, evaluation_held()) =>
+            {
+                pending = returned;
+                thread::sleep(FULL_QUEUE_POLL);
+            }
+            Err(TrySendError::Full(mut returned)) => {
+                drop(charge);
+                return write_overload(&mut returned);
+            }
+            Err(TrySendError::Disconnected(returned)) => {
+                drop(charge);
+                return resident_diagnostics::finish_since(
+                    Phase::ResidentDispatchWait,
+                    Status::Error,
+                    returned.accepted_at,
+                );
+            }
         }
     }
 }
