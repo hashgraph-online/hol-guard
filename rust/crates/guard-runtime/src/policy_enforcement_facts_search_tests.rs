@@ -1,7 +1,7 @@
 use super::{literal_absolute_path, pattern_names_credential_file};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 /// A home folder holding a key file in a credential directory, and a plain
@@ -37,7 +37,7 @@ impl Home {
         self.path(relative)
             .to_str()
             .expect("a UTF-8 path")
-            .to_owned()
+            .replace(std::path::MAIN_SEPARATOR, "/")
     }
 }
 
@@ -117,10 +117,6 @@ fn only_a_grep_pattern_is_read_as_a_named_file() {
 
 #[test]
 fn a_literal_path_keeps_its_punctuation_and_refuses_operators() {
-    assert_eq!(
-        literal_absolute_path("/a/b\\.c-d_e"),
-        Some("/a/b.c-d_e".to_owned())
-    );
     assert_eq!(literal_absolute_path("/"), None);
     assert_eq!(literal_absolute_path("relative/path"), None);
     assert_eq!(literal_absolute_path("/a/b\\"), None);
@@ -130,5 +126,21 @@ fn a_literal_path_keeps_its_punctuation_and_refuses_operators() {
         literal_absolute_path(&format!("/{}", "a".repeat(5000))),
         None
     );
-    assert!(Path::new(&literal_absolute_path("/a/b").unwrap()).is_absolute());
+    #[cfg(unix)]
+    assert_eq!(
+        literal_absolute_path("/a/b\\.c-d_e"),
+        Some("/a/b.c-d_e".to_owned())
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_drive_qualified_pattern_is_absolute_but_a_drive_relative_one_is_not() {
+    assert_eq!(
+        literal_absolute_path("C:/a/b\\.c-d_e"),
+        Some("C:/a/b.c-d_e".to_owned())
+    );
+    assert_eq!(literal_absolute_path("C:a/b"), None);
+    assert_eq!(literal_absolute_path("C:/"), None);
+    assert_eq!(literal_absolute_path("/a/b"), None);
 }
