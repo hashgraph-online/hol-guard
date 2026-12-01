@@ -382,6 +382,7 @@ pub mod pretool_shell_syntax_check;
 pub mod pretool_sibling_absent_reads;
 pub mod pretool_sibling_glob_reads;
 pub mod pretool_sibling_glob_search;
+pub mod pretool_sibling_home_launcher;
 pub mod pretool_sibling_ignore_negations;
 pub mod pretool_sibling_named_paths;
 pub mod pretool_sibling_piped_lists;
