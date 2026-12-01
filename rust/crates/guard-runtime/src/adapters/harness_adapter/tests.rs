@@ -216,7 +216,8 @@ fn describe_lists_every_adapter_this_kind_owns() {
             "cursor",
             "claude-code",
             "hermes",
-            "codex"
+            "codex",
+            "qoder"
         ]
     );
 }
@@ -460,6 +461,7 @@ fn qoder_reinstall_under_a_new_config_dir_refuses_until_uninstall() {
     let home = Home::new();
     let first = home.root.join("first");
     fs::create_dir_all(&first).unwrap();
+    fs::write(first.join("settings.json"), "{}\n").unwrap();
     let install = home.ask_env(
         "qoder",
         "prepare_install",
