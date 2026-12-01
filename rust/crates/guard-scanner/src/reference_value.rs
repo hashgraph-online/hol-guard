@@ -82,7 +82,7 @@ static ACTIONS_EXPRESSION: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether a credential assignment match is a reference or placeholder, not a
 /// credential. `rest_of_line` is the text after the match on the same line.
-pub(crate) fn is_reference(matched: &str, rest_of_line: &str) -> bool {
+pub(crate) fn is_reference(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
@@ -101,9 +101,75 @@ pub(crate) fn is_reference(matched: &str, rest_of_line: &str) -> bool {
             && !hides_literal("", rest_of_line);
     }
     let placeholder = PLACEHOLDER.is_match(value);
+    if !placeholder && value.starts_with('$') && !value.starts_with("$(") {
+        let line_start = preceding.rfind(['\n', '\r']).map_or(0, |at| at + 1);
+        let before = format!("{}{}", &preceding[line_start..], &matched[..index]);
+        return UNQUOTED_REFERENCE.is_match(value) && !joins_literal(value, &before, rest_of_line);
+    }
     (placeholder || UNQUOTED_REFERENCE.is_match(value))
         && ((placeholder && value.ends_with(';'))
             || !hides_literal(if placeholder { "" } else { value }, rest_of_line))
+}
+
+/// Whether text joined to a shell parameter makes it part of a longer word,
+/// as in `${PREFIX}Kq7x...`. The rule stops an unquoted value at `}`, so a
+/// braced parameter's closing brace starts `rest_of_line`. When the
+/// assignment sits inside a double-quoted string, as in
+/// `echo "TOKEN=${TOKEN}" > .env`, the next quote closes that string rather
+/// than opening a literal. A literal later in the same expression, such as
+/// a `|| "..."` fallback, also counts up to a shell redirect. `before` is the line up to the
+/// separator.
+fn joins_literal(value: &str, before: &str, rest_of_line: &str) -> bool {
+    let mut rest = rest_of_line;
+    if value.starts_with("${") && !value.ends_with('}') {
+        rest = rest.strip_prefix('}').unwrap_or(rest);
+    }
+    if before.matches('"').count() % 2 == 1 {
+        rest = rest.strip_prefix('"').unwrap_or(rest);
+    }
+    // Once an inline code span closes, the text after it is prose, so only
+    // text joined to the closing run can still extend the value.
+    let span = closing_code_span(before, rest);
+    if span > 0 {
+        return has_attached_literal(&rest[span..]);
+    }
+    has_attached_literal(rest) || hides_literal("", before_redirect(rest))
+}
+
+/// The length of the backtick run that starts `rest` when it closes an inline
+/// code span the line opened, as in Markdown `` `TOKEN=${TOKEN}` `` or
+/// reStructuredText ``` ``TOKEN=${TOKEN}`` ```; otherwise zero. A span closes
+/// on a run of the same length, so an odd count of such runs before the
+/// assignment leaves one open. Shell command substitution is not a span: a
+/// lone backtick the line never opened is still read as attached text.
+fn closing_code_span(before: &str, rest: &str) -> usize {
+    let ticks = rest.len() - rest.trim_start_matches('`').len();
+    if ticks == 0 {
+        return 0;
+    }
+    let opened = before
+        .split(|character| character != '`')
+        .filter(|run| run.len() == ticks)
+        .count();
+    if opened % 2 == 1 {
+        ticks
+    } else {
+        0
+    }
+}
+
+/// The text before the first shell redirect (`>`, `>>`, `<`) that starts a
+/// word, so a quoted file name such as `>> "$GITHUB_ENV"` is not read as a
+/// literal value. `->` and `=>` do not start a word and are kept.
+fn before_redirect(rest: &str) -> &str {
+    let mut previous = None;
+    for (at, character) in rest.char_indices() {
+        if matches!(character, '>' | '<') && previous.is_none_or(char::is_whitespace) {
+            return &rest[..at];
+        }
+        previous = Some(character);
+    }
+    rest
 }
 
 /// Whether `value` is one whole Actions context read and nothing else.

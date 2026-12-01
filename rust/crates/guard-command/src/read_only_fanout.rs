@@ -23,8 +23,12 @@ use crate::CommandSegmentV1;
 
 #[path = "read_only_fanout_fd.rs"]
 pub(crate) mod fd;
+#[path = "read_only_fanout_group.rs"]
+mod group;
 #[path = "read_only_fanout_listing.rs"]
 pub(crate) mod listing;
+#[path = "read_only_fanout_window.rs"]
+pub(crate) mod window;
 
 /// Placeholder operand the child proof stands in for the unknown file names.
 pub(crate) const PLACEHOLDER: &str = "guard-fanout-result";
@@ -34,14 +38,15 @@ pub(crate) const OBJECT_NAME_PLACEHOLDER: &str = "0123456789abcdef0123456789abcd
 
 /// Children worth proving at all. Each still has to pass its own read-only
 /// proof with the file operand appended; this list adds no admission.
-const CHILDREN: [&str; 10] = [
-    "cat", "head", "tail", "wc", "grep", "rg", "ls", "stat", "od", "echo",
+const CHILDREN: [&str; 11] = [
+    "cat", "head", "tail", "wc", "grep", "rg", "ls", "stat", "od", "echo", "basename",
 ];
 
 /// Children that print counts, metadata or their own arguments, never file
 /// contents. `echo` opens nothing at all: `find src -exec echo {} +` prints
-/// the paths the walk found, which is what `ls` already prints.
-const METADATA_CHILDREN: [&str; 4] = ["wc", "ls", "stat", "echo"];
+/// the paths the walk found, which is what `ls` already prints. `basename`
+/// opens nothing either and prints the last component of each path.
+const METADATA_CHILDREN: [&str; 5] = ["wc", "ls", "stat", "echo", "basename"];
 
 const MAX_ROOTS: usize = 8;
 const MAX_PATTERN_BYTES: usize = 256;
@@ -51,6 +56,8 @@ pub(crate) struct FindShape<'a> {
     pub roots: &'a [String],
     pub regular_files_only: bool,
     pub patterns: Vec<&'a str>,
+    /// Parenthesized `-o` choices of names; a file matches one of each.
+    pub name_groups: Vec<Vec<&'a str>>,
     pub print0: bool,
 }
 
@@ -128,9 +135,10 @@ pub(crate) fn bounded_without_operands(child: &[String]) -> bool {
 }
 
 /// Flat `find` operands: roots, an optional `-prune` prefix, then a
-/// conjunction of name, type and depth tests. An operator in the printing
-/// branch (`-o`, parentheses), `-L`, `-H`, `-follow` and every action other
-/// than `-print`/`-print0` are not part of the shape.
+/// conjunction of name, type and depth tests and parenthesized choices of
+/// names (`group`). Any other operator in the printing branch, `-L`, `-H`,
+/// `-follow` and every action other than `-print`/`-print0` are not part of
+/// the shape.
 pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
     let end = arguments
         .iter()
@@ -144,6 +152,7 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
         roots,
         regular_files_only: false,
         patterns: Vec::new(),
+        name_groups: Vec::new(),
         print0: false,
     };
     let mut index = 0;
@@ -168,6 +177,11 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
         match token {
             "-print" | "-a" | "-and" if !negated => {}
             "-print0" if !negated => shape.print0 = true,
+            "(" if !negated => {
+                let (names, after) = group::name_group(expression, index)?;
+                shape.name_groups.push(names);
+                index = after;
+            }
             "-name" | "-iname" | "-path" | "-ipath" => {
                 let pattern = expression.get(index)?;
                 if !bounded_test_pattern(pattern) {
@@ -294,6 +308,28 @@ pub(crate) fn find_exec(arguments: &[String]) -> Option<FindExec<'_>> {
     child_listed(child).then_some(FindExec { shape, child })
 }
 
+/// Whether the parser can treat `find ... -exec CHILD {}` as a read-only
+/// fanout.
+///
+/// A `basename` child joins the fanout only when every root that names a
+/// shell parameter is written as a path segment inside double quotes, which
+/// is what `text` (the segment as written) shows and the parsed words no
+/// longer do. Written bare, the value is split on IFS and a word of it could
+/// become a find action, so that walk keeps the unmodeled reading it had
+/// before `basename` was a fanout child. Without the text the parameter roots
+/// stay unmodeled too.
+pub(crate) fn find_exec_modeled(arguments: &[String], text: Option<&str>) -> bool {
+    find_exec(arguments).is_some_and(|exec| {
+        let basename = exec
+            .child
+            .first()
+            .is_some_and(|name| executable_basename(name) == "basename");
+        !basename
+            || !exec.shape.roots.iter().any(|root| root.contains('$'))
+            || text.is_some_and(crate::native_command_controls::parameters_only_root_paths)
+    })
+}
+
 fn bounded_count(value: &str) -> bool {
     !value.is_empty() && value.len() <= 3 && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -404,108 +440,5 @@ pub(crate) fn xargs_follows_find(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
-
-    #[test]
-    fn find_exec_accepts_flat_read_only_shape() {
-        let a = args(&[
-            "src", "-type", "f", "-name", "*.ts", "-exec", "cat", "{}", "+",
-        ]);
-        let parsed = find_exec(&a).unwrap();
-        assert!(parsed.shape.regular_files_only);
-        assert_eq!(parsed.child, &a[6..7]);
-        assert!(find_exec(&args(&["src", "-exec", "grep", "-n", "x", "{}", ";"])).is_some());
-    }
-
-    #[test]
-    fn find_exec_rejects_actions_children_and_operators() {
-        for case in [
-            &["src", "-exec", "rm", "{}", "+"][..],
-            &["src", "-exec", "sh", "-c", "cat {}", "+"],
-            &["src", "-exec", "cat", "{}", "+", "-delete"],
-            &["src", "-execdir", "cat", "{}", "+"],
-            &["src", "-ok", "cat", "{}", ";"],
-            &[
-                "src", "-name", "a", "-o", "-name", "b", "-exec", "cat", "{}", "+",
-            ],
-            &["src", "-fprint", "out", "-exec", "cat", "{}", "+"],
-            &["src", "-exec", "/bin/cat", "{}", "+"],
-            &["src", "-exec", "cat", "x{}", "+"],
-            &[
-                "src", "-exec", "grep", "-e", ";", "-o", "-delete", "-fprintf", "{}", ";",
-            ],
-            &["-L", "src", "-exec", "cat", "{}", "+"],
-            &["-exec", "cat", "{}", "+"],
-        ] {
-            assert!(find_exec(&args(case)).is_none(), "{case:?}");
-        }
-    }
-
-    #[test]
-    fn xargs_accepts_safe_options_only() {
-        assert!(xargs(&args(&["-0", "-r", "-n", "5", "-P4", "cat"])).is_some());
-        assert!(
-            xargs(&args(&["-0", "grep", "-n", "x"]))
-                .unwrap()
-                .null_separated
-        );
-        for case in [
-            &["-I{}", "cat", "{}"][..],
-            &["-I", "{}", "cat"],
-            &["-i", "cat"],
-            &["--replace", "cat"],
-            &["-0", "sh", "-c", "cat"],
-            &["-0", "rm"],
-            &["-0"],
-            &["-a", "list", "cat"],
-            &["-n", "x", "cat"],
-        ] {
-            assert!(xargs(&args(case)).is_none(), "{case:?}");
-        }
-    }
-
-    fn confidence(command: &str) -> String {
-        crate::parse_command(&crate::CommandModelRequestV1 {
-            command: command.to_owned(),
-            dialect: "posix".to_owned(),
-            transport: "shell_string".to_owned(),
-            extraction_provenance: "guard-shell".to_owned(),
-        })
-        .unwrap()
-        .confidence
-    }
-
-    #[test]
-    fn parser_models_only_the_read_only_shapes() {
-        for command in [
-            "find src -type f -exec cat {} +",
-            "find src -type f -print0 | xargs -0 cat",
-            "find src -type f | xargs grep -n x",
-            "rg -l TODO src | xargs wc -l",
-            "grep -rl TODO src | xargs wc -l",
-            "rg -l --null TODO src | xargs -0 cat",
-        ] {
-            assert_eq!(confidence(command), "exact", "{command}");
-        }
-        for command in [
-            "find src -type f | xargs -I{} sh -c 'cat {}'",
-            "find src -type f -print0 | xargs -0 rm",
-            "find src -type f -exec rm {} +",
-            "find src -type f -delete -exec cat {} +",
-            "echo a | xargs cat",
-            "xargs cat",
-            "find src -type f | sort | xargs cat",
-            "rg -l TODO | xargs wc -l",
-            "rg -n TODO src | xargs wc -l",
-            "rg -l TODO src | xargs rm",
-            "rg -l TODO src | sort | xargs wc -l",
-        ] {
-            assert_eq!(confidence(command), "uncertain", "{command}");
-        }
-    }
-}
+#[path = "read_only_fanout_tests.rs"]
+mod tests;

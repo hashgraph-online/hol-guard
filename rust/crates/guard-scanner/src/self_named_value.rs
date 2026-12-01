@@ -4,8 +4,10 @@
 //! `refresh_token="refresh-token-1"` or `password: "password"`. The value is
 //! made of the words already in the field name plus at most a short counter,
 //! so it carries nothing an attacker could not read from the name itself.
-//! Treating those reads as secret output stopped agents opening ordinary test
-//! setup files.
+//! Usage examples in doc comments do the same with another credential word,
+//! as in `withQuery(url, { token: "secret" })`. Treating those reads as secret
+//! output stopped agents opening ordinary test setup files, and kept whole
+//! source files out of the context an agent was given.
 
 /// Words that make an assignment name a credential field.
 const CREDENTIAL_WORDS: &[&str] = &[
@@ -19,13 +21,30 @@ const CREDENTIAL_WORDS: &[&str] = &[
     "token",
 ];
 
+/// Ordinary English qualifiers a fixture puts in front of the field name, as
+/// in `new_password="correct-password"` or `token="old-token"`. They describe
+/// which stand-in a test means, so they add no secret of their own. Words that
+/// could name a real account or environment (`admin`, `root`, `prod`) are
+/// deliberately absent, a qualifier only leads, and no qualifier may sit
+/// beside a counter: `MyPassword1` is a chosen password, not a field name.
+const QUALIFIER_WORDS: &[&str] = &[
+    "a", "actual", "an", "another", "bad", "changed", "correct", "current", "expected", "first",
+    "good", "initial", "invalid", "my", "new", "old", "original", "other", "previous", "second",
+    "that", "the", "their", "this", "updated", "valid", "wrong", "your",
+];
+
+/// Most qualifier words one value may carry. Two cover `the-old-password`;
+/// more words than that stop looking like a field name with a qualifier.
+const MAX_QUALIFIER_WORDS: usize = 2;
+
 /// Longest value considered, so a long literal never qualifies by luck.
 const MAX_VALUE_CHARS: usize = 64;
 
 /// Whether a credential assignment match assigns a value whose words are all
 /// words of the field name, including a credential word, with at most one
-/// short numeric counter besides. `tail` is the text after the match: a match
-/// the value runs on past (`TOKEN=token"$more"`) is not the whole value.
+/// short numeric counter and two ordinary qualifiers besides. `tail` is the
+/// text after the match: a match the value runs on past (`TOKEN=token"$more"`)
+/// is not the whole value.
 pub(crate) fn is_self_named(matched: &str, tail: &str) -> bool {
     let Some(index) = matched.find([':', '=']) else {
         return false;
@@ -46,27 +65,52 @@ pub(crate) fn is_self_named(matched: &str, tail: &str) -> bool {
     let name_words = words(&matched[..index]);
     let mut credential_word = false;
     let mut counters = 0_usize;
+    let mut qualifiers = 0_usize;
+    let mut named = false;
+    // A credential word the field name lacks (`{ token: "secret" }`) is a
+    // stand-in only bare: with a counter, `Secret123` is a chosen password.
+    let mut foreign = false;
     for word in words(value) {
         if word.chars().all(|character| character.is_ascii_digit()) {
             counters += 1;
-            if word.len() > 4 || counters > 1 {
+            // A counter beside a qualifier is how a chosen password reads
+            // (`MyPassword1`), not how a field name does.
+            if word.len() > 4 || counters > 1 || qualifiers > 0 {
                 return false;
             }
             continue;
         }
-        if !name_words.contains(&word) {
-            return false;
+        // A bare credential word is a stand-in even when the field names
+        // another one: `{ token: "secret" }` in a usage example says no more
+        // than `{ token: "token" }` does.
+        if !name_words.contains(&word) && !CREDENTIAL_WORDS.contains(&word.as_str()) {
+            // Qualifiers lead: `correct-password` describes which stand-in a
+            // test means, while `password-old` carries a word of its own.
+            if named || !QUALIFIER_WORDS.contains(&word.as_str()) {
+                return false;
+            }
+            qualifiers += 1;
+            if qualifiers > MAX_QUALIFIER_WORDS || counters > 0 {
+                return false;
+            }
+            continue;
         }
+        named = true;
+        foreign |= !name_words.contains(&word);
         credential_word |= CREDENTIAL_WORDS.contains(&word.as_str());
     }
-    credential_word
+    credential_word && !(foreign && counters > 0)
 }
 
 /// Whether `tail` begins where the assigned value ends. A closing quote ends
 /// the value before `,` `}` `)` `]` or `;`. An unquoted value stops at those
 /// characters only as delimiters: `PASSWORD=password,q7Lm` in an env file
 /// assigns everything up to the space, so a delimiter followed directly by
-/// more value text does not end it.
+/// more value text does not end it. An unquoted value also ends at the quote
+/// closing the string it sits in, as in `"/foo?page=a&token=secret"`, when
+/// that quote ends the line or comes before a delimiter that ends the value
+/// too. A quote followed by anything else may open more value
+/// (`TOKEN=token"$more"`, `TOKEN=secret",more"`).
 fn ends_value(tail: &str, quoted: bool) -> bool {
     let delimiter = |character: char| matches!(character, ',' | '}' | ')' | ']' | ';');
     let mut rest = tail.chars();
@@ -79,6 +123,13 @@ fn ends_value(tail: &str, quoted: bool) -> bool {
                     .next()
                     .is_none_or(|after| after.is_whitespace() || delimiter(after))
         }
+        Some('"' | '\'') if !quoted => match rest.next() {
+            None | Some('\r' | '\n') => true,
+            Some(after) if delimiter(after) => rest
+                .next()
+                .is_none_or(|next| next.is_whitespace() || delimiter(next)),
+            Some(_) => false,
+        },
         Some(_) => false,
     }
 }
@@ -146,6 +197,45 @@ mod tests {
     }
 
     #[test]
+    fn a_qualifier_in_front_of_the_field_name_is_still_a_stand_in() {
+        assert!(is_self_named(
+            r#"'new_password': 'correct-password'"#,
+            r#", 'confirm_password': 'x'}"#
+        ));
+        assert!(is_self_named(r#"password="wrong-password""#, ""));
+        assert!(is_self_named(r#"token="the-old-token""#, ""));
+    }
+
+    #[test]
+    fn a_word_that_could_name_a_real_account_is_not_a_qualifier() {
+        assert!(!is_self_named(r#"password="admin-password""#, ""));
+        assert!(!is_self_named(r#"password="prod-password""#, ""));
+        assert!(!is_self_named(r#"token="the-old-stale-worn-token""#, ""));
+        assert!(!is_self_named(r#"username="new-user""#, ""));
+    }
+
+    /// Qualifiers describe which stand-in a test means. Past a couple of them
+    /// the value stops reading as a field name and starts reading as a phrase
+    /// someone chose, so the allowance has a ceiling of its own.
+    #[test]
+    fn more_than_two_allowed_qualifiers_is_no_longer_a_field_name() {
+        assert!(is_self_named(r#"token="the-old-token""#, ""));
+        assert!(!is_self_named(r#"token="the-old-correct-token""#, ""));
+    }
+
+    /// A chosen password often reads as a word in front of the field name with
+    /// a number after it. The counter and the trailing position are what tell
+    /// it apart from a stand-in.
+    #[test]
+    fn a_qualifier_with_a_counter_or_after_the_field_name_is_not() {
+        assert!(!is_self_named(r#"DB_PASSWORD=MyPassword1"#, ""));
+        assert!(!is_self_named(r#"password="NewPassword2024""#, ""));
+        assert!(!is_self_named(r#"token=TheToken12"#, ""));
+        assert!(!is_self_named(r#"password="password-old""#, ""));
+        assert!(!is_self_named(r#"token="token-the-old""#, ""));
+    }
+
+    #[test]
     fn values_with_other_words_or_long_numbers_are_not() {
         assert!(!is_self_named(r#"admin_password="admin""#, ""));
         assert!(!is_self_named(
@@ -194,5 +284,39 @@ mod tests {
         assert!(credential_assignment(&format!(
             "PASSWORD=password,{visible}\n"
         )));
+    }
+
+    #[test]
+    fn a_bare_credential_word_in_a_usage_example_is_a_stand_in() {
+        for text in [
+            " * withQuery(\"/foo?page=a\", { token: \"secret\" }); // \"/foo?page=a&token=secret\"\n",
+            "api_key = \"secret-token\"\n",
+            "auth({ password: 'secret' })\n",
+            "PASSWORD=token\n",
+            "fetch(\"/api?token=secret\", options);\n",
+            "TOKEN=secret\"),\n",
+        ] {
+            assert!(!credential_assignment(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_credential_word_with_more_value_stays_flagged() {
+        // Built at runtime so secret scanners do not read the test source as a leak.
+        let visible = concat!("Kq7xY2mN", "9pL4vR8tW3sZ");
+        for text in [
+            format!("{{ token: \"secret-{visible}\" }}\n"),
+            format!("TOKEN=secret\"{visible}\"\n"),
+            format!("url = \"/foo?token=secret\"{visible}\n"),
+            String::from("TOKEN=secret\"$MORE\"\n"),
+            String::from("password: \"MySecret1\"\n"),
+            String::from("password: \"Secret123\"\n"),
+            String::from("PASSWORD=Token2024\n"),
+            String::from("api_key = \"secret-1\"\n"),
+            format!("TOKEN=secret\",{visible}\"\n"),
+            format!("TOKEN=secret';{visible}\n"),
+        ] {
+            assert!(credential_assignment(&text), "{text}");
+        }
     }
 }

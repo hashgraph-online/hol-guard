@@ -49,6 +49,14 @@ fn sed_risky_programs_never_inherit_read_allowance() {
 #[test]
 fn line_range_reads_of_a_copy_are_allowed_in_every_spelling() {
     for command in [
+        // A region named by a pattern reads like one named by line numbers.
+        "sed -n '/Example/,37p' src/example.py",
+        "sed -n '/Example/p' src/example.py",
+        // Printing every line but the matching ones reads the same file.
+        "sed -n '/Example/!p' src/example.py",
+        "sed -n '0,/Example/p' src/example.py",
+        "sed -n '/Example/,/^}/p' src/example.py",
+        "sed -n '/Example/,/^};/p' src/example.py",
         "sed -n '36,37' src/example.py",
         "sed -n '39' src/example.py",
         "sed -n 36 src/example.py",
@@ -65,6 +73,8 @@ fn line_range_reads_of_a_copy_are_allowed_in_every_spelling() {
         r"grep -n const src/example.py | sed -E 's/(const)/\1/'",
         r"sed 's/\(const\)/\1/' src/example.py",
         "sed -n '36,39'p src/example.py | cat -A 2>/dev/null || sed -n '36,39'p src/example.py",
+        "tail -f src/example.py",
+        "tail -n 50 -f src/example.py",
     ] {
         assert_eq!(action(command), "allow", "{command}");
     }
@@ -73,7 +83,12 @@ fn line_range_reads_of_a_copy_are_allowed_in_every_spelling() {
 #[test]
 fn line_range_read_spellings_do_not_admit_writes_or_other_files() {
     for command in [
-        "tail -f src/example.py",
+        // Following a file prints what is appended to the file the
+        // single-file proof already admits; it widens no path and ends
+        // no differently for one the proof refuses.
+        "tail -f .env",
+        "tail -f ~/.ssh/id_rsa",
+        "grep -n const src/example.py | tail -f",
         "tail +31 src/example.py",
         "tail -n +31 .env",
         "tail +31 ~/.ssh/id_rsa",
@@ -86,7 +101,14 @@ fn line_range_read_spellings_do_not_admit_writes_or_other_files() {
         "sed -n -e 36p -e 'w out.txt' src/example.py",
         "sed -n -e 36p -e '1e id' src/example.py",
         "sed -n -e 36p -e src/example.py",
-        "sed -n '/Example/,37p' src/example.py",
+        // A pattern address carries no write, no second command and no
+        // delimiter the reading never resolved.
+        "sed -n '/Example/w out.txt' src/example.py",
+        "sed -n '/Example/,/^}/w outp' src/example.py",
+        "sed -n '//p' src/example.py",
+        r"sed -n '\%Example%p' src/example.py",
+        "sed -n '/Example;p' src/example.py",
+        "sed -n '/Example/p' .env",
         "sed -n '36,37,38p' src/example.py",
         "sed -n '36 37p' src/example.py",
         "sed -n '36,37' -i src/example.py",

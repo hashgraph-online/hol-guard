@@ -121,17 +121,23 @@ fn evaluate_with_path(
         Some(controls),
         None,
         guard_command::pretool::PathContext {
+            literal_words: &[],
+            guard_home: None,
             home_dir: home.to_str(),
             cwd: repository.to_str(),
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
+            python_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
+            openssl_config_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -208,6 +214,17 @@ fn native_worktree_proof_admits_only_fresh_local_branch_creation() {
             .effective_segment_indexes,
         vec![0]
     );
+
+    // Git's option parser permutes, so a branch named after the start point
+    // creates the same checkout as one named before the destination.
+    let trailing_destination = root.join("trailing-child");
+    let trailing_command = format!(
+        "git worktree add --quiet {} HEAD -b trailing-worktree",
+        trailing_destination.display()
+    );
+    let trailing = evaluate(&repository, &enabled, &trailing_command);
+    assert_eq!(trailing.minimum_action, "allow", "{trailing_command}");
+    assert_eq!(trailing.reason_code, "native_exact_safe_worktree_add");
 
     git(
         &repository,

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.daemon import hook_native_review_approval
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
@@ -49,6 +49,7 @@ class _RowStore(StoreApprovalsMixin):
 
     def __init__(self, reply: object) -> None:
         self.reply = reply
+        self.guard_home = Path("/nonexistent/guard-home")
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.reads: list[str] = []
 
@@ -64,7 +65,7 @@ class _RowStore(StoreApprovalsMixin):
 def test_a_claude_review_queues_with_its_notice_in_one_store_write() -> None:
     store = _RowStore({"request_id": "req-1", "row": {"request_id": "req-1"}})
     key = {"integrity_key_b64": "a2V5", "integrity_key_id": "kid"}
-    hint = {"budget_ms": 500}
+    hint = {"deadline_left_ms": 850}
     assert store.queue_native_review(_QUERY, "now", hint=hint, claude_key=key) == {"request_id": "req-1"}
     # The key rides in the top-level args the request digest leaves out; the
     # resident builds the notice's facts from the query itself.

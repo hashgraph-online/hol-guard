@@ -7,19 +7,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_evidence_writer import NativeHookEvidenceWriter
+from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 
 
-def _writer(store: GuardStore) -> NativeHookEvidenceWriter:
+def _writer(store: GuardStore) -> ResidentEvidenceClient:
     """The writer these tests record through, held by the resident.
 
     Every test that builds one takes ``native_hook_force`` first, so the
     caller-pinned runtime is the authority behind the handoff.
     """
 
-    return NativeHookEvidenceWriter(store=store)
+    return ResidentEvidenceClient(store=store)
 
 
 def _valid_native_receipt() -> dict[str, object]:
@@ -53,7 +53,7 @@ def _valid_native_receipt() -> dict[str, object]:
 
 
 def test_native_receipt_link_records_the_edge_receipt() -> None:
-    from codex_plugin_scanner.guard.daemon.hook_worker_native import HookWorkerNativeMixin
+    from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 
     host = SimpleNamespace(_last_native_decision_receipt=None)
     # The edge checked the receipt before it answered; only a non-mapping is refused here.
@@ -84,7 +84,7 @@ class _ReceiptWriter:
 def test_the_daemon_submits_the_receipt_only_when_the_edge_did_not_queue_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
 ) -> None:
-    from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+    from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
@@ -113,7 +113,7 @@ def test_the_daemon_submits_the_receipt_only_when_the_edge_did_not_queue_it(
             answer["receipt_recorded"] = recorded
         return answer
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native", edge)
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     writer = _ReceiptWriter()
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
@@ -137,13 +137,15 @@ def test_the_daemon_submits_the_receipt_only_when_the_edge_did_not_queue_it(
 def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queue_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
 ) -> None:
-    from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+    from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
+    asked: dict[str, object] = {}
 
-    def edge(*_args: object, **_kwargs: object) -> dict[str, object]:
+    def edge(*_args: object, **kwargs: object) -> dict[str, object]:
+        asked.update(kwargs)
         answer: dict[str, object] = {
             "event_name": "PostToolUse",
             "harness": "codex",
@@ -164,7 +166,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
             answer["activity_recorded"] = recorded
         return answer
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native", edge)
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=_ReceiptWriter())  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     activities: list[object] = []
@@ -180,6 +182,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
         )
     finally:
         worker.close()
+    assert asked["record_activity"] is True
     # An edge that queued the activity behind its receipt says so; the daemon
     # records it otherwise, including for an older resident that never says.
     assert activities == ([] if recorded else ["codex"])
@@ -189,7 +192,7 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
 def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
 ) -> None:
-    from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+    from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
     guard_home = tmp_path / "guard-home"
     guard_home.mkdir()
@@ -217,14 +220,14 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
             answer["activity_recorded"] = recorded
         return answer
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native", edge)
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
     # Evidence is submitted behind the answer; run it in line to observe it.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker_native.run_hook_evidence", lambda _host, act: act()
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native.run_resident_evidence", lambda _host, act: act()
     )
     activities: list[object] = []
     writer = _ReceiptWriter()
-    writer.submit_command_activity = lambda **kwargs: activities.append(kwargs["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
+    writer.submit_pre_tool_activity = lambda **kwargs: activities.append(kwargs["response"]["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
     worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     try:
@@ -263,25 +266,22 @@ def test_native_pre_and_post_keep_authoritative_decision(
     writer = _writer(store)
     payload = {id_field: "call_test_0123456789abcdef", input_field: {"command": "echo example"}}
     try:
-        assert writer.submit_command_activity(
+        assert writer.submit_pre_tool_activity(
             harness=harness,
-            event="PreToolUse",
             payload=payload,
-            succeeded=True,
-            policy_action="warn",
+            response={"policy_action": "warn"},
+            settled=True,
         )
-        assert writer.submit_command_activity(
+        assert writer.submit_post_tool_activity(
             harness=harness,
             event="PostToolUse",
             payload=payload,
-            succeeded=True,
         )
-        assert writer.submit_command_activity(
+        assert writer.submit_pre_tool_activity(
             harness=harness,
-            event="PreToolUse",
             payload=payload,
-            succeeded=True,
-            policy_action="warn",
+            response={"policy_action": "warn"},
+            settled=True,
         )
     finally:
         assert writer.stop(timeout_seconds=5)

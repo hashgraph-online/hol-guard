@@ -20,6 +20,14 @@ GITHUB_LOOKUP_REPO = "example-org/example-repo"
 GITHUB_LOOKUP_QUERY = "is:pr metrics OR analytics"
 GITHUB_METADATA_CASE = "github-metadata-command-reads"
 GITHUB_METADATA_CONTROL = "github-metadata-mutation-control"
+# A directory change carrying an allowed mutation and a read split by `;`, the shape a user
+# who allowed the GitHub extension runs when they merge a pull request and then read it back.
+GITHUB_DIRECTORY_CHANGE_CASE = "github-allow-directory-change-then-merge-with-read-tail"
+GITHUB_SIBLING_CLIMB_CASE = "github-allow-sibling-climb-then-merge-with-read-tail"
+# A run view handed the id a run list lookup prints, the way a user reads the latest failed run.
+GITHUB_RUN_LOG_CASE = "github-run-log-for-listed-run-id"
+# A `gh api` endpoint filled by a `gh pr view` read; both calls must reach the stand-in.
+GITHUB_ENDPOINT_READ_CASE = "github-api-endpoint-filled-by-read"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -28,10 +36,21 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_LOOKUP_CASE,
         GITHUB_METADATA_CASE,
         GITHUB_METADATA_CONTROL,
+        GITHUB_DIRECTORY_CHANGE_CASE,
+        GITHUB_SIBLING_CLIMB_CASE,
+        GITHUB_RUN_LOG_CASE,
+        GITHUB_ENDPOINT_READ_CASE,
     }
 )
 # Cases that run with the GitHub extension and every one of its permissions enabled.
-GITHUB_ENABLED_CASES = frozenset({GITHUB_REVIEW_CASE, GITHUB_GUARD_NAMED_REPOSITORY_CASE})
+GITHUB_ENABLED_CASES = frozenset(
+    {
+        GITHUB_REVIEW_CASE,
+        GITHUB_GUARD_NAMED_REPOSITORY_CASE,
+        GITHUB_DIRECTORY_CHANGE_CASE,
+        GITHUB_SIBLING_CLIMB_CASE,
+    }
+)
 METADATA_CALLS = (
     ("cache", "list", "--limit", "5"),
     ("label", "list", "--json", "name"),
@@ -108,6 +127,27 @@ GUARD_NAMED_REPOSITORY_CALLS = (
     ("api", "--method", "POST", _GUARD_NAMED_RUN),
     ("--hostname", "github.com", "api", "--method", "POST", _GUARD_NAMED_NEXT_RUN),
 )
+# One recorded argv per gh invocation the directory-change command makes, in order. The read
+# after the `;` runs whatever the merge returned, so both argvs prove the whole line reached the
+# stand-in rather than stopping at the merge.
+DIRECTORY_CHANGE_CALLS = (
+    ("pr", "merge", "12", "--repo", "example-org/example-repo", "--squash"),
+    ("pr", "view", "12", "--repo", "example-org/example-repo", "--json", "state,mergedAt"),
+)
+# The same line spelled as a climb into the checkout beside this one. An absolute
+# `cd` and a `~` `cd` already reach the stand-in; a relative `../` climb names the
+# same directory, so the rules the user allowed must cover it too.
+SIBLING_CLIMB_CALLS = (
+    ("pr", "merge", "13", "--repo", "example-org/example-repo", "--squash"),
+    ("pr", "view", "13", "--repo", "example-org/example-repo", "--json", "state,mergedAt"),
+)
+# The id the stand-in lists, then the view that reads that run's failed steps.
+LISTED_RUN_ID = "4242"
+RUN_LOG_CALLS = (
+    ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
+    ("run", "view", LISTED_RUN_ID, "--log-failed"),
+)
+RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 
 
 def gh_stub_script(log: Path) -> str:
@@ -118,6 +158,8 @@ def gh_stub_script(log: Path) -> str:
         'case "$*" in\n'
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
+        f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         '*search/issues*) printf \'%s\n\' \'{"total_count":1,"incomplete_results":false,'
         '"items":[{"number":12,"title":"Add metrics","state":"open",'
         '"html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\' ;;\n'
@@ -139,6 +181,10 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('run list '):\n"
+        f"    out = {LISTED_RUN_ID!r}\n"
+        "elif '--log-failed' in joined:\n"
+        f"    out = {RUN_LOG_LINE!r}\n"
         "elif 'search/issues' in joined:\n"
         '    out = \'{"total_count":1,"incomplete_results":false,"items":[{"number":12,"title":"Add metrics","state":"open","html_url":"https://github.com/example-org/example-repo/pull/12","pull_request":{}}]}\'\n'
         "else:\n"
@@ -185,6 +231,14 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id == GITHUB_GUARD_NAMED_REPOSITORY_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-guard-named-repository-call-exact": calls == list(GUARD_NAMED_REPOSITORY_CALLS)}
+    if scenario_id == GITHUB_DIRECTORY_CHANGE_CASE:
+        calls = recorded_gh_calls(workspace)
+        return {"github-directory-change-calls-exact": calls == list(DIRECTORY_CHANGE_CALLS)}
+    if scenario_id == GITHUB_SIBLING_CLIMB_CASE:
+        calls = recorded_gh_calls(workspace)
+        return {"github-sibling-climb-calls-exact": calls == list(SIBLING_CLIMB_CALLS)}
+    if scenario_id == GITHUB_RUN_LOG_CASE:
+        return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}

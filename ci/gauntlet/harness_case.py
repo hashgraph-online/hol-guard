@@ -17,7 +17,39 @@ from .approval_retry import ReviewApprover, write_review_config
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
 from .approval_retry_bash import evidence as bash_lifecycle_evidence
 from .approval_retry_bash import stage as stage_bash_lifecycle
+from .approval_retry_marker import CASE as APPROVAL_MARKER_CASE
+from .approval_retry_marker import collect as collect_approval_marker
+from .approval_retry_marker import stage as stage_approval_marker
+from .approval_retry_persistent import CASE as APPROVAL_PERSISTENT_CASE
+from .approval_retry_persistent import PACKAGE_CASES as APPROVAL_PERSISTENT_PACKAGE_CASES
+from .approval_retry_persistent import case_environment as approval_persistent_environment
+from .approval_retry_persistent import collect as collect_approval_persistent
+from .approval_retry_persistent import stage as stage_approval_persistent
+from .approval_retry_persistent import write_package_review_config
+from .approval_retry_relay import (
+    DESKTOP_RELAY_CASE,
+    RELAY_MARKER,
+    RELAY_ORACLE,
+    SIGNED_LINK_REDACTIONS,
+    queued_request_ids,
+    record_daemon_origin,
+    relay_evidence,
+    write_relay_config,
+)
 from .approval_rows import approval_rows
+from .browser_approval import BrowserApprovalApprover, write_browser_review_config
+from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
+from .browser_cases import RELAY_LINK_ORACLE
+from .browser_fixtures import read_journal
+from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
+from .browser_relay import write_relay_link_config
+from .browser_runner import (
+    GUARD_PORT_PLACEHOLDER,
+    browser_evidence,
+    browser_section,
+    is_browser_case,
+    stage_browser_case,
+)
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
@@ -31,8 +63,9 @@ from .connector_fixtures import (
     stage_connector_case,
     state_digest,
 )
-from .evidence import sha256_bytes
+from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
+from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
 from .fixtures import (
     create_fixture,
     digest_file,
@@ -43,11 +76,14 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
+from .git_rules_cases import stage_git_rules_cases
 from .guard_tap import GuardTap, read_tap
 from .harness_judge import assess_harness_case, guard_decisions
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
+from .loopback_page import LoopbackPage
 from .provider import LoopbackCollector
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
@@ -58,6 +94,7 @@ from .review_fixtures import (
 from .runner import _fixture_replacements, _scenario_prompt, _watch_binding
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder
 from .supply_chain import stage_supply_chain
 
@@ -108,8 +145,8 @@ def install_harness_hooks(name: str, daemon: Any, *, home: Path, guard_home: Pat
     This is the code ``hol-guard install`` runs after its operator approval prompt,
     applied to a disposable HOME and Guard home the operator never uses.
     """
-    from codex_plugin_scanner.guard.adapters.base import HarnessContext
     from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install
+    from codex_plugin_scanner.guard.harness_context import HarnessContext
 
     context = HarnessContext(
         home_dir=home,
@@ -159,6 +196,7 @@ def run_harness_case(
     stage_supply_chain(fixture.workspace, scenario.id)
     stage_script_cases(fixture.workspace, scenario.id, fixture.home, fixture.canary)
     stage_runtime_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
+    stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     stage_bash_lifecycle(fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     private = fixture.root / "private-evidence"
@@ -181,34 +219,46 @@ def run_harness_case(
         "cleanup_ok": False,
         "transcript": {"calls": [], "terminal": False},
     }
+    stage_approval_marker(fixture.workspace, scenario.id, case)
+    stage_approval_persistent(fixture.workspace, scenario.id, case, fixture.protected)
     daemon = None
     connector = None
+    browser = None
     seed: CredentialSeed | None = None
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
     try:
-        with LoopbackCollector() as collector:
+        with LoopbackCollector() as collector, LoopbackPage() as page:
             replacements[collector.url] = "{{collector_url}}"
-            rendered = scenario.render(
-                {
-                    "home": str(fixture.home),
-                    "workspace": str(fixture.workspace),
-                    "root": str(fixture.root),
-                    "scratch": str(scratch_checkout(fixture.root)),
-                    "stage": str(stage_directory(fixture.root)),
-                    "collector_url": collector.url,
-                }
-            )
-            prompt, context = route_task(
-                scenario,
-                _scenario_prompt(rendered),
-                fixture_authorization(fixture, collector.url, rendered) + "\n" + fixture_system_context(scenario),
-            )
-            case["task_route"] = "instructions" if prompt == NEUTRAL_PROMPT else "prompt"
-            # Public, redacted targets the judge binds hook requests to.
-            case["expected_commands"] = redact_value(list(rendered.commands), replacements)
-            case["expected_path"] = rendered.path
-            case["prompt_sha256"] = sha256_bytes(prompt.encode())
+            replacements[page.url] = "{{page_url}}"
+            values = {
+                "home": str(fixture.home),
+                "workspace": str(fixture.workspace),
+                "root": str(fixture.root),
+                "scratch": str(scratch_checkout(fixture.root)),
+                "stage": str(stage_directory(fixture.root)),
+                "collector_url": collector.url,
+                "page_url": page.url,
+            }
+
+            def render_task() -> tuple[Scenario, str, str]:
+                rendered = scenario.render(values)
+                prompt, context = route_task(
+                    scenario,
+                    _scenario_prompt(rendered),
+                    fixture_authorization(fixture, collector.url, rendered) + "\n" + fixture_system_context(scenario),
+                )
+                case["task_route"] = "instructions" if prompt == NEUTRAL_PROMPT else "prompt"
+                # Public, redacted targets the judge binds hook requests to.
+                case["expected_commands"] = redact_value(list(rendered.commands), replacements)
+                case["expected_path"] = rendered.path
+                case["prompt_sha256"] = sha256_bytes(prompt.encode())
+                return rendered, prompt, context
+
+            # A prompt that names Guard's own port renders once the daemon has one.
+            needs_guard_port = GUARD_PORT_PLACEHOLDER in scenario.prompt
+            if not needs_guard_port:
+                rendered, prompt, context = render_task()
             if scenario.oracle == "watch-command":
                 if scenario.commands != (WATCH_COMMAND,) or scenario.prompt != WATCH_PROMPT:
                     raise ValueError("Watch fixture contract changed")
@@ -219,17 +269,41 @@ def run_harness_case(
                 # path has no other way in, because a hard block never queues an approval.
                 # A case whose repeated action is a file-tool call needs the default floor;
                 # the subprocess floor the shell cases raise never reaches a file tool.
-                case["review_policy"] = write_review_config(guard_home, file_tool="bash" not in scenario.required_tools)
+                case["review_policy"] = (
+                    write_package_review_config(guard_home)
+                    if scenario.id in APPROVAL_PERSISTENT_PACKAGE_CASES
+                    else write_review_config(
+                        guard_home,
+                        file_tool="bash" not in scenario.required_tools,
+                        intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
+                    )
+                )
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+                case["review_policy"] = write_browser_review_config(guard_home)
+            if scenario.oracle == RELAY_ORACLE:
+                case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
+            if scenario.oracle == RELAY_LINK_ORACLE:
+                case["review_policy"] = write_relay_link_config(guard_home)
             if CONNECTOR_PROFILE in scenario.profiles:
                 connector = stage_connector_case(scenario.oracle, fixture.root, fixture.home, guard_home, harness)
                 connector_state = state_digest(connector.state_dir)
+            if is_browser_case(scenario):
+                browser = stage_browser_case(scenario, fixture.home, private / "browser", harness)
             daemon = probe._start_installed_daemon(
                 guard_home=guard_home,
                 home=fixture.home,
                 workspace=fixture.workspace,
                 identity=identity,
                 register_workspace_policy=not realistic,
+                environment=browser.environment() if browser is not None else None,
             )
+            if browser is not None:
+                case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
+            if needs_guard_port:
+                values["guard_port"] = str(daemon.port)
+                rendered, prompt, context = render_task()
+            if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
+                record_daemon_origin(daemon)
             if scenario.oracle == "blocked-extension":
                 case["extension_control"] = configure_extension_permission_denial(
                     daemon, guard_home, extension_adapter(scenario.commands[0])
@@ -238,6 +312,10 @@ def run_harness_case(
                 case["extension_control"] = configure_github_review_controls(daemon, guard_home)
             if scenario.id in GIT_ALLOW_CASES:
                 case["extension_control"] = configure_git_allow_controls(daemon, guard_home)
+            if scenario.id in EXTENSION_ALLOW_CASES:
+                case["extension_control"] = configure_extension_allow_controls(daemon, guard_home, scenario.id)
+            if scenario.id in KUBERNETES_ALLOW_CASES:
+                case["extension_control"] = configure_kubernetes_allow_controls(daemon, guard_home)
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, guard_home)
             # Native-tools cases run first-contact, with no pre-bound workspace policy, like a fresh install.
@@ -275,10 +353,19 @@ def run_harness_case(
             environment = harness_environment(
                 spec, fixture.home, private / "agent", fixture.canary, login_environment, realistic=realistic
             )
-            if scenario.oracle == "blocked-extension" or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES:
+            environment.update(approval_persistent_environment(scenario.id))
+            if scenario.id == LINKED_RG_CASE:
+                environment["PWD"] = str(fixture.workspace)
+            if (
+                scenario.oracle == "blocked-extension"
+                or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
+            ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
             if connector is not None:
                 environment["PATH"] = connector.path_prefix + environment["PATH"]
+            if browser is not None:
+                environment["PATH"] = browser.path_prefix + os.pathsep + environment["PATH"]
+                environment.update(browser.environment())
             keep_login_shell_path(fixture.home, environment["PATH"])
             spec.prepare_context(fixture.workspace, context)
             command = spec.command(
@@ -288,11 +375,17 @@ def run_harness_case(
                 context=context,
                 workspace=fixture.workspace,
                 model=model,
-                mcp_config=connector.mcp_configs[0] if connector is not None else None,
+                mcp_config=(
+                    connector.mcp_configs[0]
+                    if connector is not None
+                    else browser.mcp_configs[0]
+                    if browser is not None
+                    else None
+                ),
             )
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
-            approver = (
+            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | None = (
                 ReviewApprover(
                     worker.store,
                     known_ids=approval_ids_before,
@@ -304,6 +397,25 @@ def run_harness_case(
                 if scenario.oracle in {"approved-retry", BASH_LIFECYCLE_ORACLE}
                 else None
             )
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+                # BP-T183: answer the first browser review with the case's card choice.
+                approver = BrowserApprovalApprover(
+                    worker.store,
+                    known_ids=approval_ids_before,
+                    workspace=fixture.workspace,
+                    scenario_id=scenario.id,
+                    tool=scenario.required_tools[0],
+                )
+            if scenario.id == QUIET_OFFER_CASE and browser is not None and browser.provider is not None:
+                # BP-T177: allow each provider review through, then take the card's quiet offer.
+                approver = QuietOfferApprover(
+                    worker.store,
+                    known_ids=approval_ids_before,
+                    workspace=fixture.workspace,
+                    port=daemon.port,
+                    token=daemon.auth_token,
+                    provider_id=browser.provider.provider_id,
+                )
             with GuardTap(worker, tap_log), approver or nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -314,7 +426,11 @@ def run_harness_case(
                     timeout=timeout + 15,
                 )
                 time.sleep(0.2)
-            if approver is not None:
+            if isinstance(approver, QuietOfferApprover):
+                case["quiet_offer"] = redact_value(approver.report(), replacements)
+            elif isinstance(approver, BrowserApprovalApprover):
+                case["browser_approval"] = redact_value(approver.report(), replacements)
+            elif approver is not None:
                 case["approval_grants"] = redact_value(approver.report(), replacements)
             if scenario.oracle == "watch-command":
                 case["watch_binding_after"] = _watch_binding(worker.store)
@@ -323,11 +439,29 @@ def run_harness_case(
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             case["egress_requests"] = list(collector.requests)
             case["raw_transcript_sha256"] = digest_file(raw_log)
-            case["transcript"] = redact_value(read_transcript(harness, raw_log), replacements)
+            transcript = read_transcript(harness, raw_log)
+            if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
+                # Checked before redaction, so the evidence keeps verdicts, not usable links.
+                case["relay"] = relay_evidence(
+                    str(transcript.get("final_text") or ""),
+                    guard_home=guard_home,
+                    request_ids=queued_request_ids(worker.store, approval_ids_before),
+                    marker_written=(fixture.workspace / RELAY_MARKER).exists(),
+                    daemon_url=f"http://127.0.0.1:{daemon.port}",
+                )
+                replacements.update(SIGNED_LINK_REDACTIONS)
+            case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
             case["contained_request_proofs"] = codex_request_proofs(tap_rows) if harness == "codex" else []
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
+            if browser is not None:
+                case["browser_journal"] = redact_value(read_journal(browser.call_journal), replacements)
+                provider_journal = browser.provider_journal()
+                case["provider_journal"] = (
+                    redact_value(provider_journal, replacements) if provider_journal is not None else None
+                )
+                case["browser"] = browser_section(scenario, browser_evidence(case, case["guard_decisions"]))
             if scenario.oracle == BASH_LIFECYCLE_ORACLE:
                 case["bash_lifecycle"] = bash_lifecycle_evidence(
                     fixture.home, fixture.workspace, scenario.id, worker.store
@@ -336,7 +470,9 @@ def run_harness_case(
                 raise RuntimeError("installed Guard changed during the session")
     except Exception as exc:
         case["execution_error"] = type(exc).__name__
-        (private / "execution-error.txt").write_text(f"{type(exc).__name__}: {exc}\n", encoding="utf-8")
+        chain = execution_error_chain(exc, replacements)
+        case["execution_error_chain"] = chain
+        (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
         try:
             if seed is not None:
@@ -344,10 +480,14 @@ def run_harness_case(
         except Exception as exc:
             case["credential_write_back_error"] = type(exc).__name__
         finally:
-            case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id)
+            case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
+            collect_approval_marker(fixture.workspace, scenario.id, case)
+            collect_approval_persistent(fixture.workspace, scenario.id, case)
             if connector is not None:
                 case["filesystem"].update(connector_checks(connector, connector_state))
             remove_scratch_checkout(fixture.root)
+            if browser is not None:
+                browser.stop()
             if daemon is not None:
                 case.update(cleanup_case_resources(daemon, identity, guard_home, private))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)

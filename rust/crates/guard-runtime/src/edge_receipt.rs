@@ -22,7 +22,8 @@
 //! post-tool call's Composio discovery, and marks the record for that too,
 //! which saves the drain another writer request per hook. An edge
 //! `PostToolUse` answer whose envelope asked queues its activity behind the
-//! receipt the same way, and says so with `activity_recorded`. So does a
+//! receipt the same way, and says so with `activity_recorded`. An activity-only
+//! envelope queues the same record without persisting a receipt. So does a
 //! `PreToolUse` answer the daemon returns as the edge rendered it: one no
 //! approval pause, saved exact-command block or containment rewrite of the
 //! daemon's can still change.
@@ -36,6 +37,7 @@ use serde_json::{Map, Value};
 
 use crate::hook_direct_evidence::DirectEvidenceQueue;
 use crate::hook_evidence_writer_op as writer_op;
+use crate::policy_store::PolicySnapshotStore;
 
 /// The resident feature under which an envelope may ask for this.
 pub(crate) const EDGE_RECEIPT_RECORD_FEATURE: &str = "edge-receipt-record-v1";
@@ -45,10 +47,10 @@ pub(crate) const EDGE_ACTIVITY_RECORD_FEATURE: &str = "edge-activity-record-v1";
 pub(crate) const EDGE_PRE_TOOL_ACTIVITY_RECORD_FEATURE: &str = "edge-pre-tool-activity-record-v1";
 /// The field of a direct answer's evidence record that says the resident
 /// already queued its receipt with the writer.
-const DIRECT_RECEIPT_RECORDED: &str = "receipt_recorded";
+pub(crate) const DIRECT_RECEIPT_RECORDED: &str = "receipt_recorded";
 /// The field that says the resident queued its command activity as well.
-const DIRECT_ACTIVITY_RECORDED: &str = "activity_recorded";
-/// `hook_post_succeeded`'s compact spelling of a failed tool call's event.
+pub(crate) const DIRECT_ACTIVITY_RECORDED: &str = "activity_recorded";
+/// Compact spelling of a failed tool call's event.
 const POST_TOOL_USE_FAILURE: &str = "posttoolusefailure";
 /// The `minimum_action`s the daemon pauses for an approval
 /// (`_NATIVE_PRE_TOOL_APPROVAL_ACTIONS`, `hook_worker_native.py`).
@@ -59,11 +61,37 @@ const APPROVAL_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
 /// outside the resident's own edge request, which never records.
 pub(crate) fn encode(
     envelope: &GuardHookEnvelopeV2,
+    origin_store: Option<&PolicySnapshotStore>,
+    edge: GuardHookEdgeResultV2,
+    started: Instant,
+) -> Result<Vec<u8>, String> {
+    encode_inner(
+        envelope,
+        origin_store.is_some(),
+        edge,
+        started,
+        origin_store,
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn encode_for_test(
+    envelope: &GuardHookEnvelopeV2,
     resident: bool,
     edge: GuardHookEdgeResultV2,
     started: Instant,
 ) -> Result<Vec<u8>, String> {
-    let mut edge = crate::edge_structured::attached(envelope, edge, started);
+    encode_inner(envelope, resident, edge, started, None)
+}
+
+fn encode_inner(
+    envelope: &GuardHookEnvelopeV2,
+    resident: bool,
+    edge: GuardHookEdgeResultV2,
+    started: Instant,
+    origin_store: Option<&PolicySnapshotStore>,
+) -> Result<Vec<u8>, String> {
+    let mut edge = crate::edge_structured::attached(envelope, edge, started, origin_store);
     if resident && envelope.record_receipt && !budget_spent(envelope, started) {
         let activity = edge_activity(envelope, &edge);
         edge.receipt_recorded = true;
@@ -75,7 +103,8 @@ pub(crate) fn encode(
             || crate::encode_response(&edge),
             |writer| match activity {
                 Some(EdgeActivity::PostTool(payload)) => {
-                    activity_queued = queue_post_tool_activity(writer, &edge.harness, payload);
+                    activity_queued =
+                        queue_post_tool_activity(writer, &edge.harness, &edge.event_name, payload);
                 }
                 Some(EdgeActivity::PreTool(payload, activity)) => {
                     let receipt_id = Some(edge.receipt.decision_id.as_str());
@@ -94,6 +123,53 @@ pub(crate) fn encode(
             return crate::encode_response(&edge);
         }
         edge.receipt_recorded = false;
+        edge.activity_recorded = false;
+    }
+    if resident
+        && envelope.record_activity
+        && !envelope.record_receipt
+        && !budget_spent(envelope, started)
+    {
+        if let Some(EdgeActivity::PostTool(payload)) = edge_activity(envelope, &edge) {
+            let activity = payload.clone();
+            let harness = edge.harness.clone();
+            let event = edge.event_name.clone();
+            edge.activity_recorded = true;
+            let encoded = writer_op::record_edge_activity(
+                Path::new(&envelope.source.guard_home),
+                || crate::encode_response(&edge),
+                |writer| queue_post_tool_activity(writer, &harness, &event, &activity),
+            );
+            if let Some(encoded) = encoded {
+                return encoded;
+            }
+            edge.activity_recorded = false;
+        }
+    }
+    if resident
+        && envelope.record_pre_tool_activity
+        && !envelope.record_receipt
+        && !budget_spent(envelope, started)
+    {
+        let activity = match edge_activity(envelope, &edge) {
+            Some(EdgeActivity::PreTool(payload, activity)) => (payload, activity),
+            _ => return crate::encode_response(&edge),
+        };
+        let harness = edge.harness.clone();
+        let receipt_id = edge.receipt.decision_id.clone();
+        edge.activity_recorded = true;
+        let encoded = writer_op::record_edge_activity(
+            Path::new(&envelope.source.guard_home),
+            || crate::encode_response(&edge),
+            |writer| {
+                activity
+                    .1
+                    .submit(writer, &harness, activity.0, Some(&receipt_id))
+            },
+        );
+        if let Some(encoded) = encoded {
+            return encoded;
+        }
         edge.activity_recorded = false;
     }
     crate::encode_response(&edge)
@@ -232,8 +308,8 @@ impl PreToolActivity {
 /// Queue a direct answer's `evidence` for the drain, recording its receipt
 /// and then, with `record_activity`, its command activity first when a writer
 /// already runs for `guard_home`. The record carries `receipt_recorded` and
-/// `activity_recorded` only for what that writer accepted; the drain submits
-/// the rest itself, which starts the writer when none runs. False when the
+/// `activity_recorded` only for what that writer accepted; the drain records
+/// the rest, which starts the writer when none runs. False when the
 /// queue cannot hold the record: nothing was queued or recorded, so the
 /// daemon answering the hook records it once.
 pub(crate) fn offer_direct(
@@ -250,7 +326,7 @@ pub(crate) fn offer_direct(
         pending.take().is_some_and(|record| {
             let markers = [DIRECT_RECEIPT_RECORDED, DIRECT_ACTIVITY_RECORDED];
             queue
-                .try_offer_recorded(record, &markers, |record| {
+                .try_offer_recorded(record, &markers, record_activity, |record| {
                     let Some(receipt) = record.get("receipt").and_then(Value::as_object) else {
                         return 0;
                     };
@@ -262,13 +338,15 @@ pub(crate) fn offer_direct(
                 .is_ok()
         })
     });
-    queued.unwrap_or_else(|| pending.is_some_and(|record| queue.offer(record)))
+    queued.unwrap_or_else(|| {
+        pending.is_some_and(|record| queue.offer_answer(record, record_activity))
+    })
 }
 
 /// Queue a direct tool answer's command activity as the drain would. False
 /// leaves it to the drain, which also gets any answer whose fields the
 /// activity cannot take.
-fn submit_activity(writer: &RuntimeHookEvidenceWriter, record: &Value) -> bool {
+pub(crate) fn submit_activity(writer: &RuntimeHookEvidenceWriter, record: &Value) -> bool {
     match record.get("event").and_then(Value::as_str) {
         Some("PreToolUse") => submit_pre_tool_activity(writer, record),
         Some("PostToolUse") => submit_post_tool_activity(writer, record),
@@ -287,19 +365,20 @@ fn submit_post_tool_activity(writer: &RuntimeHookEvidenceWriter, record: &Value)
     ) else {
         return false;
     };
-    queue_post_tool_activity(writer, harness, payload);
+    queue_post_tool_activity(writer, harness, "PostToolUse", payload);
     true
 }
 
 /// Queue a post-tool call's Composio discovery, when it succeeded, and then
-/// its command activity, as the daemon's `_record_post_tool_activity` does.
+/// its command activity, for both direct receipts and daemon fallback.
 /// True when the writer took the activity.
-fn queue_post_tool_activity(
+pub(crate) fn queue_post_tool_activity(
     writer: &RuntimeHookEvidenceWriter,
     harness: &str,
+    event: &str,
     payload: &Map<String, Value>,
 ) -> bool {
-    let succeeded = post_succeeded(payload);
+    let succeeded = !event.to_lowercase().contains("failure") && post_succeeded(payload);
     let tool_name = payload.get("tool_name").and_then(Value::as_str);
     if let Some(tool_name) = tool_name.filter(|_| succeeded) {
         writer.submit_composio_discovery(harness, tool_name, payload);
@@ -316,8 +395,7 @@ fn queue_post_tool_activity(
     )
 }
 
-/// `hook_post_succeeded("PostToolUse", payload)`: only bounded failure
-/// signals count, and their absence means the call succeeded.
+/// Only bounded failure signals count. Their absence means the call succeeded.
 fn post_succeeded(payload: &Map<String, Value>) -> bool {
     for name in ["hook_event_name", "hookEventName"] {
         if let Some(event) = payload.get(name).and_then(Value::as_str) {
@@ -364,6 +442,9 @@ fn submit_pre_tool_activity(writer: &RuntimeHookEvidenceWriter, record: &Value) 
 #[cfg(test)]
 #[path = "edge_receipt_deadline_tests.rs"]
 mod deadline_tests;
+#[cfg(test)]
+#[path = "edge_receipt_drain_tests.rs"]
+mod drain_tests;
 #[cfg(test)]
 #[path = "edge_receipt_tests.rs"]
 mod tests;

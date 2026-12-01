@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from codex_plugin_scanner.guard.daemon.hook_availability_policy import (
+from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
-    cursor_fallback_permission,
 )
 
 
@@ -33,14 +32,144 @@ def test_availability_denies_inspection_and_high_impact_without_review(tmp_path:
     assert output["permissionDecision"] == "deny"
 
 
-def test_cursor_fallback_denies_read_and_shell_when_review_cannot_finish() -> None:
-    allow, allow_code = cursor_fallback_permission(
-        hook_event_name="beforeReadFile",
+def test_runtime_availability_reuses_the_rust_answer(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    calls: list[object] = []
+
+    def answer(*_args: object, **_kwargs: object) -> dict[str, object]:
+        calls.append(None)
+        return {"event_name": "CacheProbe", "pauses": False, "permission_request": False}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", answer)
+    policy._RUNTIME_AVAILABILITY_CACHE.clear()
+    assert policy._runtime_availability({"event": "CacheProbe"}) == {
+        "event_name": "CacheProbe",
+        "pauses": False,
+        "permission_request": False,
+    }
+    assert policy._runtime_availability({"event": "CacheProbe"}) == {
+        "event_name": "CacheProbe",
+        "pauses": False,
+        "permission_request": False,
+    }
+    assert len(calls) == 1
+    policy._RUNTIME_AVAILABILITY_CACHE.clear()
+
+
+def test_availability_response_uses_the_native_renderer(monkeypatch, tmp_path: Path) -> None:
+    calls: list[dict[str, object]] = []
+
+    def render(kind: str, harness: str, params: dict[str, object], **kwargs: object):
+        calls.append({"kind": kind, "harness": harness, "params": params, **kwargs})
+        return "document", {"policy_action": "block", "reason_code": "native_pre_tool_unavailable"}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    response = availability_harness_response(
+        harness="cursor",
+        event_name="PreToolUse",
+        reason_code="native_pre_tool_unavailable",
+        reason="Native review unavailable.",
+        guard_home=tmp_path,
+        deadline=12.0,
     )
-    assert allow_code == 2
-    assert allow["permission"] == "deny"
-    shell, shell_code = cursor_fallback_permission(
-        hook_event_name="beforeShellExecution",
+    assert response["policy_action"] == "block"
+    assert calls == [
+        {
+            "kind": "availability_response",
+            "harness": "cursor",
+            "params": {
+                "event_name": "PreToolUse",
+                "reason": "Native review unavailable.",
+                "reason_code": "native_pre_tool_unavailable",
+                "prompt_reason": None,
+            },
+            "guard_home": tmp_path,
+            "deadline": 12.0,
+        }
+    ]
+
+
+def test_availability_response_does_not_retry_native_outage_render(monkeypatch, tmp_path: Path) -> None:
+    calls: list[object] = []
+
+    def render(*args: object, **kwargs: object):
+        calls.append((args, kwargs))
+        return None
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    response = availability_harness_response(
+        harness="cursor",
+        event_name="PreToolUse",
+        reason_code="native_pre_tool_unavailable",
+        reason="Native review unavailable.",
+        guard_home=tmp_path,
+        deadline=12.0,
     )
-    assert shell_code == 2
-    assert shell["permission"] == "deny"
+    assert response["policy_action"] == "block"
+    assert len(calls) == 1
+
+
+def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
+
+    calls: list[dict[str, object]] = []
+
+    def render(kind: str, harness: str, params: dict[str, object], **kwargs: object):
+        calls.append({"kind": kind, "harness": harness, "params": params, **kwargs})
+        return "document", {
+            "event_name": "PostToolUse",
+            "response": {"decision": "allow"},
+            "activity_recorded": True,
+        }
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    answer = native_unavailable_event_response(
+        {"hook_event_name": "post_toolcall"},
+        "pi",
+        guard_home=tmp_path,
+        deadline=12.0,
+        record_post_tool_activity=True,
+    )
+    assert answer == {
+        "event_name": "PostToolUse",
+        "response": {"decision": "allow"},
+        "activity_recorded": True,
+    }
+    assert calls == [
+        {
+            "kind": "unavailable_event",
+            "harness": "pi",
+            "params": {
+                "payload": {"hook_event_name": "post_toolcall"},
+                "record_post_tool_activity": True,
+            },
+            "guard_home": tmp_path,
+            "deadline": 12.0,
+        }
+    ]
+
+
+def test_unavailable_event_response_can_request_native_pre_tool_activity(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
+
+    calls: list[dict[str, object]] = []
+
+    def render(kind: str, harness: str, params: dict[str, object], **kwargs: object):
+        calls.append({"kind": kind, "harness": harness, "params": params, **kwargs})
+        return "document", {
+            "event_name": "PreToolUse",
+            "response": {"policy_action": "block"},
+            "activity_recorded": True,
+        }
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    answer = native_unavailable_event_response(
+        {"hook_event_name": "beforeShellExecution"},
+        "codex",
+        guard_home=tmp_path,
+        deadline=12.0,
+        record_pre_tool_activity=True,
+    )
+    assert answer is not None and answer["activity_recorded"] is True
+    assert calls[0]["params"]["record_pre_tool_activity"] is True

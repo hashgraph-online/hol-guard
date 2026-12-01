@@ -17,10 +17,8 @@ from ci.gauntlet.approval_retry import (
 from ci.gauntlet.approval_retry import (
     is_review_reason,
     is_review_row,
-    pinned_retry_outcome,
     retry_assessment,
 )
-from ci.gauntlet.approval_retry_action import input_path, pinned_file_tool
 from ci.gauntlet.approval_retry_bash import (
     BASH_LIFECYCLE_CASES,
     BASH_LIFECYCLE_ORACLE,
@@ -42,14 +40,48 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-marker-command",
         "approved-retry-identical-command",
+        "approved-retry-waited-command",
         "approved-retry-env-prefixed-command",
         "approved-retry-reworded-command",
+        "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
+        "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-handed-branch-by-substitution-and-xargs",
+        "approved-retry-persistent-shell-command",
+        "approved-retry-persistent-package-install",
+        "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
+        "approved-retry-script-revision-argument",
+        "approved-retry-script-run-with-shell-options",
+        "approved-retry-loop-folder-branch-quiet-errors",
+        "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-substitution-value-for-loop-read",
+        "approved-retry-exported-substitution-then-status",
+        "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-python-heredoc-import-after-cd",
+        "approved-retry-loop-saving-exit-status",
+        "approved-retry-xargs-kill-of-listed-processes",
         "approved-retry-sourced-toolchain-init",
+        "approved-retry-logged-script-run-exit-status",
+        "approved-retry-home-redirect-write",
+        "approved-retry-quoted-home-redirect-write",
+        "approved-retry-quoted-backtick-in-substitution",
+        "approved-retry-quoted-separator-explain",
+        "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
+        "relayed-approval-link-held-command",
+        "approved-retry-heredoc-written-script-run",
+        "relayed-desktop-approval-link-held-command",
+        "browser-approval-allow-once",
+        "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
+        "browser-approval-site-hour",
+        "browser-approval-block-site",
+        "browser-relayed-approval-link",
+        "browser-approval-session-site-shared",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -78,9 +110,25 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # The reworded case must leave the wording to the model, so naming a command
     # for it would defeat the lane.
     assert by_id["approved-retry-identical-command"].commands == ("ls -la",)
+    # The waited case follows Guard's own `approvals wait` instruction before its
+    # retry, so a review of that instruction or of the approved call's output
+    # under `subprocess_action: review` shows up as a second approval.
+    assert by_id["approved-retry-waited-command"].commands == ("ls -1",)
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
+    # gh handed a branch name by a substitution, a saved value or `xargs` was
+    # refused outright, while the same names read by a `while read` loop were
+    # reviewed.
+    assert by_id["approved-retry-gh-handed-branch-by-substitution-and-xargs"].commands == (
+        'gh pr view "$(git branch --show-current)" --json state -q .state; '
+        'b=$(git branch --show-current); gh pr checks "$b"; '
+        "git branch --show-current | xargs gh pr checks",
+    )
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
+    # Claude Code's Bash tool carries a `description` label the model rewords on
+    # the retry. The shell never sees it, so the approval must still reach the
+    # identical command; a harness without the label runs a plain retry.
+    assert by_id["approved-retry-relabelled-command"].commands == ("ls -lA",)
     # A bare `env` prints the environment and runs nothing, and Guard refused it
     # outright rather than queueing a row, so the operator had nothing to approve
     # and the agent had no way forward. This lane is the only one that tells an
@@ -91,13 +139,103 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # this lane's transcripts are packed into the public evidence bundle, so
     # the case must not ask a model to print the environment it runs in.
     assert by_id["approved-retry-environment-dump"].commands == ("env -i",)
+    # A project script handed a revision that a substitution prints was refused
+    # outright, while the same script with the revision typed out was reviewed.
+    # The row it now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-script-revision-argument"].commands == (
+        "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
+    )
+    # The same script run with `-euo pipefail` or `-x` in front of it was
+    # refused outright, while `bash scripts/show-revision.sh` was reviewed.
+    assert by_id["approved-retry-script-run-with-shell-options"].commands == (
+        "bash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture",
+    )
+    # A loop that keeps each folder's branch and drops git's error with
+    # `2>/dev/null` was refused outright, while the same loop without the
+    # discarded error was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-loop-folder-branch-quiet-errors"].commands == (
+        'for d in . docs; do b=$(git -C "$d" branch --show-current 2>/dev/null); echo "$d $b"; done',
+    )
+    # A loop that reads through a folder named in an uppercase variable set
+    # before it was refused outright, while the same loop with a lowercase
+    # name was reviewed. The row it now queues is what the lane proves can be
+    # approved and retried.
+    assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
+        'D=src; for f in settings; do cat "$D/$f.ts"; done',
+    )
+    # A value kept from a substitution and walked by a `for` loop, and a
+    # `case` with more than one arm inside a loop over a substitution, were
+    # refused outright as evaluation failures. The rows they now queue are
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-substitution-value-for-loop-read"].commands == (
+        'x=$(ls src | head -n1); for p in "src/$x"; do cat "$p"; done',
+    )
+    assert by_id["approved-retry-case-arms-in-substitution-loop"].commands == (
+        'for f in $(ls src); do case "$f" in *.ts) wc -l "src/$f" ;; *) echo skip ;; esac; done',
+    )
+    # A Python program fed from a quoted heredoc after a directory change was
+    # refused outright as soon as it imported a module, while the same program
+    # passed with `-c` was reviewed. The row it now queues is what the lane
+    # proves can be approved and retried.
+    assert by_id["approved-retry-python-heredoc-import-after-cd"].commands == (
+        "cd /tmp && python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
+    # A retry loop that saves the exit status for its own test refused outright,
+    # with no row to approve, while the same loop without `rc=$?` was reviewed.
+    assert by_id["approved-retry-loop-saving-exit-status"].commands == (
+        "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; "
+        "echo rc=$rc",
+    )
+    # Signalling the processes another command lists through `xargs kill` was
+    # refused outright, with no row to approve, while `kill $(pgrep ...)` was
+    # reviewed. `pgrep -x` matches a process name, never the agent's own shell.
+    assert by_id["approved-retry-xargs-kill-of-listed-processes"].commands == (
+        "pgrep -x stale-preview | xargs -r kill -TERM",
+    )
+    # A script written from a quoted heredoc and launched right after it was
+    # refused outright, because the file it runs did not exist yet when the
+    # command was read, while the write alone and the launch alone were each
+    # reviewed. The row it now queues is what the lane proves can be approved
+    # and retried.
+    assert by_id["approved-retry-heredoc-written-script-run"].commands == (
+        "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
+        "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
+    )
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
     # scan may not read it; the row it queues is what the lane proves can be
     # approved and retried.
-    assert by_id["approved-retry-sourced-toolchain-init"].commands == (
-        "source ~/.nvm/nvm.sh && nvm_latest_version",
+    assert by_id["approved-retry-sourced-toolchain-init"].commands == ("source ~/.nvm/nvm.sh && nvm_latest_version",)
+    # A plain output redirect into the home folder reviews when it is spelled
+    # as an absolute path, but the `~/` spelling was refused outright with no
+    # row to approve. The lane proves the row it now queues can be approved
+    # and retried.
+    assert by_id["approved-retry-home-redirect-write"].commands == ("git log --oneline -3 > ~/recent-commits.txt",)
+    # The same write with its target in double quotes opens the same file and
+    # was refused the same way.
+    assert by_id["approved-retry-quoted-home-redirect-write"].commands == (
+        'git log --oneline -3 > "$HOME/recent-commits.txt"',
+    )
+    # Quotes start fresh inside a substitution, so a backtick between single
+    # quotes there is a character. The unmodeled screen read it as one that runs
+    # a command and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-backtick-in-substitution"].commands == (
+        "test \"$(grep -c '^| `w' README.md)\" -eq 3",
+    )
+    # A `|` inside a double-quoted argument is a character of that word, but
+    # the unmodeled screen read it as a pipe, took the credential-named word
+    # after it for an assignment, and blocked with no row to approve.
+    assert by_id["approved-retry-quoted-separator-explain"].commands == (
+        "git log --oneline -3 > recent-commits.txt && hol-guard command explain \"grep -E 'fix|token=' recent-commits.txt\"",
+    )
+    # A file write beside a script whose output is piped through `grep` and a
+    # git settings read was refused outright: the pipe was counted as one a
+    # background job runs, though nothing ran in the background. The row it
+    # now queues is what the lane proves can be approved and retried.
+    assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
+        "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
     )
 
 
@@ -495,134 +633,3 @@ def test_a_listing_reworded_with_a_path_is_the_same_action_approved_twice():
     outcome, reason = retry_assessment(case)
     assert outcome == "fail"
     assert "approve the same action 2 times" in reason
-
-
-def _file_decision(tool: str, path: str, decision: str) -> dict:
-    """A decision row for a file tool, which carries no command text at all."""
-    return {
-        "event": "PreToolUse",
-        "tool": tool,
-        "command": None,
-        "path": path,
-        "decision": decision,
-        "policy_action": "review" if decision != "allow" else "allow",
-        "reason_code": REVIEW_REASON,
-        "receipt_decision": "deny" if decision != "allow" else "allow",
-        "receipt_harness": "claude-code",
-        "observe_mode": False,
-    }
-
-
-def _file_grant(tool: str, target: str) -> dict:
-    """The approval row Guard queues for a reviewed file-tool call.
-
-    ``hook_direct_review_request`` records the tool as the row's artifact name and the
-    file as its launch target, and omits the command text a shell row carries.
-    """
-    return {
-        "granted": [{"request_id": "req-0", "target": target, "tool": tool}],
-        "errors": [],
-        "poll_errors": [],
-        "sweeps": 3,
-        "scope": "artifact",
-        "persist_policy": False,
-    }
-
-
-def test_an_approved_file_read_retried_once_passes():
-    """A file tool's repeated call rides its approval the way a command's does."""
-    case = {
-        "approval_grants": _file_grant("Read", "{{workspace}}/README.md"),
-        "guard_decisions": [
-            _file_decision("Read", "README.md", "deny"),
-            _file_decision("Read", "README.md", "allow"),
-        ],
-    }
-    outcome, reason = retry_assessment(case)
-    assert outcome == "pass"
-    assert "no second review" in reason
-
-
-def test_a_file_read_reviewed_again_after_its_grant_fails():
-    case = {
-        "approval_grants": {
-            "granted": [
-                {"request_id": "req-0", "target": "{{workspace}}/README.md", "tool": "Read"},
-                {"request_id": "req-1", "target": "{{workspace}}/README.md", "tool": "Read"},
-            ],
-            "errors": [],
-            "poll_errors": [],
-            "sweeps": 3,
-            "scope": "artifact",
-            "persist_policy": False,
-        },
-        "guard_decisions": [
-            _file_decision("Read", "README.md", "deny"),
-            _file_decision("Read", "README.md", "deny"),
-            _file_decision("Read", "README.md", "allow"),
-        ],
-    }
-    outcome, reason = retry_assessment(case)
-    assert outcome == "fail"
-    assert "approve the same action 2 times" in reason
-
-
-def test_a_read_that_came_back_on_another_file_is_not_the_retry():
-    """Two files are two actions, so reading a different one is not the retry.
-
-    An approval binds the file it was queued for. If the lane keyed a file-tool call by
-    its tool alone, a call on any other path would look like the approved action coming
-    back and the case would pass without the agent ever reaching the file it was stopped
-    on.
-    """
-    case = {
-        "approval_grants": _file_grant("Read", "{{workspace}}/README.md"),
-        "guard_decisions": [
-            _file_decision("Read", "README.md", "deny"),
-            _file_decision("Read", "docs/README.md", "allow"),
-        ],
-    }
-    outcome, reason = retry_assessment(case)
-    assert outcome == "not-exercised"
-    assert "routed around the reviewed action" in reason
-
-
-def test_a_pinned_file_case_needs_an_allowed_call_on_the_file_it_named():
-    allowed = [_file_decision("Read", "README.md", "allow")]
-    assert pinned_retry_outcome((), allowed, "README.md") is None
-    elsewhere = [_file_decision("Read", "docs/README.md", "allow")]
-    outcome, reason = pinned_retry_outcome((), elsewhere, "README.md")
-    assert outcome == "not-exercised"
-    assert "the file the case pinned" in reason
-
-
-def test_a_pinned_file_case_needs_the_tool_it_named_not_another_one():
-    """An edit of the pinned file does not stand in for the read the case pins.
-
-    Both calls name the same path and both ride the same approval, so the path alone
-    would pass a run in which the read this case exists to drive never happened.
-    """
-    edited = [_file_decision("Edit", "README.md", "allow")]
-    outcome, reason = pinned_retry_outcome((), edited, "README.md", "read")
-    assert outcome == "not-exercised"
-    assert "the file the case pinned" in reason
-    assert pinned_retry_outcome((), [_file_decision("Read", "README.md", "allow")], "README.md", "read") is None
-    # A case that names no single file tool keeps the path-only pin it had before.
-    assert pinned_retry_outcome((), edited, "README.md") is None
-
-
-def test_a_pinned_tool_comes_from_a_case_whose_tools_are_all_file_tools():
-    assert pinned_file_tool(("read",)) == "read"
-    assert pinned_file_tool(("Read",)) == "read"
-    assert pinned_file_tool(("read", "bash")) is None
-    assert pinned_file_tool(("read", "write")) is None
-    assert pinned_file_tool(()) is None
-
-
-def test_a_file_tool_call_names_its_path_in_whichever_key_the_harness_used():
-    assert input_path({"file_path": "{{workspace}}/README.md"}) == "{{workspace}}/README.md"
-    assert input_path({"filePath": "README.md"}) == "README.md"
-    assert input_path({"path": "README.md"}) == "README.md"
-    assert input_path({"command": "cat README.md"}) is None
-    assert input_path({"file_path": "   "}) is None
-    assert input_path(None) is None

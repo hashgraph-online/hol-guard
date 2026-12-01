@@ -13,17 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_bound_bash_source import _ENVIRONMENT_NAMES
-from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_contained_tests_source import (
-    CONTAINED_TEST_HELPERS_SOURCE,
-)
 from codex_plugin_scanner.guard.approvals import ApprovalRequestAlreadyResolvedError, apply_approval_resolution
 from codex_plugin_scanner.guard.config import update_guard_settings
-from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
 from codex_plugin_scanner.guard.hook_execution_environment import (
     HOOK_EXECUTION_ENVIRONMENT_KEY,
     collect_hook_execution_environment,
 )
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_bash_protocol import runtime_status
 from codex_plugin_scanner.guard.native_resident_client import (
     close_native_residents,
@@ -32,8 +28,9 @@ from codex_plugin_scanner.guard.native_resident_client import (
 from tests import omp_bound_bash_package_source as package_fixture
 from tests import omp_bound_bash_sdk_source as sdk_source
 from tests.bash_http_registry import local_registry
-from tests.context_pi_sdk_support import assert_context_execution, cli_bootstrap, prepare_store
+from tests.context_pi_sdk_support import cli_bootstrap, prepare_store
 from tests.omp_bound_bash_lifecycle import assert_sdk_host_death_cancels, pause_native_execute_source
+from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE, ENVIRONMENT_NAMES
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native Bash owner is macOS-only")
 
@@ -75,8 +72,6 @@ def test_pinned_sdk_bash_tool_delivers_consent_and_preserves_execution_cwd(
     duration,
     harness,
     http_registry,
-    *,
-    cigar_execution=False,
 ):
     del native_context_digest
     native_post = duration.startswith("native-post-")
@@ -131,14 +126,7 @@ def test_pinned_sdk_bash_tool_delivers_consent_and_preserves_execution_cwd(
     monkeypatch.setenv("LANG", "C")
     monkeypatch.setenv("PATH", f"{execution_cwd}:/usr/bin:/bin:{Path(bun).parent}")
     session_cwd = workspace if harness == "omp" else execution_cwd
-    store = prepare_store(
-        guard,
-        duration,
-        cigar_execution=cigar_execution,
-        binary=status.identity.path,
-        workspace=session_cwd,
-        app=harness,
-    )
+    store = prepare_store(guard, duration)
     command = f"/bin/bash {shlex.quote(str(script))} dry"
     original_input = {"command": command, "timeout": 45}
     if harness == "omp":
@@ -158,7 +146,7 @@ def test_pinned_sdk_bash_tool_delivers_consent_and_preserves_execution_cwd(
                     "schema": "guard-native-bash-host-delivery.v3",
                     "owner_pid": os.getpid(),
                     "host": "omp-input-rewrite-v1" if harness == "omp" else "pi-input-mutation-v1",
-                    "environment": {name: os.environ[name] for name in _ENVIRONMENT_NAMES if os.environ.get(name)},
+                    "environment": {name: os.environ[name] for name in ENVIRONMENT_NAMES if os.environ.get(name)},
                     "file_creation_mask": 0o022,
                 },
             },
@@ -490,8 +478,4 @@ pi.on("tool_call", async (event, ctx) => {
         refused("fresh-operation", "native_bash_consent_required")
         assert report.read_text() == "preserve SDK report"
     finally:
-        try:
-            if cigar_execution and sys.exc_info()[0] is None:
-                assert_context_execution(guard)
-        finally:
-            assert close_native_residents(guard_home=guard)
+        assert close_native_residents(guard_home=guard)

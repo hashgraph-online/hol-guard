@@ -11,6 +11,7 @@ pub(in crate::pretool) use temporary::owned_temporary_roots;
 #[cfg(unix)]
 pub(in crate::pretool) use temporary::private_temporary_base;
 pub(in crate::pretool) use temporary::private_temporary_parent;
+pub(in crate::pretool) use temporary::profile_temporary_directory;
 pub(in crate::pretool) use temporary::temporary_checkout_parent;
 
 pub(crate) fn git_route_within_workspace(target: &str, context: super::PathContext<'_>) -> bool {
@@ -214,6 +215,14 @@ pub(in crate::pretool) fn linked_worktree_admin(
     let admin =
         std::fs::canonicalize(worktree.join(pointer.trim().strip_prefix("gitdir: ")?)).ok()?;
     admin.starts_with(common.join("worktrees")).then_some(admin)
+}
+
+/// A linked worktree of some checkout on this host. Its `.git` file names an
+/// administrative directory under a main checkout's `.git/worktrees`, and that
+/// directory's own `commondir` and `gitdir` point back at the pair, so the
+/// marker alone cannot name an unrelated directory.
+pub(in crate::pretool) fn linked_worktree(root: &std::path::Path) -> bool {
+    linked_worktree_of_repository(root, &|_| true)
 }
 
 fn linked_worktree_of_repository(

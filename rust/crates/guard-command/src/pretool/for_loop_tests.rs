@@ -1,7 +1,7 @@
 use super::evaluate_pre_tool_with_context;
 use crate::CommandModelRequestV1;
 
-fn decide(command: &str) -> (String, String) {
+pub(super) fn decide(command: &str) -> (String, String) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap();
@@ -34,6 +34,10 @@ fn read_only_loops_match_their_unrolled_form() {
         (
             "for f in a b\ndo\n  echo ${f}\n  echo \"${f}\"\ndone",
             "echo a; echo a; echo b; echo b",
+        ),
+        (
+            "for f in a b; do if true; then echo $f; fi; done",
+            "if true; then echo a; fi; if true; then echo b; fi",
         ),
         ("for f in src/*.ts; do echo $f; done", "echo src/*.ts"),
         (
@@ -135,8 +139,8 @@ fn unsupported_loops_fall_back_to_review() {
     for command in [
         "for f in $(ls); do echo $f; done",
         // A bracket expression is a character set the text does not spell
-        // out, and the rest start at the root or reach above the directory
-        // the loop runs in.
+        // out, and the rest reach above the directory the loop runs in or,
+        // like `/etc/*.conf`, name matches the written-out command reviews.
         "for f in [ab]*.ts; do echo $f; done",
         "for f in -*.ts; do echo $f; done",
         // A directoryless pattern that names no file type is an identifier the
@@ -185,7 +189,6 @@ fn unsupported_loops_fall_back_to_review() {
         "for f in a b; do echo $g; done",
         "for f in a b; do echo $(date); done",
         "for f in a b; do for g in c; do echo $g; done; done",
-        "for f in a b; do if true; then echo $f; fi; done",
         "for f in a b; do echo $f &; done",
         "for f in \"a b\"; do echo $f; done",
         "for f in a b; do echo $f; done | sh",

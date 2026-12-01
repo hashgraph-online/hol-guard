@@ -89,29 +89,27 @@ def test_omp_receipt_is_bound_to_fresh_probe_id():
     assert observation["native_receipt"]["decision_id"] == receipt["decision_id"]
 
 
-@pytest.mark.parametrize("layout", ["legacy", "current", "partial", "foreign_path"])
-def test_observation_package_identity_requires_complete_new_roles_and_preserves_legacy(monkeypatch, layout):
-    from pathlib import Path
+def test_probe_leaves_the_review_most_of_the_hook_budget(monkeypatch):
+    import time
 
-    from codex_plugin_scanner.guard import codex_hook_runtime_trust as trust
-    from codex_plugin_scanner.guard.adapters.codex import _hook_packaged_file_paths
+    from codex_plugin_scanner.guard import runtime_transition_hook_probe as module
 
-    paths = dict(_hook_packaged_file_paths())
-    assert {"hook_probe", "native_receipt"} <= paths.keys()
-    if layout == "legacy":
-        paths.pop("hook_probe")
-        paths.pop("native_receipt")
-    elif layout == "partial":
-        paths.pop("native_receipt")
-    elif layout == "foreign_path":
-        paths["hook_probe"] = Path("/untrusted/probe.py")
-    manifest = {"packaged_files": [{"role": role, "path": str(path)} for role, path in paths.items()]}
-    # File identity validation is covered by the authenticated install suites;
-    # this fixture isolates legacy/new dependency-set and path admission.
-    monkeypatch.setattr(trust, "verify_regular_file_identity", lambda _identity: None)
-    if layout in {"partial", "foreign_path"}:
-        with pytest.raises(ValueError):
-            identities = trust._verified_packaged_files(manifest)
-            trust._verify_transport(identities, manifest)
-    else:
-        assert set(trust._verified_packaged_files(manifest)) == set(paths)
+    calls = []
+
+    def digest(kind, material, **kwargs):
+        calls.append(kwargs)
+        return None
+
+    monkeypatch.setattr(module, "native_context_digest", digest)
+    deadline = time.monotonic() + 0.4
+
+    assert transition_hook_probe(probe_payload(), deadline_monotonic=deadline) is None
+    # The digest grants a cold resident a multi-second allowance on top of its
+    # timeout; the hard deadline is what keeps that inside the hook's answer.
+    # The probe only names diagnostics, so the review that decides keeps at
+    # least half of what was left.
+    assert deadline - calls[-1]["hard_deadline_monotonic"] >= 0.2 - 0.01
+    assert 0 < calls[-1]["timeout_seconds"] <= 0.2
+
+    transition_hook_probe(probe_payload())
+    assert "hard_deadline_monotonic" not in calls[-1]

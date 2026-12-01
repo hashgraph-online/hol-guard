@@ -27,6 +27,10 @@ pub mod catalog_read_model;
 mod catalog_read_projection;
 #[path = "../../guard-command/src/catalog_read_query.rs"]
 mod catalog_read_query;
+#[path = "../../guard-command/src/cloud_action_binding.rs"]
+pub mod cloud_action_binding;
+#[path = "../../guard-command/src/cloud_action_canonical.rs"]
+mod cloud_action_canonical;
 #[path = "../../guard-command/src/cloud_audit_sync.rs"]
 pub mod cloud_audit_sync;
 #[path = "../../guard-command/src/cloud_scrub_shell.rs"]
@@ -77,8 +81,12 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[path = "../../guard-command/src/contained_expectation.rs"]
+mod contained_expectation;
 #[path = "../../guard-command/src/contained_git.rs"]
 mod contained_git;
+#[path = "../../guard-command/src/contained_inline_target.rs"]
+mod contained_inline_target;
 #[path = "../../guard-command/src/contained_node_tool.rs"]
 mod contained_node_tool;
 #[path = "../../guard-command/src/contained_package_test.rs"]
@@ -122,6 +130,8 @@ pub mod egress_broker;
 mod egress_spool;
 #[path = "../../guard-command/src/env_wrapper.rs"]
 mod env_wrapper;
+#[path = "../../guard-command/src/environment_name_filters.rs"]
+pub(crate) mod environment_name_filters;
 #[path = "../../guard-command/src/environment_secret_dump.rs"]
 pub mod environment_secret_dump;
 #[path = "../../guard-command/src/executable_flag_contract.rs"]
@@ -174,6 +184,8 @@ mod launch_identity_common;
 #[cfg(windows)]
 #[path = "../../guard-command/src/launch_identity_windows.rs"]
 mod launch_identity_windows;
+#[path = "../../guard-command/src/lifecycle_scripts_flag.rs"]
+pub mod lifecycle_scripts_flag;
 #[path = "../../guard-command/src/local_supply_chain.rs"]
 pub mod local_supply_chain;
 #[path = "../../guard-command/src/native_command_catalog.rs"]
@@ -221,6 +233,8 @@ mod parser_executables;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_signal.rs"]
+mod parser_xargs_signal;
 #[path = "../../guard-command/src/powershell_command.rs"]
 mod powershell_command;
 #[path = "../../guard-command/src/powershell_effects.rs"]
@@ -245,6 +259,8 @@ pub mod redacted_command_tokens;
 mod runtime_read_paths;
 #[path = "../../guard-command/src/secret_path_probe.rs"]
 pub mod secret_path_probe;
+#[path = "../../guard-command/src/sed_substitution.rs"]
+mod sed_substitution;
 #[path = "../../guard-command/src/sfrs_constants.rs"]
 mod sfrs_constants;
 #[path = "../../guard-command/src/sfrs_developer_graph.rs"]
@@ -341,12 +357,18 @@ pub mod shell_execution_context;
 mod shell_execution_context_support;
 #[path = "../../guard-command/src/shell_model_limits.rs"]
 mod shell_model_limits;
+#[path = "../../guard-command/src/shell_plain_ansi_c.rs"]
+mod shell_plain_ansi_c;
 #[path = "../../guard-command/src/shell_secret_read_glob.rs"]
 mod shell_secret_read_glob;
+#[path = "../../guard-command/src/shell_secret_read_stdin_search.rs"]
+mod shell_secret_read_stdin_search;
 #[path = "../../guard-command/src/shell_secret_read_support.rs"]
 mod shell_secret_read_support;
 #[path = "../../guard-command/src/shell_structure.rs"]
 mod shell_structure;
+#[path = "../../guard-command/src/shell_template_reads.rs"]
+mod shell_template_reads;
 #[path = "../../guard-command/src/source_cli.rs"]
 pub mod source_cli;
 #[path = "../../guard-command/src/supply_chain_package_eval.rs"]
@@ -359,6 +381,9 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[cfg(windows)]
+#[path = "../../guard-command/src/windows_script_ops.rs"]
+pub mod windows_script_ops;
 #[path = "../../guard-command/src/workspace_inventory.rs"]
 pub mod workspace_inventory;
 #[cfg(unix)]
@@ -395,6 +420,10 @@ pub mod restricted_command;
 pub mod restricted_pytest;
 #[path = "../../guard-command/src/safe_decode/mod.rs"]
 pub mod safe_decode;
+#[path = "../../guard-command/src/shell_comment_lines.rs"]
+mod shell_comment_lines;
+#[path = "../../guard-command/src/shell_conditional.rs"]
+mod shell_conditional;
 #[path = "../../guard-command/src/shims/mod.rs"]
 pub mod shims;
 #[path = "../../guard-command/src/strict_json.rs"]

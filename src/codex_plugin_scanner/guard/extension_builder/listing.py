@@ -19,11 +19,13 @@ from .models import Metadata
 
 LISTING_SCHEMA_V1 = "guard.extension-listing.v1"
 LISTING_SCHEMA_V2 = "guard.extension-listing.v2"
-LISTING_SCHEMA = LISTING_SCHEMA_V2
+LISTING_SCHEMA_V3 = "guard.extension-listing.v3"
+LISTING_SCHEMA = LISTING_SCHEMA_V3
 MAX_LISTING_BYTES = 16_384
 MAX_TAGLINE_LENGTH = 140
 CATEGORY_LABELS = {
     "core-safety": "Core safety",
+    "browser-web": "Browser and web automation",
     "cloud-infrastructure": "Cloud and infrastructure",
     "data-resilience": "Data and resilience",
     "delivery-remote": "Delivery and remote operations",
@@ -40,11 +42,12 @@ LINKEDIN_RE = re.compile(r"^https://(?:www\.)?linkedin\.com/(?:in|company)/[A-Za
 X_RE = re.compile(r"^https://(?:www\.)?(?:x\.com|twitter\.com)/[A-Za-z0-9_]{1,15}/?$")
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def listing_schema(schema_version: str = LISTING_SCHEMA) -> dict[str, object]:
     filename = {
         LISTING_SCHEMA_V1: "listing.v1.schema.json",
         LISTING_SCHEMA_V2: "listing.v2.schema.json",
+        LISTING_SCHEMA_V3: "listing.v3.schema.json",
     }.get(schema_version)
     if filename is None:
         raise BuilderError("listing_schema", "Listing uses an unsupported metadata schema version.")
@@ -117,7 +120,11 @@ def validate_listing(payload: object, *, expected_id: str | None = None) -> dict
     """Validate bounded listing metadata without resolving links or performing a claim grant."""
 
     schema_version = payload.get("schemaVersion") if isinstance(payload, dict) else None
-    if not isinstance(schema_version, str) or schema_version not in {LISTING_SCHEMA_V1, LISTING_SCHEMA_V2}:
+    if not isinstance(schema_version, str) or schema_version not in {
+        LISTING_SCHEMA_V1,
+        LISTING_SCHEMA_V2,
+        LISTING_SCHEMA_V3,
+    }:
         raise BuilderError("listing_schema", "Listing uses an unsupported metadata schema version.")
     validator = Draft202012Validator(listing_schema(cast(str, schema_version)), format_checker=FormatChecker())
     try:
@@ -129,7 +136,7 @@ def validate_listing(payload: object, *, expected_id: str | None = None) -> dict
         raise BuilderError("listing_identity", "Listing identity must match its native contribution and filename.")
     text_values = [row["tagline"], *cast(list[str], row["limitations"])]
     upstream: dict[str, object] | None = None
-    if schema_version == LISTING_SCHEMA_V2:
+    if schema_version in {LISTING_SCHEMA_V2, LISTING_SCHEMA_V3}:
         text_values.append(row["summary"])
         raw_upstream = row["upstream"]
         if raw_upstream is not None:
@@ -140,7 +147,7 @@ def validate_listing(payload: object, *, expected_id: str | None = None) -> dict
     reference = row.get("documentationUrl")
     if isinstance(reference, str):
         _public_https(reference)
-    if schema_version == LISTING_SCHEMA_V2:
+    if schema_version in {LISTING_SCHEMA_V2, LISTING_SCHEMA_V3}:
         contributors = cast(list[dict[str, object]], row["contributors"])
         if len({str(item["githubId"]) for item in contributors}) != len(contributors):
             raise BuilderError("listing_contributors", "Contributor GitHub identities must be unique.")
@@ -157,6 +164,10 @@ def validate_listing(payload: object, *, expected_id: str | None = None) -> dict
             _public_https(cast(str, item["url"]))
         if upstream is not None:
             _public_https(cast(str, cast(dict[str, object], upstream)["url"]))
+    if schema_version == LISTING_SCHEMA_V3:
+        icon = cast(dict[str, object], row["icon"])
+        _public_https(cast(str, icon["url"]))
+        _plain_listing_text(icon["alt"])
     if len(canonical_json(row).encode("utf-8")) > MAX_LISTING_BYTES:
         raise BuilderError("listing_limit", "Listing exceeds its byte budget.")
     return row
@@ -172,6 +183,7 @@ def listing_template(metadata: Metadata) -> str:
         "category": "specialized-tools" if metadata.kind == "mcp" else "other",
         "limitations": list(DEFAULT_LIMITATIONS),
         "summary": f"Reviewed operation coverage for {metadata.name} through the native Guard contract.",
+        "icon": {"url": "https://example.com/icon.svg", "alt": f"{metadata.name} icon"},
         "contributors": [],
         "originalContributions": [],
         "upstream": None,

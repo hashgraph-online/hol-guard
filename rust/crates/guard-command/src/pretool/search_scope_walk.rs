@@ -13,7 +13,9 @@ use super::search_scope_ignore::{
     holds_custom_ignore_file, is_ignored, link_ignored, load_custom_rules, load_ignore_file,
     slash_path, IgnoreRule, IgnoreTiers, ScopeUnproven,
 };
-use super::search_scope_tracked::TrackedFiles;
+use super::search_scope_listing::{inherited_tiers, listing_may_hold, read_listing};
+use super::search_scope_plain_skips::PlainSkips;
+use super::search_scope_tracked::{Tracked, TrackedFiles};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
@@ -22,16 +24,18 @@ const MAX_SCOPE_ENTRIES: usize = 20_000;
 /// A names-only walk checks only entry metadata and links, never contents,
 /// so it may cover an ordinary mid-size repository in full.
 const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
-/// The entries an include walk may inspect.
+/// The entries an include walk may inspect: as many as a plain recursive
+/// walk.
 ///
-/// Every other reading of a recursive search answers before this one and
-/// walks the tree to do it, so an include walk spends what is left of a
-/// single evaluation's budget. A directory an include selects from -- the
-/// documentation or source tree the globs name -- fits well inside this
-/// count, and a larger tree leaves the reading unproven instead of spending
-/// the evaluation on it. Withholding it only returns the answer the readings
-/// above already reached.
-const MAX_INCLUDE_SCOPE_ENTRIES: usize = 2_000;
+/// The include walk inspects entry metadata only, like the plain walk, and it
+/// already stops on the shared wall clock in `search_scope_budget`, which is
+/// what keeps it inside the evaluation. A lower count bought no time on top of
+/// that clock. It only refused ordinary project folders -- a few thousand
+/// generated reports beside the documentation an agent searches -- that the
+/// clock would have let it finish. A tree too large for either still leaves
+/// the reading unproven, which only returns the answer the readings above
+/// already reached.
+pub(in crate::pretool) const MAX_INCLUDE_SCOPE_ENTRIES: usize = MAX_SCOPE_ENTRIES;
 /// Which ignore files a walk honors, matching the host that searches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ignores {
@@ -40,6 +44,10 @@ pub(super) enum Ignores {
     /// ripgrep: repository excludes, `.gitignore`, `.ignore` and `.rgignore`,
     /// and `.git` itself is skipped.
     Ripgrep,
+    /// ripgrep with `-g` inclusions, which also reach hidden and ignored
+    /// entries. A committed file that is neither is one plain `rg` searches
+    /// over the same root, so only the entries the globs add are screened.
+    RipgrepGlob,
     /// Only `.gitignore` files at or below the search root, inside a
     /// repository. Ancestor files, repository excludes and a global file rank
     /// below them and can only hide more, so leaving them out keeps the
@@ -144,6 +152,8 @@ struct PendingDirectory {
     relative: String,
     depth: usize,
     tiers: Rc<IgnoreTiers>,
+    /// Whether plain `rg` skips this directory as hidden or ignored.
+    beyond: bool,
 }
 
 /// Walks the modeled search scope. With `names`, the walk models a names-only
@@ -158,6 +168,28 @@ pub(super) fn walk_scope(
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_with(root, filter, ignores, names, &|_| false, home, blocker)
+}
+
+/// [`walk_scope`] for ripgrep's inclusion globs, which also stops at `stop`.
+pub(super) fn walk_rg_glob_scope(
+    root: &Path,
+    filter: &SearchFilter,
+    home: Option<&str>,
+    stop: Option<Instant>,
+) -> Result<(), ScopeUnproven> {
+    walk_scope_inner(
+        root,
+        filter,
+        Ignores::RipgrepGlob,
+        false,
+        &|_| false,
+        None,
+        false,
+        home,
+        &mut None,
+        None,
+        stop,
+    )
 }
 
 /// [`walk_scope`] for a grep include, under the entry count and the wall
@@ -176,6 +208,7 @@ pub(super) fn walk_include_scope(
         false,
         &|_| false,
         None,
+        false,
         home,
         &mut None,
         Some(MAX_INCLUDE_SCOPE_ENTRIES),
@@ -199,8 +232,17 @@ pub(super) fn include_scope_proven(
         globs.join("\u{0}"),
         home.map(str::to_owned),
     );
-    charged_include_walk(key, |deadline| {
-        walk_include_scope(root, filter, home, deadline).is_ok()
+    // The budget's own answers last one evaluation entry. A proof stands for
+    // the whole submission: the envelope passes and floors that re-read the
+    // command outside that entry ask the same tree, and walking it again for
+    // each of them is what ran the hook's decision budget out.
+    let proof = format!("include-walk\0{:?}\0{}\0{:?}", key.0, key.1, key.2);
+    super::search::memoized_proof(proof, || {
+        charged_include_walk(key, |deadline| {
+            #[cfg(test)]
+            super::search::count_walk("include-walk", root);
+            walk_include_scope(root, filter, home, deadline).is_ok()
+        })
     })
 }
 
@@ -221,8 +263,33 @@ pub(super) fn walk_scope_cleared(
         false,
         &|_| false,
         clearance,
+        false,
         home,
         blocker,
+        None,
+        None,
+    )
+}
+
+/// The unfiltered walk for a host that prints names only, such as Claude
+/// `Glob` or Oh My Pi `glob`. A sensitive file still fails the proof, but a
+/// committed `Secret` manifest is held only for the values it declares, and a
+/// listing prints none of them.
+pub(super) fn walk_listing_scope(
+    root: &Path,
+    filter: &SearchFilter,
+    home: Option<&str>,
+) -> Result<(), ScopeUnproven> {
+    walk_scope_inner(
+        root,
+        filter,
+        Ignores::None,
+        false,
+        &|_| false,
+        None,
+        true,
+        home,
+        &mut None,
         None,
         None,
     )
@@ -246,6 +313,7 @@ pub(super) fn walk_scope_with(
         names,
         outside_link,
         None,
+        false,
         home,
         blocker,
         None,
@@ -261,6 +329,7 @@ fn walk_scope_inner(
     names: bool,
     outside_link: &dyn Fn(&Path) -> bool,
     clearance: Option<&PatternClearance>,
+    listing: bool,
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
     entries: Option<usize>,
@@ -268,12 +337,15 @@ fn walk_scope_inner(
 ) -> Result<(), ScopeUnproven> {
     let repository = repository_root(root).filter(|_| ignores != Ignores::None);
     let mut tiers = IgnoreTiers::default();
-    if ignores == Ignores::Ripgrep {
+    let ripgrep = matches!(ignores, Ignores::Ripgrep | Ignores::RipgrepGlob);
+    if ripgrep {
         if let Some(repository) = &repository {
             tiers.git = ancestor_git_rules(root, repository)?;
         }
         ancestor_custom_rules(root, &mut tiers)?;
     }
+    let mut skips = (ignores == Ignores::RipgrepGlob)
+        .then(|| PlainSkips::load(root, repository.as_deref(), home));
     if ignores == Ignores::Gitignore
         && root
             .ancestors()
@@ -284,9 +356,10 @@ fn walk_scope_inner(
     }
     let mut pending = vec![PendingDirectory {
         path: root.to_path_buf(),
-        relative: String::new(),
+        relative: filter.base().to_owned(),
         depth: 0,
         tiers: Rc::new(tiers),
+        beyond: false,
     }];
     let mut inspected = 0_usize;
     let mut tracked = TrackedFiles::default();
@@ -302,13 +375,27 @@ fn walk_scope_inner(
             return Err(ScopeUnproven);
         }
         let base = slash_path(&directory.path).ok_or(ScopeUnproven)?;
-        let mut tiers = (*directory.tiers).clone();
+        // The listing, read once, says which ignore and repository entries the
+        // directory may hold, so a directory without them costs no lookups.
+        // It is read no further than the entry budget could reach, and the
+        // other walks proving the same search share it.
+        let limit = (entry_limit + scope_entries).saturating_sub(inspected) + 1;
+        let listed = read_listing(&directory.path, limit).ok_or(ScopeUnproven)?;
+        let children = &listed[..listed.len().min(limit)];
+        let holds = |wanted: &str| listing_may_hold(children, wanted);
+        // Most directories add no rules, so they share their parent's tiers
+        // rather than copying every inherited rule.
+        let mut nested = false;
+        let mut added = IgnoreTiers::default();
         if repository.is_some() {
             // A nested repository may not inherit outer git rules. Dropping
             // them can only widen the modeled scope.
-            if directory.depth > 0 && std::fs::symlink_metadata(directory.path.join(".git")).is_ok()
+            if directory.depth > 0
+                && holds(".git")
+                && std::fs::symlink_metadata(directory.path.join(".git")).is_ok()
             {
-                tiers.git.clear();
+                nested = true;
+                PlainSkips::enter(&mut skips, &directory.path);
                 // The host walks a nested checkout too, so it stays in the
                 // proof; each one brings its own entry budget, a few at most.
                 nested_repositories += 1;
@@ -317,27 +404,28 @@ fn walk_scope_inner(
                 }
                 entry_limit += scope_entries;
             }
-            load_ignore_file(&directory.path.join(".gitignore"), &base, &mut tiers.git)?;
+            if holds(".gitignore") {
+                load_ignore_file(&directory.path.join(".gitignore"), &base, &mut added.git)?;
+            }
         }
-        if ignores == Ignores::Gitignore && holds_custom_ignore_file(&directory.path) {
+        let custom = holds(".ignore") || holds(".rgignore");
+        if ignores == Ignores::Gitignore && custom && holds_custom_ignore_file(&directory.path) {
             return Err(ScopeUnproven);
         }
-        if ignores == Ignores::Ripgrep {
-            load_custom_rules(&directory.path, &mut tiers)?;
+        if ripgrep && custom {
+            load_custom_rules(&directory.path, &mut added)?;
         }
-        let tiers = Rc::new(tiers);
-        let entries = std::fs::read_dir(&directory.path).map_err(|_| ScopeUnproven)?;
-        for entry in entries {
-            let entry = entry.map_err(|_| ScopeUnproven)?;
+        let tiers = inherited_tiers(&directory.tiers, nested, added)?;
+        for entry in children {
             inspected += 1;
             if inspected > entry_limit || budget.is_some_and(|limit| Instant::now() >= limit) {
                 return Err(ScopeUnproven);
             }
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_str().ok_or(ScopeUnproven)?;
-            // Metadata only: never follow links or open a candidate secret.
-            let metadata = std::fs::symlink_metadata(&path).map_err(|_| ScopeUnproven)?;
+            let name = entry.name.to_str().ok_or(ScopeUnproven)?;
+            let path = directory.path.join(name);
+            // The entry's own kind, as the listing reports it: never follow
+            // links or open a candidate secret.
+            let file_type = entry.file_type;
             let relative = if directory.relative.is_empty() {
                 name.to_string()
             } else {
@@ -347,7 +435,7 @@ fn walk_scope_inner(
                 // Ripgrep's walk passes over .git unless an inclusion selects
                 // it, a names walk all but a link; a content walk inspects it.
                 if !filter.selects_git(name, &relative)
-                    && (ignores == Ignores::Ripgrep || (names && !metadata.is_symlink()))
+                    && (ripgrep || (names && !file_type.is_symlink()))
                 {
                     continue;
                 }
@@ -359,13 +447,14 @@ fn walk_scope_inner(
                 // over the same checkout is refused. A link is not walked
                 // here, so the symlink screen below decides it.
                 if !names
-                    && !metadata.is_symlink()
-                    && !super::search::safe_git_entry(&path, &metadata)
+                    && !file_type.is_symlink()
+                    && !std::fs::symlink_metadata(&path)
+                        .is_ok_and(|metadata| super::search::safe_git_entry(&path, &metadata))
                 {
                     return Err(ScopeUnproven);
                 }
             }
-            if metadata.file_type().is_symlink() {
+            if file_type.is_symlink() {
                 // Claude's Grep does not follow links. Still refuse a link
                 // whose name or file target is sensitive, in case it would.
                 let target = std::fs::canonicalize(&path).ok();
@@ -390,37 +479,69 @@ fn walk_scope_inner(
                 }
                 continue;
             }
-            let is_directory = metadata.is_dir();
-            if !is_directory && !metadata.is_file() {
+            let is_directory = file_type.is_dir();
+            if !is_directory && !file_type.is_file() {
                 // A socket or pipe has no names to list and no text to search.
                 if names {
                     continue;
                 }
                 return Err(ScopeUnproven);
             }
-            let searched = match filter.override_for(name, &relative, is_directory) {
+            let rendered = slash_path(&path).ok_or(ScopeUnproven)?;
+            let (searched, selected) = match filter.override_for(name, &relative, is_directory) {
                 Override::Skipped => continue,
-                Override::Searched => true,
+                Override::Searched => (true, true),
                 Override::Undecided => {
-                    let rendered = slash_path(&path).ok_or(ScopeUnproven)?;
                     if ignores != Ignores::None && is_ignored(&tiers, &rendered, is_directory)? {
                         continue;
                     }
-                    is_directory || filter.type_allows(name)
+                    (is_directory || filter.type_allows(name), false)
                 }
             };
+            // Only a sensitive file consults it, and a directory hands it
+            // down, so a plain file never matches the excludes for it: most
+            // entries are such files, and matching every one of them against
+            // the global excludes was most of a large walk.
+            let beyond = || -> Result<bool, ScopeUnproven> {
+                Ok(ignores == Ignores::RipgrepGlob
+                    && (directory.beyond
+                        || name.starts_with('.')
+                        || (selected && is_ignored(&tiers, &rendered, is_directory)?)
+                        || PlainSkips::hit(&skips, &rendered, is_directory)))
+            };
             if is_directory {
+                let beyond = beyond()?;
                 pending.push(PendingDirectory {
                     path,
                     relative,
                     depth: directory.depth + 1,
                     tiers: Rc::clone(&tiers),
+                    beyond,
                 });
             } else if searched
                 && !names
                 && sensitive_scope_file(&path, home)
-                && !tracked.non_secret(&path)
-                && !clearance.is_some_and(|clearance| clearance.clears(&path))
+                && !(ignores == Ignores::RipgrepGlob && !beyond()? && tracked.committed(&path))
+                && !match tracked.classify(&path) {
+                    Tracked::Clean => true,
+                    // A committed `Secret` manifest is held for the values it
+                    // declares; a listing or a pattern that cannot occur in it
+                    // prints none.
+                    Tracked::SecretManifest => {
+                        listing
+                            || clearance
+                                .is_some_and(|clearance| clearance.clears_secret_manifest(&path))
+                    }
+                    // A committed screenshot is past the document budget by
+                    // the nature of what it is, so the walk proves it as an
+                    // image instead: its chunk layout, then every byte of it
+                    // scanned for text, against the budget images have of
+                    // their own.
+                    Tracked::Unproven => {
+                        tracked.tracked_image(&path)
+                            || clearance.is_some_and(|clearance| clearance.clears(&path))
+                    }
+                }
             {
                 *blocker = Some(path);
                 return Err(ScopeUnproven);

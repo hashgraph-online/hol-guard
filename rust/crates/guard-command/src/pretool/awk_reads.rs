@@ -2,7 +2,8 @@
 //!
 //! awk can start commands (`system()`, `"cmd" | getline`, `print | "cmd"`),
 //! write files (`print > "f"`), read any file or the environment
-//! (`getline < "f"`, `ENVIRON`), and swap its own input list (`ARGV`). The
+//! (`getline < "f"`, `ENVIRON`), and swap its own input list (`ARGV`). A
+//! program may read `ARGV` and `ARGC`; [`input_list`] refuses any write. The
 //! blocked words are matched in the raw program text, string literals and
 //! regular expressions included, so such a word anywhere sends the command to
 //! review. The pipe, redirect and `@` checks read only code: string literals,
@@ -11,15 +12,19 @@
 //! the lexer cannot delimit the way every awk would refuses the program.
 //! File operands get the same bounded read proof that `cat` uses.
 
+#[path = "awk_input_list.rs"]
+mod input_list;
+
 const MAX_PROGRAM_CHARS: usize = 1024;
 const MAX_FILE_TARGETS: usize = 16;
 
-/// Words that run commands, read other files or the environment, change the
-/// input list, or load code. gawk's `SYMTAB` and `FUNCTAB` reach any variable
+/// Words that run commands, read other files or the environment, or load
+/// code. `ARGV` and `ARGC` are screened in [`input_list`] instead, which
+/// admits reading them and refuses every write. gawk's `SYMTAB` and `FUNCTAB` reach any variable
 /// or function by a computed name (`SYMTAB["ENV" "IRON"]`), so they are
 /// blocked too.
 const BLOCKED_WORDS: &[&str] = &[
-    "system", "getline", "ENVIRON", "PROCINFO", "ARGV", "ARGC", "SYMTAB", "FUNCTAB",
+    "system", "getline", "ENVIRON", "PROCINFO", "SYMTAB", "FUNCTAB",
 ];
 
 /// Keywords after which awk reads `/` as the start of a regular expression
@@ -96,6 +101,7 @@ fn safe_assignment(value: &str) -> bool {
         .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
         && !BLOCKED_WORDS.contains(&name)
+        && !input_list::INPUT_LIST.contains(&name)
         && (name.chars().any(|character| character.is_ascii_lowercase())
             || ASSIGNABLE_BUILTINS.contains(&name))
 }
@@ -107,7 +113,7 @@ fn safe_program(program: &str) -> bool {
         || program
             .chars()
             .any(|character| character.is_control() && character != '\n' && character != '\t')
-        || words(program).any(|word| BLOCKED_WORDS.contains(&word))
+        || words(program).any(blocked_word)
     {
         return false;
     }
@@ -115,7 +121,7 @@ fn safe_program(program: &str) -> bool {
         return false;
     };
     // `@include` and `@load` pull in other code.
-    if code.contains('@') {
+    if code.contains('@') || !input_list::reads_only(&code) {
         return false;
     }
     // Every `|` must be part of a logical `||`; a single `|` or `|&` is a pipe.
@@ -129,6 +135,20 @@ fn safe_program(program: &str) -> bool {
         .find(|word| matches!(*word, "print" | "printf"))
         .and_then(|word| code.find(word));
     !first_print.is_some_and(|start| code[start..].contains('>'))
+}
+
+/// A blocked word, alone or behind a number. awk's lexer ends a number at
+/// the first character that cannot continue it, so `1system("id")` is the
+/// number 1 followed by a call to `system`, though the run of word
+/// characters reads as one word. A run that opens with a digit is refused
+/// when any blocked or input-list name sits inside it.
+fn blocked_word(word: &str) -> bool {
+    BLOCKED_WORDS.contains(&word)
+        || (word.starts_with(|character: char| character.is_ascii_digit())
+            && BLOCKED_WORDS
+                .iter()
+                .chain(input_list::INPUT_LIST)
+                .any(|name| word.contains(name)))
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -218,8 +238,10 @@ fn string_end(characters: &[char], start: usize) -> Option<usize> {
 
 /// The index of the `/` closing the regular expression opening at `start`.
 /// Some awks end a regular expression at a `/` inside a bracket expression
-/// and others do not, so a bracket expression holding `/`, `\` or `[`, or
-/// opening with `]`, is refused.
+/// and others do not, so a bracket expression holding `/` or `\`, or opening
+/// with `]`, is refused. A `[` inside one is read only as the opening of a
+/// POSIX character class such as `[[:space:]]`, which every awk delimits the
+/// same way; any other `[` keeps its refusal.
 fn regex_end(characters: &[char], start: usize) -> Option<usize> {
     let mut index = start + 1;
     loop {
@@ -237,7 +259,16 @@ fn regex_end(characters: &[char], start: usize) -> Option<usize> {
                 loop {
                     match *characters.get(index)? {
                         ']' if index > open => break,
-                        '/' | '\\' | '[' | ']' | '\n' => return None,
+                        // `[[:space:]]` is a character class, not a nested
+                        // bracket expression. Reading the class is what makes
+                        // the `]` that follows it the bracket expression's
+                        // own, so the regular expression ends where every awk
+                        // ends it.
+                        '[' => match bracket_class_end(characters, index) {
+                            Some(end) => index = end + 1,
+                            None => return None,
+                        },
+                        '/' | '\\' | ']' | '\n' => return None,
                         _ => index += 1,
                     }
                 }
@@ -246,6 +277,40 @@ fn regex_end(characters: &[char], start: usize) -> Option<usize> {
         }
         index += 1;
     }
+}
+
+/// The POSIX character class names a bracket expression may hold. Every awk
+/// reads these the same way, and each name is a fixed word of lower-case
+/// letters, so a class cannot carry the `/`, `\` or `[` whose reading the
+/// surrounding screen refuses to guess at.
+const BRACKET_CLASSES: [&str; 12] = [
+    "alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space",
+    "upper", "xdigit",
+];
+
+/// The index of the `]` closing a `[:name:]` class opening at `start`, or
+/// `None` when the `[` opens anything else. A collating symbol (`[.`) or an
+/// equivalence class (`[=`) keeps its refusal: awks disagree about them, and
+/// the content between the delimiters is not a fixed word.
+fn bracket_class_end(characters: &[char], start: usize) -> Option<usize> {
+    if characters.get(start + 1) != Some(&':') {
+        return None;
+    }
+    let name_start = start + 2;
+    let mut index = name_start;
+    while characters
+        .get(index)
+        .is_some_and(|character| character.is_ascii_lowercase())
+    {
+        index += 1;
+    }
+    if characters.get(index) != Some(&':') || characters.get(index + 1) != Some(&']') {
+        return None;
+    }
+    let name: String = characters[name_start..index].iter().collect();
+    BRACKET_CLASSES
+        .contains(&name.as_str())
+        .then_some(index + 1)
 }
 
 #[cfg(test)]
@@ -271,8 +336,49 @@ mod tests {
             "NF { print } # skip lines with | or >",
             "split($0, parts, /,/) {print parts[1]}",
             "f&&c<=22{print;c++} /sample\\.test\\.ts/{f=1}",
+            "FILENAME==ARGV[2]{print}",
+            "NR==FNR{was[$1]=1; next} ($1 in was)==0 && FILENAME==ARGV[3]{print \"NEW MISS \" $0}",
         ] {
             assert!(safe_program(program), "{program}");
+        }
+    }
+
+    /// A bracket expression holding a POSIX character class is the ordinary
+    /// way to spell "whitespace" or "a digit" in awk, and every awk ends the
+    /// regular expression at the same `/`. Refusing the class left a plain
+    /// line filter unreadable.
+    #[test]
+    fn program_screen_reads_posix_character_classes() {
+        for program in [
+            "length($0) > 85 && /^[[:space:]]*\"/",
+            "/^[[:space:]]*$/ {print NR}",
+            "$1 ~ /^[[:digit:]]+$/ {print $2}",
+            "/[[:alpha:]][[:alnum:]_]*/ {print}",
+            "/[^[:space:]]/ {print FNR}",
+            "/[[:upper:][:digit:]-]/ {print}",
+            "{ n = $1 / 2; if ($0 ~ /[[:punct:]]/) print n }",
+        ] {
+            assert!(safe_program(program), "{program}");
+        }
+    }
+
+    /// Reading the class does not widen the screen: the code after a
+    /// correctly delimited regular expression is still read, and a word that
+    /// is not a class keeps the refusal a bracket a `[` opens already has.
+    #[test]
+    fn a_character_class_neither_hides_code_nor_admits_another_bracket() {
+        for program in [
+            "{ print /[[:space:]]/ | \"sh\" }",
+            "/[[:space:]]/ { print > \"out.txt\" }",
+            "/[[:bogus:]]/ {print}",
+            "/[[:SPACE:]]/ {print}",
+            "/[[.a.]]/ {print}",
+            "/[[=a=]]/ {print}",
+            "/[[:space:/:]]/ {print}",
+            "/[[:space:]/ {print}",
+            "/[[[:space:]]/ {print}",
+        ] {
+            assert!(!safe_program(program), "{program}");
         }
     }
 
@@ -280,6 +386,10 @@ mod tests {
     fn program_screen_rejects_commands_files_and_environment() {
         for program in [
             "BEGIN { system(\"id\") }",
+            "BEGIN { x = 1system(\"id\") }",
+            "BEGIN { x = 1e5ENVIRON[\"HOME\"] }",
+            "BEGIN { x = 1ARGV[1]++ } {print}",
+            "BEGIN { x = 1ARGC++ } {print}",
             "{ \"date\" | getline now; print now }",
             "{ print $1 / 2 | \"sh\" }",
             "{ print /\"/ | \"sh\" } # \"",
@@ -307,6 +417,8 @@ mod tests {
             "BEGIN { while ((getline line < \"/etc/hosts\") > 0) print line }",
             "BEGIN { print ENVIRON[\"HOME\"] }",
             "BEGIN { ARGV[1] = \"/etc/hosts\" } {print}",
+            "BEGIN { ARGV[ARGC++] = \"/etc/hosts\" } {print}",
+            "BEGIN { sub(/x/, \"/etc/hosts\", ARGV[1]) } {print}",
             "BEGIN { SYMTAB[\"AR\" \"GV\"][1] = \"/etc/hosts\" } {print}",
             "BEGIN { for (k in SYMTAB[\"ENV\" \"IRON\"]) print k }",
             "@include \"lib.awk\"",

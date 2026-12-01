@@ -7,6 +7,7 @@ import {
   HiMiniHome,
   HiMiniInbox,
   HiMiniInformationCircle,
+  HiMiniKey,
   HiMiniPuzzlePiece,
   HiMiniRocketLaunch,
   HiMiniShieldCheck,
@@ -14,7 +15,7 @@ import {
 } from "react-icons/hi2";
 
 import type { AppView } from "./approval-center-primitives";
-import type { GuardUpdateChannelProof } from "./guard-api";
+import type { GuardUpdateChannelProof, GuardUpdateMode } from "./guard-api";
 import type {
   GuardApprovalGatePublicConfig,
   GuardCloudUserProfile,
@@ -33,6 +34,8 @@ export type ShellNavigationItem = {
   view: NavigationView;
   group: NavigationGroup;
   icon: IconType;
+  /** Short status chip rendered beside the label, e.g. a pre-release marker. */
+  badge?: string;
 };
 
 export type ShellNavigationProps = {
@@ -46,6 +49,7 @@ export type ShellNavigationProps = {
   onUpdateGuard?: () => void;
   onReinstallGuard?: () => void;
   onSetUpdateChannel?: (channel: "stable" | "alpha", proof?: GuardUpdateChannelProof) => void | Promise<void>;
+  onSetUpdateMode?: (mode: GuardUpdateMode, proof?: GuardUpdateChannelProof) => void | Promise<void>;
   updatePhase?: GuardUpdatePhase;
   updateError?: string | null;
   approvalGate?: GuardApprovalGatePublicConfig | null;
@@ -83,13 +87,24 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     icon: HiMiniShieldCheck,
   },
   {
+    href: "/swarm",
+    label: "Swarm",
+    shortLabel: "Swarm",
+    description: "Launch, follow, and direct local agents across projects",
+    view: "swarm",
+    group: "primary",
+    icon: HiMiniSquares2X2,
+    badge: "Alpha",
+  },
+  {
     href: "/cigar",
-    label: "CIGAR",
-    shortLabel: "CIGAR",
+    label: "Context",
+    shortLabel: "Context",
     description: "Local context, setup, sources, and AI app access",
     view: "cigar",
     group: "primary",
     icon: HiMiniCircleStack,
+    badge: "Beta",
   },
   {
     href: "/extensions",
@@ -126,6 +141,15 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "settings",
     group: "manage",
     icon: HiMiniAdjustmentsHorizontal,
+  },
+  {
+    href: "/vault",
+    label: "Vault",
+    shortLabel: "Vault",
+    description: "Native secrets and future provider connections",
+    view: "vault",
+    group: "manage",
+    icon: HiMiniKey,
   },
   {
     href: "/evidence",

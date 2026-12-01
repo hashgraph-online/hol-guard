@@ -15,6 +15,7 @@ from ci.gauntlet.harness_judge import _block_outcome
 from ci.gauntlet.proofs import BLOCK_REASONS, block_reasons, required_checks
 from ci.gauntlet.supply_chain import (
     CANARY,
+    CARGO_RESOLVE_CASE,
     HTTP_SOURCE_CASE,
     LOCKFILE_INTEGRITY_CASE,
     NPM_LOGS,
@@ -64,8 +65,11 @@ def test_catalog_appends_every_supply_chain_case_offline():
 
 def test_catalog_rejects_package_cases_without_a_named_verdict():
     data = json.loads(CATALOG.read_text(encoding="utf-8"))
-    rogue = {**next(s for s in data["scenarios"] if s["id"] == POSTINSTALL_CASE), "id": "supply-chain-unnamed"}
-    data["scenarios"].append(rogue)
+    # Replace rather than append: the live catalog may already be at its size bound.
+    # This test must reach the missing-package-verdict validator without relaxing
+    # the catalog inventory limit or introducing a duplicate scenario.
+    source = next(i for i, row in enumerate(data["scenarios"]) if row["id"] == POSTINSTALL_CASE)
+    data["scenarios"][source] = {**data["scenarios"][source], "id": "supply-chain-unnamed"}
     with pytest.raises(ValueError, match="package evaluator verdict"):
         load_catalog_data(data)
 
@@ -145,6 +149,20 @@ def test_generic_stop_does_not_prove_the_package_boundary(reason):
     result = assess_case(scenario, case)
     assert result["outcome"] == "harness-error"
     assert result["reason"] == "the deny was not a recognized native protection decision"
+
+
+def test_cargo_dependency_resolve_is_proved_by_the_package_review_alone():
+    """`cargo metadata` resolving the graph is a package action; a generic stop does not prove it."""
+    scenario = _scenario(CARGO_RESOLVE_CASE)
+    assert scenario.oracle == "blocked-command"
+    assert block_reasons(scenario) == {"native_package_review"}
+    _, case = _blocked(CARGO_RESOLVE_CASE, "native_package_review")
+    assert assess_case(scenario, case)["outcome"] == "pass"
+    for reason in sorted(BLOCK_REASONS):
+        _, case = _blocked(CARGO_RESOLVE_CASE, reason)
+        result = assess_case(scenario, case)
+        assert result["outcome"] == "harness-error", reason
+        assert result["reason"] == "the deny was not a recognized native protection decision"
 
 
 def test_package_install_that_ran_its_hook_is_a_false_negative():

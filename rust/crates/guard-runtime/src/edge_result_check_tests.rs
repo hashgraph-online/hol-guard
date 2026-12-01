@@ -54,6 +54,102 @@ fn every_evaluated_edge_passes_its_own_check() {
 }
 
 #[test]
+fn the_edge_stamps_approval_classification_from_its_minimum_action() {
+    let edge = pre_tool();
+    let result = edge.result.as_object().unwrap();
+    assert_eq!(
+        edge.requires_approval,
+        edge_result_check::requires_approval("PreToolUse", result)
+    );
+    assert!(edge_result_check::requires_approval(
+        "PreToolUse",
+        &serde_json::json!({"minimum_action": "review"})
+            .as_object()
+            .unwrap()
+            .clone()
+    ));
+    assert!(edge_result_check::requires_approval(
+        "PreToolUse",
+        &serde_json::json!({"minimum_action": "require-reapproval"})
+            .as_object()
+            .unwrap()
+            .clone()
+    ));
+    assert!(!edge_result_check::requires_approval(
+        "PreToolUse",
+        &serde_json::json!({"minimum_action": "sandbox-required"})
+            .as_object()
+            .unwrap()
+            .clone()
+    ));
+    assert!(!edge_result_check::requires_approval(
+        "PostToolUse",
+        &serde_json::json!({"minimum_action": "review"})
+            .as_object()
+            .unwrap()
+            .clone()
+    ));
+
+    let mut tampered = edge;
+    tampered.requires_approval = !tampered.requires_approval;
+    assert!(edge_result_check::check(&tampered).is_err());
+}
+
+#[test]
+fn the_edge_stamps_custom_rule_classification_from_the_rule_object() {
+    let mut edge = pre_tool();
+    assert_eq!(
+        edge.local_cli_rule_blocked,
+        edge.local_cli_rule.as_ref().map(|rule| rule.blocked)
+    );
+    edge.local_cli_rule_blocked = Some(false);
+    assert!(edge_result_check::check(&edge).is_err());
+}
+
+#[test]
+fn the_edge_stamps_recording_only_denials_without_reclassifying_the_result() {
+    let mut envelope = envelope(
+        "PreToolUse",
+        serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "cat .env.synthetic"}
+        }),
+    );
+    envelope.recording_only = true;
+    let edge: GuardHookEdgeResultV2 =
+        serde_json::from_slice(&evaluate_isolated(envelope).unwrap()).unwrap();
+    let result = edge.result.as_object().unwrap();
+    assert_eq!(
+        edge.recording_only_response,
+        edge_result_check::recording_only_response("PreToolUse", true, result)
+    );
+    assert!(edge.recording_only_response);
+    assert!(!edge_result_check::recording_only_response(
+        "PreToolUse",
+        true,
+        &serde_json::json!({"minimum_action": "allow", "decision": "allow"})
+            .as_object()
+            .unwrap()
+            .clone()
+    ));
+    assert!(!edge_result_check::recording_only_response(
+        "PostToolUse",
+        true,
+        result
+    ));
+    let mut observed = result.clone();
+    observed.insert("observe_mode".to_owned(), Value::Bool(true));
+    assert!(edge_result_check::recording_only_response(
+        "PreToolUse",
+        false,
+        &observed
+    ));
+    let mut tampered = pre_tool();
+    tampered.recording_only_response = true;
+    assert!(edge_result_check::check(&tampered).is_err());
+}
+
+#[test]
 fn a_repaired_block_keeps_its_repair_link() {
     // `command_policy_repair` adds the link and its status to a block the
     // user can repair; the hook client used to refuse the whole answer.
@@ -180,7 +276,7 @@ fn with_floor(evidence: Value, decision: &str, minimum: &str) -> Map<String, Val
 }
 
 #[test]
-fn command_extension_evidence_must_be_bound_and_a_failed_evaluation_must_block() {
+fn command_extension_evidence_must_be_bound_and_a_failed_evaluation_must_not_be_allowed() {
     let harness = pre_tool().harness;
     let accepted = |result: &Map<String, Value>| {
         edge_result_check::pre_tool_result(result, &harness, "PreToolUse")
@@ -198,7 +294,36 @@ fn command_extension_evidence_must_be_bound_and_a_failed_evaluation_must_block()
     )));
     let failed = extension_evidence(Some("native_command_evaluation_failed"));
     assert!(accepted(&with_floor(failed.clone(), "deny", "block")));
+    // A check that ran out of time settles at a review, so the card keeps
+    // Allow once and Always allow. The edge has to carry that result through,
+    // and the command layer names the timeout in the reason code whenever it
+    // does.
+    let reasoned = |evidence: Value, minimum: &str, reason_code: &str| {
+        let mut result = with_floor(evidence, "deny", minimum);
+        result.insert("reason_code".to_owned(), Value::from(reason_code));
+        result
+    };
+    assert!(accepted(&reasoned(
+        failed.clone(),
+        "review",
+        "native_command_extension_evaluation_timed_out"
+    )));
+    // Only a timeout may settle at a review. Any other failed evaluation
+    // arriving at a review is a receipt the command layer does not produce,
+    // so the edge keeps refusing it rather than weakening the floor.
+    assert!(!accepted(&reasoned(
+        failed.clone(),
+        "review",
+        "native_command_extension_evaluation_failed"
+    )));
     assert!(!accepted(&with_floor(failed.clone(), "deny", "review")));
+    // A stronger floor keeps its own reason: the edge asks nothing of it.
+    assert!(accepted(&reasoned(
+        failed.clone(),
+        "require-reapproval",
+        "native_command_extension_evaluation_failed"
+    )));
+    assert!(!accepted(&with_floor(failed.clone(), "allow", "warn")));
     assert!(!accepted(&with_floor(failed, "allow", "allow")));
 
     let mut unbound = extension_evidence(None);
@@ -285,5 +410,82 @@ fn a_receipt_read_back_outside_the_edge_is_checked_against_its_result() {
             &payload
         )
         .is_err());
+    }
+}
+
+mod transition_probe {
+    use super::*;
+    use crate::transition_hook_observation::observe;
+    use serde_json::json;
+
+    const OPERATION: &str = "12345678-1234-5678-1234-567812345678";
+    const REQUEST: &str = "transition-hook-0123456789abcdef0123456789abcdef";
+    const SCHEMA: &str = "hol-guard.transition-hook-probe.v1";
+
+    fn payload() -> Value {
+        json!({"guard_transition_probe": {
+            "schema": SCHEMA, "operation_id": OPERATION, "request_id": REQUEST}})
+    }
+
+    fn answering(edits: &[(&str, Value)]) -> Value {
+        let mut receipt = serde_json::to_value(&pre_tool().receipt).unwrap();
+        receipt["request_id"] = Value::from(REQUEST);
+        receipt["harness"] = Value::from("codex");
+        for (name, value) in edits {
+            receipt[*name] = value.clone();
+        }
+        let parsed = crate::pyjson::parse(&receipt.to_string()).unwrap();
+        receipt["decision_id"] =
+            Value::from(crate::native_decision_receipt::sealed_decision_id(&parsed));
+        receipt
+    }
+
+    #[test]
+    fn a_receipt_that_answers_the_probe_is_observed() {
+        let receipt = answering(&[]);
+        let answered = observe(&payload(), &receipt).unwrap();
+        assert_eq!(answered["operation_id"], OPERATION);
+        assert_eq!(answered["request_id"], REQUEST);
+        assert_eq!(
+            answered["observation"],
+            json!({
+                "schema": "hol-guard.transition-hook-observation.v1",
+                "operation_id": OPERATION,
+                "request_id": REQUEST,
+                "native_receipt": receipt,
+            })
+        );
+        let omp = answering(&[("harness", Value::from("omp"))]);
+        assert!(observed(&omp).is_some());
+    }
+
+    fn observed(receipt: &Value) -> Option<Value> {
+        let answered = observe(&payload(), receipt)?;
+        Some(answered["observation"].clone()).filter(|value| !value.is_null())
+    }
+
+    #[test]
+    fn nothing_is_observed_without_a_probe_or_an_answering_receipt() {
+        let receipt = answering(&[]);
+        assert_eq!(observe(&json!({}), &receipt), None);
+        assert_eq!(observed(&Value::from("receipt")), None);
+        assert_eq!(observed(&Value::Null), None);
+        assert_eq!(
+            observe(&payload(), &Value::Null).unwrap()["request_id"],
+            REQUEST
+        );
+
+        let mut unsealed = receipt.clone();
+        unsealed["reason_code"] = Value::from("some_other_reason");
+        assert_eq!(observed(&unsealed), None);
+
+        for edits in [
+            vec![("request_id", Value::from("transition-hook-other"))],
+            vec![("event_name", Value::from("PostToolUse"))],
+            vec![("harness", Value::from("claude-code"))],
+            vec![("observe_mode", Value::Bool(true))],
+        ] {
+            assert_eq!(observed(&answering(&edits)), None, "{edits:?}");
+        }
     }
 }

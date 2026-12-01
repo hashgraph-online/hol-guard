@@ -6,7 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import Any, cast
 
 _STATUS_TIMEOUT_SECONDS = 10.0
 
@@ -22,6 +22,8 @@ def runtime_answer(
     status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
     extra_features: tuple[str, ...] = (),
     stop_event: threading.Event | None = None,
+    allow_windows_breakaway: bool = False,
+    environment_keys: tuple[str, ...] = (),
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -33,11 +35,15 @@ def runtime_answer(
     never takes longer than `status_timeout_seconds`. A callable request is
     built after the status check, so it can size itself to what is left of
     the deadline; it returns `None` to send nothing. Setting `stop_event`
-    kills the command and answers `None`.
+    kills the command and answers `None`. `environment_keys` names variables
+    the command inherits beyond the isolated environment.
     """
 
+    from ..native_process_stop_scope import native_process_stop_requested
     from ..native_runtime import _run_native_process, native_runtime_status
 
+    if native_process_stop_requested():
+        return None
     status_deadline = time.monotonic() + status_timeout_seconds
     status = native_runtime_status(
         deadline_monotonic=status_deadline if deadline is None else min(deadline, status_deadline)
@@ -60,13 +66,23 @@ def runtime_answer(
         timeout_seconds = deadline - time.monotonic()
     if timeout_seconds is None or timeout_seconds <= 0:
         return None
+    options: dict[str, Any] = {}
+    if stop_event is not None:
+        options["stop_event"] = stop_event
+    if environment_keys:
+        options["environment_keys"] = environment_keys
+    if allow_windows_breakaway:
+        # A daemon it launches must outlive the job that contains this call:
+        # the job may let it break away, and closing it does not kill it.
+        options["allow_windows_breakaway"] = True
+        options["windows_kill_on_job_close"] = False
     output = _run_native_process(
         status.identity.path,
         (command, "--stdin"),
         input_text=input_text,
         timeout_seconds=timeout_seconds,
         output_limit=output_limit,
-        **({"stop_event": stop_event} if stop_event is not None else {}),
+        **options,
     )
     try:
         answer = cast(object, json.loads(output)) if output is not None else None

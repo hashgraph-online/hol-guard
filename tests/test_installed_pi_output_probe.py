@@ -34,11 +34,8 @@ from ci.native_runtime.probe_installed_pi_output import (
     _retain_private_native_retry_state,
     _retain_unsafe_cleanup_marker,
     _run_probe,
-    _start_installed_daemon,
     _text_digest,
 )
-from codex_plugin_scanner.guard import store as store_module
-from codex_plugin_scanner.guard.daemon import server as daemon_server
 
 
 def _preserved_result(case: dict[str, object]) -> dict[str, object]:
@@ -751,6 +748,77 @@ def test_native_cleanup_does_not_accept_failed_stop_when_state_disappears(
     assert close_calls == 2
 
 
+def test_native_cleanup_gives_one_stop_more_than_the_runtime_stop_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_resident_client
+
+    # The runtime spends up to two seconds stopping once it has started; a slow
+    # host (x64 emulation) needs about a second more just to start it.
+    # The launcher obeys `deadline_monotonic` and ignores `timeout_seconds`
+    # when both are given, so the attempt is read from the deadline.
+    runtime_stop_deadline = 2.0
+    clock = [100.0]
+    stop_budgets: list[float] = []
+    state_file = tmp_path / "generation.json"
+    stopped = False
+
+    monkeypatch.setattr(probe.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(native_resident_client, "close_native_residents", lambda *_args, **_kwargs: True)
+
+    def stop(*, deadline_monotonic: float, **_kwargs: object) -> bool:
+        nonlocal stopped
+        stop_budgets.append(deadline_monotonic - clock[0])
+        stopped = deadline_monotonic - clock[0] > runtime_stop_deadline + 1.0
+        return stopped
+
+    def sleep(seconds: float) -> None:
+        # Waiting moves the fake clock, so a budget that is too short reaches
+        # the cleanup deadline and fails instead of retrying forever.
+        clock[0] += max(seconds, 0.1)
+
+    monkeypatch.setattr(native_resident_client, "stop_native_resident", stop)
+    monkeypatch.setattr(probe, "_native_state_files", lambda _guard_home: () if stopped else (state_file,))
+    monkeypatch.setattr(probe.time, "sleep", sleep)
+
+    class Identity:
+        path = Path("/bin/false")
+
+    probe._cleanup_native(Identity(), tmp_path / "guard-home")
+
+    assert len(stop_budgets) == 1
+    assert stop_budgets[0] > runtime_stop_deadline + 1.0
+    # One attempt has its own cap inside the cleanup budget, so a stop that
+    # hangs leaves time for another.
+    assert stop_budgets[0] < probe._daemon_cleanup_timeout_seconds()
+
+
+def test_native_cleanup_failure_names_each_attempt_without_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard import native_resident_client
+
+    clock = iter((0.0, 0.1, 0.2, 2.0))
+    monkeypatch.setattr(probe, "_daemon_cleanup_timeout_seconds", lambda: 1.0)
+    monkeypatch.setattr(probe.time, "monotonic", lambda: next(clock, 2.0))
+    monkeypatch.setattr(native_resident_client, "close_native_residents", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(native_resident_client, "stop_native_resident", lambda **_kwargs: False)
+    monkeypatch.setattr(probe, "_native_state_files", lambda _guard_home: (tmp_path / "generation.json",))
+    monkeypatch.setattr(probe.time, "sleep", lambda _seconds: None)
+
+    class Identity:
+        path = Path("/bin/false")
+
+    with pytest.raises(ProbeError, match="authenticated native cleanup failed: RuntimeError") as caught:
+        probe._cleanup_native(Identity(), tmp_path / "guard-home")
+
+    message = str(caught.value)
+    assert "attempts: close=ok@" in message
+    assert "stop=failed@" in message
+    assert "generations=1" in message
+    assert str(tmp_path) not in message
+
+
 def test_installed_daemon_cleanup_bounds_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     release = threading.Event()
 
@@ -772,49 +840,6 @@ def test_installed_daemon_cleanup_bounds_stop(monkeypatch: pytest.MonkeyPatch) -
         assert daemon.finished is False
     finally:
         release.set()
-
-
-def test_daemon_constructor_failure_closes_public_resources_and_stays_unsafe(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-
-    class Publisher:
-        def close(self) -> None:
-            calls.append("publisher")
-
-    class Store:
-        policy_snapshot_publisher = Publisher()
-
-        def close(self) -> None:
-            calls.append("store")
-
-    def make_store(*args: object, **kwargs: object) -> Store:
-        return Store()
-
-    def fail_daemon(*args: object, **kwargs: object) -> object:
-        raise RuntimeError("constructor failed")
-
-    monkeypatch.setattr(store_module, "GuardStore", make_store)
-    monkeypatch.setattr(daemon_server, "GuardDaemonServer", fail_daemon)
-    native_cleanup_called = False
-
-    def unexpected_native_cleanup(identity: object, guard_home: Path) -> None:
-        nonlocal native_cleanup_called
-        native_cleanup_called = True
-
-    monkeypatch.setattr(probe, "_cleanup_native", unexpected_native_cleanup)
-
-    with pytest.raises(ProbeCleanupUnsafeError, match="startup cleanup failed"):
-        _start_installed_daemon(
-            guard_home=tmp_path / "guard-home",
-            home=tmp_path / "home",
-            workspace=tmp_path / "workspace",
-            identity=SimpleNamespace(path=Path("/bin/false")),
-        )
-
-    assert calls == ["store", "publisher"]
-    assert native_cleanup_called is False
 
 
 def test_bounded_daemon_call_redelivers_expired_prior_timer(monkeypatch: pytest.MonkeyPatch) -> None:

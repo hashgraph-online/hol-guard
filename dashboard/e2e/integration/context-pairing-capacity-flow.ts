@@ -1,6 +1,7 @@
 import type { Page, Response, Route } from "@playwright/test";
 import { daemonApi, expect, type IntegrationState } from "./fixtures";
 import { ContextAgentProbe } from "./context-agent-probe";
+import { chooseMenuOption } from "../select-menu";
 
 // A classified capacity response is injected only at the browser boundary.
 // Native saturation and removal of refused authority have separate real tests.
@@ -27,15 +28,15 @@ export async function contextPairingCapacityFlow(page: Page, state: IntegrationS
     await page.route("**/v1/context-assistance/workspace-grant", refusePairing);
     await page.getByRole("button", { name: "Refresh app connections", exact: true }).click();
     const region = page.getByRole("region", { name: `Context connection ${pending.session_id}`, exact: true });
-    await region.getByRole("combobox", { name: "Workspace and app grant", exact: true }).selectOption({ index: 1 });
+    await chooseMenuOption(region.getByRole("combobox", { name: "Workspace and app grant", exact: true }), { index: 0 });
     await region.getByRole("button", { name: "Authorize context connection", exact: true }).click();
     const proof = page.getByRole("dialog");
     await proof.getByLabel("Approval password").fill(state.approvalPassword);
     const before = completedPolls;
     await proof.getByRole("button", { name: "Authorize connection", exact: true }).click();
-    await expect(proof).toContainText("Context client capacity is full.");
+    await expect(proof).toContainText("CIGAR is connected to as many apps as it can.");
     await expect.poll(() => completedPolls - before, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-    await expect(proof).toContainText("pair its new code");
+    await expect(proof).toContainText("use its new code");
     await expect(page.getByText("private-server-diagnostic-must-not-render", { exact: false })).toHaveCount(0);
     expect(pairingRequests).toBe(1);
     await proof.getByRole("button", { name: "Go back", exact: true }).click();

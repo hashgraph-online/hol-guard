@@ -53,7 +53,7 @@ def test_triggering_version_and_sha_come_from_the_same_immutable_run() -> None:
     read_identity = _step(resolve, "Read the triggering run's exact version")
     dispatch = workflow["jobs"]["dispatch_plugin_sync"]
 
-    assert download["uses"] == ("actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c")
+    assert download["uses"] == ("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333")
     assert download["with"] == {
         "name": "release-toolchain-sbom",
         "path": "triggering-release",
@@ -111,3 +111,23 @@ def test_pull_request_validation_cannot_dispatch_downstream() -> None:
 
     assert "github.event_name != 'pull_request'" in dispatch["if"]
     assert "needs.resolve_publication.outputs.published == 'true'" in dispatch["if"]
+
+
+def test_dispatch_prefers_release_app_token() -> None:
+    workflow = _workflow()
+    dispatch = workflow["jobs"]["dispatch_plugin_sync"]
+    steps = dispatch["steps"]
+    names = [step.get("name") for step in steps]
+    mint = _step(dispatch, "Mint plugin repository token")
+
+    assert mint["id"] == "plugin_app_token"
+    assert mint["uses"].startswith("actions/create-github-app-token@")
+    assert mint["continue-on-error"] is True
+    assert mint["with"]["owner"] == "hashgraph-online"
+    assert mint["with"]["repositories"] == "hol-guard-plugin"
+    assert mint["with"]["permission-contents"] == "write"
+    assert names.index("Mint plugin repository token") < names.index("Validate dispatch credential")
+
+    expected = "${{ steps.plugin_app_token.outputs.token || secrets.ACTION_REPO_TOKEN }}"
+    assert _step(dispatch, "Validate dispatch credential")["env"]["GH_TOKEN"] == expected
+    assert _step(dispatch, "Dispatch exact published version")["env"]["GH_TOKEN"] == expected

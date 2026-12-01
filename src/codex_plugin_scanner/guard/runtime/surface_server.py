@@ -5,17 +5,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
-from urllib.parse import ParseResult, parse_qsl, urlencode, urlparse, urlunparse
+from pathlib import Path
 
-from ..approvals import first_approval_url, queue_blocked_approvals
+from ..approval_browser_surface import approval_page_held
+from ..approvals import primary_approval_browser_url, queue_blocked_approvals
 from ..codex_resume import seed_request_resume_record
 from ..models import GuardArtifact, HarnessDetection
-from ..schemas import build_surface_server_contract
-from ..schemas.surface_server import (
-    CURRENT_PROTOCOL_VERSION,
-    SCHEMA_VERSION,
-    SUPPORTED_PROTOCOL_VERSIONS,
-)
+from ..schemas.surface_server import surface_server_contract, surface_server_handshake
 from ..store import GuardStore
 
 SERVER_METHODS = (
@@ -68,20 +64,21 @@ class GuardSurfaceRuntime:
         supported_protocol_versions: tuple[str, ...] = (),
         include_sessions: bool = True,
     ) -> dict[str, object]:
-        negotiated_version = _negotiate_protocol_version(supported_protocol_versions)
-        client_id = uuid.uuid4().hex
-        contract = build_surface_server_contract()
-        protocol_payload = contract.get("protocol")
-        protocol_bundle: dict[str, object] = (
-            {str(key): value for key, value in protocol_payload.items()} if isinstance(protocol_payload, dict) else {}
+        handshake = surface_server_handshake(
+            supported_protocol_versions,
+            guard_home=Path(self.store.guard_home),
         )
-        protocol_bundle["negotiated_version"] = negotiated_version
+        negotiated_version = handshake.get("negotiated_version")
+        if not isinstance(negotiated_version, str):
+            raise ValueError("unsupported_protocol_version")
+        contract = surface_server_contract(handshake)
+        client_id = uuid.uuid4().hex
         response: dict[str, object] = {
             "protocol_version": negotiated_version,
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": contract.get("schema_version"),
             "schema": contract,
             "client_id": client_id,
-            "protocol": protocol_bundle,
+            "protocol": handshake["protocol"],
             "server_capabilities": {
                 "methods": list(SERVER_METHODS),
                 "notifications": list(SERVER_NOTIFICATIONS),
@@ -227,8 +224,9 @@ class GuardSurfaceRuntime:
             queued,
             fallback=open_key or str(waiting_operation["operation_id"]),
         )
-        review_url = first_approval_url(
+        surface_url = primary_approval_browser_url(
             queued,
+            browser_url=browser_url,
             harness=harness,
             approval_center_url=approval_center_url,
             request_id=_request_id_from_open_key(approval_open_key),
@@ -236,7 +234,7 @@ class GuardSurfaceRuntime:
         surface = self.ensure_surface(
             surface="approval-center",
             approval_center_url=approval_center_url,
-            browser_url=_browser_url_for_review(browser_url, review_url),
+            browser_url=surface_url,
             approval_surface_policy=approval_surface_policy,
             open_key=approval_open_key,
             opener=opener,
@@ -322,7 +320,10 @@ class GuardSurfaceRuntime:
         opener: Callable[[str], object],
         force_open: bool = False,
     ) -> dict[str, object]:
-        if approval_surface_policy in {"notify-only", "never-auto-open", "attention-aware"} and not force_open:
+        if (
+            approval_surface_policy in {"native-only", "notify-only", "never-auto-open", "attention-aware"}
+            and not force_open
+        ):
             if approval_surface_policy == "attention-aware":
                 return {"surface": surface, "opened": False, "reason": "attention-deferred", "open_key": open_key}
             return {"surface": surface, "opened": False, "reason": "policy-disabled", "open_key": open_key}
@@ -332,6 +333,8 @@ class GuardSurfaceRuntime:
             and self.has_surface_opened(surface, open_key)
         ):
             return {"surface": surface, "opened": False, "reason": "already-opened", "open_key": open_key}
+        if not force_open and approval_page_held(self.store.guard_home):
+            return {"surface": surface, "opened": False, "reason": "browser-session-held", "open_key": open_key}
         try:
             opened = opener(browser_url or approval_center_url)
         except Exception:
@@ -375,28 +378,6 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _negotiate_protocol_version(supported_protocol_versions: tuple[str, ...]) -> str:
-    if not supported_protocol_versions:
-        return CURRENT_PROTOCOL_VERSION
-    supported = tuple(value for value in supported_protocol_versions if isinstance(value, str))
-    compatible_versions = [
-        version
-        for version in SUPPORTED_PROTOCOL_VERSIONS
-        if version in supported or any(_major(version) == _major(candidate) for candidate in supported)
-    ]
-    if compatible_versions:
-        return sorted(compatible_versions, key=_version_key, reverse=True)[0]
-    raise ValueError("unsupported_protocol_version")
-
-
-def _major(version: str) -> str:
-    return version.split(".", maxsplit=1)[0]
-
-
-def _version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
-
-
 def _parse_detection(payload: dict[str, object]) -> HarnessDetection:
     artifacts_payload = payload.get("artifacts")
     config_paths_payload = payload.get("config_paths")
@@ -419,31 +400,6 @@ def _parse_detection(payload: dict[str, object]) -> HarnessDetection:
     )
 
 
-def _browser_url_for_review(browser_url: str | None, review_url: str | None) -> str | None:
-    if review_url is None:
-        return browser_url
-    if browser_url is None:
-        return review_url
-    try:
-        parsed_browser = urlparse(browser_url)
-        parsed_review = urlparse(review_url)
-    except ValueError:
-        return browser_url
-    if not parsed_review.scheme or not parsed_review.netloc:
-        return browser_url
-    if not parsed_browser.scheme or not parsed_browser.netloc:
-        return review_url
-    if _same_origin(parsed_browser, parsed_review):
-        return urlunparse(
-            parsed_review._replace(fragment=_merged_fragment(parsed_review.fragment, parsed_browser.fragment))
-        )
-    if _same_local_approval_port(parsed_browser, parsed_review):
-        return urlunparse(
-            parsed_review._replace(fragment=_merged_fragment(parsed_review.fragment, parsed_browser.fragment))
-        )
-    return review_url
-
-
 def _approval_request_open_keys(queued: list[dict[str, object]]) -> list[tuple[str, str]]:
     request_keys: list[tuple[str, str]] = []
     for item in queued:
@@ -461,31 +417,6 @@ def _request_id_from_open_key(open_key: str) -> str | None:
         if request_id:
             return request_id
     return None
-
-
-def _same_origin(left: ParseResult, right: ParseResult) -> bool:
-    return (left.scheme, left.netloc) == (right.scheme, right.netloc)
-
-
-def _same_local_approval_port(left: ParseResult, right: ParseResult) -> bool:
-    left_host = left.hostname
-    right_host = right.hostname
-    local_hosts = {"0.0.0.0", "::", "127.0.0.1", "::1", "localhost"}
-    if left_host not in local_hosts or right_host not in local_hosts:
-        return False
-    try:
-        return left.port == right.port
-    except ValueError:
-        return False
-
-
-def _merged_fragment(primary_fragment: str, extra_fragment: str) -> str:
-    primary_pairs = parse_qsl(primary_fragment, keep_blank_values=True)
-    extra_pairs = parse_qsl(extra_fragment, keep_blank_values=True)
-    extra_keys = {key for key, _value in extra_pairs}
-    merged_pairs = [(key, value) for key, value in primary_pairs if key not in extra_keys]
-    merged_pairs.extend(extra_pairs)
-    return urlencode(merged_pairs)
 
 
 def _parse_artifact(payload: dict[str, object]) -> GuardArtifact:

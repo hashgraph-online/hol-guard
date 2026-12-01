@@ -100,6 +100,44 @@ fn sibling_checkout_sizes_proceed() {
     }
 }
 
+/// A depth of one prints only the operand's direct children, the names
+/// `ls -la` of it already prints, so it takes the `ls` proof instead of the
+/// tree screen that a deeper walk needs.
+#[test]
+fn a_depth_of_one_takes_the_listing_proof() {
+    let home = home();
+    let org = home.join("Code/org");
+    let portal = org.join("app-portal");
+    write(home.join("Code/app-portal-fix/.env"), "TOKEN=placeholder\n");
+    for (cwd, command) in [
+        (&portal, "du -h -d 1 ../../app-portal-fix"),
+        (
+            &portal,
+            "du -d 1 -x -h ../../app-portal-fix 2>/dev/null | sort -hr | head -40",
+        ),
+        (&portal, "du -ah --max-depth=1 ../../app-portal-fix"),
+        (&org, "du -h -d1 app-portal"),
+    ] {
+        assert_eq!(decision(&home, cwd, command), "allow", "{command}");
+    }
+    let deeper = decision(&home, &portal, "du -h -d 2 ../../app-portal-fix");
+    assert!(!deeper.contains("allow"), "{deeper}");
+    // GNU and BSD du apply the last depth option. A shallow first option
+    // must not suppress the recursive screen for a deeper final option.
+    for command in [
+        "du -h -d1 -d2 ../../app-portal-fix",
+        "du -ah --max-depth=1 --max-depth=2 ../../app-portal-fix",
+        "du -h --max-depth 1 -d 2 ../../app-portal-fix",
+    ] {
+        let seen = decision(&home, &portal, command);
+        assert!(!seen.contains("allow"), "{command}: {seen}");
+    }
+    assert_eq!(
+        decision(&home, &portal, "du -h -d2 -d1 ../../app-portal-fix"),
+        "allow"
+    );
+}
+
 #[test]
 fn du_keeps_the_ls_decision_for_secret_and_absent_paths() {
     let home = home();
@@ -112,7 +150,7 @@ fn du_keeps_the_ls_decision_for_secret_and_absent_paths() {
     ] {
         let listing = decision(&home, &portal, &format!("ls -ld {target}"));
         let sizes = decision(&home, &portal, &format!("du -sh {target}"));
-        assert_ne!(sizes, "allow", "{target}");
+        assert!(!sizes.contains("allow"), "{target}: {sizes}");
         assert_eq!(sizes == "allow", listing == "allow", "{target}");
     }
 }
@@ -142,7 +180,11 @@ fn unproven_sibling_sizes_still_ask() {
             format!("du -sh --exclude-from={sibling}/list.txt {sibling}"),
         ),
         (&portal, "du -shL ../../app-portal-fix".to_owned()),
-        (&portal, "du -h -d 1 ../../app-portal-fix".to_owned()),
+        (&portal, "du -h -d 2 ../../app-portal-fix".to_owned()),
+        (&portal, "du -h ../../app-portal-fix".to_owned()),
+        (&portal, "du -sah ../../app-portal-fix".to_owned()),
+        (&portal, "du -h -d 1 ../../app-portal-fix/.cache".to_owned()),
+        (&org, "du -h -d 1 ~/.ssh".to_owned()),
         (&portal, "du -sh -".to_owned()),
         (
             &org,
@@ -150,6 +192,49 @@ fn unproven_sibling_sizes_still_ask() {
         ),
         (&org, "du -sh ~/.ssh".to_owned()),
     ] {
-        assert_ne!(decision(&home, cwd, &command), "allow", "{command}");
+        let seen = decision(&home, cwd, &command);
+        assert!(!seen.contains("allow"), "{command}: {seen}");
+    }
+}
+
+/// A summary of a pattern in a directory outside the working directory prints
+/// the names `ls -d` of the pattern prints, so each match takes the leaf glob
+/// proof of that listing. A key file among the matches, a walk below them and
+/// `-H` keep the review.
+#[test]
+fn a_summary_glob_outside_the_working_directory_takes_the_listing_proof() {
+    let home = home();
+    let portal = home.join("Code/org/app-portal");
+    let builds = home.join("Code/builds");
+    for run in ["run-1", "run-2", "run-3"] {
+        write(builds.join(run).join("out.log"), "done\n");
+    }
+    write(builds.join("server.pem"), "not-a-real-key\n");
+    let builds = builds.to_str().unwrap();
+    for command in [
+        format!("du -sh {builds}/run-*"),
+        format!("du -sh {builds}/run-* 2>/dev/null | tail -5"),
+        format!("du -sk {builds}/run-? | sort -n"),
+        "du -sh ../../builds/run-*".to_owned(),
+        format!("du -h -d 1 {builds}/run-*"),
+    ] {
+        assert_eq!(decision(&home, &portal, &command), "allow", "{command}");
+    }
+    for command in [
+        // An unmatched glob can disappear under nullglob, leaving an implicit cwd.
+        format!("du -sh {builds}/missing-*"),
+        format!("du -h -d 1 {builds}/missing-*"),
+        format!("du -sh {builds}/*.pem"),
+        format!("du -sh {builds}/*"),
+        format!("du -sH {builds}/run-*"),
+        format!("du -h -d 2 {builds}/run-*"),
+        format!("du -h {builds}/run-*"),
+        "du -sh ~/.ssh/*".to_owned(),
+        // Only a looser match than the shell's: still nothing with case.
+        format!("du -h -d 1 {builds}/RUN-*"),
+        format!("du -sh {builds}/run-[x]"),
+    ] {
+        let seen = decision(&home, &portal, &command);
+        assert!(!seen.contains("allow"), "{command}: {seen}");
     }
 }

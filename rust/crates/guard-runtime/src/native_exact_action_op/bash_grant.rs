@@ -148,7 +148,8 @@ pub(crate) fn execute_authorized(
     let mut context = None;
     if !cancel.load(Ordering::Acquire)
         && deadline.saturating_duration_since(Instant::now()) > Duration::from_millis(250)
-        && store.context_assistance().execution_requested()
+        && (store.context_assistance().execution_requested()
+            || store.context_assistance().execution_resting())
     {
         if let Ok(facts) = super::bash_context::facts(
             request,
@@ -317,7 +318,9 @@ pub(crate) fn execute_authorized(
                 match journal.uncertain(gate.dispatched) {
                     Ok(operation) => Some(Box::new(operation)),
                     Err(_) => {
-                        eprintln!("native_bash_uncertain_record_unavailable");
+                        crate::runtime_output::stderr_line(format_args!(
+                            "native_bash_uncertain_record_unavailable"
+                        ));
                         code = Some("native_bash_uncertain_record_unavailable");
                         None
                     }

@@ -1,0 +1,200 @@
+use serde_json::json;
+
+use super::*;
+
+fn digest(seed: char) -> String {
+    seed.to_string().repeat(64)
+}
+
+fn scope(origin: &str) -> SiteScope {
+    site_scope(&json!({
+        "driver_identity_hash": digest('d'),
+        "target_origin": origin,
+        "site_group": "example.test",
+        "session_ref_digest": digest('5'),
+        "verb": "click",
+        "profile_mode": "isolated",
+    }))
+    .expect("scope")
+}
+
+#[test]
+fn an_intent_without_a_driver_identity_or_origin_has_no_site_scope() {
+    let missing_driver = json!({"target_origin": "https://shop.example.test"});
+    let bad_driver = json!({"driver_identity_hash": "abc", "target_origin": "https://a.test"});
+    let missing_origin = json!({"driver_identity_hash": digest('d')});
+    for intent in [missing_driver, bad_driver, missing_origin, json!("text")] {
+        assert_eq!(site_scope(&intent), None, "{intent}");
+    }
+}
+
+#[test]
+fn only_the_named_parts_of_a_scope_are_offered() {
+    let full = scope("https://shop.example.test");
+    assert_eq!(site_targets(&full), SITE_TARGETS.to_vec());
+    let bare = site_scope(&json!({
+        "driver_identity_hash": digest('d'),
+        "target_origin": "https://shop.example.test",
+    }))
+    .expect("scope");
+    assert_eq!(site_targets(&bare), ["site-category", "site"]);
+    assert_eq!(
+        site_selector(&bare, "site-group", "browser_navigation"),
+        None
+    );
+    assert_eq!(
+        site_selector(&bare, "session-site", "browser_navigation"),
+        None
+    );
+    assert_eq!(
+        site_selector(&bare, "site-verb", "browser_navigation"),
+        None
+    );
+}
+
+#[test]
+fn a_durable_allow_needs_a_routine_verb_and_an_own_profile() {
+    let with = |verb: &str, profile: &str| {
+        site_scope(&json!({
+            "driver_identity_hash": digest('d'),
+            "target_origin": "https://shop.example.test",
+            "verb": verb,
+            "profile_mode": profile,
+        }))
+        .expect("scope")
+    };
+    for verb in DURABLE_VERBS {
+        for profile in ["isolated", "dedicated"] {
+            assert_eq!(
+                with(verb, profile).durable,
+                Some((verb.to_owned(), profile.to_owned()))
+            );
+        }
+    }
+    for (verb, profile) in [
+        ("upload", "isolated"),
+        ("download", "isolated"),
+        ("evaluate", "dedicated"),
+        ("cookie_read", "isolated"),
+        ("storage_write", "isolated"),
+        ("intercept", "isolated"),
+        ("permission", "isolated"),
+        ("attach", "isolated"),
+        ("other", "isolated"),
+        ("Click", "isolated"),
+        ("click", "shared"),
+        ("click", "remote-debugging"),
+        ("click", "unknown"),
+    ] {
+        let scope = with(verb, profile);
+        assert_eq!(scope.durable, None, "{verb} {profile}");
+        assert!(!site_targets(&scope).contains(&DURABLE_TARGET));
+    }
+}
+
+#[test]
+fn selectors_follow_prd_5_5() {
+    let site = scope("https://shop.example.test");
+    let (driver, origin) = (&site.driver_identity_hash, &site.origin_digest);
+    let group = site.site_group_digest.clone().expect("group");
+    let session = site.session_ref_digest.clone().expect("session");
+    let selector = |target| site_selector(&site, target, "browser_interaction").expect("selector");
+    assert_eq!(
+        selector("site-verb"),
+        format!(
+            "browser-grant:v2:{driver}:site:{origin}:category:browser_interaction:verb:click:profile:isolated"
+        )
+    );
+    assert_eq!(
+        selector("site-category"),
+        format!("browser-grant:v2:{driver}:site:{origin}:category:browser_interaction")
+    );
+    assert_eq!(
+        selector("site"),
+        format!("browser-grant:v2:{driver}:site:{origin}")
+    );
+    assert_eq!(
+        selector("site-group"),
+        format!("browser-grant:v2:{driver}:group:{group}")
+    );
+    assert_eq!(
+        selector("session-site"),
+        format!("browser-grant:v2:{driver}:session:{session}:site:{origin}")
+    );
+    assert_eq!(site_selector(&site, "server", "browser_interaction"), None);
+}
+
+#[test]
+fn a_site_grant_covers_other_profiled_tools_of_the_driver_on_that_site_only() {
+    let granted = scope("https://shop.example.test");
+    let interact = (&granted, "browser_interaction");
+    let same_site_other_tool = scope("https://shop.example.test");
+    let other_site = scope("https://mail.example.test");
+    let mut other_driver = scope("https://shop.example.test");
+    other_driver.driver_identity_hash = digest('e');
+    let mut other_session = scope("https://shop.example.test");
+    other_session.session_ref_digest = Some(digest('7'));
+
+    let navigate = (&same_site_other_tool, "browser_navigation");
+    assert!(site_covers("site", interact, navigate));
+    assert!(!site_covers("site-category", interact, navigate));
+    assert!(site_covers(
+        "site-category",
+        interact,
+        (&same_site_other_tool, "browser_interaction")
+    ));
+    assert!(!site_covers(
+        "site",
+        interact,
+        (&other_site, "browser_interaction")
+    ));
+    assert!(site_covers(
+        "site-group",
+        interact,
+        (&other_site, "browser_interaction")
+    ));
+    assert!(site_covers("session-site", interact, navigate));
+    assert!(!site_covers(
+        "session-site",
+        interact,
+        (&other_session, "browser_navigation")
+    ));
+    // A durable allow covers the same verb in the same profile mode, on the
+    // same site and category, and nothing else.
+    let clicks = (&same_site_other_tool, "browser_interaction");
+    assert!(site_covers("site-verb", interact, clicks));
+    assert!(!site_covers("site-verb", interact, navigate));
+    assert!(!site_covers(
+        "site-verb",
+        interact,
+        (&other_site, "browser_interaction")
+    ));
+    let mut typing = scope("https://shop.example.test");
+    typing.durable = Some(("type".to_owned(), "isolated".to_owned()));
+    let mut dedicated = scope("https://shop.example.test");
+    dedicated.durable = Some(("click".to_owned(), "dedicated".to_owned()));
+    let mut unnamed = scope("https://shop.example.test");
+    unnamed.durable = None;
+    for candidate in [&typing, &dedicated, &unnamed] {
+        assert!(!site_covers(
+            "site-verb",
+            interact,
+            (candidate, "browser_interaction")
+        ));
+    }
+    assert!(!site_covers(
+        "site-verb",
+        (&unnamed, "browser_interaction"),
+        (&unnamed, "browser_interaction")
+    ));
+    for target in SITE_TARGETS {
+        // Another driver identity, including the same driver after its hash
+        // changed, is never covered.
+        assert!(!site_covers(
+            target,
+            interact,
+            (&other_driver, "browser_interaction")
+        ));
+        assert!(!site_covers("server", interact, navigate));
+    }
+}

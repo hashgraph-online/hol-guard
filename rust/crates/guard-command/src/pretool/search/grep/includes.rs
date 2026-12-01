@@ -39,6 +39,11 @@ impl Includes {
         true
     }
 
+    /// Every glob, in the order the line gives them.
+    pub(super) fn globs(&self) -> &[String] {
+        &self.all
+    }
+
     /// True while every glob the screen refused selects no sensitive file
     /// below the operands.
     ///
@@ -50,8 +55,32 @@ impl Includes {
             return true;
         }
         let globs: Vec<&str> = self.unscreened.iter().map(String::as_str).collect();
-        crate::pretool::search_scope::grep_include_scope_proven(
-            targets,
+        let Some(targets) = shell_roots(targets, context) else {
+            return false;
+        };
+        // A skill tree whose search opens only skill files selects no
+        // sensitive file either, under every glob the line gives.
+        targets.iter().all(|target| {
+            crate::pretool::search_scope::grep_include_scope_proven(
+                &[target.as_str()],
+                &globs,
+                context.home_dir,
+                context.cwd,
+            ) || self.skill_tree_root(target, context)
+        })
+    }
+
+    /// True when `target` is a user skill tree and the search opens only the
+    /// skill documents and scripts a direct read already allows there.
+    pub(super) fn skill_tree(&self, target: &str, context: ReadContext<'_>) -> bool {
+        shell_roots(&[target], context)
+            .is_some_and(|roots| self.skill_tree_root(&roots[0], context))
+    }
+
+    fn skill_tree_root(&self, root: &str, context: ReadContext<'_>) -> bool {
+        let globs: Vec<&str> = self.all.iter().map(String::as_str).collect();
+        crate::pretool::search_scope::grep_skill_tree_proven(
+            root,
             &globs,
             context.home_dir,
             context.cwd,
@@ -70,11 +99,35 @@ impl Includes {
             return false;
         }
         let globs: Vec<&str> = self.all.iter().map(String::as_str).collect();
+        let Some(target) = shell_roots(&[target], context) else {
+            return false;
+        };
         crate::pretool::search_scope::grep_include_walk_proven(
-            target,
+            &target[0],
             &globs,
             context.home_dir,
             context.cwd,
         )
     }
+}
+
+/// Each root as the shell hands it to `grep`. `~/code/docs` names the
+/// directory below the home once the shell expands the tilde, so the proof
+/// walks that directory. The shell expands it from its own `HOME`, so the
+/// expansion stands only when that home is the one Guard vetted, and never
+/// on Windows, where no shell expands it. `~` alone and `~user` stay
+/// unproven.
+fn shell_roots(targets: &[&str], context: ReadContext<'_>) -> Option<Vec<String>> {
+    targets
+        .iter()
+        .map(|target| {
+            if !target.starts_with('~') {
+                return Some((*target).to_owned());
+            }
+            if cfg!(windows) || !context.shell_home_matches || !target.starts_with("~/") {
+                return None;
+            }
+            crate::pretool::read_paths::expand_home_read_path(target, context.home_dir)
+        })
+        .collect()
 }

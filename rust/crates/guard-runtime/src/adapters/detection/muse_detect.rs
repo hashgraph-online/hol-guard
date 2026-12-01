@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::adapter_inventory::{carried, json_document, Inventory, Request, SkillNaming};
+use super::adapter_inventory::{
+    carried, json_document, skill_root_label, Inventory, Request, SkillNaming,
+};
 use super::claude_guard_question::python_lower;
 use super::context_digest::python_strip;
 use super::pyjson::PyVal;
@@ -35,7 +37,7 @@ fn under(base: &Path, parts: &[&str]) -> PathBuf {
 }
 
 /// `is_guard_managed_hook_command` for Muse.
-fn guard_managed(command: &str) -> bool {
+pub(crate) fn guard_managed(command: &str) -> bool {
     let normalized = command.replace("\\\"", "\"");
     command.contains("HOL_GUARD_MANAGED_MUSE")
         || (command.contains("codex_plugin_scanner.cli")
@@ -43,7 +45,8 @@ fn guard_managed(command: &str) -> bool {
             && command.contains("--harness', 'muse'"))
         || (command.contains("bounded_cli_hook_bridge")
             && normalized.contains("\"harness\":\"muse\""))
-        || (command.contains("__guard-bounded-hook") && normalized.contains("\"harness\":\"muse\""))
+        || ((command.contains("__guard-bounded-hook") || command.contains("bounded-hook-bridge"))
+            && normalized.contains("\"harness\":\"muse\""))
         || normalized
             .replace('\\', "/")
             .contains("managed/bounded-hooks/muse.py")
@@ -354,12 +357,11 @@ pub(crate) fn detect(args: &Value) -> KindResult {
         ));
     }
     for (skill_root, identity_root, scope) in skill_roots {
+        let label = skill_root_label(&skill_root, &identity_root);
         inventory.skills(
             scope,
             "Muse",
-            &SkillNaming::Bare {
-                root_label: &skill_root.to_string_lossy(),
-            },
+            &SkillNaming::Bare { root_label: &label },
             &skill_root,
             &identity_root,
             "skills",

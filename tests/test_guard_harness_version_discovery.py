@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.harness_versions import service
 from codex_plugin_scanner.guard.harness_versions.compatibility import STATE_UNTESTED, STATE_VERSION_UNKNOWN
 from codex_plugin_scanner.guard.harness_versions.discovery import (
@@ -322,10 +322,15 @@ def _imports(path: Path) -> set[str]:
 
 def test_enforcement_never_reads_version_compatibility() -> None:
     allowed = {
-        PROJECT_SRC / "daemon" / "harness_version_api.py",
+        PROJECT_SRC / "harness_version_api.py",
         PROJECT_SRC / "daemon" / "server_dashboard_runtime_read.py",
-        PROJECT_SRC / "daemon" / "server_control_routes_post.py",
-        PROJECT_SRC / "daemon" / "server_control_misc.py",
+        # The dashboard routes the native daemon answers through a library call.
+        PROJECT_SRC / "routes" / "calls.py",
+        PROJECT_SRC / "routes" / "reads.py",
+        PROJECT_SRC / "control_route_calls.py",
+        # `doctor --harness` shows the per-event proof states. It reports them
+        # and never decides an action.
+        PROJECT_SRC / "cli" / "commands_dispatch_admin.py",
     }
     readers = {
         path

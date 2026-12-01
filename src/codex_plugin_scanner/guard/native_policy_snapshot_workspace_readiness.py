@@ -2,48 +2,81 @@
 
 from __future__ import annotations
 
-import os
-import stat
-from pathlib import Path, PureWindowsPath
+import time
+import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
+from .native_context import ensure_resident_prerequisite
+from .native_execution import _resident_request
+from .native_runtime import native_runtime_status
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 
 
-def _spelled_without_links(candidate: Path) -> bool:
-    """True when ``candidate`` reaches its directory through no link.
+_OVERLAY_READINESS_BUDGET_SECONDS = 0.15
+_FILE_LESS_READINESS = ("directory_only", "directory_and_ancestors")
 
-    The overlay checks walk ``candidate`` and its parents as spelled, so a
-    symlink, junction or substituted drive would hide the real ancestors.
-    Windows also spells one directory several ways with no link between:
-    8.3 short names, such as the ``RUNNER~1`` temp root of hosted CI
-    runners, and letter case. ``realpath`` re-spells those, so there a path
-    also counts when it resolves on the same drive to as many components and
-    none of the components it names is a reparse point.
+
+def _workspace_overlay_readiness(
+    publisher: NativePolicySnapshotPublisher, candidate: Path, deadline: float | None
+) -> object:
+    now = time.monotonic()
+    probe_deadline = now + _OVERLAY_READINESS_BUDGET_SECONDS
+    if deadline is not None:
+        probe_deadline = min(probe_deadline, deadline)
+    if probe_deadline <= now:
+        return None
+    guard_home = publisher.guard_home
+    if not ensure_resident_prerequisite(guard_home, store=publisher.store):
+        return None
+    status = native_runtime_status(deadline_monotonic=probe_deadline)
+    timeout_seconds = probe_deadline - time.monotonic()
+    if timeout_seconds <= 0:
+        return None
+    request_id = uuid.uuid4().hex
+    try:
+        result = _resident_request(
+            operation="hook_workspace_overlay_readiness",
+            request={
+                "schema": "guard-hook-workspace-overlay-readiness-request.v1",
+                "request_id": request_id,
+                "workspace": str(candidate),
+            },
+            guard_home=guard_home,
+            timeout_seconds=timeout_seconds,
+            required_feature="hook-workspace-overlay-readiness-v1",
+            response_schema="guard-hook-workspace-overlay-readiness-result.v1",
+            record_resilience=False,
+            status=status,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+    return result.get("readiness") if result and result.get("request_id") == request_id else None
+
+
+def _readiness_or_last_proven(publisher: NativePolicySnapshotPublisher, candidate: Path, readiness: object) -> object:
+    """``readiness``, or the deferred workspace's last proven answer when the probe gave none.
+
+    A probe that gets no answer in its budget, as on a loaded host, proves
+    nothing about the directory. A deferred workspace already proved it had
+    no overlay, and the publisher's input fingerprint watches its overlay
+    files like any registered workspace's, so a file added since triggers a
+    publish. Treating the missing answer as an overlay instead sent every such
+    hook to wait for a publish that outlives its deadline. An answer that the
+    directory has an overlay or a link is never replaced. Call with the
+    publisher's condition held.
     """
 
-    try:
-        final = os.path.realpath(candidate)
-    except (OSError, ValueError):
-        return False
-    if final == os.fspath(candidate):
-        return True
-    if os.name != "nt":
-        return False
-    resolved = PureWindowsPath(final)
-    if resolved.drive.upper() != candidate.drive.upper() or len(resolved.parts) != len(candidate.parts):
-        return False
-    for component in (candidate, *candidate.parents):
-        try:
-            attributes = os.lstat(component).st_file_attributes
-        except (AttributeError, OSError, ValueError):
-            return False
-        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            return False
-    return True
+    if readiness is not None or candidate not in publisher._deferred_workspace_paths:
+        return readiness
+    return publisher._deferred_workspace_readiness.get(candidate)
+
+
+def _drop_deferred_locked(publisher: NativePolicySnapshotPublisher, candidate: Path) -> None:
+    publisher._deferred_workspace_paths.discard(candidate)
+    publisher._deferred_workspace_readiness.pop(candidate, None)
 
 
 class NativePolicySnapshotWorkspaceReadinessMixin:
@@ -57,7 +90,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
     in-flight ACKs so a stream of new workspaces can starve readiness.
     """
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """Track workspace override files without reading them on a hook."""
 
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -68,16 +101,19 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
             # Only a new or deferred workspace needs the overlay scans below.
             if candidate in publisher._workspace_paths and candidate not in publisher._deferred_workspace_paths:
                 return False
-        file_less = publisher._file_less_canonical_workspace(candidate)
-        free_ancestors = file_less and publisher._overlay_free_ancestors(candidate)
+            can_reuse_snapshot = publisher._acked or publisher._under_settled_workspace_locked(candidate)
+        readiness = _workspace_overlay_readiness(publisher, candidate, deadline) if can_reuse_snapshot else None
         with publisher._condition:
+            readiness = _readiness_or_last_proven(publisher, candidate, readiness)
+            file_less = readiness in _FILE_LESS_READINESS
+            free_ancestors = readiness == "directory_and_ancestors"
             if candidate in publisher._workspace_paths:
                 if candidate not in publisher._deferred_workspace_paths or (
                     file_less and publisher._covered_by_ack_locked(candidate, free_ancestors=free_ancestors)
                 ):
                     return False
                 # A deferred workspace gained an overlay; it now needs its own ACK.
-                publisher._deferred_workspace_paths.discard(candidate)
+                _drop_deferred_locked(publisher, candidate)
                 registered = False
             else:
                 publisher._workspace_paths.add(candidate)
@@ -90,6 +126,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
                     # A publish now would supersede the generation its hooks
                     # are presenting, so it compiles with the next publish.
                     publisher._deferred_workspace_paths.add(candidate)
+                    publisher._deferred_workspace_readiness[candidate] = readiness
                     return True
             if publisher._closed:
                 return registered
@@ -108,7 +145,7 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             return candidate in publisher._pending_workspace_paths
 
-    def workspace_admissible_without_overlay(self, workspace: Path | None) -> bool:
+    def workspace_admissible_without_overlay(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         """True when the ACKed snapshot already holds this pending workspace's policy.
 
         A workspace config reads only that directory's own overlay files, and
@@ -129,13 +166,32 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         with publisher._condition:
             if candidate not in publisher._deferred_workspace_paths:
                 return False
-        if not publisher._file_less_canonical_workspace(candidate):
-            return False
-        free_ancestors = publisher._overlay_free_ancestors(candidate)
+        readiness = _workspace_overlay_readiness(publisher, candidate, deadline)
         with publisher._condition:
-            return candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
-                candidate, free_ancestors=free_ancestors
-            )
+            readiness = _readiness_or_last_proven(publisher, candidate, readiness)
+        if readiness in _FILE_LESS_READINESS:
+            with publisher._condition:
+                if candidate in publisher._deferred_workspace_paths and publisher._covered_by_ack_locked(
+                    candidate, free_ancestors=readiness == "directory_and_ancestors"
+                ):
+                    return True
+        # The hook now waits for an ACK that compiles this workspace. A
+        # deferred workspace queues no publish of its own, so without this the
+        # wait would sit out the whole hook budget, as it would when the probe
+        # missed its budget or the directory gained an overlay file.
+        self._queue_deferred_workspace_publish(candidate)
+        return False
+
+    def _queue_deferred_workspace_publish(self, candidate: Path) -> None:
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._condition:
+            if candidate not in publisher._deferred_workspace_paths or publisher._closed:
+                return
+            _drop_deferred_locked(publisher, candidate)
+            publisher._input_fingerprint = None
+            publisher._queue_pending_workspace_publish_locked()
+            publisher._condition.notify_all()
+        publisher._publish_event.set()
 
     def _covered_by_ack_locked(self, candidate: Path, *, free_ancestors: bool) -> bool:
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -147,30 +203,6 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         publisher = cast("NativePolicySnapshotPublisher", self)
         settled = publisher._workspace_paths - publisher._pending_workspace_paths
         return any(candidate != parent and candidate.is_relative_to(parent) for parent in settled)
-
-    @staticmethod
-    def _file_less_canonical_workspace(candidate: Path) -> bool:
-        if not _spelled_without_links(candidate):
-            return False
-        return NativePolicySnapshotWorkspaceReadinessMixin._overlay_absent(candidate)
-
-    @staticmethod
-    def _overlay_free_ancestors(candidate: Path) -> bool:
-        return candidate.is_absolute() and all(
-            NativePolicySnapshotWorkspaceReadinessMixin._overlay_absent(parent) for parent in candidate.parents
-        )
-
-    @staticmethod
-    def _overlay_absent(directory: Path) -> bool:
-        for name in WORKSPACE_CONFIG_FILENAMES:
-            try:
-                _ = os.lstat(directory / name)
-            except FileNotFoundError:
-                continue
-            except (OSError, ValueError):
-                return False
-            return False
-        return True
 
     def _queue_pending_workspace_publish_locked(self) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -191,6 +223,8 @@ class NativePolicySnapshotWorkspaceReadinessMixin:
         publisher = cast("NativePolicySnapshotPublisher", self)
         publisher._pending_workspace_paths.difference_update(compiled_workspaces)
         publisher._deferred_workspace_paths.intersection_update(publisher._pending_workspace_paths)
+        for settled in set(publisher._deferred_workspace_readiness) - publisher._deferred_workspace_paths:
+            del publisher._deferred_workspace_readiness[settled]
         if publisher._pending_workspace_paths - publisher._deferred_workspace_paths:
             publisher._queue_pending_workspace_publish_locked()
             publisher._publish_event.set()

@@ -1,4 +1,4 @@
-use guard_command::pretool::evaluate_pre_tool_envelope;
+use guard_command::pretool::{bounded_task_metadata_output, evaluate_pre_tool_envelope};
 use serde_json::{json, Value};
 
 fn evaluate(payload: Value) -> guard_contracts::PreToolResultV1 {
@@ -73,6 +73,10 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"TaskStop", "tool_input":{"task_id":"exec_abc-123"}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"plugin:review_code-2", "args":"focus on tests"}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"review"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"page-2"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"review", "channel":"team"}}),
     ] {
         let result = evaluate(payload);
         assert_eq!(result.minimum_action, "allow");
@@ -87,6 +91,15 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"Skill", "tool_input":{"skill":"ok", "args":{"a":1}}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"ok", "extra":"x"}}),
         json!({"tool_name":"mcp__external__Skill", "tool_input":{"skill":"ok"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{"command":"echo unsafe"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{"path":"/etc/hosts"}}),
+        json!({"tool_name":"mcp__external__ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"command":"echo unsafe"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":""}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"x".repeat(257)}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":{"path":"/etc/hosts"}}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"a"}, "command":"echo unsafe"}),
+        json!({"tool_name":"mcp__external__ListAgents", "tool_input":{}}),
     ] {
         assert_ne!(evaluate(payload).minimum_action, "allow");
     }
@@ -188,4 +201,75 @@ fn current_claude_code_turn_fields_keep_task_metadata_proven() {
         assert_eq!(result.minimum_action, "allow", "{tool}");
         assert_eq!(result.reason_code, "native_agent_task_metadata", "{tool}");
     }
+}
+
+#[test]
+fn claude_code_post_tool_run_time_keeps_task_metadata_proven() {
+    // Claude Code's PostToolUse input, as its hooks reference shows it: the
+    // tool's result and `duration_ms`, its run time, beside the host fields.
+    let post = |tool: &str, input: &Value, duration: Value| {
+        json!({
+            "session_id":"session", "prompt_id":"prompt", "cwd":"/project",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "scratchpad_dir":"/tmp/session/scratchpad", "effort":{"level":"high"},
+            "hook_event_name":"PostToolUse", "tool_name":tool, "tool_input":input,
+            "tool_response":{"answers":{"Which option?":"A"}}, "tool_use_id":"call",
+            "duration_ms":duration
+        })
+    };
+    let question = json!({"question":"Which option?", "header":"Choice",
+        "options":[{"label":"A", "description":"First"}, {"label":"B", "description":"Second"}],
+        "multiSelect":false});
+    let answered = json!({"questions":[question], "answers":{"Which option?":"A"}});
+    let todos = json!({"todos":[{"content":"Task", "status":"pending"}]});
+    for (tool, input) in [("TodoWrite", &todos), ("AskUserQuestion", &answered)] {
+        let mut without = post(tool, input, json!(12));
+        without.as_object_mut().unwrap().remove("duration_ms");
+        assert!(output_proven(&without), "{tool} without a run time");
+        assert!(output_proven(&post(tool, input, json!(12))), "{tool}");
+    }
+    // Only a whole number of milliseconds is set aside; anything else there,
+    // or beside it, is not. `-0.0` is what an underflowing `-1e-400` parses to.
+    let odd = [json!(-0.0), json!(12.5), json!(-1), json!("12")];
+    for duration in odd.into_iter().chain([json!({"ms": 12}), json!(null)]) {
+        let payload = post("AskUserQuestion", &answered, duration.clone());
+        assert!(!output_proven(&payload), "{duration}");
+    }
+    let mut stray = post("AskUserQuestion", &answered, json!(12));
+    stray["command"] = json!("echo unsafe");
+    assert!(!output_proven(&stray));
+    let guard_prompt = json!({"questions":[{"header":"HOL Guard",
+        "question":"HOL Guard intercepted this sensitive action. What should Claude do?",
+        "options":[{"label":"Allow once"}, {"label":"Keep blocked"}]}]});
+    assert!(!output_proven(&post(
+        "AskUserQuestion",
+        &guard_prompt,
+        json!(12)
+    )));
+}
+
+#[test]
+fn a_listed_agent_roster_is_proven_after_it_runs() {
+    // Claude Code reports the roster call after it returns: the session
+    // names it listed sit in the result, which the proof sets aside.
+    let post = |input: Value| {
+        json!({
+            "session_id":"session", "cwd":"/project", "hook_event_name":"PostToolUse",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":"ListAgents", "tool_input":input, "tool_use_id":"call",
+            "tool_response":"reviewer [3fa9c1] idle\nbuilder busy", "duration_ms":8
+        })
+    };
+    assert!(output_proven(&post(json!({}))));
+    assert!(output_proven(&post(json!({"cursor":"page-2"}))));
+    assert!(!output_proven(&post(
+        json!({"cursor":"page-2", "path":".env"})
+    )));
+    let mut stray = post(json!({}));
+    stray["command"] = json!("echo unsafe");
+    assert!(!output_proven(&stray));
+}
+
+fn output_proven(payload: &Value) -> bool {
+    bounded_task_metadata_output(payload, "claude-code")
 }

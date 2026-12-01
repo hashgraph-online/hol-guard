@@ -25,6 +25,7 @@ from .inventory_list_commands import is_inventory_list_command, run_inventory_li
 
 _EARLY_HANDLERS = {
     "mdm": "_run_guard_mdm_command",
+    "cloud-actions": "_run_guard_cloud_actions_command",
     "command": "_run_guard_command_inspection_command",
     "pytest-contained": "_run_guard_pytest_contained_command",
     "verified-read": "_run_guard_verified_read_command",
@@ -209,16 +210,30 @@ def _dispatch_guard_command(
 ) -> int:
     "Route one Guard subcommand to its handler."
 
-    if args.guard_command == "context":
-        from .context_assistance_commands import run_context_command
+    if getattr(args, "forward_command", None) is not None:
+        from .runtime_forward import run_forward
 
-        return _invoke_guard_handler(run_context_command, args, input_text=input_text, output_stream=output_stream)
+        return _invoke_guard_handler(run_forward, args, input_text=input_text, output_stream=output_stream)
 
     inventory_list = is_inventory_list_command(args)
     if args.guard_command == "extensions" and not inventory_list:
         from .extension_builder_commands import run_extension_builder_command
 
         return run_extension_builder_command(args, output_stream=output_stream)
+    if args.guard_command == "browser":
+        # Every browser subcommand is the native runtime's `browser` command.
+        from .browser_command import run_browser_command
+
+        return run_browser_command(args, output_stream=output_stream, error_stream=error_stream)
+    if args.guard_command == "integrations":
+        # conformance runs the native kit on one manifest; the other subcommands call the daemon routes.
+        from .integrations_command import run_integrations_command
+
+        return run_integrations_command(args, output_stream=output_stream, error_stream=error_stream)
+    if args.guard_command == "secrets":
+        from .secrets_command import run_secrets_command
+
+        return run_secrets_command(args, output_stream=output_stream, error_stream=error_stream)
     if args.guard_command == "policy":
         from .commands_dispatch_policy_dx import FILE_COMMANDS, run_policy_file_command
 
@@ -273,6 +288,10 @@ def _dispatch_guard_command(
         from .runtime_posture_command import run_runtime_posture_command
 
         return run_runtime_posture_command(args, context=context, output_stream=output_stream)
+    if args.guard_command == "doctor" and getattr(args, "harness", None) == "reliability":
+        from .doctor_reliability import run_reliability_command
+
+        return run_reliability_command(args, guard_home=guard_home, home_dir=home_dir, output_stream=output_stream)
     if args.guard_command == "doctor" and bool(getattr(args, "incident", False)):
         from .doctor_incident import run_codex_incident_export
 

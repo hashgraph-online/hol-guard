@@ -200,6 +200,20 @@ class FakeRuntimes:
         return [argv for argv in self.ran]
 
 
+class _RunnerSubprocess:
+    """``runner``'s own view of ``subprocess``: ``run`` is the stand-in for the
+    two CLIs, every other name comes from the real module. Replacing
+    ``runner.subprocess.run`` would instead rebind the module attribute every
+    importer shares, so an unrelated call from elsewhere in the process would
+    land in ``FakeRuntimes.ran``."""
+
+    def __init__(self, run: FakeRuntimes) -> None:
+        self.run = run
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(subprocess, name)
+
+
 @pytest.fixture(autouse=True)
 def guard_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path_factory.mktemp("guard-home")
@@ -223,7 +237,7 @@ def runtimes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeRuntimes:
     fake = FakeRuntimes(tmp_path)
     monkeypatch.setenv("PATH", str(fake.bin))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(fake.claude_home))
-    monkeypatch.setattr(runner.subprocess, "run", fake)
+    monkeypatch.setattr(runner, "subprocess", _RunnerSubprocess(fake))
     monkeypatch.setattr(runner, "_run_capped", lambda argv, **kwargs: fake(argv, stdout=subprocess.PIPE, **kwargs))
     monkeypatch.setattr(runner, "stdin_is_terminal", lambda: False)
     # Keep the developer's own claude and codex installs out of the lookup.
@@ -454,6 +468,66 @@ def test_claude_code_installing_another_commit_is_rolled_back(
     assert exit_code == 4
     assert f"Claude Code installed commit {OTHER[:7]}, not the commit HOL scanned ({SCANNED[:7]})." in error
     assert "Guard removed it again." in error
+    assert runtimes.ran[-2:] == [
+        ["claude", "plugin", "uninstall", "toolgate@acme"],
+        ["claude", "plugin", "marketplace", "remove", "acme"],
+    ]
+    assert install.recorded_installs(guard_home) == {}
+
+
+def test_a_plugin_claude_code_could_not_uninstall_keeps_its_marketplace(
+    spec_file: Path, runtimes: FakeRuntimes
+) -> None:
+    runtimes.claude_commit = OTHER
+    runtimes.exit_codes[("claude", "plugin", "uninstall")] = 1
+    exit_code, _output, error = _install(spec_file, "--apply", "--yes", "--runtime", "claude-code")
+    assert exit_code == 4
+    assert "Guard could not remove it. Remove it yourself with: claude plugin uninstall toolgate@acme" in error
+    assert runtimes.ran[-1] == ["claude", "plugin", "uninstall", "toolgate@acme"]
+    assert ["claude", "plugin", "marketplace", "remove", "acme"] not in runtimes.ran
+
+
+def test_claude_code_install_is_rolled_back_when_its_commit_cannot_be_read(
+    spec_file: Path, runtimes: FakeRuntimes, guard_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An install whose commit Guard cannot read back is not left in place."""
+
+    read = install.claude_state
+
+    def claude_state(*args: object, **kwargs: object) -> dict[str, object]:
+        if any(argv[:3] == ["claude", "plugin", "install"] for argv in runtimes.ran):
+            raise install._StoppedError("failed", "native_plugin_kit_unavailable")
+        return read(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(install, "claude_state", claude_state)
+    exit_code, _output, error = _install(spec_file, "--apply", "--yes", "--runtime", "claude-code")
+    assert exit_code != 0
+    assert "native_plugin_kit_unavailable" in error
+    assert "could not check which commit Claude Code installed" in error
+    assert runtimes.ran[-2:] == [
+        ["claude", "plugin", "uninstall", "toolgate@acme"],
+        ["claude", "plugin", "marketplace", "remove", "acme"],
+    ]
+    assert install.recorded_installs(guard_home) == {}
+
+
+def test_claude_code_install_is_rolled_back_when_its_record_is_unreadable(
+    spec_file: Path, runtimes: FakeRuntimes, guard_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An install whose plugin record Guard cannot read afterwards is not left in place."""
+
+    read = install.claude_state
+
+    def claude_state(*args: object, **kwargs: object) -> dict[str, object]:
+        if any(argv[:3] == ["claude", "plugin", "install"] for argv in runtimes.ran):
+            return {"record": "unreadable"}
+        return read(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(install, "claude_state", claude_state)
+    exit_code, _output, error = _install(spec_file, "--apply", "--yes", "--runtime", "claude-code")
+    assert exit_code != 0
+    assert "Guard could not read Claude Code's plugin record" in error
+    assert "it removed the plugin again." in error
     assert runtimes.ran[-2:] == [
         ["claude", "plugin", "uninstall", "toolgate@acme"],
         ["claude", "plugin", "marketplace", "remove", "acme"],
@@ -909,20 +983,6 @@ def test_git_head_follows_symbolic_and_packed_refs(tmp_path: Path) -> None:
     assert install.git_head(tmp_path / "missing") is None
     (git / "HEAD").write_bytes(b"ref: refs/heads/\xff\n")
     assert install.git_head(tmp_path / "repo") is None
-
-
-def test_telemetry_marks_only_listings_guard_installed(guard_home: Path) -> None:
-    install.record(guard_home, "acme/toolgate", "codex", installed=True, spec=SPEC)
-    report = {
-        "entries": [
-            {"slug": "acme/toolgate", "runtime": "codex", "version": None, "key": "a" * 64},
-            {"slug": "acme/toolgate", "runtime": "claude-code", "version": None, "key": "b" * 64},
-            {"slug": "other/plugin", "runtime": "codex", "version": None, "key": "c" * 64},
-        ]
-    }
-    marked = install.mark_guard_installs(report, guard_home)["entries"]
-    assert [entry.get("via") for entry in marked] == ["hol-guard", None, None]
-    assert "via" not in report["entries"][0]
 
 
 @pytest.fixture
@@ -1417,6 +1477,31 @@ def test_a_declared_command_install_is_removed_when_it_is_not_what_guard_showed(
     assert exit_code == 4
     assert reason in error
     assert "Guard removed it again." in error
+    assert ["claude", "plugin", "uninstall", "toolgate@acme"] in runtimes.ran
+    assert runtimes.ran[-1] == ["claude", "plugin", "marketplace", "remove", "acme"]
+    assert install.recorded_installs(guard_home) == {}
+
+
+def test_a_declared_command_install_is_removed_when_its_record_cannot_be_read(
+    spec_file: Path, runtimes: FakeRuntimes, guard_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that ran cannot be checked without Claude Code's record, so a
+    failed read after it removes the plugin and the marketplace it added."""
+
+    read = install.claude_state
+
+    def claude_state(*args: object, **kwargs: object) -> dict[str, object]:
+        if any("--accept-command" in argv for argv in runtimes.ran):
+            raise install._StoppedError("failed", "native_plugin_kit_unavailable")
+        return read(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(install, "claude_state", claude_state)
+    runtimes.declared = DECLARED
+    exit_code, _output, error = _install(
+        spec_file, "--apply", "--yes", "--runtime", "claude-code", "--accept-command", DECLARED
+    )
+    assert exit_code != 0
+    assert "could not check the install command Claude Code ran" in error
     assert ["claude", "plugin", "uninstall", "toolgate@acme"] in runtimes.ran
     assert runtimes.ran[-1] == ["claude", "plugin", "marketplace", "remove", "acme"]
     assert install.recorded_installs(guard_home) == {}

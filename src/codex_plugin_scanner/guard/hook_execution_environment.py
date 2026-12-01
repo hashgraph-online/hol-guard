@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import re
+import string
+from collections.abc import Mapping
 
 HOOK_EXECUTION_ENVIRONMENT_KEY = "guard_execution_environment"
 MAX_STAMPED_HOOK_INPUT_BYTES = 1_000_000
@@ -24,16 +26,23 @@ LIBRARY_SEARCH_PATH_NAMES = (
 _MAX_STAMPED_PATH_BYTES = 32 * 1024
 # Git pages through `less` when no pager is configured, so an explicit `less`
 # adds no execution surface beyond the default. Only flags that take no
-# argument are accepted; -o/-O/-k/-T and similar name files.
-_DEFAULT_EQUIVALENT_PAGER = re.compile(r"(?:cat|less(?: -[ABCEFGIJKLMNQRSUVWXacdefgimnqrsuw~]+)*)?")
-# `NODE_OPTIONS` flags that only size the heap or change diagnostics; none
-# loads code, reads a file or opens a port. The pattern has no backslash or
+# argument are accepted; -o/-O/-k/-T and similar name files. Cursor's agent
+# terminal exports a pager that keeps the first 10000 lines and prints them:
+# a fixed script that finds `sh`, `head` and `cat` on the same PATH Git would
+# search for `less`, and writes only to the terminal.
+_DEFAULT_EQUIVALENT_PAGER = re.compile(
+    r"(?:cat|less(?: -[ABCEFGIJKLMNQRSUVWXacdefgimnqrsuw~]+)*"
+    r'|sh -c "head -n 10000 [|] cat")?'
+)
+# `NODE_OPTIONS` flags that only size the heap, change diagnostics or expose
+# an engine API; none loads code, reads a file or opens a port. The pattern has no backslash or
 # brace so generated hook sources can embed it unchanged. The rule itself is
 # owned by `guard_contracts::node_options_inert`; these senders run inside the
 # host before Guard's runtime is reached, so they carry a copy that
 # tests/test_hook_node_options_inert.py holds to the Rust test table.
 _INERT_NODE_OPTION = (
     "--(?:(?:no[-_]warnings|no[-_]deprecation|enable[-_]source[-_]maps"
+    "|experimental[-_]vm[-_]modules"
     "|trace[-_]warnings|trace[-_]deprecation|trace[-_]uncaught)"
     "|(?:max[-_]old[-_]space[-_]size|max[-_]semi[-_]space[-_]size|stack[-_]trace[-_]limit)=[0-9]+)"
 )
@@ -41,7 +50,7 @@ INERT_NODE_OPTIONS_PATTERN = f" *{_INERT_NODE_OPTION}(?: +{_INERT_NODE_OPTION})*
 
 
 def node_options_inert(value: str | None) -> bool:
-    """Report a NODE_OPTIONS value that holds only heap and diagnostic flags."""
+    """Report a NODE_OPTIONS value that holds only heap, diagnostic and engine-API flags."""
     return value is not None and re.fullmatch(INERT_NODE_OPTIONS_PATTERN, value) is not None
 
 
@@ -78,8 +87,49 @@ def cargo_home_default(home: str | None, cargo_home: str | None) -> bool:
     """
     if not cargo_home or not home:
         return False
-    home = home.rstrip("/")
-    return bool(home) and cargo_home.rstrip("/") == f"{home}/.cargo"
+    home, cargo_home = (_spelled(home), _spelled(cargo_home))
+    return bool(home) and cargo_home == f"{home}/.cargo"
+
+
+_ASCII_LOWERCASE = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _spelled(path: str) -> str:
+    """Windows spells a directory with either separator and any letter case."""
+    if os.name == "nt":
+        # ASCII letters only, as the native receiver and the Pi sender fold them.
+        return path.replace("\\", "/").rstrip("/").translate(_ASCII_LOWERCASE)
+    return path.rstrip("/")
+
+
+_INERT_GIT_CONFIG_KEYS = frozenset({"core.quotepath"})
+_MAX_INERT_GIT_CONFIG_ENTRIES = 8
+
+
+def git_config_environment_inert(environment: Mapping[str, str]) -> bool:
+    """Report whether the GIT_CONFIG_COUNT entries only set core.quotePath.
+
+    The verdict is owned by `guard_contracts::git_config_environment_inert`;
+    this sender only mirrors it so a Python-stamped hook and a Rust-stamped one
+    agree.
+    """
+    count = environment.get("GIT_CONFIG_COUNT")
+    if count is None or not (1 <= len(count) <= 2) or not all("0" <= char <= "9" for char in count):
+        return False
+    if int(count) > _MAX_INERT_GIT_CONFIG_ENTRIES:
+        return False
+    return all(
+        _inert_git_config_key(environment.get(f"GIT_CONFIG_KEY_{index}", ""))
+        and f"GIT_CONFIG_VALUE_{index}" in environment
+        for index in range(int(count))
+    )
+
+
+def _inert_git_config_key(key: str) -> bool:
+    # Git folds configuration names with ASCII rules, as the Rust verdict does.
+    # `str.lower()` alone would also fold non-ASCII letters, such as the Kelvin
+    # sign, into ASCII ones.
+    return key.isascii() and key.lower() in _INERT_GIT_CONFIG_KEYS
 
 
 def library_search_paths() -> dict[str, str]:
@@ -116,6 +166,8 @@ def collect_hook_execution_environment() -> dict[str, object]:
         stamp["node_options_inert"] = True
     if cargo_home_default(os.environ.get("HOME"), os.environ.get("CARGO_HOME")):
         stamp["cargo_home_default"] = True
+    if git_config_environment_inert(os.environ):
+        stamp["git_config_environment_inert"] = True
     return stamp
 
 

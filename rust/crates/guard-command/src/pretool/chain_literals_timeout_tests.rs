@@ -1,0 +1,170 @@
+use super::super::{rejudge, EVALUATION_FAILED};
+use super::TIMED_OUT;
+use crate::pretool::PathContext;
+use guard_contracts::PreToolResultV1;
+use serde_json::{json, Value};
+use std::cell::Cell;
+
+const RAW: &str = "git diff $(git rev-parse 'HEAD^{commit}') --stat";
+/// The hash the projection writes for a Git lookup. The projection also
+/// judges the other words the lookup can print (nothing, or its operand);
+/// the fake allows those, so `standin` decides only the projected command.
+const COMMIT_STAND_IN: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn payload() -> Value {
+    json!({"tool_name": "bash", "tool_input": {"command": RAW}})
+}
+
+fn verdict(minimum_action: &str, reason_code: &str) -> PreToolResultV1 {
+    let mut result = crate::pretool::evaluate_pre_tool_envelope(
+        "omp",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": "git push"}}),
+    );
+    result.minimum_action = minimum_action.into();
+    result.policy_action = minimum_action.into();
+    result.decision = if minimum_action == "allow" {
+        "allow"
+    } else {
+        "deny"
+    }
+    .into();
+    result.reason_code = reason_code.into();
+    result.reason = "fixture".into();
+    result
+}
+
+fn command_of(payload: &Value) -> String {
+    payload["tool_input"]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Judge the raw command with a fake evaluator: the raw text cannot be
+/// evaluated, the `git rev-parse` producer gets `producer`, the projected
+/// command gets `standin`, and its other readings are allowed.
+fn judge(producer: &PreToolResultV1, standin: &PreToolResultV1) -> (PreToolResultV1, usize) {
+    judge_with(
+        producer,
+        &verdict("allow", "native_command_allowed"),
+        standin,
+    )
+}
+
+/// [`judge`], with the other readings of the projected command getting
+/// `reading`.
+fn judge_with(
+    producer: &PreToolResultV1,
+    reading: &PreToolResultV1,
+    standin: &PreToolResultV1,
+) -> (PreToolResultV1, usize) {
+    let producer_checks = Cell::new(0);
+    let evaluate = |payload: &Value| {
+        let command = command_of(payload);
+        if command == RAW {
+            verdict("block", EVALUATION_FAILED)
+        } else if command.starts_with("git rev-parse") {
+            producer_checks.set(producer_checks.get() + 1);
+            producer.clone()
+        } else if command.contains(COMMIT_STAND_IN) {
+            standin.clone()
+        } else {
+            reading.clone()
+        }
+    };
+    let raw = evaluate(&payload());
+    let context = PathContext::for_session(None, None, None);
+    let result = rejudge(raw, &payload(), context, evaluate);
+    (result, producer_checks.get())
+}
+
+#[test]
+fn a_producer_that_ran_out_of_time_turns_the_block_into_a_timeout_review() {
+    let (result, producer_checks) = judge(
+        &verdict("review", TIMED_OUT),
+        &verdict("allow", "native_command_allowed"),
+    );
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.decision, "deny");
+    assert!(!result.explicitly_benign);
+    assert_eq!(result.reason_code, TIMED_OUT);
+    assert_eq!(
+        result.reason,
+        crate::native_command_controls::TIMED_OUT_REVIEW_REASON
+    );
+    // The fallback reuses the producer's verdict instead of checking again.
+    assert_eq!(producer_checks, 1);
+}
+
+#[test]
+fn a_producer_refused_for_another_reason_keeps_the_block() {
+    for producer in [
+        verdict("block", "native_command_extension_disabled"),
+        verdict("review", "native_command_extension_review"),
+    ] {
+        let (result, _) = judge(&producer, &verdict("allow", "native_command_allowed"));
+        assert_eq!(result.minimum_action, "block");
+        assert_eq!(result.reason_code, EVALUATION_FAILED);
+    }
+}
+
+#[test]
+fn a_stand_in_stronger_than_a_review_keeps_the_block() {
+    for standin in [
+        verdict("block", "native_command_extension_disabled"),
+        verdict("require-reapproval", "native_command_git_reapproval"),
+        verdict("block", EVALUATION_FAILED),
+    ] {
+        let (result, _) = judge(&verdict("review", TIMED_OUT), &standin);
+        assert_eq!(result.minimum_action, "block");
+        assert_eq!(result.reason_code, EVALUATION_FAILED);
+    }
+}
+
+#[test]
+fn an_allowed_producer_is_judged_as_before() {
+    let (result, _) = judge(
+        &verdict("allow", "native_command_allowed"),
+        &verdict("warn", "native_policy_warning"),
+    );
+    assert_eq!(result.minimum_action, "warn");
+    assert_eq!(result.reason_code, "native_policy_warning");
+}
+
+#[test]
+fn another_reading_that_ran_out_of_time_also_turns_the_block_into_a_timeout_review() {
+    let allowed = verdict("allow", "native_command_allowed");
+    let (result, _) = judge_with(&allowed, &verdict("review", TIMED_OUT), &allowed);
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.reason_code, TIMED_OUT);
+    // A reading refused for another reason keeps the block.
+    let reviewed = verdict("review", "native_command_extension_review");
+    let (result, _) = judge_with(&allowed, &reviewed, &allowed);
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
+}
+
+#[test]
+fn a_timed_out_producer_keeps_the_block_when_another_reading_is_refused() {
+    let allowed = verdict("allow", "native_command_allowed");
+    let refused = verdict("block", "native_command_extension_disabled");
+    let (result, producer_checks) = judge_with(&verdict("review", TIMED_OUT), &refused, &allowed);
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
+    // The timed-out producer is not checked again.
+    assert_eq!(producer_checks, 1);
+}
+
+#[test]
+fn a_timed_out_producer_preserves_required_containment() {
+    let (result, producer_checks) = judge(
+        &verdict("review", TIMED_OUT),
+        &verdict("sandbox-required", "fixture_sandbox_required"),
+    );
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.policy_action, "block");
+    assert_eq!(result.decision, "deny");
+    assert_eq!(result.reason_code, EVALUATION_FAILED);
+    assert_eq!(producer_checks, 1);
+}

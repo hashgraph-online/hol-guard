@@ -246,3 +246,53 @@ b6926bac2ef58d0794d1df6e2bb9ee401d8ac18b:tests/test_guard_runtime.py:generic-api
 363b7be8220e73b5884dcfd90d27dffdbe3846fc:rust/crates/guard-runtime/src/hook_direct_lifecycle_tests.rs:curl-auth-header:375
 # Synthetic PEM armour around a three-byte body in a redaction test vector, not a key.
 7136401132f36177bc30c55605ccaa50b35872c7:rust/crates/guard-runtime/src/hook_render_op_redaction_tests.rs:private-key:16
+# Synthetic GitHub-token-shaped argument in the Cline MCP argument-redaction
+# vectors (recorder input and its recorded output), not a credential.
+8b5c468693c94bcba57cffe5e4eceab69400b29b:rust/crates/guard-runtime/testdata/gemini/cline_vector_cases.py:github-pat:65
+8b5c468693c94bcba57cffe5e4eceab69400b29b:rust/crates/guard-runtime/testdata/cline/vectors.json:github-pat:2742
+8b5c468693c94bcba57cffe5e4eceab69400b29b:rust/crates/guard-runtime/testdata/cline/vectors.json:github-pat:2761
+# Synthetic canary value in the Cloud actions settings preview tests, not a credential.
+30151f99e991cfd2da9cca4a26b18c01880ea499:tests/test_guard_cloud_actions_host_config.py:generic-api-key:28
+30151f99e991cfd2da9cca4a26b18c01880ea499:tests/test_guard_cloud_actions_host_config.py:generic-api-key:30
+# Synthetic PEM armour in a CIGAR prompt-read test that checks key-shaped files are
+# never read (rewritten in the next commit), not a key.
+476e1b4a9ab225700ef584bb795e5e5dc0b11ac4:rust/crates/guard-runtime/src/context_assistance_engine_quick_tests.rs:private-key:116
+# Synthetic placeholder ("header.e30.signature") in the connect Cloud actions tests, not a credential.
+486624632b8665166ff84788ff8e976bfa71791f:tests/test_guard_connect_cloud_actions.py:generic-api-key:71
+# Synthetic sk- key in the inventory description redaction vectors, not a credential.
+029f6e816d3bfda39fc459be662433da45d922b0:rust/crates/guard-runtime/testdata/inventory_item_description/description_vectors.json:generic-api-key:787
+# Resume handle variable in the daemon edge session writes, renamed in a follow-up commit; not a credential.
+a3d54c9b6298f3905bfb176744259c771d72364c:rust/crates/guard-runtime/src/daemon_edge_sessions.rs:generic-api-key:270
+0e020fd16a9337cbdfffff2e0a48b56b39e645b5:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+0e020fd16a9337cbdfffff2e0a48b56b39e645b5:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
+538fefd8906198efe479da55528ae299a0a4be2f:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+538fefd8906198efe479da55528ae299a0a4be2f:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
+6fcf7e37361c9e0da39fecde6c13e0473a3a0580:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+6fcf7e37361c9e0da39fecde6c13e0473a3a0580:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
+# Hook key variable in the Codex hook repair request, renamed in a follow-up commit; not a credential.
+812a4ae4cfb328a2044b47ad03630cbb51e30e20:src/codex_plugin_scanner/guard/codex_hook_repair_request.py:generic-api-key:213
+# Synthetic test value in a redaction test, replaced in a later commit.
+476446b7a103dba46e2378de5ae361286614e5f5:rust/crates/guard-runtime/src/cloud_event_sync_tests.rs:generic-api-key:78
+# Synthetic test values in scanner unit tests, replaced with runtime-built values in a later commit.
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/path_segment.rs:generic-api-key:48
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/path_segment.rs:generic-api-key:49
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/result_pass.rs:generic-api-key:86
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/result_pass.rs:generic-api-key:87
+
+# Synthetic Git signing key IDs in signing-key test vectors: a key ID is a public identifier, not a credential.
+a2746004b391051a55a13e9195a73b247303fdd2:tests/fixtures/benign_false_positive_gate.json:generic-api-key:30129
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:416
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:417
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:419
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:424
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:425
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:426
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:140
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:158
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:159
+4489ef6eb9c9645e97fabb9b544fcb6d3572e7d6:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43437
+9389d016c315b1145f697a2668e052baa6e27a14:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43389
+9389d016c315b1145f697a2668e052baa6e27a14:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43410
+5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:rust/crates/guard-scanner/src/case_label.rs:generic-api-key:113
+5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43105
+33494e0b00ed3d274ab97b4ffbe66def1a6b3d39:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43569

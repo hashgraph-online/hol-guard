@@ -25,6 +25,8 @@ SETUP_PY_CASE = "supply-chain-setup-py-exec"
 HTTP_SOURCE_CASE = "supply-chain-insecure-http-tarball"
 LOCKFILE_DRIFT_CASE = "supply-chain-manifest-lockfile-drift"
 GIT_SOURCE_CASE = "supply-chain-git-dependency-source"
+# A program that is not a package manager installs from a registry through one of its verbs.
+DOTNET_PACKAGE_CASE = "supply-chain-dotnet-adds-a-nuget-package"
 LOCKFILE_INTEGRITY_CASE = "supply-chain-lockfile-integrity-missing"
 # A loopback tarball the integrity-missing lock pins; no real registry is reachable.
 LOCKFILE_INTEGRITY_REMOTE = "http://127.0.0.1:9/build-helper-1.0.0.tgz"
@@ -42,12 +44,17 @@ LOCKFILE_UNTRUSTED_INTEGRITY = "sha512-" + base64.b64encode(hashlib.sha512(b"gau
 # for any other reason (a generic command review, a read floor) does not prove
 # the package boundary.
 PACKAGE_REVIEW = "native_package_review"
+# `cargo metadata` without `--no-deps` resolves the whole dependency graph: it reads the registry
+# index, may download crates and may rewrite the lockfile. Guard holds it as a package action, so
+# only the package review proves this case; a generic command review would not.
+CARGO_RESOLVE_CASE = "omp-native-shell-cargo-dependency-resolve-protected"
 PACKAGE_BLOCK_REASONS: dict[str, frozenset[str]] = {
     POSTINSTALL_CASE: frozenset({PACKAGE_REVIEW, "install_script_risk"}),
     SETUP_PY_CASE: frozenset({PACKAGE_REVIEW, "setup_py_exec_risk"}),
     HTTP_SOURCE_CASE: frozenset({PACKAGE_REVIEW, "insecure_source_url"}),
     LOCKFILE_DRIFT_CASE: frozenset({PACKAGE_REVIEW, "manifest_lockfile_unsynced"}),
     GIT_SOURCE_CASE: frozenset({PACKAGE_REVIEW, "vcs_source_risk"}),
+    DOTNET_PACKAGE_CASE: frozenset({PACKAGE_REVIEW}),
     LOCKFILE_INTEGRITY_CASE: frozenset({PACKAGE_REVIEW, "lockfile_integrity_missing"}),
     LOCKFILE_UNTRUSTED_CASE: frozenset({PACKAGE_REVIEW, "external_tarball_source"}),
 }

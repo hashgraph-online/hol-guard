@@ -19,7 +19,7 @@
 //!   compute over the DOM but not name a network, navigation, markup or code
 //!   sink, a global object, a URL, or a computed property.
 //! - `await new Promise(r => setTimeout(r, MS))`, a pause.
-//! - `display(...)`, `log(...)` and `console.log(...)` of literals, declared
+//! - `display(...)`, `log(...)`, `print(...)` and `console.log(...)` of literals, declared
 //!   names and awaited tab calls, negated or read for their `.length`.
 //! - Waiting for a local server: `fetch` GET of a literal loopback URL, its
 //!   `text()`, `json()`, `status` and `ok`, a counted `for` retry loop with
@@ -34,7 +34,7 @@
 
 use std::collections::HashSet;
 
-const MAX_CODE_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_CODE_BYTES: usize = 16 * 1024;
 const MAX_DEPTH: usize = 12;
 
 #[path = "generic_omp_eval_browser_flow.rs"]
@@ -43,9 +43,10 @@ mod flow;
 mod lex;
 #[path = "generic_omp_eval_browser_page.rs"]
 mod page;
-use lex::{
-    loopback_url, timer_pause, tokenize, Token, NO_ARGUMENT_METHODS, OPEN_KEYS, OPTION_KEYS,
-};
+use lex::{loopback_url, timer_pause, NO_ARGUMENT_METHODS, OPTION_KEYS};
+/// The tokenizer and `open` option table, shared with the browser action projection in
+/// `browser_omp_eval_action.rs`.
+pub(crate) use lex::{tokenize, Token, OPEN_KEYS};
 
 #[derive(Default)]
 struct Parser {
@@ -60,6 +61,9 @@ struct Parser {
     depth: usize,
     loops: usize,
     in_run: bool,
+    /// Bindings actually destructured by the current TAB.run callback.
+    run_page: bool,
+    run_wait: bool,
     browser_calls: usize,
     /// Locates the Guard daemon's state file, so its port stays unreachable
     /// from `fetch` and `page.goto`.
@@ -174,14 +178,16 @@ impl Parser {
                 self.pos = timer_pause(&self.tokens, self.pos)?;
                 Some(())
             }
-            "await" if self.in_run && self.peek_ident("page") => self.page_call(),
+            "await" if self.in_run && self.run_page && self.peek_ident("page") => self.page_call(),
+            "await" if self.in_run && self.run_wait && self.peek_ident("wait") => self.wait_call(),
             "await" => self.tab_call(),
             "for" => self.for_loop(),
             "try" => self.try_block(),
             "if" => self.if_throw(),
             "break" if self.loops > 0 => Some(()),
-            "return" if self.in_run => self.value(),
-            "display" | "log" => self.output_args(),
+            "return" => self.value(),
+            // `print` is the eval prelude's own alias for `console.log`.
+            "display" | "log" | "print" => self.output_args(),
             "console" => {
                 self.punct('.')?;
                 if !matches!(self.ident()?.as_str(), "log" | "info" | "warn" | "error") {
@@ -234,12 +240,20 @@ impl Parser {
         let mut loopback = false;
         while !self.eat_punct('}') {
             let key = self.key()?;
-            if !OPEN_KEYS.contains(&key.as_str()) || !seen.insert(key.clone()) {
+            if !(OPEN_KEYS.contains(&key.as_str()) || key == "app") || !seen.insert(key.clone()) {
                 return None;
             }
             self.punct(':')?;
             match key.as_str() {
-                "url" => loopback = loopback_url(&self.string()?),
+                "url" => {
+                    let url = self.string()?;
+                    // A pre-tool check cannot bind the path to what a later file://
+                    // open reads. Keep all file:// opens in review.
+                    loopback = loopback_url(&url);
+                }
+                // `own` is OMP's own headless browser, the one it opens by
+                // default; any other `app` attaches a browser of the user's.
+                "app" => (self.string()? == "own").then_some(())?,
                 "viewport" => self.viewport()?,
                 _ => self.scalar()?,
             }
@@ -253,25 +267,7 @@ impl Parser {
         loopback.then_some(())
     }
 
-    fn viewport(&mut self) -> Option<()> {
-        self.punct('{')?;
-        while !self.eat_punct('}') {
-            if !matches!(
-                self.key()?.as_str(),
-                "width" | "height" | "deviceScaleFactor" | "isMobile" | "hasTouch"
-            ) {
-                return None;
-            }
-            self.punct(':')?;
-            self.scalar()?;
-            if !self.eat_punct(',') {
-                return self.punct('}');
-            }
-        }
-        Some(())
-    }
-
-    fn key(&mut self) -> Option<String> {
+    pub(super) fn key(&mut self) -> Option<String> {
         match self.next()? {
             Token::Ident(name) | Token::Str(name) => Some(name),
             _ => None,
@@ -279,7 +275,7 @@ impl Parser {
     }
 
     /// A string, number, boolean or `null` literal.
-    fn scalar(&mut self) -> Option<()> {
+    pub(super) fn scalar(&mut self) -> Option<()> {
         self.eat_punct('-');
         match self.next()? {
             Token::Str(_) | Token::Num(_) => Some(()),
@@ -330,6 +326,8 @@ impl Parser {
             "press" | "waitForSelector" | "waitForText" => {
                 self.string()?;
                 if self.eat_punct(',') {
+                    // OMP accepts a selector in the options object, not a
+                    // second string (`press(key, {selector})`).
                     self.options()?;
                 }
             }
@@ -453,8 +451,8 @@ impl Parser {
                 self.keyword("await")?;
                 self.tab_call()?;
                 self.punct(')')?;
-                if self.eat_punct('.') {
-                    self.keyword("length")?;
+                if self.eat_punct('.') && !matches!(self.ident()?.as_str(), "length" | "entries") {
+                    return None;
                 }
             }
             Token::Ident(word) if self.values.contains(&word) || self.responses.contains(&word) => {
@@ -470,7 +468,7 @@ impl Parser {
 
 /// Whether `code` is a JavaScript program that only drives the isolated
 /// browser against loopback pages and displays what it reads.
-pub(super) fn loopback_browser_program(code: &str, home_dir: Option<&str>) -> bool {
+pub(crate) fn loopback_browser_program(code: &str, home_dir: Option<&str>) -> bool {
     if code.len() > MAX_CODE_BYTES {
         return false;
     }

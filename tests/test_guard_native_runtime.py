@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -142,7 +143,7 @@ def test_windows_native_environment_uses_the_interpreter_crt_without_user_path(
     runtime_dir = tmp_path / "native"
     runtime_dir.mkdir()
     monkeypatch.setattr(native_runtime_module.os, "name", "nt")
-    monkeypatch.setattr(native_runtime_module.sys, "base_prefix", str(prefix))
+    monkeypatch.setattr(sys, "base_prefix", str(prefix))
     monkeypatch.setattr(
         native_runtime_module,
         "_bundled_runtime_candidate",
@@ -156,6 +157,16 @@ def test_windows_native_environment_uses_the_interpreter_crt_without_user_path(
     assert str(tmp_path / "user-bin") not in environment["PATH"].split(os.pathsep)
     assert str(prefix) in environment["PATH"].split(os.pathsep)
     assert str(tmp_path / "Windows" / "System32") in environment["PATH"].split(os.pathsep)
+
+
+def test_the_resident_keeps_the_desktop_notice_opt_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOL_GUARD_DESKTOP_NOTIFICATIONS", "off")
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", "/elsewhere")
+
+    environment = native_runtime_module._isolated_environment()
+
+    assert environment["HOL_GUARD_DESKTOP_NOTIFICATIONS"] == "off"
+    assert "HOL_GUARD_NATIVE_BINARY" not in environment
 
 
 def test_override_is_ignored_in_auto_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

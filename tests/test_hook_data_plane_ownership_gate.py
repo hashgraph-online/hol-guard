@@ -60,7 +60,7 @@ def test_changed_path_gate_maps_live_cli_hook_support(monkeypatch: pytest.Monkey
 
 
 def test_changed_path_gate_maps_every_production_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
-    path = "src/codex_plugin_scanner/guard/adapters/antigravity.py"
+    path = "src/codex_plugin_scanner/guard/native_harness_ops.py"
     monkeypatch.setattr(MODULE, "_changed_files", lambda _base_ref: (path,))
 
     changed = MODULE._changed_path_gate(MODULE._manifest(), "base")
@@ -180,7 +180,7 @@ def test_self_protected_contract_requires_an_owner(monkeypatch: pytest.MonkeyPat
 
 def _copy_pretool_graph_sources(root: Path) -> None:
     for relative in (
-        "src/codex_plugin_scanner/guard/daemon/server.py",
+        "src/codex_plugin_scanner/guard/routes/request_handler.py",
         "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py",
         "src/codex_plugin_scanner/guard/cli/commands_hook.py",
         "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload.py",
@@ -192,6 +192,16 @@ def _copy_pretool_graph_sources(root: Path) -> None:
 
 def test_pretool_graph_gate_covers_server_entrypoint_and_cli() -> None:
     assert MODULE._graph_failures(ROOT) == []
+
+
+def test_pretool_graph_gate_requires_typed_terminal_in_cli_unavailable_helper(tmp_path: Path) -> None:
+    _copy_pretool_graph_sources(tmp_path)
+    cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py"
+    source = cli.read_text(encoding="utf-8")
+    assert "response = availability_harness_response(" in source
+    cli.write_text(source.replace("response = availability_harness_response(", "response = dict("), encoding="utf-8")
+
+    assert "CLI native route has no fail-safe native terminal" in MODULE._graph_failures(tmp_path)
 
 
 def test_pretool_graph_gate_rejects_cli_normalization_before_native(tmp_path: Path) -> None:

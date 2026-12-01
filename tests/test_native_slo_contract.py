@@ -15,18 +15,23 @@ from scripts.bench_guard_native_installed_slo import (
 )
 from scripts.native_slo_adapter import Observation, payload, process_resources, route_matrix, source_payloads
 from scripts.native_slo_contract import (
+    BROWSER_DECISION_BASELINE_P95_MS,
+    MAX_BROWSER_ADDED_P95_MS,
     MAX_COLD_P95_MS,
     MAX_EVIDENCE_BYTES,
     MAX_INSTALLED_ADAPTER_P95_MS,
     MAX_INSTALLED_ADAPTER_P99_MS,
+    MAX_PROVIDER_DECIDE_P95_MS,
     MAX_READINESS_P95_MS,
     SIZE_CLASSES,
     all_gates_pass,
     assert_privacy_safe,
+    browser_decision_gate,
     clear_proof_environment,
     gate_results,
     percentile,
     proof_environment_violations,
+    provider_decide_gate,
     sanitize_aggregate,
     summarize,
 )
@@ -426,7 +431,7 @@ def test_worker_stabilization_requires_an_idle_scheduler_and_caps_warmup() -> No
         scheduler = SimpleNamespace(stats=lambda: stats)
         return cast(
             AdapterSession,
-            SimpleNamespace(daemon=SimpleNamespace(_server=SimpleNamespace(runtime_hook_scheduler=scheduler))),
+            SimpleNamespace(daemon=SimpleNamespace(hook_capacity=scheduler.stats)),
         )
 
     assert _stabilize_ready_hook_workers(session_with({"active_limit": 4, "active": 0})) == 4
@@ -475,3 +480,40 @@ def test_installed_proof_and_soak_contract_are_wired_without_force_defaults() ->
     assert "installed_wheel_ownership_contract" in Path("scripts/bench_guard_native_installed_slo.py").read_text(
         encoding="utf-8"
     )
+
+
+def test_browser_decision_gate_allows_at_most_five_ms_over_an_mcp_call() -> None:
+    assert MAX_BROWSER_ADDED_P95_MS == 5.0
+    assert BROWSER_DECISION_BASELINE_P95_MS == 73.7
+    gate = browser_decision_gate
+    assert gate(browser_p95_ms=12.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=13.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=7.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=13.5, mcp_p95_ms=8.0) is False
+
+
+def test_browser_decision_gate_rejects_missing_or_invalid_measurements() -> None:
+    gate = browser_decision_gate
+    assert gate(browser_p95_ms=float("nan"), mcp_p95_ms=8.0) is False
+    assert gate(browser_p95_ms=8.0, mcp_p95_ms=float("inf")) is False
+    assert gate(browser_p95_ms=-1.0, mcp_p95_ms=8.0) is False
+    assert gate(browser_p95_ms=True, mcp_p95_ms=8.0) is False  # type: ignore[arg-type]
+
+
+def test_provider_decide_gate_holds_the_cache_only_budget() -> None:
+    assert MAX_PROVIDER_DECIDE_P95_MS == 2.0
+    assert MAX_PROVIDER_DECIDE_P95_MS < MAX_BROWSER_ADDED_P95_MS
+    assert provider_decide_gate(decide_p95_ms=0.4) is True
+    assert provider_decide_gate(decide_p95_ms=2.0) is True
+    assert provider_decide_gate(decide_p95_ms=2.5) is False
+    for invalid in (float("nan"), float("inf"), -1.0, True):
+        assert provider_decide_gate(decide_p95_ms=invalid) is False  # type: ignore[arg-type]
+
+
+def test_provider_decide_budget_matches_the_rust_hot_path_proof() -> None:
+    source = (
+        Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/src/provider_integration_hot_path_tests.rs"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"const MAX_PROVIDER_DECIDE_P95_MS: f64 = ([0-9.]+);", source)
+    assert match is not None
+    assert float(match.group(1)) == MAX_PROVIDER_DECIDE_P95_MS

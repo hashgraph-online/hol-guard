@@ -8,8 +8,9 @@ use std::path::{Component, Path};
 #[path = "home_hidden_listing.rs"]
 mod home;
 pub(in crate::pretool) use home::{
-    home_hidden_content_read, home_hidden_directory, home_hidden_tool_directory,
-    home_hidden_walk_clears_stores, resolved_home_hidden_content_read,
+    absent_below_home_tool_directory, absent_home_hidden_tool_path, home_hidden_content_read,
+    home_hidden_directory, home_hidden_link_names, home_hidden_size_summary,
+    home_hidden_tool_directory, home_hidden_walk_clears_stores, resolved_home_hidden_content_read,
     resolved_home_hidden_listing,
 };
 
@@ -33,12 +34,16 @@ pub(in crate::pretool) fn repository_hidden_directory(
     cwd: Option<&str>,
 ) -> bool {
     let path = value.trim();
+    // The kernel resolves `..` physically, as the canonical path below does,
+    // except on Windows; a `~` spelling is the shell's to expand.
+    let parent_component = path.split(['/', '\\']).any(|part| part == "..");
     if path.is_empty()
         || path.len() > 4096
         || path.contains([
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}', '[', ']',
         ])
-        || path.split(['/', '\\']).any(|part| part == "..")
+        || (parent_component
+            && (path.starts_with('~') || (!cfg!(unix) && !lexical_parent_is_physical(path, cwd))))
     {
         return false;
     }
@@ -60,6 +65,110 @@ pub(in crate::pretool) fn repository_hidden_directory(
         return false;
     }
     repository_hidden_below(&canonical, home_dir, cwd, false)
+}
+
+/// Windows resolves `..` lexically, so the directory a listing reaches is the
+/// lexical join of the cwd and `path`. It is the directory the canonical path
+/// below screens only when that join is its own canonical spelling: no
+/// junction, symlink, short name or case change anywhere on the way.
+fn lexical_parent_is_physical(path: &str, cwd: Option<&str>) -> bool {
+    let Some(base) = cwd.map(Path::new).filter(|root| root.is_absolute()) else {
+        return false;
+    };
+    let mut joined = std::path::PathBuf::new();
+    for component in base.join(path).components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !joined.pop() || !joined.has_root() {
+                    return false;
+                }
+            }
+            other => joined.push(other),
+        }
+    }
+    let (Some(text), Ok(canonical)) = (joined.to_str(), std::fs::canonicalize(&joined)) else {
+        return false;
+    };
+    // `canonicalize` answers with the `\\?\` verbatim form on Windows, which
+    // no reported cwd is written as; a UNC share keeps its `UNC\` and fails.
+    let canonical = canonical.to_string_lossy();
+    canonical.strip_prefix(r"\\?\").unwrap_or(&canonical) == text.replace('/', "\\")
+}
+
+/// Whether a missing name may be probed below `parent`, an existing hidden
+/// directory of a repository such as `.next`, `.github` or
+/// `.git/worktrees/<name>`. A listing of `parent` is already allowed, and the
+/// probe says no more than that listing: whether one name is there. A
+/// package store under `node_modules` keeps its review, also when a `.git`
+/// symlink spells it, unless the directory is the repository's Git directory.
+pub(in crate::pretool) fn absent_probe_hidden_ancestor(
+    parent: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    std::fs::canonicalize(parent).is_ok_and(|target| {
+        let named = |name: &str| target.components().any(|part| part.as_os_str() == name);
+        named(".git") || !named("node_modules")
+    }) && repository_hidden_directory(parent, home_dir, cwd)
+}
+
+/// A path that is not there below a repository's build output, as
+/// `ls ~/work/app/.next/tsconfig.tsbuildinfo` before the first build. It
+/// prints only `No such file or directory`. Each missing hidden directory
+/// must be regenerated output (`.next`, `.turbo`), so the probe cannot walk
+/// into a tool's private tree. The names join the resolved ancestor, so a
+/// link in the existing prefix is screened where it leads, under the screens
+/// a listing of the path would get.
+///
+/// The last name may also be a hidden note or scratch document those screens
+/// clear, as in `ls -a ~/work/app/.release-notes.txt` before the file is
+/// written. A listing of the same name, had it been there, is allowed under
+/// the same screens, so the probe tells no more than that listing. Any other
+/// missing hidden name, a package's own dot entry directly below
+/// `node_modules` among them, keeps its review.
+pub(in crate::pretool) fn absent_repository_hidden_path(
+    expanded: &Path,
+    ancestor: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    use crate::pretool::safe_writes::screens::regenerated_hidden_names;
+    let resolved = std::fs::canonicalize(ancestor);
+    let (Ok(resolved), Ok(missing)) = (resolved, expanded.strip_prefix(ancestor)) else {
+        return false;
+    };
+    let hidden_leaf = missing.parent().is_some_and(|above| {
+        let parent = above.file_name().or(resolved.file_name());
+        parent.is_none_or(|parent| parent != "node_modules")
+            && missing
+                .file_name()
+                .is_some_and(|leaf| hidden_note_name(&leaf.to_string_lossy()))
+            && regenerated_hidden_names(resolved.file_name(), above)
+    });
+    (hidden_leaf || regenerated_hidden_names(resolved.file_name(), missing))
+        && repository_hidden_below(&resolved.join(missing), home_dir, cwd, false)
+}
+
+/// Extensions of the hidden notes and scratch documents an agent checks for
+/// before writing one.
+const HIDDEN_NOTE_EXTENSIONS: [&str; 5] = ["txt", "md", "markdown", "rst", "log"];
+
+/// Whether a missing hidden leaf is a note or scratch document, as
+/// `.release-notes.txt` is. A hidden name with no document extension, such as
+/// `.aws-session` or `.pnpm`, is where a tool keeps its own state or login,
+/// so asking whether it is there keeps its review; so does a document named
+/// for a login or a secret.
+fn hidden_note_name(leaf: &str) -> bool {
+    let lowered = leaf.to_ascii_lowercase();
+    let Some(bare) = lowered.strip_prefix('.') else {
+        return false;
+    };
+    bare.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && HIDDEN_NOTE_EXTENSIONS.contains(&extension)
+    }) && !guard_secure_fs::tool_login_name(&lowered)
+        && !guard_secure_fs::credential_store_names::secret_bearing_file_name(&lowered)
+        && !guard_secure_fs::credential_store_names::pattern_can_select_secret(&lowered)
 }
 
 /// Whether `canonical` names an existing document of the repository's own
@@ -86,6 +195,28 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 ) -> bool {
     canonical.is_file()
         && guard_secure_fs::source_document_extension(canonical)
+        && repository_hidden_below(canonical, home_dir, cwd, true)
+}
+
+#[path = "hidden_listing_marker.rs"]
+mod marker;
+
+#[path = "hidden_listing_secret_leaf.rs"]
+mod secret_leaf;
+
+/// Whether `canonical` is such a marker file inside the repository's own
+/// hidden tree, such as the pid inside a lock directory the checkout holds.
+///
+/// Every screen the hidden content read applies runs here too. The one thing
+/// this rule stands in for is the document extension, which a marker never
+/// carries; in its place the file has to be named for a marker and hold one,
+/// so a hidden file is never admitted on the strength of its digits alone.
+pub(in crate::pretool) fn repository_hidden_marker_file(
+    canonical: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    marker::numeric_marker_file(canonical)
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -307,8 +438,10 @@ fn repository_location_allowed(
 /// A directory spelled like an ordinary config file opens no tree, which is
 /// the rule `BENIGN_PROJECT_DOTFILES` already states; a directory spelled
 /// exactly as a tool's name is that tool's own tree rather than the
-/// repository's content; and the leaf keeps the secret screen, plus as much
-/// of the login screen as a file in the checkout's own content can carry. `credential_named_path` stands
+/// repository's content; and the leaf keeps the secret screen, read against
+/// the document where the name alone cannot tell a store from a setting, plus
+/// as much of the login screen as a file in the checkout's own content can
+/// carry. `credential_named_path` stands
 /// aside for source-code extensions, so the directory half of that screen is
 /// applied here in its own right.
 fn content_names_allowed(canonical: &Path, leaf: &str, parents: &[String]) -> bool {
@@ -316,9 +449,7 @@ fn content_names_allowed(canonical: &Path, leaf: &str, parents: &[String]) -> bo
         guard_secure_fs::project_config_file_name(parent)
             || guard_secure_fs::tool_login_name(parent)
     }) && !leaf_names_a_tools_login(leaf)
-        && !guard_secure_fs::credential_store_names::secret_bearing_file_name(
-            leaf.trim_start_matches('.'),
-        )
+        && !secret_leaf::leaf_names_a_secret_store(canonical, leaf)
         && !guard_secure_fs::credential_directory_path(canonical)
 }
 

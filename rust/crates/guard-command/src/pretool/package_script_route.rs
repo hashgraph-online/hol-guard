@@ -13,20 +13,18 @@
 //! but a conventional build directory, so a direct `vite build` or a build
 //! script keeps the narrow receipt only for an output directory it accepts.
 
-#[cfg(unix)]
 use crate::contained_package_test::lifecycle;
 #[cfg(unix)]
 use crate::contained_runner::pkg_json::{object_of, read_json_with_integrity};
-#[cfg(unix)]
 use crate::sfrs_shlex::{split_with, PLAIN_LEXER};
 use crate::CanonicalCommandV1;
-#[cfg(unix)]
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
-use super::super::contained_wrapper::sibling_project_root;
+use super::super::contained_wrapper::contained_core_in;
 use super::super::contained_wrapper::{contained_core, package_dir};
+use super::super::contained_wrapper::{project_root, ProjectRoots};
 #[cfg(unix)]
 use super::super::executable_basename;
 use super::super::PathContext;
@@ -34,11 +32,12 @@ use super::super::PathContext;
 #[path = "bun_package_entry.rs"]
 mod bun_package_entry;
 
-#[cfg(unix)]
 const PACKAGE_TEST: &str = "native_package_test_readonly_containment_required";
 const NODE_TOOL: &str = "native_node_tool_readonly_containment_required";
 const NODE_BUILD: &str = "native_node_build_output_containment_required";
 const GIT: &str = "native_git_readonly_containment_required";
+#[cfg(not(unix))]
+const VITEST: &str = "native_vitest_readonly_containment_required";
 
 /// `readonly_test_reason` for the command or its verified wrapper core, with
 /// package-manager script routes kept only when the sink can run the script.
@@ -57,13 +56,59 @@ pub(in crate::pretool) fn contained_test_reason(
             return Some(reason);
         }
     }
-    let core = contained_core(model, context)?;
+    let Some(core) = contained_core(model, context) else {
+        // A `cd` into a project that carries a manifest and no repository
+        // roots the read-only package-test sandbox, and nothing else.
+        return package_test_in_project(model, context);
+    };
     // The core runs in its own directory, so the reading that depends on it
     // and the receipt that records it are given the same answer.
     let cwd = core_cwd(model, context);
     let reason =
         super::readonly_test_reason(&core, cwd.as_deref()).filter(|reason| *reason != GIT)?;
     resolved(&core, reason, cwd, context)
+}
+
+/// The command and directory [`contained_test_reason`] read a pytest run
+/// from: the command itself in the session directory, or its verified wrapper
+/// core in the directory that core runs in.
+pub(in crate::pretool) fn pytest_core(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<(CanonicalCommandV1, Option<PathBuf>)> {
+    if super::readonly_test_reason(model, context.cwd.map(Path::new)).is_some() {
+        return Some((model.clone(), context.cwd.map(PathBuf::from)));
+    }
+    let core = contained_core(model, context)?;
+    Some((core, core_cwd(model, context)))
+}
+
+/// The package-test route's own reading of a `cd` target that no repository
+/// roots: a project with a manifest roots that sandbox, and the answer is
+/// kept only when the run is in fact the package `test` script. Every other
+/// route still needs a repository, so a plain neighbouring directory does not
+/// become a place to run a build or a tool.
+#[cfg(unix)]
+fn package_test_in_project(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<&'static str> {
+    let core = contained_core_in(model, context, ProjectRoots::RepositoryOrPackage)?;
+    let cwd = core_cwd(model, context);
+    let reason = super::readonly_test_reason(&core, cwd.as_deref())?;
+    if reason != PACKAGE_TEST {
+        return None;
+    }
+    resolved(&core, reason, cwd, context)
+}
+
+/// Windows has no package-test containment route, so there is nothing to root.
+#[cfg(not(unix))]
+fn package_test_in_project(
+    _model: &CanonicalCommandV1,
+    _context: PathContext<'_>,
+) -> Option<&'static str> {
+    None
 }
 
 /// The directory the wrapper core runs in: a projected `--cwd`, a verified
@@ -79,9 +124,11 @@ fn core_cwd(model: &CanonicalCommandV1, context: PathContext<'_>) -> Option<Path
     context.cwd.map(PathBuf::from)
 }
 
-/// Windows runs the direct Vite build and the direct read-only tool sinks,
-/// which stage a flat npm or Yarn classic `node_modules` from the run
-/// directory up to the session root. A package script, a pnpm store or a
+/// Windows runs the direct Vite build, the direct read-only tool sinks and the
+/// package scripts that name one of them, which stage a flat npm or Yarn
+/// classic `node_modules` from the run directory up to the session root. A
+/// script is read from the nearest manifest as the sink reads it, and is kept
+/// only when the tool it spells is one of those direct runs. A pnpm store or a
 /// Plug'n'Play install keeps the review prompt. Other routes are unchanged.
 #[cfg(not(unix))]
 fn resolved(
@@ -90,29 +137,31 @@ fn resolved(
     cwd: Option<PathBuf>,
     context: PathContext<'_>,
 ) -> Option<&'static str> {
+    if reason == VITEST {
+        return staged_runner(model, cwd, context).then_some(reason);
+    }
+    if reason == PACKAGE_TEST {
+        return staged_package_test(model, cwd, context).then_some(reason);
+    }
     if reason != NODE_BUILD && reason != NODE_TOOL {
         return Some(reason);
     }
     let segment = model.segments.first()?;
     let arguments = segment.arguments.as_slice();
     // The same name the build classification reads, so `npm.exe run build`
-    // is the package script `npm run build` is and keeps the review prompt.
+    // is the package script `npm run build` is.
     let manager = crate::program_basename(segment.executable.as_deref()?);
     // A manager's `exec` spelling runs a local bin, not a script body.
     let local_run = super::manager_local_bin_arguments(manager, arguments).is_some();
-    if matches!(manager, "npm" | "pnpm" | "bun" | "yarn")
-        && !local_run
-        && (arguments
-            .first()
-            .is_some_and(|word| crate::contained_argv::names_script_run_verb(manager, word))
-            || super::manager_script_task(manager, arguments).is_some())
-    {
-        return None;
-    }
     let session = std::fs::canonicalize(context.cwd?).ok()?;
     let directory = std::fs::canonicalize(cwd?).ok()?;
     if !directory.starts_with(&session) {
         return None;
+    }
+    if matches!(manager, "npm" | "pnpm" | "bun" | "yarn") && !local_run {
+        let (task, tail) = super::manager_script_task(manager, arguments)?;
+        let scripts = crate::windows_script_ops::nearest_scripts(&directory, &session)?;
+        return tool_script(&scripts, task, tail, &directory, &session);
     }
     let entries: &[&str] = if reason == NODE_BUILD {
         if !build_output_allowed(arguments, Some((&directory, &session))) {
@@ -123,6 +172,164 @@ fn resolved(
         staged_tool_entries(manager, arguments)?
     };
     staged_install(&directory, &session, entries).then_some(reason)
+}
+
+/// Whether a package manager's own test script spells a run the Windows sinks
+/// stage: the manifest's `test` body read as the sink reads it, then gated as
+/// the Node test, runner or read-only tool call it is.
+#[cfg(not(unix))]
+fn staged_package_test(
+    model: &CanonicalCommandV1,
+    cwd: Option<PathBuf>,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(segment) = model.segments.first() else {
+        return false;
+    };
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
+    };
+    let manager = crate::program_basename(executable);
+    let arguments = segment.arguments.as_slice();
+    if !matches!(manager, "npm" | "pnpm" | "bun" | "yarn")
+        // `bun test` is Bun's own runner, never the package `test` script.
+        || (manager == "bun" && arguments.first().is_some_and(|word| word == "test"))
+    {
+        return false;
+    }
+    let (Some(session), Some(directory)) = (
+        context
+            .cwd
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.and_then(|path| std::fs::canonicalize(path).ok()),
+    ) else {
+        return false;
+    };
+    if !directory.starts_with(&session) {
+        return false;
+    }
+    let Some(scripts) = crate::windows_script_ops::nearest_scripts(&directory, &session) else {
+        return false;
+    };
+    let Ok(tokens) =
+        crate::contained_package_test::script_tokens(manager, arguments, Some(&scripts))
+    else {
+        return false;
+    };
+    let Some((runner, rest)) = tokens.split_first() else {
+        return false;
+    };
+    if matches!(
+        crate::contained_argv::program_name(runner),
+        "node" | "nodejs"
+    ) && rest.first().is_some_and(|flag| flag == "--test")
+    {
+        // The test files load the project's modules, so a layout the sink
+        // cannot stage (pnpm, linked packages, Plug'n'Play) keeps its review
+        // as every tool does.
+        return stageable_layout(&directory, &session);
+    }
+    // A read-only tool body is gated as that tool, installed where the sink
+    // stages it from.
+    if let Some((_, entries, _)) = crate::contained_node_tool::supported_tool(runner, rest) {
+        return staged_install(&directory, &session, entries);
+    }
+    staged_runner_argv(&tokens, &directory, &session)
+}
+
+/// Whether a Node test runner call is one the Windows sink plans: the
+/// runner's own spelling, `npx`, a manager's `exec` spelling or Node started
+/// on the runner's entry, run inside the session from a flat install the
+/// snapshot can stage. Bun is planned only when handed an installed runner
+/// entry; any other Bun run and a package script have no Windows plan, so they
+/// keep the review prompt.
+#[cfg(not(unix))]
+fn staged_runner(
+    model: &CanonicalCommandV1,
+    cwd: Option<PathBuf>,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(segment) = model.segments.first() else {
+        return false;
+    };
+    let Some(executable) = segment.executable.as_deref() else {
+        return false;
+    };
+    let argv: Vec<String> = std::iter::once(executable.to_owned())
+        .chain(segment.arguments.iter().cloned())
+        .collect();
+    let (Some(session), Some(directory)) = (
+        context
+            .cwd
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+        cwd.as_ref()
+            .and_then(|path| std::fs::canonicalize(path).ok()),
+    ) else {
+        return false;
+    };
+    let Some(session) = staged_session(session, &directory, cwd.as_deref(), context) else {
+        return false;
+    };
+    staged_runner_argv(&argv, &directory, &session)
+}
+
+/// [`staged_runner`] for a call already spelled as words, in canonical
+/// directories.
+#[cfg(not(unix))]
+fn staged_runner_argv(argv: &[String], directory: &Path, session: &Path) -> bool {
+    let Some(executable) = argv.first() else {
+        return false;
+    };
+    // Bun handed an installed runner entry is planned as Node on that entry;
+    // any other Bun run has no plan.
+    if matches!(crate::program_basename(executable), "bun" | "bunx")
+        && !crate::contained_argv::bun_runs_runner_entry(argv)
+    {
+        return false;
+    }
+    // A tsx test run starts tsx's own launcher; every other call names the
+    // runner's entry.
+    let tool = match crate::contained_argv::tsx_test_invocation(argv) {
+        Ok(Some(_)) => "tsx",
+        Ok(None) => match crate::contained_argv::contained_runner_invocation(argv) {
+            Ok((tool, _)) => tool,
+            Err(_) => return false,
+        },
+        Err(_) => return false,
+    };
+    // The sink takes one runtime option, the heap bound.
+    let heap = |argument: &String| {
+        argument
+            .strip_prefix("--max-old-space-size=")
+            .is_some_and(|size| {
+                !size.is_empty() && size.len() <= 6 && size.bytes().all(|b| b.is_ascii_digit())
+            })
+    };
+    match crate::contained_argv::node_runtime_args(argv) {
+        Ok(runtime) if runtime.len() <= 1 && runtime.iter().all(heap) => {}
+        _ => return false,
+    }
+    let (_, entries) = crate::contained_argv::runner_package_entries(tool);
+    directory.starts_with(session) && staged_install(directory, session, entries)
+}
+
+/// The root a staged run copies: the session directory, or the sibling
+/// repository a `cd` stepped into. The sink rebases its approved root to that
+/// repository (`sibling_project_root`), so a run there is staged from the
+/// checkout itself, exactly as from a session started inside it.
+#[cfg(not(unix))]
+fn staged_session(
+    session: PathBuf,
+    directory: &Path,
+    spelled: Option<&Path>,
+    context: PathContext<'_>,
+) -> Option<PathBuf> {
+    if directory.starts_with(&session) {
+        return Some(session);
+    }
+    let root = project_root(spelled?, context.home_dir?, ProjectRoots::Repository)?;
+    let root = std::fs::canonicalize(root).ok()?;
+    directory.starts_with(&root).then_some(root)
 }
 
 /// The entrypoints a read-only tool run stages, for the invocation forms the
@@ -146,21 +353,79 @@ fn staged_tool_entries(program: &str, arguments: &[String]) -> Option<&'static [
     crate::contained_node_tool::node_tool_modes::tool_entries(tool).map(|(_, entries)| entries)
 }
 
-/// Whether the nearest install carrying one of `entries` is a flat npm or
-/// Yarn classic `node_modules` the Windows runner can stage.
+/// Whether every `node_modules` from `directory` up to the session is one the
+/// Windows sink stages: a real `node_modules` directory with no pnpm markers
+/// and no linked package, and no Plug'n'Play loader beside it. This mirrors
+/// the sink's own dependency walk, so a layout it would refuse keeps its
+/// review here instead of failing at preparation.
+#[cfg(not(unix))]
+fn stageable_layout(directory: &Path, session: &Path) -> bool {
+    let mut current = directory.to_path_buf();
+    while current.starts_with(session) {
+        if [".pnp.cjs", ".pnp.js"]
+            .iter()
+            .any(|loader| std::fs::symlink_metadata(current.join(loader)).is_ok())
+        {
+            return false;
+        }
+        let location = current.join("node_modules");
+        if std::fs::symlink_metadata(&location).is_ok() {
+            let Ok(installed) = std::fs::canonicalize(&location) else {
+                return false;
+            };
+            if !installed.is_dir()
+                || !installed
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("node_modules"))
+                || [".modules.yaml", ".pnpm"]
+                    .iter()
+                    .any(|marker| std::fs::symlink_metadata(installed.join(marker)).is_ok())
+                || links_a_package(&installed)
+            {
+                return false;
+            }
+        }
+        if current == session || !current.pop() {
+            break;
+        }
+    }
+    true
+}
+
+/// Whether `modules` holds a linked package, directly or in a scope folder.
+/// A folder this cannot read is one the sink cannot copy either.
+#[cfg(not(unix))]
+fn links_a_package(modules: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(modules) else {
+        return true;
+    };
+    entries.into_iter().any(|entry| {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let Ok(kind) = entry.file_type() else {
+            return true;
+        };
+        kind.is_symlink()
+            || kind.is_dir()
+                && entry.file_name().to_string_lossy().starts_with('@')
+                && links_a_package(&entry.path())
+    })
+}
+
+/// Whether the nearest install carrying one of `entries` holds that entry in
+/// a layout the Windows runner can stage.
 #[cfg(not(unix))]
 fn staged_install(directory: &Path, session: &Path, entries: &[&str]) -> bool {
-    entries.iter().any(|entry| {
-        let relative = format!("node_modules/{entry}");
-        let modules = nearest(directory, session, &relative).join("node_modules");
-        let Ok(installed) = std::fs::canonicalize(modules) else {
-            return false;
-        };
-        [".modules.yaml", ".pnpm"]
-            .iter()
-            .all(|marker| std::fs::symlink_metadata(installed.join(marker)).is_err())
-            && installed.join(entry).is_file()
-    })
+    stageable_layout(directory, session)
+        && entries.iter().any(|entry| {
+            let relative = format!("node_modules/{entry}");
+            let modules = nearest(directory, session, &relative).join("node_modules");
+            std::fs::canonicalize(modules).is_ok_and(|installed| {
+                std::fs::canonicalize(installed.join(entry))
+                    .is_ok_and(|file| file.starts_with(&installed) && file.is_file())
+            })
+        })
 }
 
 #[cfg(unix)]
@@ -190,7 +455,14 @@ fn resolved(
         // script.
         return direct_tool(reason, arguments, cwd, context);
     }
-    let Some((workspace, directory)) = cwd.and_then(|cwd| locations(&cwd, context)) else {
+    // Only the package-test sandbox is rooted in a project that carries no
+    // repository.
+    let roots = if test {
+        ProjectRoots::RepositoryOrPackage
+    } else {
+        ProjectRoots::Repository
+    };
+    let Some((workspace, directory)) = cwd.and_then(|cwd| locations(&cwd, context, roots)) else {
         // No real directory to read: the sink cannot run it either, and no
         // narrower or broader execution is offered. A conventional name says
         // what the script does on its own; any other name is only as good as
@@ -257,7 +529,7 @@ fn direct_tool(
     if reason != NODE_BUILD {
         return Some(reason);
     }
-    let found = cwd.and_then(|cwd| locations(&cwd, context));
+    let found = cwd.and_then(|cwd| locations(&cwd, context, ProjectRoots::Repository));
     let roots = found
         .as_ref()
         .map(|(workspace, directory)| (directory.as_path(), workspace.as_path()));
@@ -338,13 +610,17 @@ fn build_output_allowed(arguments: &[String], roots: Option<(&Path, &Path)>) -> 
 #[cfg(unix)]
 /// The sink's approved root and the canonical run directory, or `None` when
 /// either directory does not exist.
-fn locations(cwd: &Path, context: PathContext<'_>) -> Option<(PathBuf, PathBuf)> {
+fn locations(
+    cwd: &Path,
+    context: PathContext<'_>,
+    roots: ProjectRoots,
+) -> Option<(PathBuf, PathBuf)> {
     let session = std::fs::canonicalize(context.cwd?).ok()?;
     let directory = std::fs::canonicalize(cwd).ok()?;
     let workspace = if directory.starts_with(&session) {
         session
     } else {
-        sibling_project_root(&directory, context.home_dir?)?
+        project_root(&directory, context.home_dir?, roots)?
     };
     Some((workspace, directory))
 }
@@ -369,7 +645,6 @@ fn test_script(manager: &str, scripts: &Map<String, Value>, arguments: &[String]
     crate::contained_package_test::script_tokens(manager, arguments, Some(scripts)).is_ok()
 }
 
-#[cfg(unix)]
 /// `prepare_restricted_node_tool` for a script: local ESLint, no-emit
 /// TypeScript or `vite build`, with no fix, output or shell tokens, run from
 /// the tool's own entrypoint below the nearest `node_modules`.
@@ -383,7 +658,14 @@ fn tool_script(
     if lifecycle(scripts, task) {
         return None;
     }
-    let tokens = split_with(PLAIN_LEXER, scripts.get(task)?.as_str()?).ok()?;
+    let script = scripts.get(task)?.as_str()?;
+    // npm on Windows runs scripts through cmd.exe, whose operators and
+    // variable expansion the plain word split does not model. Unix keeps the
+    // quote-aware split, which already rejects unquoted operators.
+    if cfg!(not(unix)) && !crate::sfrs_shlex::shell_operator_free(script) {
+        return None;
+    }
+    let tokens = split_with(PLAIN_LEXER, script).ok()?;
     let (tool, body) = tokens.split_first()?;
     // The words after `--` are the run's own arguments, so the tool is gated
     // holding them: an `--outDir` or a redirection arriving that way is read
@@ -402,7 +684,19 @@ fn tool_script(
     if crate::contained_node_tool::writes_or_chains(arguments) {
         return None;
     }
-    tool_entry_installed(entries, directory, workspace).then_some(reason)
+    entries_installed(entries, directory, workspace).then_some(reason)
+}
+
+/// Whether the tool's entrypoint is installed where the sink stages it from.
+#[cfg(unix)]
+fn entries_installed(entries: &[&str], directory: &Path, workspace: &Path) -> bool {
+    tool_entry_installed(entries, directory, workspace)
+}
+
+/// Windows stages a flat npm or Yarn classic install only.
+#[cfg(not(unix))]
+fn entries_installed(entries: &[&str], directory: &Path, workspace: &Path) -> bool {
+    staged_install(directory, workspace, entries)
 }
 
 #[cfg(unix)]

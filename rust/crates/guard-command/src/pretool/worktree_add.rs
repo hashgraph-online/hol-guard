@@ -6,6 +6,8 @@ use std::time::Instant;
 pub(super) mod chain;
 #[path = "worktree_add_chain_route.rs"]
 mod chain_route;
+#[path = "worktree_add_search_path.rs"]
+mod search_path;
 pub(crate) use chain::entered_checkouts;
 pub(crate) use chain::new_checkout_route;
 #[path = "worktree_add_destination.rs"]
@@ -14,6 +16,8 @@ mod destination;
 mod links;
 #[path = "worktree_add_names.rs"]
 mod names;
+#[path = "worktree_add_spec.rs"]
+mod spec;
 
 pub(in crate::pretool) use destination::fresh_temporary_parent;
 use destination::resolve_chdir;
@@ -21,20 +25,7 @@ pub(in crate::pretool) use destination::{fresh_destination, MissingParents};
 
 pub(in crate::pretool) use names::{valid_branch_name, valid_destination_text};
 use names::{valid_local_reference, valid_path_text};
-
-struct WorktreeAdd<'a> {
-    leading: Vec<String>,
-    /// The single `-C <dir>` value, applied by changing the proof's cwd
-    /// (as Git does) instead of being passed on to the probes.
-    chdir: Option<&'a str>,
-    /// `None` for the detached form, which creates no branch.
-    branch: Option<&'a str>,
-    destination: &'a str,
-    reference: Option<&'a str>,
-    /// Neither `-b` nor `--detach`: Git checks out the local branch the
-    /// reference names when one exists, and detaches otherwise.
-    attach: bool,
-}
+use spec::{parse, WorktreeAdd};
 
 const MAX_DESTINATION_BYTES: usize = 4096;
 
@@ -43,6 +34,20 @@ pub(super) fn exact_safe_command(
     context: super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    proven_command(model, context, deadline, execution_environment, false)
+}
+
+/// The proof above, told whether a step the model does not carry may already
+/// have moved the reference the add names. A `git fetch` earlier in the same
+/// command does exactly that, so an add proved on its own out of a longer
+/// command is proved as if the reference had moved.
+fn proven_command(
+    model: &CanonicalCommandV1,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    reference_may_move: bool,
 ) -> bool {
     if model.confidence != "exact"
         || model.path_overridden
@@ -60,16 +65,22 @@ pub(super) fn exact_safe_command(
         .position(|segment| segment.executable.as_deref() == Some("cd"))
         .and_then(|cd_index| verified_worktree_cwd_context(model, cd_index, context));
     let proof_context = super::PathContext {
+        literal_words: &[],
+        guard_home: context.guard_home,
         home_dir: context.home_dir,
         cdpath_unset: context.cdpath_unset,
         rustup_override_absent: context.rustup_override_absent,
+        go_toolchain_inert: context.go_toolchain_inert,
         cargo_config_inert: context.cargo_config_inert,
+        cargo_compiler_inert: context.cargo_compiler_inert,
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
+        python_environment_inert: context.python_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
+        openssl_config_absent: context.openssl_config_absent,
         psql_environment: context.psql_environment,
         cwd: cwd_proof
             .as_ref()
@@ -78,7 +89,7 @@ pub(super) fn exact_safe_command(
         creates_nothing: false,
     };
     let mut worktree_seen = false;
-    let mut fetch_before = false;
+    let mut fetch_before = reference_may_move;
     for (index, segment) in model.segments.iter().enumerate() {
         let is_cd = segment.executable.as_deref() == Some("cd");
         if is_cd {
@@ -169,22 +180,37 @@ pub(super) fn proven_alone(
     context: super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    reference_may_move: bool,
 ) -> bool {
     let Some(segment) = model.segments.get(index) else {
         return false;
     };
-    if segment.pipeline_index != 0
-        || model
-            .segments
-            .get(index + 1)
-            .is_some_and(|next| next.pipeline_index != 0)
-        || parse(segment).is_none()
-    {
+    if segment.pipeline_index != 0 || parse(segment).is_none() {
         return false;
     }
+    // `git worktree add ... 2>&1 | tail -3` reports what the add printed.
+    // The stages that read its output are judged with it, so the proof
+    // answers for the pipeline the shell actually runs rather than refusing
+    // every add whose output an agent trimmed.
     let mut alone = model.clone();
-    alone.segments = vec![segment.clone()];
-    exact_safe_command(&alone, context, deadline, execution_environment)
+    let mut stages = vec![segment.clone()];
+    let mut next = index + 1;
+    while let Some(stage) = model
+        .segments
+        .get(next)
+        .filter(|stage| stage.pipeline_index != 0)
+    {
+        stages.push(stage.clone());
+        next += 1;
+    }
+    alone.segments = stages;
+    proven_command(
+        &alone,
+        context,
+        deadline,
+        execution_environment,
+        reference_may_move,
+    )
 }
 
 /// A review reason for a lone `git worktree add` whose new checkout would sit
@@ -214,7 +240,7 @@ pub(super) fn outside_home_reason(
         return None;
     }
     let home = std::fs::canonicalize(Path::new(context.home_dir?)).ok()?;
-    let supplied = Path::new(spec.destination);
+    let supplied = Path::new(spec.destination.as_ref());
     let target = if supplied.is_absolute() {
         supplied.to_path_buf()
     } else {
@@ -345,13 +371,24 @@ fn planned_checkout<'a>(
     if !segment.environment_names.is_empty() {
         return None;
     }
+    // A `$HOME` destination is proved in its `~` spelling, which the shell
+    // never splits. The expansion is split, so a home path holding
+    // whitespace would hand Git other arguments than the ones proved.
+    if segment
+        .arguments
+        .iter()
+        .any(|argument| super::directory_targets::home_variable::tilde_spelling(argument).is_some())
+        && !super::directory_targets::home_variable::home_expands_to_one_word(context.home_dir)
+    {
+        return None;
+    }
     let spec = parse(segment)?;
     let chdir_cwd = match spec.chdir {
         Some(directory) => Some(resolve_chdir(directory, context)?),
         None => None,
     };
     let destination = fresh_destination(
-        spec.destination,
+        &spec.destination,
         super::PathContext {
             cwd: chdir_cwd.as_deref().or(context.cwd),
             ..context
@@ -359,17 +396,6 @@ fn planned_checkout<'a>(
         MissingParents::Created,
     )?;
     Some((spec, destination, chdir_cwd))
-}
-
-/// Whether Git would take the destination's last component as the branch name
-/// it creates for `git worktree add <path>`. `valid_destination_text` has
-/// already ruled out a backslash, so `/` is the only separator left to read.
-fn implied_branch(destination: &str) -> bool {
-    destination
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .is_some_and(valid_branch_name)
 }
 
 /// The canonical checkout a `git worktree add` segment creates and the
@@ -383,108 +409,8 @@ pub(in crate::pretool) fn planned(
 
 /// The checkout a `git worktree add` segment creates, as the proof reads it,
 /// and whether a `-C` moves where a relative checkout lands.
-pub(in crate::pretool) fn destination(segment: &CommandSegmentV1) -> Option<(&str, bool)> {
+pub(in crate::pretool) fn destination(
+    segment: &CommandSegmentV1,
+) -> Option<(std::borrow::Cow<'_, str>, bool)> {
     parse(segment).map(|spec| (spec.destination, spec.chdir.is_some()))
-}
-
-fn parse(segment: &CommandSegmentV1) -> Option<WorktreeAdd<'_>> {
-    let arguments = if segment
-        .arguments
-        .last()
-        .is_some_and(|argument| argument == "2>&1")
-    {
-        &segment.arguments[..segment.arguments.len() - 1]
-    } else {
-        &segment.arguments
-    };
-    let mut index = 0;
-    let mut leading = Vec::new();
-    let mut chdir = None;
-    loop {
-        match arguments.get(index).map(String::as_str) {
-            Some(flag @ ("-P" | "--no-pager" | "--no-optional-locks")) => {
-                leading.push(flag.to_owned());
-                index += 1;
-            }
-            Some("-C") if chdir.is_none() => {
-                let value = arguments.get(index + 1)?.as_str();
-                if value.is_empty()
-                    || value.starts_with('-')
-                    || value.contains(['\0', '\n', '\r'])
-                    || value.len() > MAX_DESTINATION_BYTES
-                {
-                    return None;
-                }
-                chdir = Some(value);
-                index += 2;
-            }
-            _ => break,
-        }
-    }
-    if arguments.get(index).map(String::as_str) != Some("worktree") {
-        return None;
-    }
-    index += 1;
-    if arguments.get(index).map(String::as_str) != Some("add") {
-        return None;
-    }
-    index += 1;
-    let mut branch = None;
-    let mut detach = false;
-    let mut destination = None;
-    let mut reference = None;
-    while let Some(argument) = arguments.get(index) {
-        match argument.as_str() {
-            "-q" | "--quiet" => index += 1,
-            "-d" | "--detach" => {
-                detach = true;
-                index += 1;
-            }
-            "-b" if branch.is_none() && reference.is_none() => {
-                branch = Some(arguments.get(index + 1)?.as_str());
-                index += 2;
-            }
-            _ if argument.starts_with('-') => return None,
-            _ if destination.is_none() => {
-                destination = Some(argument.as_str());
-                index += 1;
-            }
-            _ if reference.is_none() => {
-                reference = Some(argument.as_str());
-                index += 1;
-            }
-            _ => return None,
-        }
-    }
-    let destination = destination.filter(|value| valid_destination_text(value))?;
-    // A quoted or escaped `~` stays a literal directory name.
-    if destination.starts_with('~') && !super::directory_targets::home_targets_unquoted(segment) {
-        return None;
-    }
-    // With neither a reference nor `--detach` Git checks out `HEAD` and names
-    // the branch it creates after the destination's last component. Git would
-    // munge a name it cannot use as written, so a name it would not take
-    // keeps review; the proof reads the name Git would write.
-    match branch {
-        Some(value) if detach || !valid_branch_name(value) => return None,
-        None if !detach && reference.is_none() && !implied_branch(destination) => return None,
-        _ => {}
-    }
-    // A bare name such as `main` or `feat/x` is accepted in every form.
-    // Without `-b` and `--detach` Git checks out the existing branch of that
-    // name (or detaches at what the name resolves to); with either flag it
-    // starts from the commit the name resolves to, exactly as the probe's
-    // `rev-parse` resolves it. The tree proven is the tree checked out.
-    let attach = branch.is_none() && !detach;
-    if reference.is_some_and(|value| !(valid_local_reference(value) || valid_branch_name(value))) {
-        return None;
-    }
-    Some(WorktreeAdd {
-        leading,
-        chdir,
-        branch,
-        destination,
-        reference,
-        attach,
-    })
 }

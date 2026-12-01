@@ -10,7 +10,8 @@ from typing import cast
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard import approval_hook_copy as approval_hook_copy_module
+from codex_plugin_scanner.guard.approval_handoff_link import handoff_code_is_valid
 from codex_plugin_scanner.guard.approvals import (
     approval_center_hint,
     attach_primary_approval_link,
@@ -21,6 +22,7 @@ from codex_plugin_scanner.guard.approvals import (
 )
 from codex_plugin_scanner.guard.cli import approval_commands as approval_commands_module
 from codex_plugin_scanner.guard.cli.commands_support_interaction import _preferred_approval_review_url
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -580,6 +582,125 @@ class TestApprovalsOpenCommand:
 
         assert rc != 0
         assert "error" in output
+
+
+_QUEUE_REQUEST_ID = "2c79d707370b453886adf5b2e7e622ec"
+
+
+def _write_desktop_marker(home_dir: Path, *, app_path: Path) -> None:
+    home_dir.chmod(0o700)
+    marker = home_dir / "desktop-deep-link.json"
+    marker.write_text(
+        json.dumps({"version": 1, "scheme": "hol-guard-desktop", "routes": ["requests"], "app_path": str(app_path)}),
+        encoding="utf-8",
+    )
+    marker.chmod(0o600)
+
+
+class TestApprovalsOpenLaunch:
+    """`approvals open` launches the request signed in and never prints the session."""
+
+    def _open(
+        self, home_dir: Path, monkeypatch, capsys, *extra: str, desktop_takes_link: bool = True
+    ) -> tuple[int, dict[str, object], list[str]]:
+        opened: list[str] = []
+        monkeypatch.setattr(approval_commands_module, "open_browser_url", lambda url: opened.append(url) or True)
+        monkeypatch.setattr(
+            approval_commands_module,
+            "open_app_url",
+            lambda url: opened.append(url) or desktop_takes_link,
+        )
+        monkeypatch.setattr(
+            approval_commands_module,
+            "authenticated_approval_review_url",
+            lambda url, *, guard_home: f"{url}#guard-token=gld1.payload.signature",
+        )
+        rc = main(["guard", "approvals", "open", _QUEUE_REQUEST_ID, "--home", str(home_dir), "--json", *extra])
+        return rc, json.loads(capsys.readouterr().out), opened
+
+    def test_desktop_user_gets_the_request_in_hol_guard_desktop(self, tmp_path: Path, monkeypatch, capsys) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+        _write_desktop_marker(home_dir, app_path=tmp_path)
+
+        rc, output, opened = self._open(home_dir, monkeypatch, capsys)
+
+        assert rc == 0
+        assert opened == [f"hol-guard-desktop://requests/{_QUEUE_REQUEST_ID}"]
+        assert output["opened_in"] == "desktop"
+
+    def test_browser_user_gets_a_signed_tab_and_output_stays_unsigned(
+        self, tmp_path: Path, monkeypatch, capsys
+    ) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+        _write_desktop_marker(home_dir, app_path=tmp_path / "uninstalled.app")
+
+        rc, output, opened = self._open(home_dir, monkeypatch, capsys)
+
+        assert rc == 0
+        assert opened == [f"http://127.0.0.1:5474/requests/{_QUEUE_REQUEST_ID}#guard-token=gld1.payload.signature"]
+        assert output["opened_in"] == "browser"
+        assert "guard-token" not in json.dumps(output)
+
+    def test_a_desktop_link_no_app_takes_falls_back_to_the_signed_tab(
+        self, tmp_path: Path, monkeypatch, capsys
+    ) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+        _write_desktop_marker(home_dir, app_path=tmp_path)
+
+        rc, output, opened = self._open(home_dir, monkeypatch, capsys, desktop_takes_link=False)
+
+        assert rc == 0
+        assert opened == [
+            f"hol-guard-desktop://requests/{_QUEUE_REQUEST_ID}",
+            f"http://127.0.0.1:5474/requests/{_QUEUE_REQUEST_ID}#guard-token=gld1.payload.signature",
+        ]
+        assert output["opened_in"] == "browser"
+
+    def test_no_open_only_prints_the_link(self, tmp_path: Path, monkeypatch, capsys) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+
+        rc, output, opened = self._open(home_dir, monkeypatch, capsys, "--no-open")
+
+        assert rc == 0
+        assert opened == []
+        assert output["opened"] is False
+        assert output["approval_url"] == f"http://127.0.0.1:5474/requests/{_QUEUE_REQUEST_ID}"
+        assert "signed_approval_url" not in output
+        assert "guard-token" not in json.dumps(output)
+
+    def test_no_open_gives_an_agent_the_short_signed_link(self, tmp_path: Path, monkeypatch, capsys) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+        monkeypatch.setattr(approval_hook_copy_module, "load_guard_daemon_auth_token", lambda _home: "daemon-secret")
+        monkeypatch.setattr(approval_commands_module, "open_browser_url", lambda url: pytest.fail(url))
+        monkeypatch.setattr(approval_commands_module, "open_app_url", lambda url: pytest.fail(url))
+
+        rc = main(["guard", "approvals", "open", _QUEUE_REQUEST_ID, "--home", str(home_dir), "--json", "--no-open"])
+        output = json.loads(capsys.readouterr().out)
+
+        assert rc == 0
+        signed = str(output["signed_approval_url"])
+        base = f"http://127.0.0.1:5474/requests/{_QUEUE_REQUEST_ID}/"
+        assert signed.startswith(base)
+        assert handoff_code_is_valid(request_id=_QUEUE_REQUEST_ID, code=signed[len(base) :], auth_token="daemon-secret")
+        assert "guard-token" not in json.dumps(output)
+        assert "daemon-secret" not in json.dumps(output)
+
+    def test_no_open_text_output_leads_with_the_signed_link(self, tmp_path: Path, monkeypatch, capsys) -> None:
+        home_dir = tmp_path / "guard-home"
+        GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
+        monkeypatch.setattr(approval_hook_copy_module, "load_guard_daemon_auth_token", lambda _home: "daemon-secret")
+
+        rc = main(["guard", "approvals", "open", _QUEUE_REQUEST_ID, "--home", str(home_dir), "--no-open"])
+        text = capsys.readouterr().out
+
+        assert rc == 0
+        assert "Signed link" in text
+        assert "Share this one" in text
 
 
 class TestApprovalsAutoOpenCommand:

@@ -1,7 +1,7 @@
 //! The argument forms of the local Git writes `git_local_writes` proves:
-//! `add`, a non-forced `rm`, `commit` with its message on the command line
-//! and a non-forced `branch` rename, plus the `stash list` and `stash show`
-//! reads beside them.
+//! `add`, a non-forced `rm`, `commit` with its message on the command line or
+//! on standard input, and a non-forced `branch` rename, plus the `stash list`
+//! and `stash show` reads beside them.
 
 use super::super::git_remote_config::GitConfig;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
@@ -49,7 +49,8 @@ pub(super) fn rm(rest: &[&str]) -> bool {
     })
 }
 
-/// A commit whose message is on the command line, so no editor starts.
+/// A commit whose message is on the command line or on standard input, so no
+/// editor starts.
 pub(super) fn commit(rest: &[&str]) -> bool {
     commit_form(rest).is_some()
 }
@@ -66,7 +67,64 @@ pub(super) fn signs(segment: &CommandSegmentV1) -> bool {
 /// attached key) start the signing program, which the caller must prove.
 /// Short options may be clustered as Git allows: `-qm msg`, `-am msg`.
 pub(super) fn commit_form(rest: &[&str]) -> Option<bool> {
+    let form = commit_options(rest)?;
+    (form.message || (form.amend && form.no_edit)).then_some(form.signs)
+}
+
+/// Whether the commit reads its message from standard input, which is the only
+/// commit form that consumes the bytes a heredoc in front of it supplies.
+/// `-m`, a message file and an amended message all leave those bytes unread,
+/// so a projection that dropped the body would describe a command the shell
+/// never ran.
+pub(crate) fn message_from_standard_input(rest: &[&str]) -> bool {
+    commit_options(rest).is_some_and(|form| form.standard_input)
+}
+
+/// The identity settings a leading `-c` pair may carry without changing
+/// what the Git step runs: they name the commit's author and nothing else.
+const IDENTITY_KEYS: [&str; 2] = ["user.name", "user.email"];
+
+/// Whether the value of one `-c <key>=<value>` pair only names the commit's
+/// author. The key is matched without regard to case, as Git reads it; a
+/// pair with no `=` sets the key to true and is not an identity.
+pub(crate) fn names_the_author(setting: &str) -> bool {
+    setting.split_once('=').is_some_and(|(key, _)| {
+        IDENTITY_KEYS
+            .iter()
+            .any(|identity| key.eq_ignore_ascii_case(identity))
+    })
+}
+
+/// The words of a Git step after its leading `-c user.name=<v>` and
+/// `-c user.email=<v>` pairs. The scan stops at the first other word, so a
+/// `-C <dir>` or any other setting in front of the subcommand stays where it
+/// is and keeps the step unrecognised by a caller that wants the subcommand
+/// first.
+pub(crate) fn after_named_author<'a>(words: &'a [&'a str]) -> &'a [&'a str] {
+    let mut rest = words;
+    while let [flag, setting, tail @ ..] = rest {
+        if *flag != "-c" || !names_the_author(setting) {
+            break;
+        }
+        rest = tail;
+    }
+    rest
+}
+
+/// What the option scan found. `message` covers every spelling that supplies
+/// one; `standard_input` narrows that to the spellings that read it from
+/// standard input.
+struct CommitOptions {
+    message: bool,
+    standard_input: bool,
+    amend: bool,
+    no_edit: bool,
+    signs: bool,
+}
+
+fn commit_options(rest: &[&str]) -> Option<CommitOptions> {
     let (mut message, mut amend, mut no_edit, mut signs) = (false, false, false, false);
+    let mut standard_input = false;
     let mut options = true;
     let mut words = rest.iter();
     while let Some(word) = words.next() {
@@ -84,6 +142,20 @@ pub(super) fn commit_form(rest: &[&str]) -> Option<bool> {
             }
             value if value.starts_with("--message=") => message = true,
             value if value.starts_with("--author=") => {}
+            // `-F -` takes the message from standard input, which the caller
+            // proves carries literal data. A path reads that file instead,
+            // and a commit message is not a read this proof covers.
+            "--file" => {
+                if *words.next()? != "-" {
+                    return None;
+                }
+                message = true;
+                standard_input = true;
+            }
+            "--file=-" => {
+                message = true;
+                standard_input = true;
+            }
             value if value == "--gpg-sign" || value.starts_with("--gpg-sign=") => signs = true,
             "--quiet" | "--all" | "--signoff" | "--no-verify" | "--allow-empty"
             | "--no-gpg-sign" | "--reset-author" => {}
@@ -104,6 +176,21 @@ pub(super) fn commit_form(rest: &[&str]) -> Option<bool> {
                             message = true;
                             break;
                         }
+                        // The rest of the cluster, or else the next word,
+                        // names the file the message comes from.
+                        'F' => {
+                            let value = if cluster.len() == offset + 2 {
+                                *words.next()?
+                            } else {
+                                &cluster[offset + 2..]
+                            };
+                            if value != "-" {
+                                return None;
+                            }
+                            message = true;
+                            standard_input = true;
+                            break;
+                        }
                         // The rest of the cluster names the key; Git never
                         // takes it from the next word.
                         'S' => {
@@ -116,7 +203,13 @@ pub(super) fn commit_form(rest: &[&str]) -> Option<bool> {
             }
         }
     }
-    (message || (amend && no_edit)).then_some(signs)
+    Some(CommitOptions {
+        message,
+        standard_input,
+        amend,
+        no_edit,
+        signs,
+    })
 }
 
 /// `branch -m NEW` or `branch -m OLD NEW`, options first. A rename moves the
@@ -304,4 +397,104 @@ pub(super) fn moves_head(original: &CommandSegmentV1) -> bool {
     original.arguments.first().is_none_or(|command| {
         matches!(command.as_str(), "checkout" | "switch" | "branch" | "reset")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{after_named_author, commit_form, message_from_standard_input};
+
+    /// The commit forms that take their message from standard input.
+    ///
+    /// The fixture tests around this proof accept the workspace sandbox as
+    /// well as the write proof, so they stay quiet even if these forms stop
+    /// being recognised. This reads the form directly, with no fixture and no
+    /// fallback, so the recognition itself is what fails.
+    #[test]
+    fn a_message_read_from_standard_input_is_an_accepted_commit_form() {
+        for rest in [
+            &["-F", "-"][..],
+            &["--file", "-"][..],
+            &["--file=-"][..],
+            &["-F-"][..],
+            &["-qF", "-"][..],
+            &["-q", "--allow-empty", "-F", "-"][..],
+        ] {
+            assert_eq!(commit_form(rest), Some(false), "{rest:?}");
+        }
+    }
+
+    /// A message read from a file is a file read this proof does not cover,
+    /// and a commit with no message at all is an editor session.
+    #[test]
+    fn a_message_read_from_a_path_is_not_an_accepted_commit_form() {
+        for rest in [
+            &["-F", "notes.txt"][..],
+            &["--file", "notes.txt"][..],
+            &["--file=notes.txt"][..],
+            &["-Fnotes.txt"][..],
+            &["--allow-empty"][..],
+        ] {
+            assert_eq!(commit_form(rest), None, "{rest:?}");
+        }
+    }
+
+    /// Only leading `-c user.name=<v>` and `-c user.email=<v>` pairs are
+    /// skipped; the first other word ends the scan.
+    #[test]
+    fn only_leading_author_pairs_are_skipped() {
+        let cases: [(&[&str], &[&str]); 7] = [
+            (&["-c", "user.name=A", "commit"], &["commit"]),
+            (
+                &["-c", "user.name=A", "-c", "USER.EMAIL=a", "commit"],
+                &["commit"],
+            ),
+            (
+                &["-c", "user.name", "commit"],
+                &["-c", "user.name", "commit"],
+            ),
+            (
+                &["-c", "user.name=A", "-C", "x", "commit"],
+                &["-C", "x", "commit"],
+            ),
+            (
+                &["-c", "core.hooksPath=x", "-c", "user.name=A", "commit"],
+                &["-c", "core.hooksPath=x", "-c", "user.name=A", "commit"],
+            ),
+            (
+                &["-c", "user.signingkey=k", "commit"],
+                &["-c", "user.signingkey=k", "commit"],
+            ),
+            (&["-cuser.name=A", "commit"], &["-cuser.name=A", "commit"]),
+        ];
+        for (words, rest) in cases {
+            assert_eq!(after_named_author(words), rest, "{words:?}");
+        }
+    }
+
+    /// Only a message read from standard input consumes a heredoc body in
+    /// front of the commit. An amended message and a message on the command
+    /// line are accepted commit forms that read nothing, so the projection
+    /// that drops the body must not treat them as readers.
+    #[test]
+    fn only_a_message_from_standard_input_reads_the_body() {
+        for rest in [
+            &["-F", "-"][..],
+            &["--file", "-"][..],
+            &["--file=-"][..],
+            &["-F-"][..],
+            &["-qF", "-"][..],
+        ] {
+            assert!(message_from_standard_input(rest), "{rest:?}");
+        }
+        for rest in [
+            &["-F", "notes.txt"][..],
+            &["--file=notes.txt"][..],
+            &["-Fnotes.txt"][..],
+            &["-m", "subject"][..],
+            &["--message=subject"][..],
+            &["--amend", "--no-edit"][..],
+        ] {
+            assert!(!message_from_standard_input(rest), "{rest:?}");
+        }
+    }
 }

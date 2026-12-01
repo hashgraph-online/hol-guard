@@ -40,19 +40,23 @@ on:
 permissions:
   contents: read
   actions: read
-# Main pushes prepare exact-source binaries as well as compiler objects.
-# A newer main push replaces a superseded warm run, while publish calls keep
-# their own workflow group and validate the requested source and version.
+# Main pushes prepare exact-source binaries as well as compiler objects. Warm
+# runs queue instead of being canceled by the next push, because a canceled
+# compile cannot seed the compiler cache and forces the next publish to rebuild
+# every native target from zero.
 concurrency:
   group: ${{ github.event_name == 'push' && format('release-native-prepare-{0}', github.ref) || format('release-native-prepare-call-{0}-{1}', github.run_id, inputs.target || 'all') }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 jobs:
   compile:
     name: Compile release (${{ matrix.target }})
     # Pull requests reach this job only as a labeled same-repository canary call from
     # publish.yml. Their caches stay read-only (see save-if and SCCACHE_GHA_RW_MODE).
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # A cold release build of hol-guard-runtime with no warm binaries runs past
+    # 45 minutes on the macOS and Windows ARM64 runners. A stable publish whose
+    # warm run was cancelled compiles cold, and a timeout there blocks the release.
+    timeout-minutes: 90
     concurrency:
       # Stable publish calls and main preparation share work for one source and
       # target. Alpha/canary versions keep separate groups and cache identities.
@@ -67,11 +71,14 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
       VERSION: ${{ inputs.version }}
       FAST_CODEGEN: ${{ inputs.fast_codegen == true }}
-      # Only the Windows alpha builds lower workspace opt-level: they are the
-      # slowest targets. Keep level 1 optimization because unoptimized
-      # workspace code bloats the runtime.
+      # Alpha binaries are GitHub prerelease assets and never enter PyPI. Use
+      # level 1 for every alpha target to reduce native publish compilation
+      # time while keeping the runtime optimized enough for release checks.
       # Dependencies keep the release profile either way.
-      ALPHA_WORKSPACE_OPT_LEVEL: ${{ endsWith(matrix.target, '-pc-windows-msvc') && '1' || '' }}
+      ALPHA_WORKSPACE_OPT_LEVEL: ${{ inputs.fast_codegen == true && '1' || '' }}
+      # Keep the binary identity bound to the exact stable compiler profile.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.fast_codegen == true && 'false' || 'thin' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       RUST_TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
       CROSS_COMPILED: ${{ matrix.cross == true }}
@@ -92,7 +99,7 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.9.26'
           enable-cache: true
@@ -126,6 +133,9 @@ jobs:
       - name: Identify exact release binaries
         id: native-identity
         if: env.UNSHIPPED_TARGET != 'true'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ inputs.fast_codegen == true && 'false' || 'thin' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         shell: bash
         run: |
           identity="$(python -m scripts.release.native_cache_key)"
@@ -160,13 +170,13 @@ jobs:
         if: env.UNSHIPPED_TARGET != 'true' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-artifact.outputs.accepted != 'true'
         shell: bash
         run: |
-          rustup toolchain install 1.88.0 --profile minimal
-          rustup default 1.88.0
+          rustup toolchain install 1.89.0 --profile minimal
+          rustup default 1.89.0
           rustup target add "$RUST_TARGET"
       - name: Normalize hosted Windows Rust compiler inventory
         if: runner.environment == 'github-hosted' && runner.os == 'Windows' && runner.arch == 'X64' && env.UNSHIPPED_TARGET != 'true' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-artifact.outputs.accepted != 'true'
         shell: bash
-        run: python scripts/ci/normalize_rust_toolchains.py --toolchain 1.88.0
+        run: python scripts/ci/normalize_rust_toolchains.py --toolchain 1.89.0
       - name: Install Linux static toolchain
         if: runner.os == 'Linux' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-artifact.outputs.accepted != 'true'
         run: |
@@ -185,7 +195,7 @@ jobs:
           cache-bin: false
           # Fast-profile dependencies have their own cache key. Authorized main
           # alphas may populate it. A pull request alpha sets allow_cache_write false.
-          save-if: ${{ inputs.allow_cache_write && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.event_name == 'push' || inputs.allow_cache_write) && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main' }}
       - name: Install content-addressed compiler cache
         if: env.UNSHIPPED_TARGET != 'true' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-artifact.outputs.accepted != 'true'
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
@@ -202,7 +212,7 @@ jobs:
           SCCACHE_GHA_VERSION: ${{ inputs.fast_codegen == true && 'release-native-fast-v1' || 'release-native-v1' }}
           # Only trusted main pushes and authorized main alpha dispatches may write.
           # Pull request alphas stay read-only even though the dispatch ref is main.
-          SCCACHE_GHA_RW_MODE: ${{ (inputs.allow_cache_write && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ ((github.event_name == 'push' || inputs.allow_cache_write) && (github.event_name == 'push' || inputs.fast_codegen == true) && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
           set -euo pipefail
@@ -210,6 +220,12 @@ jobs:
           # prereleases (GitHub release assets, never PyPI); refuse any other version.
           [[ "$FAST_CODEGEN" != "true" ]] || [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+a[1-9][0-9]*$ ]]
           [[ "$FAST_CODEGEN" != "true" ]] || export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          # Stable production builds use thin LTO with parallel codegen. This keeps
+          # release optimization and symbol stripping while avoiding the serial
+          # whole-program pass that dominates cold hosted-runner builds.
+          if [[ "$FAST_CODEGEN" != "true" ]]; then
+            export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          fi
           cargo_config=()
           if [[ "$FAST_CODEGEN" == "true" && -n "$ALPHA_WORKSPACE_OPT_LEVEL" ]]; then
             python scripts/release/workspace_opt_profile.py --opt-level "$ALPHA_WORKSPACE_OPT_LEVEL" --output "$RUNNER_TEMP/alpha-workspace-profile.toml"
@@ -229,7 +245,7 @@ jobs:
         if: >-
           env.UNSHIPPED_TARGET != 'true' &&
           steps.native-cache.outputs.cache-hit != 'true' &&
-          inputs.allow_cache_write &&
+          (github.event_name == 'push' || inputs.allow_cache_write) &&
           (github.event_name == 'push' || inputs.fast_codegen == true) &&
           github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -247,7 +263,7 @@ jobs:
       - name: Retain stable version-change binaries
         if: steps.native-retention.outputs.accepted == 'true'
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-native-warm-${{ matrix.target }}
           path: prepared-native/*
@@ -259,7 +275,7 @@ jobs:
         if: >-
           env.UNSHIPPED_TARGET != 'true' &&
           (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-native-${{ matrix.target }}
           path: prepared-native/*

@@ -13,9 +13,6 @@ from types import ModuleType
 from . import _commands_shared as __commands_shared
 from . import commands_support_workspace as _commands_support_workspace
 from . import commands_support_interaction as _commands_support_interaction
-from . import commands_support_hook_state as _commands_support_hook_state
-from . import commands_support_command_activity as _commands_support_command_activity
-from . import commands_support_permission_store as _commands_support_permission_store
 from . import commands_support_claude_approval as _commands_support_claude_approval
 from . import commands_support_runtime_policy as _commands_support_runtime_policy
 from . import commands_support_prompts as _commands_support_prompts
@@ -39,6 +36,7 @@ from . import commands_dispatch_trust as _commands_dispatch_trust
 from . import commands_dispatch_admin as _commands_dispatch_admin
 from . import commands_dispatch_cloud as _commands_dispatch_cloud
 from . import commands_dispatch_cloud_review as _commands_dispatch_cloud_review
+from . import commands_dispatch_cloud_actions as _commands_dispatch_cloud_actions
 from . import commands_hook as _commands_hook
 from . import commands_remove_hooks as _commands_remove_hooks
 from . import commands_repair as _commands_repair
@@ -48,9 +46,6 @@ _SOURCE_MODULES: tuple[ModuleType, ...] = (
     __commands_shared,
     _commands_support_workspace,
     _commands_support_interaction,
-    _commands_support_hook_state,
-    _commands_support_command_activity,
-    _commands_support_permission_store,
     _commands_support_claude_approval,
     _commands_support_runtime_policy,
     _commands_support_prompts,
@@ -74,6 +69,7 @@ _SOURCE_MODULES: tuple[ModuleType, ...] = (
     _commands_dispatch_admin,
     _commands_dispatch_cloud,
     _commands_dispatch_cloud_review,
+    _commands_dispatch_cloud_actions,
     _commands_hook,
     _commands_remove_hooks,
     _commands_repair,

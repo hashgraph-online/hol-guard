@@ -146,9 +146,6 @@ def test_future_broader_detector_cannot_cross_an_exempted_region(path, content, 
 
 
 def test_dummy_secrets_in_test_files_are_skipped():
-    from pathlib import Path
-    from codex_plugin_scanner.checks.security import _first_hardcoded_secret_line
-
     # Dummy exact values on test surfaces should be skipped.
     content = 'const TOKEN = "fake-not-a-real-token";\n'
     assert _first_hardcoded_secret_line(Path("tests/foo_test.ts"), content) is None
@@ -174,9 +171,6 @@ def test_dummy_secrets_in_test_files_are_skipped():
 
 def test_quoted_command_substitution_literal_is_reported():
     """Regression: '$(mysecret...)' is not a pure env interpolation and must still flag."""
-    from pathlib import Path
-    from codex_plugin_scanner.checks.security import _first_hardcoded_secret_line
-
     # Production path
     content = "password='$(mysecretP4ssword2026)'\n"
     assert _first_hardcoded_secret_line(Path("src/app.py"), content) is not None

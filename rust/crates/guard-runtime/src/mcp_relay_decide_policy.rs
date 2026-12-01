@@ -6,6 +6,7 @@ use super::store;
 use super::POLICY_NEED;
 use crate::mcp_tool_policy_decision::Decision;
 use crate::mcp_tool_policy_flow::{evaluate_pass, Ctx, Pass, PassMemo, Phase, Stop};
+use crate::provider_noise_session::NoiseCall;
 use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -23,26 +24,40 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// rows: a store that holds no saved policy at all can still hold the
 /// provider grants and the catalogue hash a reviewed provider action is
 /// steered by.
+///
+/// The decision comes back with the call's provider noise session holding
+/// what its last pass kept (`provider_noise_session.rs`). Nothing is written
+/// here: only the decide path writes it, once the call is answered with a
+/// review.
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
     connection: Option<&Connection>,
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
-) -> Result<Decision, &'static str> {
+    page_url: Option<&str>,
+) -> Result<(Decision, Option<NoiseCall>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     let memo = PassMemo::with_catalog(subject, catalog);
     for _ in 0..MAX_POLICY_ROUNDS {
+        memo.reset_noise();
         let ctx = Ctx {
             observations: &observations,
             lookup: None,
             memo: Some(&memo),
             catalog: Some(catalog),
+            provider_store: connection,
+            page_url,
         };
-        match evaluate_pass(&ctx, subject, Phase::Initial, false) {
-            Ok(Pass::Final(decision)) => return Ok(*decision),
+        let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
+        match pass {
+            Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
-                let result = match provider::answer(connection, &need) {
+                let scope = crate::browser_grant_scope::answer(connection, None, &need);
+                let result = match scope
+                    .map(Ok)
+                    .or_else(|| provider::answer(connection, &need))
+                {
                     Some(answer) => answer?,
                     None => match saved {
                         Some(saved) => saved.answer(&need)?,
@@ -109,14 +124,16 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active)
+            super::run_policy(&subject, None, None, &active, None)
                 .unwrap()
+                .0
                 .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive)
+            super::run_policy(&subject, None, None, &inactive, None)
                 .unwrap()
+                .0
                 .to_value()["action"],
             "block"
         );

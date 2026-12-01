@@ -11,13 +11,18 @@ name = "hol-guard-runtime"
 path = "src/main.rs"
 
 [dependencies]
+guard-browser-relay = { path = "../guard-browser-relay" }
 guard-command = { path = "../guard-command" }
 guard-contained-process = { path = "../guard-contained-process" }
 guard-context-assistance = { path = "../guard-context-assistance" }
+guard-swarm = { path = "../guard-swarm" }
 guard-cigar-release = { path = "../guard-cigar-release" }
-guard-cigar-install = { path = "../guard-cigar-install" }
+guard-cigar-artifacts = { path = "../guard-cigar-artifacts" }
+guard-cigar-native = { path = "../guard-cigar-native" }
 guard-contracts = { path = "../guard-contracts" }
 guard-google-identity = { path = "../guard-google-identity" }
+guard-yanez-pulse = { path = "../guard-yanez-pulse" }
+guard-provider-integrations = { path = "../guard-provider-integrations" }
 guard-hook-core = { path = "../guard-hook-core" }
 guard-policy-snapshot = { path = "../guard-policy-snapshot" }
 guard-policy-bundle = { path = "../guard-policy-bundle" }
@@ -29,7 +34,10 @@ guard-runtime-pyjson = { path = "../guard-runtime-pyjson" }
 guard-scanner = { path = "../guard-scanner" }
 guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
 caseless.workspace = true
+# Local dates for the usage meter; already built for the Google sign-in client.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 regex.workspace = true
+fancy-regex.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 fs2.workspace = true
@@ -46,7 +54,14 @@ toml.workspace = true
 toml_edit = "0.22.27"
 saphyr-parser.workspace = true
 unicode-normalization = "0.1.25"
+# WHATWG host parsing for browser site denies; already built for guard-command.
+url = "=2.5.9"
 zeroize = "1.9.0"
+# Static import analysis of inline Python hook launchers.
+tree-sitter = "=0.25.10"
+tree-sitter-python = "=0.25.0"
+# Newer patch releases require Rust beyond the workspace MSRV.
+tree-sitter-language = "=0.1.5"
 zip = { version = "=9.1.2", default-features = false, features = ["deflate-flate2"] }
 aes.workspace = true
 base64.workspace = true
@@ -58,6 +73,7 @@ sha2.workspace = true
 sha1.workspace = true
 pbkdf2.workspace = true
 pep440_rs.workspace = true
+percent-encoding.workspace = true
 scrypt.workspace = true
 base32ct.workspace = true
 sysinfo.workspace = true
@@ -65,7 +81,7 @@ guard-archive = { version = "0.1.0", path = "../guard-archive" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["time"] }
-nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname"] }
+nix = { workspace = true, features = ["signal", "resource", "socket", "net", "user", "mount", "hostname", "term"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 guard-seatbelt = { path = "../guard-seatbelt" }
@@ -79,10 +95,21 @@ windows-permissions.workspace = true
 seccompiler = "0.5.0"
 landlock = "=0.4.7"
 capctl = "=0.2.4"
+# The desktop keyring (Secret Service over D-Bus) that holds the
+# policy-integrity signing key, as Python's keyring library reads it.
+secret-service = { version = "=5.2.0", default-features = false, features = ["rt-async-io-crypto-rust"] }
+# The D-Bus error names that tell a bus with no Secret Service apart from a
+# service that failed; already in the tree through secret-service.
+zbus = { version = "=5.19.0", default-features = false }
 
 [features]
 # Exposes the parser entry points in `src/fuzz_entry.rs` to `rust/fuzz`.
 fuzzing = []
+
+[dev-dependencies]
+guard-provider-integrations = { path = "../guard-provider-integrations", features = ["testkit"] }
+guard-yanez-pulse = { path = "../guard-yanez-pulse", features = ["testkit"] }
+tempfile = "3.10"
 
 [lints]
 workspace = true

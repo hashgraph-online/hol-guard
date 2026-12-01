@@ -54,6 +54,9 @@ use super::for_loop_unroll::body::{body_items, redirect_tail, substitute};
 #[path = "control_flow_flatten_loop.rs"]
 mod loops;
 
+#[path = "control_flow_flatten_poll.rs"]
+mod poll;
+
 /// Enough room for a conditional with a handful of `elif` arms.
 const MAX_ITEMS: usize = 48;
 pub(super) const MAX_FLATTENED_BYTES: usize = 8192;
@@ -72,10 +75,10 @@ pub(super) fn flatten(command: &str) -> Option<String> {
         return flatten_conditional(rest);
     }
     if let Some(rest) = keyword(text, "while") {
-        return loops::flatten_loop(rest);
+        return loops::flatten_loop(rest).or_else(|| poll::flatten_poll(rest, false));
     }
     if let Some(rest) = keyword(text, "until") {
-        return loops::flatten_wait(rest);
+        return loops::flatten_wait(rest).or_else(|| poll::flatten_poll(rest, true));
     }
     if let Some(rest) = keyword(text, "case") {
         return flatten_case(rest);
@@ -432,7 +435,7 @@ pub(super) fn command_word_changes_shell_state(stage: &str) -> bool {
     let head = command_head(stage);
     STATE_CHANGING.contains(&head)
         || head.contains(['\'', '"', '\\', '$'])
-        || (head == "printf" && stage.split_whitespace().any(|word| word.starts_with("-v")))
+        || (head == "printf" && super::printf_words::printf_assigns(stage))
         || head.split_once('=').is_some_and(|(name, _)| {
             !name.is_empty()
                 && name

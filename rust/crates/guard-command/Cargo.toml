@@ -42,7 +42,7 @@ ring.workspace = true
 rsa.workspace = true
 base64ct.workspace = true
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
-url = "=2.5.8"
+url = "=2.5.9"
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
@@ -120,6 +120,10 @@ name = "pretool_windows_sibling_project_root"
 path = "tests/pretool_windows_sibling_project_root.rs"
 
 [[test]]
+name = "pretool_omp_tool_commands"
+path = "tests/pretool_omp_tool_commands.rs"
+
+[[test]]
 name = "shim_admin_vectors"
 path = "tests/shim_admin_vectors.rs"
 
@@ -142,3 +146,7 @@ path = "tests/pretool_rg_hidden_whitelist.rs"
 [[test]]
 name = "pretool_search_pattern_options"
 path = "tests/pretool_search_pattern_options.rs"
+
+[[test]]
+name = "pretool_windows_workspace_chains"
+path = "tests/pretool_windows_workspace_chains.rs"

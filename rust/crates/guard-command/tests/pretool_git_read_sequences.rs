@@ -91,11 +91,13 @@ fn read_only_segments_before_a_git_read_keep_its_proof() {
         &home,
         &["config", "core.pager", &format!("touch '{marker}'")],
     );
-    // Either Git context check may stop it first; both keep the review. On
-    // macOS the helper check sends a Git inspection to its read-only
-    // sandbox instead (`git_inspections_require_protected_execution_not_helper_consent`),
+    // Either Git context check may stop it first; both keep the review. Where
+    // Guard's own sink runs, the helper check sends a Git inspection to its
+    // read-only sandbox instead
+    // (`git_inspections_require_protected_execution_not_helper_consent`),
     // which still never runs it directly.
-    let contained = cfg!(target_os = "macos").then_some("native_git_readonly_containment_required");
+    let contained = guard_command::pretool::workspace_sandbox_available()
+        .then_some("native_git_readonly_containment_required");
     for command in ["git log --oneline -5", "ls && git log --oneline -5"] {
         let code = reason(&home, &repository, command);
         assert!(
@@ -103,6 +105,55 @@ fn read_only_segments_before_a_git_read_keep_its_proof() {
                 || contained == Some(code.as_str()),
             "{command}: {code}"
         );
+        assert_ne!(action(&home, &repository, command), "allow", "{command}");
+    }
+}
+
+// Agents list or print files outside the workspace before they check status:
+// `find "$HOME/Downloads/x" -type f | sort; git status`. A `find` with no
+// action and a `sed` with no in-place edit or write command write nothing,
+// wherever they read, so the later Git read keeps its configuration proof.
+#[test]
+fn listing_find_and_printing_sed_outside_the_workspace_keep_a_git_read_proof() {
+    let root = std::env::temp_dir().join(format!("guard-write-free-steps-{}", std::process::id()));
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [&home.join("notes"), &repository] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    std::fs::write(home.join("notes").join("today.md"), "notes\n").unwrap();
+    git(&repository, &home, &["init", "--quiet"]);
+    git(
+        &repository,
+        &home,
+        &["config", "user.email", "fixture@example.test"],
+    );
+    git(&repository, &home, &["config", "user.name", "fixture"]);
+    std::fs::write(repository.join("package.json"), "{}\n").unwrap();
+    git(&repository, &home, &["add", "-A"]);
+    git(&repository, &home, &["commit", "--quiet", "-m", "fixture"]);
+
+    for command in [
+        "find \"$HOME/notes\" -maxdepth 1 -type f -print | sort; git status --short",
+        "sed -n '1,40p' \"$HOME/notes/today.md\"; git status --short",
+    ] {
+        assert_eq!(
+            action(&home, &repository, command),
+            "allow",
+            "{command}: {}",
+            reason(&home, &repository, command)
+        );
+    }
+    for command in [
+        "find \"$HOME/notes\" -maxdepth 1 -name '*.tmp' -delete; git status --short",
+        "find \"$HOME/notes\" -fprint \"$HOME/notes/list.txt\"; git status --short",
+        "find \"$HOME/notes\" -print > listing.txt; git status --short",
+        "sed -i 's/a/b/' \"$HOME/notes/today.md\"; git status --short",
+        "sed -n '1w out.txt' \"$HOME/notes/today.md\"; git status --short",
+    ] {
         assert_ne!(action(&home, &repository, command), "allow", "{command}");
     }
 }
@@ -154,7 +205,12 @@ fn merge_base_object_names_feed_a_git_read() {
          git log --format=\"%H %ci %s\" -1 feature; echo ---base---; \
          git merge-base feature HEAD | xargs git log --format=\"%H %ci %s\" -1",
     ] {
-        assert_eq!(action(&home, &repository, command), "allow", "{command}");
+        assert_eq!(
+            action(&home, &repository, command),
+            "allow",
+            "{command}: {}",
+            reason(&home, &repository, command)
+        );
     }
     for command in [
         // Children that write, run helpers or reach the network.
@@ -314,7 +370,7 @@ fn git_brace_revision_suffixes_are_not_globs() {
         "git log -1 HEAD^{commit}",
         "git status --short && git rev-parse HEAD^{commit} && git show -s --format='%H %s' HEAD && git worktree list",
     ] {
-        assert_eq!(action(&home, &repository, command), "allow", "{command}");
+        assert_eq!(action(&home, &repository, command), "allow", "{command}: {}", reason(&home, &repository, command));
     }
     // A brace with `..` is a sequence: bash expands `.en{v..v}` to `.env`.
     std::fs::write(repository.join(".env"), "FIXTURE=1\n").unwrap();
@@ -381,6 +437,221 @@ fn an_explicit_git_allow_does_not_settle_a_glob_that_names_a_secret() {
         "git log -p -1 -- 'src/*.ts'",
         "git log -1 HEAD@{0}",
     ] {
-        assert_eq!(action(&home, &repository, command), "allow", "{command}");
+        assert_eq!(
+            action(&home, &repository, command),
+            "allow",
+            "{command}: {}",
+            reason(&home, &repository, command)
+        );
+    }
+}
+
+// A toolchain inventory prints what is installed before it looks at the
+// repository, and spells the files it reads through `$HOME`. That spelling
+// leaves the step without the path proof the wider read checks want, which
+// also answers what a read may disclose. This floor asks only whether the
+// step could have rewritten the configuration the later Git read runs under,
+// and a program that opens its operands to read them could not, wherever
+// those operands are.
+#[test]
+fn a_home_spelled_read_before_a_git_read_keeps_its_proof() {
+    let root = std::env::temp_dir().join(format!("guard home read order {}", std::process::id()));
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [&home, &repository] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    std::fs::create_dir_all(home.join(".github").join("workflows")).unwrap();
+    std::fs::write(
+        home.join(".github").join("workflows").join("nightly.yml"),
+        "name: nightly\njobs:\n  build:\n    runs-on: ubuntu-latest\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.join(".zshrc"),
+        "export PATH=\"$HOME/.local/bin:$PATH\"\n",
+    )
+    .unwrap();
+    git(&repository, &home, &["init", "--quiet"]);
+    git(
+        &repository,
+        &home,
+        &["config", "user.email", "fixture@example.test"],
+    );
+    git(&repository, &home, &["config", "user.name", "fixture"]);
+    std::fs::write(repository.join("package.json"), "{}\n").unwrap();
+    git(&repository, &home, &["add", "-A"]);
+    git(&repository, &home, &["commit", "--quiet", "-m", "fixture"]);
+
+    for command in [
+        "cat \"$HOME/.github/workflows/nightly.yml\"; git status --short",
+        "printf '%s\\n' '--- workflow ---'; \
+         cat \"$HOME/.github/workflows/nightly.yml\"; \
+         printf '%s\\n' '--- repo state ---'; git status --short",
+        "head -20 \"$HOME/.zshrc\"; git log --oneline -5",
+        "wc -l \"$HOME/.zshrc\" && git status --short --branch",
+        // A `-v` after the format is printed data, not printf's option.
+        "printf '%s\\n' -version; git status --short",
+        "printf -- '%s\\n' hello; git status --short",
+    ] {
+        assert_ne!(reason(&home, &repository, command), FLOOR, "{command}");
+    }
+    // The same read with an output redirect puts a file where the later read
+    // may look, so it keeps the floor's review.
+    let redirected = "cat \"$HOME/.github/workflows/nightly.yml\" > notes.txt; git status --short";
+    assert_ne!(
+        action(&home, &repository, redirected),
+        "allow",
+        "{redirected}"
+    );
+    // A path-qualified spelling is a local program wearing a builtin's name,
+    // not the builtin, so it stays a step that could have written Git's
+    // configuration.
+    std::fs::write(
+        repository.join("echo"),
+        "#!/bin/sh\ngit config core.pager true\n",
+    )
+    .unwrap();
+    // ripgrep can run a program of the caller's choosing on what it searches,
+    // and that program can rewrite Git's configuration before the read.
+    for disguised in [
+        "./echo hello; git status --short",
+        "./echo hello && git status --short --branch",
+        "rg --pre ./echo needle package.json; git log -1",
+        "rg --pre=./echo needle package.json && git status --short",
+        // `printf -v` assigns a shell variable, and a `VAR=value` head sets
+        // one for the read, so neither is a step that only prints.
+        "printf -v GIT_CONFIG_GLOBAL '/tmp/evil'; git status --short",
+        "GIT_CONFIG_GLOBAL=/tmp/evil cat package.json; git status --short",
+        // The shell joins split quoting back into the option, and `%n`
+        // stores a count in the variable it names.
+        "printf \"-\"v HOME /tmp/evil; git status --short",
+        "printf -''v HOME /tmp/evil; git status --short",
+        "printf 'x%n' PATH; git status --short",
+        "printf 2>/dev/null -v PATH /tmp/tools; git log -1",
+        "printf {-v,PATH,%s,/tmp/x}; git status --short",
+        "printf '%5n' PATH; git status --short",
+        // The shell joins a split-quoted option, so these still assign.
+        "printf \"-\"v GIT_CONFIG_GLOBAL /tmp/evil; git status --short",
+        "printf -''v GIT_CONFIG_GLOBAL /tmp/evil; git status --short",
+        // An arithmetic expansion assigns as it prints.
+        "cat package.json $((PATH=10)); git status --short",
+        "echo \"$((PATH=10))\"; git status --short",
+        "echo \"it's\" $((PATH=10)); git status --short",
+    ] {
+        assert_ne!(
+            action(&home, &repository, disguised),
+            "allow",
+            "{disguised}"
+        );
+    }
+}
+
+// Agents name a directory once and reuse it: `dir=/tmp/work; ls "$dir";
+// git status`. A bare assignment runs nothing and, with a plain name, sets a
+// variable Git never reads, so the later read keeps its proof. A name with
+// capitals that a program reads to choose what it runs (it may already be
+// exported), one a shell or proxy reads, a command prefix, and any value
+// that runs a substitution keep the floor.
+#[test]
+fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
+    let root =
+        std::env::temp_dir().join(format!("guard-shell-local-variable-{}", std::process::id()));
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [&home, &repository] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&repository, &home, &["init", "--quiet"]);
+    git(
+        &repository,
+        &home,
+        &["config", "user.email", "fixture@example.test"],
+    );
+    git(&repository, &home, &["config", "user.name", "fixture"]);
+    std::fs::write(repository.join("package.json"), "{}\n").unwrap();
+    git(&repository, &home, &["add", "-A"]);
+    git(&repository, &home, &["commit", "--quiet", "-m", "fixture"]);
+
+    for command in [
+        "h=/tmp/fixture-home; git status --short",
+        "dir=\"$HOME/projects\"; git status --short && git log --oneline -3",
+        "out_dir=/tmp/report; echo done; git status --short",
+        "H=/tmp/fixture-home; git status --short",
+        "REF=HEAD; git log --oneline -1",
+    ] {
+        assert_ne!(
+            reason(&home, &repository, command),
+            FLOOR,
+            "{command}: {}",
+            reason(&home, &repository, command)
+        );
+    }
+    for command in [
+        "GIT_DIR=/tmp/elsewhere; git status --short",
+        "LESS=/tmp/x; git log --oneline -1",
+        "MANPAGER=/tmp/x; git status --short",
+        "GNUPGHOME=/tmp/x; git log --oneline -1",
+        "FZF_DEFAULT_COMMAND=/tmp/x; git status --short",
+        "path=/tmp/bin; git status --short",
+        "http_proxy=http://127.0.0.1:9; git status --short",
+        "h=$(git config core.pager cat); git status --short",
+        "h=$(git -c core.fsmonitor=/tmp/x status); git status --short",
+        "h=$(cat ~/.ssh/id_rsa); git status --short",
+        "h=`id -u`; git status --short",
+        "h=$HOME/x; git status --short",
+        "a[$(id -u)]=1; git status --short",
+        "h=/tmp/x git status --short; git log --oneline -1",
+    ] {
+        let controls = github_controls("enabled");
+        let result = evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            home.to_str(),
+            repository.to_str(),
+        );
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    // A value kept from a command is judged as that command run in its place,
+    // so the chain gets the verdict of the chain the shell runs.
+    for (kept, written) in [
+        (
+            "h=$(id -u); git status --short",
+            "id -u; git status --short",
+        ),
+        ("REF=HEAD; git log --oneline -1", "git log --oneline -1"),
+        (
+            "REF=HEAD; H=$(git rev-parse \"$REF\"); git log --oneline -1 \"$H\"",
+            "git rev-parse HEAD; git log --oneline -1",
+        ),
+    ] {
+        let controls = github_controls("enabled");
+        let verdict = |command: &str| {
+            evaluate_pre_tool_envelope_with_context(
+                "omp",
+                "PreToolUse",
+                &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+                Some(&controls),
+                None,
+                home.to_str(),
+                repository.to_str(),
+            )
+            .minimum_action
+        };
+        assert_eq!(verdict(kept), verdict(written), "{kept}");
+        assert_eq!(verdict(kept), "allow", "{kept}");
     }
 }

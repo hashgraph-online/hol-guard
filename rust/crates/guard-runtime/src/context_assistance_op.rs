@@ -13,6 +13,8 @@ pub(crate) const WORKSPACE_FEATURE: &str = "context-assistance-workspaces-v1";
 pub(crate) const ACTION_FEATURE: &str = "context-assistance-native-decisions-v1";
 pub(crate) const HISTORY_FEATURE: &str = "context-assistance-history-v1";
 pub(crate) const VERSIONS_FEATURE: &str = "context-assistance-versions-v1";
+pub(crate) const FOLDERS_FEATURE: &str = "context-assistance-folders-v1";
+pub(crate) const SAVINGS_FEATURE: &str = "context-assistance-savings-v1";
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +35,12 @@ pub(crate) enum Kind {
     Workspace,
     WorkspaceAccess,
     WorkspaceGrant,
+    Folders,
+    /// This week's savings estimate; reads records, changes nothing.
+    Savings,
+    /// A Claude Code session started: start a resting worker for the
+    /// session's first prompt. Does nothing unless project context is on.
+    Warm,
 }
 impl Kind {
     fn name(self) -> &'static str {
@@ -46,6 +54,9 @@ impl Kind {
             Self::Workspace => "workspace",
             Self::WorkspaceAccess => "workspace_access",
             Self::WorkspaceGrant => "workspace_grant",
+            Self::Folders => "folders",
+            Self::Savings => "savings",
+            Self::Warm => "warm",
         }
     }
 }
@@ -75,6 +86,22 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         validate(request, store)?;
         let home = Path::new(&request.query.guard_home);
         let service = store.context_assistance();
+        if matches!(request.query.kind, Kind::Folders) {
+            // Names for the project picker; reads no file and changes nothing.
+            let result = folders::browse(&request.query.input)?;
+            return Ok(json!({"kind":"folders", "state":service.status()?,
+                "data":{"schema":"guard-cigar-workspace-result.v1", "data_role":true, "result":result}}));
+        }
+        if matches!(request.query.kind, Kind::Savings) {
+            let user_home = crate::claude_hook_bridge::home_directory()
+                .ok_or("native_context_assistance_home_unavailable")?;
+            let report =
+                crate::context_assistance_savings::report::report(home, &user_home, |name| {
+                    std::env::var(name).ok()
+                });
+            return Ok(json!({"kind":"savings", "state":service.status()?,
+                "data":{"schema":"guard-cigar-workspace-result.v1", "data_role":true, "result":report}}));
+        }
         if matches!(request.query.kind, Kind::Stop) {
             service.stop()?;
             crate::guard_config_update::disable_context_assistance(home)?;
@@ -125,16 +152,38 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         } else {
             None
         };
+        let mut warm = None;
         match request.query.kind {
             Kind::Activate => service.schedule(Check::Activate, home.into())?,
             Kind::Recheck => service.schedule(Check::Recheck, home.into())?,
+            // Watch leaves CIGAR resting for a new session, as the
+            // SessionStart hook itself does. A resident that has not been
+            // given a policy binding yet cannot tell, so it answers `waiting`
+            // and the caller may ask again once the daemon has pushed one.
+            Kind::Warm => {
+                // The agent of a compacted or cleared session no longer holds
+                // the code it was shown, so the next prompt sends it again.
+                if let Some(session) = restarted_session(request) {
+                    crate::context_assistance_prompt::seen::restarted("claude-code", session);
+                }
+                warm = Some(if store.admit_direct_binding().is_err() {
+                    "waiting"
+                } else if crate::hook_direct::lifecycle::records_only("claude-code", store) {
+                    "skipped"
+                } else {
+                    service.warm_prompt_lane(home);
+                    "sent"
+                });
+            }
             Kind::Status
             | Kind::Installations
             | Kind::Versions
             | Kind::Stop
             | Kind::Workspace
             | Kind::WorkspaceAccess
-            | Kind::WorkspaceGrant => {}
+            | Kind::WorkspaceGrant
+            | Kind::Folders
+            | Kind::Savings => {}
         }
         let mut state = service.status()?;
         if matches!(request.query.kind, Kind::Installations) {
@@ -145,6 +194,9 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         let mut payload = json!({"kind": request.query.kind.name(), "state": state});
         if let Some(data) = data {
             payload["data"] = data;
+        }
+        if let Some(warm) = warm {
+            payload["warm"] = json!(warm);
         }
         Ok(payload)
     })();
@@ -162,16 +214,36 @@ fn validate(request: &Request, store: &PolicySnapshotStore) -> Result<(), String
     store.require_guard_home(&request.query.guard_home)?;
     if !matches!(
         request.query.kind,
-        Kind::Workspace | Kind::WorkspaceAccess | Kind::WorkspaceGrant | Kind::Versions
+        Kind::Workspace
+            | Kind::WorkspaceAccess
+            | Kind::WorkspaceGrant
+            | Kind::Versions
+            | Kind::Folders
     ) && request
         .query
         .input
         .as_object()
         .is_none_or(|input| !input.is_empty())
+        && restarted_session(request).is_none()
     {
         return Err("native_context_assistance_control_input_invalid".into());
     }
     Ok(())
+}
+
+/// The session a SessionStart warm names as compacted or cleared: the warm's
+/// only input, a short printable id.
+fn restarted_session(request: &Request) -> Option<&str> {
+    if !matches!(request.query.kind, Kind::Warm) {
+        return None;
+    }
+    let input = request.query.input.as_object()?;
+    let id = input.get("restarted_session")?.as_str()?;
+    (input.len() == 1
+        && !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|byte| byte.is_ascii_graphic()))
+    .then_some(id)
 }
 
 pub(crate) fn reject_busy(
@@ -203,6 +275,9 @@ fn response(
     };
     crate::encode_response(&response)
 }
+
+#[path = "context_assistance_folders.rs"]
+mod folders;
 
 #[cfg(test)]
 #[path = "context_assistance_op_tests.rs"]

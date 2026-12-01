@@ -63,6 +63,7 @@ use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::claim_reuse_binding::evidence_is_bound;
 use crate::local_store_read::{schema_version, STORE_FILE_NAME, SUPPORTED_SCHEMA_VERSION};
 use crate::mcp_relay_claims::McpRelayClaimRequestV1;
+use crate::policy_decision_lookup_op::write_audit_events;
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::{ClaimEvidenceBindingV1, McpToolPostclaimQueryV1};
 use guard_policy_snapshot::policy_integrity::is_remote_policy_source;
@@ -124,10 +125,11 @@ fn spend(
     if !unchanged(
         (&held.workspace, &held.snapshot, &held.binding),
         (&admitted.workspace, &admitted.snapshot, &admitted.binding),
-    ) {
+    ) || held.session != admitted.session
+    {
         return Err(CLAIM_AUTHORITY_CHANGED);
     }
-    let (state, key) = store::published_integrity(&admitted.binding)?;
+    let (state, key) = store::lookup_integrity(&admitted.binding)?;
     let pending = &context.claimed.pending;
     let evidence = integrity_evidence(&[pending], &state, key)?;
     // `claim_evidence_binding(connection, bundle=False)`.
@@ -269,28 +271,28 @@ fn after_claim(
     connection
         .execute_batch("PRAGMA query_only = ON")
         .map_err(|_| STORE_UNREADABLE)?;
+    let mut audit = Vec::new();
     let fresh = resolve(
         &context.request,
         &context.admitted,
         Some(connection),
         None,
         policy_store,
+        &mut audit,
     );
     connection
         .execute_batch("PRAGMA query_only = OFF")
         .map_err(|_| STORE_UNREADABLE)?;
     let (fresh, _) = fresh?;
+    // Written in the claim's transaction, as the proxy's re-read writes them
+    // in its own; a claim that rolls back takes them with it.
+    write_audit_events(connection, &audit).map_err(|_| store::AUDIT_UNWRITTEN)?;
     let (routed, append) = postclaim(&context.claimed, &fresh)?;
     let routed = match routed {
         // `_queue_approval_center_response`, straight to the queue: the
         // proxy raises no native prompt or inline elicitation here.
         Routed::Queue { policy_action } => {
-            let mode = context
-                .admitted
-                .binding
-                .review
-                .blocked_request_mode
-                .as_deref();
+            let mode = context.admitted.blocked_request_mode();
             if mode == Some(ASK_MODE) {
                 let prepared = ask::prepare(
                     &context.request,
@@ -308,7 +310,17 @@ fn after_claim(
                     append,
                 })));
             }
-            queue::safe_alternative(mode, fresh.redaction_level.as_deref(), policy_action)?
+            queue::safe_alternative(
+                mode,
+                fresh.redaction_level.as_deref(),
+                context
+                    .admitted
+                    .binding
+                    .review
+                    .approval_center_origin
+                    .as_deref(),
+                policy_action,
+            )?
         }
         routed => routed,
     };

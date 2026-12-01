@@ -6,12 +6,11 @@ import importlib
 import os
 import time as time
 import urllib.error
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ..version import __version__ as __version__
-from .adapters.base import HarnessContext as HarnessContext
 from .aibom_cloud_contract import cloud_syncable_snapshots as cloud_syncable_snapshots
 from .aibom_cloud_contract import inventory_snapshot_event as _inventory_snapshot_event
 from .aibom_collection import _resolve_trust_attestation_context as _resolve_trust_attestation_context
@@ -28,9 +27,6 @@ from .aibom_content_upload import primary_content_sources_from_artifacts as prim
 from .aibom_content_upload import upload_primary_content_sources as upload_primary_content_sources
 from .aibom_models import _AIBOM_AUTO_SYNC_INTERVAL_SECONDS as _AIBOM_AUTO_SYNC_INTERVAL_SECONDS
 from .aibom_models import _AIBOM_CLOUD_SYNC_OPTIONS as _AIBOM_CLOUD_SYNC_OPTIONS
-from .aibom_models import _AIBOM_EMPTY_SYNC_RETRY_SECONDS as _AIBOM_EMPTY_SYNC_RETRY_SECONDS
-from .aibom_models import _AIBOM_GUARD_EVENTS_BACKOFF_KEY as _AIBOM_GUARD_EVENTS_BACKOFF_KEY
-from .aibom_models import _AIBOM_GUARD_EVENTS_BACKOFF_MINUTES as _AIBOM_GUARD_EVENTS_BACKOFF_MINUTES
 from .aibom_models import _AIBOM_MAX_REQUEST_BODY_BYTES as _AIBOM_MAX_REQUEST_BODY_BYTES
 from .aibom_models import _AIBOM_SYNC_BATCH_SIZE as _AIBOM_SYNC_BATCH_SIZE
 from .aibom_models import AibomCliOptions as AibomCliOptions
@@ -50,6 +46,7 @@ from .aibom_sync import _inventory_events_request_body as _inventory_events_requ
 from .aibom_sync import _sync_summary as _sync_summary
 from .aibom_sync import _sync_timestamp_from_payload as _sync_timestamp_from_payload
 from .aibom_trust_metadata import apply_local_trust_metadata as apply_local_trust_metadata
+from .harness_context import HarnessContext as HarnessContext
 from .inventory_cisco import run_cisco_inventory_scans as run_cisco_inventory_scans
 from .inventory_contract import GuardAgentInventorySnapshot as GuardAgentInventorySnapshot
 from .inventory_contract import cloud_inventory_artifacts_from_detection as cloud_inventory_artifacts_from_detection
@@ -81,50 +78,6 @@ def _aware_utc_timestamp(value: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _aibom_sync_is_due(
-    store: Any,
-    *,
-    generated_at: str,
-    min_interval_seconds: int,
-) -> bool:
-    """Apply freshness and empty-inventory retry intervals to prior sync state."""
-    prior = store.get_sync_payload("aibom_sync_summary")
-    if not isinstance(prior, dict):
-        return True
-    if prior.get("synced") is not True:
-        return True
-    synced_at = prior.get("synced_at")
-    if not isinstance(synced_at, str) or not synced_at.strip():
-        return True
-    retry_interval = min_interval_seconds
-    if prior.get("snapshots") == 0:
-        retry_interval = min(min_interval_seconds, _AIBOM_EMPTY_SYNC_RETRY_SECONDS)
-    try:
-        last_sync = _aware_utc_timestamp(synced_at)
-        now = _aware_utc_timestamp(generated_at)
-        elapsed = (now - last_sync).total_seconds()
-    except (ValueError, OverflowError, TypeError):
-        return True
-    return elapsed >= retry_interval
-
-
-def _aibom_guard_events_endpoint_unavailable_recently(store: Any) -> bool:
-    """Respect the recorded missing-endpoint backoff interval."""
-    summary = store.get_sync_payload(_AIBOM_GUARD_EVENTS_BACKOFF_KEY)
-    if not isinstance(summary, dict):
-        return False
-    if summary.get("sync_reason") != "guard_events_endpoint_unavailable":
-        return False
-    synced_at = summary.get("synced_at")
-    if not isinstance(synced_at, str) or not synced_at.strip():
-        return False
-    try:
-        parsed = _aware_utc_timestamp(synced_at)
-    except (ValueError, OverflowError, TypeError):
-        return False
-    return datetime.now(timezone.utc) - parsed < timedelta(minutes=_AIBOM_GUARD_EVENTS_BACKOFF_MINUTES)
-
-
 def _resolve_operator_home_dir(home_dir: Path | None = None) -> Path:
     """Resolve an explicitly configured operator home or the normal user home."""
     if home_dir is not None:
@@ -146,6 +99,8 @@ def sync_aibom_snapshots(
 ) -> dict[str, object]:
     """Sync compatible snapshots and upload content only after cloud acknowledgment."""
     runner = _runner_module()
+    from .runtime import cloud_bundle_sync
+
     runner_native_sync = importlib.import_module(".runtime.runner_native_sync", __package__)
     guard_sync_not_configured_error = runner.GuardSyncNotConfiguredError
 
@@ -196,7 +151,7 @@ def sync_aibom_snapshots(
             "accepted": 0,
             "message": "No cloud-compatible harness snapshots were available to sync.",
         }
-        store.set_sync_payload("aibom_sync_summary", summary, synced_at)
+        store.record_aibom_sync_summary(summary, now=synced_at)
         return summary
 
     resolved_auth_context = auth_context if auth_context is not None else runner._resolve_guard_sync_auth_context(store)
@@ -239,7 +194,7 @@ def sync_aibom_snapshots(
             "error": "Guard Cloud AIBOM sync failed because an inventory snapshot exceeds the request limit.",
             "content_upload": content_upload_summary,
         }
-        store.set_sync_payload("aibom_sync_summary", failure_summary, generated_at)
+        store.record_aibom_sync_summary(failure_summary, now=generated_at)
         return failure_summary
     total_accepted = 0
     total_rejected = len(oversized_events)
@@ -251,17 +206,12 @@ def sync_aibom_snapshots(
 
     for batch in event_batches:
         body = _inventory_events_request_body(batch)
-        request = runner._guard_sync_request(
-            resolved_auth_context,
-            request_url=sync_url,
-            method="POST",
-            data=body,
-            extra_headers=None,
-        )
         auth_refresh_retried = False
         try:
-            payload = runner._urlopen_json_with_timeout_retry(
-                request=request,
+            payload = cloud_bundle_sync.cloud_json_request(
+                resolved_auth_context,
+                url=sync_url,
+                body=body,
                 timeout_seconds=90,
                 retry_timeout_seconds=120,
             )
@@ -269,32 +219,18 @@ def sync_aibom_snapshots(
             if error.code == 401 and not auth_refresh_retried:
                 auth_refresh_retried = True
                 resolved_auth_context = runner._resolve_guard_sync_auth_context(store, force_refresh=True)
-                request = runner._guard_sync_request(
+                payload = cloud_bundle_sync.cloud_json_request(
                     resolved_auth_context,
-                    request_url=sync_url,
-                    method="POST",
-                    data=body,
-                    extra_headers=None,
-                )
-                payload = runner._urlopen_json_with_timeout_retry(
-                    request=request,
+                    url=sync_url,
+                    body=body,
                     timeout_seconds=90,
                     retry_timeout_seconds=120,
                 )
             elif error.code == 404:
                 synced_at = generated_at
                 remaining_events = syncable_event_count - events_sent
-                store.set_sync_payload(
-                    _AIBOM_GUARD_EVENTS_BACKOFF_KEY,
-                    {
-                        "synced_at": synced_at,
-                        "events": remaining_events,
-                        "accepted": total_accepted,
-                        "skipped": remaining_events,
-                        "sync_skipped": True,
-                        "sync_reason": "guard_events_endpoint_unavailable",
-                    },
-                    synced_at,
+                store.record_aibom_guard_events_unavailable(
+                    events=remaining_events, accepted=total_accepted, now=synced_at
                 )
                 summary: dict[str, object] = {
                     "synced": False,
@@ -309,7 +245,7 @@ def sync_aibom_snapshots(
                 }
                 if batches_sent == 0:
                     summary["skipped"] = True
-                store.set_sync_payload("aibom_sync_summary", summary, synced_at)
+                store.record_aibom_sync_summary(summary, now=synced_at)
                 return summary
             failure_summary: dict[str, object] = {
                 "synced": False,
@@ -322,9 +258,14 @@ def sync_aibom_snapshots(
                 "error": "Guard Cloud AIBOM sync failed due to an HTTP error.",
                 "content_upload": content_upload_summary,
             }
-            store.set_sync_payload("aibom_sync_summary", failure_summary, synced_at)
+            store.record_aibom_sync_summary(failure_summary, now=synced_at)
             raise RuntimeError("Guard Cloud AIBOM sync failed due to an HTTP error.") from error
-        except OSError as error:
+        except (OSError, RuntimeError) as error:
+            failure_message = (
+                str(error) or "Guard Cloud AIBOM sync failed."
+                if isinstance(error, RuntimeError)
+                else "Guard Cloud AIBOM sync failed due to a network error."
+            )
             failure_summary = {
                 "synced": False,
                 "synced_at": synced_at,
@@ -333,10 +274,12 @@ def sync_aibom_snapshots(
                 "rejected": total_rejected,
                 "statuses": all_statuses,
                 "partial": batches_sent > 0 or bool(oversized_events),
-                "error": "Guard Cloud AIBOM sync failed due to a network error.",
+                "error": failure_message,
                 "content_upload": content_upload_summary,
             }
-            store.set_sync_payload("aibom_sync_summary", failure_summary, synced_at)
+            store.record_aibom_sync_summary(failure_summary, now=synced_at)
+            if isinstance(error, RuntimeError):
+                raise
             raise RuntimeError("Guard Cloud AIBOM sync failed due to a network error.") from error
         batches_sent += 1
         events_sent += len(batch)
@@ -394,5 +337,5 @@ def sync_aibom_snapshots(
         summary["partial"] = bool(summary.get("partial")) or total_accepted > 0
         summary["reason"] = "snapshots_rejected"
         summary["message"] = f"Guard Cloud rejected {cloud_rejected} of {len(snapshots)} inventory snapshots."
-    store.set_sync_payload("aibom_sync_summary", summary, synced_at)
+    store.record_aibom_sync_summary(summary, now=synced_at)
     return summary

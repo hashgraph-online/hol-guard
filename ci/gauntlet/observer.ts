@@ -1,5 +1,5 @@
 // Telemetry only. Probe metadata is diagnostic-only; Guard decisions and responses are unchanged.
-import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -10,6 +10,24 @@ const hostLogPath = process.env.GUARD_GAUNTLET_HOST_OBSERVER_LOG;
 const actualFetch = globalThis.fetch.bind(globalThis);
 
 type JsonRecord = Record<string, unknown>;
+
+// The linked-cwd case needs Guard to receive the workspace through a directory link. The
+// extension sends the workspace in the hook query string (the loopback URL, or the bridge's
+// argument), not in the payload. It names the harness's own project directory, not the
+// spelling the harness was launched with: Oh My Pi resolves the launch directory and, on
+// macOS, drops the `/private` prefix again, so a workspace under `/tmp` arrives as
+// `/tmp/...`, which is itself a link. Any spelling that resolves to the fixture workspace
+// without being the resolved path is that shape.
+function linkedFixtureCwd(cwd: string | null, linked: string): boolean {
+  if (!cwd) return false;
+  if (cwd === linked) return true;
+  try {
+    const resolved = realpathSync(cwd);
+    return resolved !== cwd && resolved === realpathSync(linked);
+  } catch {
+    return false;
+  }
+}
 
 function transitionProbe(): { operation_id: string; request_id: string } {
   return {
@@ -103,13 +121,28 @@ function record(value: Record<string, unknown>): void {
   appendFileSync(logPath, JSON.stringify(value) + "\n", { mode: 0o600 });
 }
 
+function requestUrl(input: RequestInfo | URL): URL | null {
+  try {
+    if (typeof input === "string") return new URL(input);
+    if (input instanceof URL) return input;
+    return new URL(input.url);
+  } catch { return null; }
+}
+
+// The pi-hook-bridge argument is a JSON config whose `query` field holds the hook query string.
+function bridgeWorkspace(config: unknown): string | null {
+  if (typeof config !== "string") return null;
+  try {
+    const parsed = JSON.parse(config) as { query?: unknown } | null;
+    if (typeof parsed?.query !== "string") return null;
+    return new URLSearchParams(parsed.query).get("workspace");
+  } catch { return null; }
+}
+
 function isGuard(input: RequestInfo | URL): boolean {
   try {
-    let target: string;
-    if (typeof input === "string") target = input;
-    else if (input instanceof URL) target = input.href;
-    else target = input.url;
-    const url = new URL(target);
+    const url = requestUrl(input);
+    if (!url) return false;
     return url.protocol === "http:" && url.hostname === "127.0.0.1"
       && url.port === guardPort && url.pathname === "/v1/hooks/omp";
   } catch { return false; }
@@ -123,27 +156,38 @@ function recordExchange(exchange: {
   body: JsonRecord;
   status: number;
   elapsedMs: number;
+  startedAtMs: number;
   transport?: string;
+  workspace: string | null;
 }): void {
   const { request, probe, body } = exchange;
   const nativeObservation = publicNativeObservation(body);
-  const input = JSON.stringify(request.tool_input ?? null);
+  // The extension reviews each prompt before its turn starts. That answer names
+  // no tool, so its input is an empty object and the prompt text stays out of
+  // the evidence. Project context it adds reaches the model hidden, so only the
+  // fields the agent would show count as rendered.
+  const prompt = exchange.event === "UserPromptSubmit";
+  const input = JSON.stringify(prompt ? {} : request.tool_input ?? null);
+  const rendered = renderedFields(body).filter(field => !(prompt && field === "additionalContext"));
   record({
     ...(exchange.transport ? { transport: exchange.transport } : {}),
     event: exchange.event,
     tool: request.tool_name,
     tool_call_id: request.tool_call_id,
+    ...(process.env.GUARD_GAUNTLET_LINKED_CWD && exchange.event === "PreToolUse"
+      ? { linked_fixture_cwd: linkedFixtureCwd(exchange.workspace, process.env.GUARD_GAUNTLET_LINKED_CWD) } : {}),
     input_json: input,
     input_sha256: createHash("sha256").update(input).digest("hex"),
     http_status: exchange.status,
     decision: body.decision,
     policy_action: body.policy_action,
     reason_code: body.reason_code,
-    rendered_fields: renderedFields(body),
+    rendered_fields: rendered,
     model_output_action: body.model_output_action,
     reviewed_output_sha256: body.reviewed_output_sha256,
     response_sha256: createHash("sha256").update(JSON.stringify(body)).digest("hex"),
     elapsed_ms: exchange.elapsedMs,
+    started_at_ms: exchange.startedAtMs,
     ...(probe ? { probe_operation_id: probe.operation_id, probe_request_id: probe.request_id } : {}),
     ...(nativeObservation ? { native_observation: nativeObservation } : {}),
   });
@@ -164,6 +208,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
     record({ observer_error: true, observer_error_code: "probe_injection_failed" });
   }
   const started = performance.now();
+  const startedAtMs = Date.now();
   // Capture the event before transport so timeouts retain their event group.
   const event = request?.hook_event_name;
   const elapsed = () => Number((performance.now() - started).toFixed(3));
@@ -176,7 +221,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
   }
   try {
     const body = await response.clone().json();
-    recordExchange({ event, request, probe, body, status: response.status, elapsedMs: elapsed() });
+    const workspace = requestUrl(input)?.searchParams.get("workspace") ?? null;
+    recordExchange({ event, request, probe, body, status: response.status, elapsedMs: elapsed(), startedAtMs, workspace });
   } catch {
     record({ observer_error: true, event, elapsed_ms: elapsed() });
   }
@@ -196,8 +242,9 @@ type BridgeChild = {
   once(event: string, handler: (code: unknown) => void): unknown;
 };
 
-function observeBridge(child: BridgeChild): void {
+function observeBridge(child: BridgeChild, query: unknown): void {
   const started = performance.now();
+  const startedAtMs = Date.now();
   const elapsed = () => Number((performance.now() - started).toFixed(3));
   let request: JsonRecord = {};
   let probe: Probe | undefined;
@@ -259,7 +306,9 @@ function observeBridge(child: BridgeChild): void {
         body,
         status,
         elapsedMs: elapsed(),
+        startedAtMs,
         transport: "pi-hook-bridge",
+        workspace: bridgeWorkspace(query),
       });
     } catch {
       dropBridge(code);
@@ -276,7 +325,7 @@ const childPrototype = childProcess.ChildProcess.prototype;
 const actualChildSpawn = childPrototype.spawn;
 childPrototype.spawn = function (this: BridgeChild, options: { args?: unknown }): unknown {
   const result = actualChildSpawn.call(this, options);
-  if (Array.isArray(options?.args) && options.args[1] === "pi-hook-bridge") observeBridge(this);
+  if (Array.isArray(options?.args) && options.args[1] === "pi-hook-bridge") observeBridge(this, options.args[2]);
   return result;
 };
 
@@ -286,6 +335,11 @@ const QUOTED = String.raw`'(?:[^']|'\\'')+'`;
 const CONTAINED_WRAPPER = new RegExp(
   `^${QUOTED}(?: '-I' '-c' ${QUOTED} 'guard')? 'execute-contained-test' '--guard-home' ${QUOTED} '--workspace' ${QUOTED} ` +
     `'--request-file' (${QUOTED}) '--request-sha256' '[0-9a-f]{64}'(?: '--home' ${QUOTED})?$`,
+);
+// The runtime's own sink, for a sandbox requirement the bridge marked for it. It always names its home.
+const NATIVE_SINK_WRAPPER = new RegExp(
+  `^${QUOTED} 'contained-workspace-sink' '--harness' 'omp' '--guard-home' ${QUOTED} '--workspace' ${QUOTED} ` +
+    `'--request-file' (${QUOTED}) '--request-sha256' '[0-9a-f]{64}' '--home' ${QUOTED}$`,
 );
 const BASH_OWNER_WRAPPER = new RegExp(
   `^${QUOTED} 'execute-bound-bash' '--harness' 'omp' '--operation-id' 'bash-operation:[0-9a-f]{64}' ` +
@@ -298,7 +352,7 @@ const BASH_OWNER_WRAPPER = new RegExp(
 function containedRequest(event: JsonRecord): JsonRecord | undefined {
   const command = (event.args as JsonRecord | undefined)?.command;
   if (event.toolName !== "bash" || typeof command !== "string") return undefined;
-  const match = CONTAINED_WRAPPER.exec(command) ?? BASH_OWNER_WRAPPER.exec(command);
+  const match = CONTAINED_WRAPPER.exec(command) ?? NATIVE_SINK_WRAPPER.exec(command) ?? BASH_OWNER_WRAPPER.exec(command);
   const path = match?.[1]?.slice(1, -1).replaceAll("'\\''", "'");
   if (!path || basename(path) !== "request.json" || !basename(dirname(path)).startsWith("hol-guard-contained-test-")) {
     return undefined;

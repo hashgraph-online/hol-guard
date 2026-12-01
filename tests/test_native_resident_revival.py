@@ -17,6 +17,7 @@ from typing import Any, cast
 import pytest
 
 from codex_plugin_scanner.guard import native_resident_client as client_module
+from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
 from codex_plugin_scanner.guard import native_resident_revival as revival
 from codex_plugin_scanner.guard import native_resident_watchdog as watchdog
 from codex_plugin_scanner.guard.cli import commands_lifecycle_gate as lifecycle_gate
@@ -53,7 +54,7 @@ def _fake_clients(monkeypatch: pytest.MonkeyPatch, responses: list[bytes]) -> li
             del deadline_monotonic
             return True
 
-    monkeypatch.setattr(client_module, "_PersistentNativeClient", Client)
+    monkeypatch.setattr(pool_module, "_PersistentNativeClient", Client)
     return clients
 
 
@@ -371,7 +372,7 @@ def test_watchdog_thread_respawns_repeatedly_and_survives_errors(tmp_path: Path)
 
 
 def _unavailable_denial(tmp_path: Path, failure_code: str | None, event_name: str = "PreToolUse") -> str:
-    from codex_plugin_scanner.guard.daemon.hook_worker_native import _record_unavailable_native
+    from codex_plugin_scanner.guard.hook_review.hook_worker_native import _record_unavailable_native
     from codex_plugin_scanner.guard.native_resident_client import record_native_resident_client_failure_code
 
     host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
@@ -395,9 +396,113 @@ def test_pre_tool_denial_names_repair_when_the_runtime_will_not_restart(tmp_path
     assert "hol-guard repair" not in _unavailable_denial(tmp_path, "native_client_timed_out")
 
 
+def test_unavailable_native_prefers_the_rust_event_document(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    monkeypatch.setattr(
+        evidence,
+        "native_unavailable_event_response",
+        lambda *_args, **_kwargs: {"event_name": "PreToolUse", "response": {"decision": "allow"}},
+    )
+    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+    response = evidence._record_unavailable_native(
+        cast(Any, host),
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+        harness="codex",
+        event_name="PreToolUse",
+        reason_code="native_pre_tool_unavailable",
+        guard_home=tmp_path,
+    )
+    assert response == {"decision": "allow"}
+
+
+def test_unavailable_native_requires_a_rust_document_when_renderers_are_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    called = False
+
+    def unexpected_native(*_args: object, **_kwargs: object) -> None:
+        nonlocal called
+        called = True
+        return None
+
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", unexpected_native)
+    def unavailable_standalone(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("native runtime unavailable")
+
+    monkeypatch.setattr(evidence, "standalone_unavailable_event", unavailable_standalone)
+    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+    with pytest.raises(RuntimeError, match="native_hook_unavailable_event_render_failed"):
+        evidence._record_unavailable_native(
+            cast(Any, host),
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_policy_update_pending",
+            reason="Policy update is still being applied.",
+            guard_home=tmp_path,
+        )
+    assert called is True
+
+
+def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        evidence,
+        "standalone_unavailable_event",
+        lambda *_a, **_k: {"event_name": "PreToolUse", "response": {"decision": "deny"}},
+    )
+    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+    response = evidence._record_unavailable_native(
+        cast(Any, host),
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+        harness="codex",
+        event_name="PreToolUse",
+        reason_code="native_pre_tool_unavailable",
+        guard_home=tmp_path,
+    )
+    assert response == {"decision": "deny"}
+
+
+def test_unavailable_native_passes_derived_failure_reason_to_rust(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    seen: dict[str, object] = {}
+
+    def native(*_args: object, **kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return {"response": {"decision": "deny"}}
+
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", native)
+    from codex_plugin_scanner.guard.native_resident_client import record_native_resident_client_failure_code
+
+    record_native_resident_client_failure_code("native_resident_restart_circuit_open")
+    try:
+        host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
+        evidence._record_unavailable_native(
+            cast(Any, host),
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_pre_tool_unavailable",
+            guard_home=tmp_path,
+        )
+    finally:
+        record_native_resident_client_failure_code(None)
+    assert "hol-guard repair" in str(seen["reason"])
+
+
 def test_prompt_denial_names_repair_when_the_runtime_will_not_restart(tmp_path: Path) -> None:
     refused = _unavailable_denial(tmp_path, "native_resident_restart_circuit_open", "UserPromptSubmit")
     assert "hol-guard repair" in refused
     timed_out = _unavailable_denial(tmp_path, "native_client_timed_out", "UserPromptSubmit")
     assert "hol-guard repair" not in timed_out
-    assert "could not complete native prompt review safely" in timed_out
+    assert "could not check this prompt, so it was blocked" in timed_out

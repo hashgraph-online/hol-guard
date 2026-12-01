@@ -2,6 +2,11 @@ use super::*;
 use std::io::Write;
 use std::path::PathBuf;
 
+#[cfg(unix)]
+const FOREIGN_HOME: &str = "/foreign/home";
+#[cfg(windows)]
+const FOREIGN_HOME: &str = r"C:\foreign\home";
+
 #[path = "context_assistance_action_installed_tests.rs"]
 mod actions;
 #[path = "context_assistance_agent_installed_tests.rs"]
@@ -11,8 +16,6 @@ mod agents;
 mod config_snapshot;
 #[path = "context_assistance_history_installed_tests.rs"]
 mod history;
-#[path = "context_assistance_installed_tests.rs"]
-mod installed;
 #[cfg(unix)]
 #[path = "context_assistance_persistent_installed_tests.rs"]
 mod persistent;
@@ -117,11 +120,61 @@ fn status_is_bound_off_and_activation_cannot_bypass_local_consent() {
 }
 
 #[test]
+fn a_session_start_warm_leaves_project_context_off_when_nobody_chose_it() {
+    let fixture = Fixture::new();
+    let warm = fixture.ask("warm");
+    assert_eq!(warm["status"], "ok");
+    assert_eq!(warm["payload"]["kind"], "warm");
+    assert_eq!(warm["payload"]["state"]["effective_enabled"], false);
+    // The fixture's store has no policy binding yet, as a resident the
+    // prewarm just started has none until the daemon pushes one.
+    assert_eq!(warm["payload"]["warm"], "waiting");
+    assert!(!fixture.home.join("context-assistance").exists());
+    assert_eq!(
+        fixture.ask_input("warm", json!({"harness":"codex"}))["code"],
+        "native_context_assistance_control_input_invalid"
+    );
+}
+
+#[test]
+fn a_warm_for_a_compacted_session_forgets_the_code_it_was_shown() {
+    let fixture = Fixture::new();
+    let session = "warm-restarted-session";
+    crate::context_assistance_prompt::seen::shown_for_test("claude-code", session);
+    assert!(crate::context_assistance_prompt::seen::holds_for_test(
+        "claude-code",
+        session
+    ));
+    for bad in [
+        json!({"restarted_session": ""}),
+        json!({"restarted_session": "a b"}),
+        json!({"restarted_session": session, "harness": "codex"}),
+    ] {
+        assert_eq!(
+            fixture.ask_input("warm", bad)["code"],
+            "native_context_assistance_control_input_invalid"
+        );
+    }
+    assert!(crate::context_assistance_prompt::seen::holds_for_test(
+        "claude-code",
+        session
+    ));
+    let warm = fixture.ask_input("warm", json!({"restarted_session": session}));
+    assert_eq!(warm["status"], "ok");
+    // Forgotten even before the resident has a policy binding.
+    assert_eq!(warm["payload"]["warm"], "waiting");
+    assert!(!crate::context_assistance_prompt::seen::holds_for_test(
+        "claude-code",
+        session
+    ));
+}
+
+#[test]
 fn foreign_home_and_caller_supplied_runtime_authority_are_refused() {
     let fixture = Fixture::new();
     let request: Request = serde_json::from_value(
         json!({"schema":"guard-context-assistance-request.v1", "request_id":"foreign",
-        "query":{"kind":"status","guard_home":"/foreign/home","input":{}}}),
+        "query":{"kind":"status","guard_home":FOREIGN_HOME,"input":{}}}),
     )
     .unwrap();
     let answer: serde_json::Value =
@@ -174,4 +227,58 @@ fn stop_persists_opt_out_without_erasing_other_preferences_or_guard_mode() {
         Some(1024)
     );
     assert!(answer["payload"]["state"]["runtime"].is_null());
+}
+
+#[test]
+fn the_project_picker_lists_folders_through_the_resident_without_changing_anything() {
+    assert!(crate::resident_protocol::capabilities()
+        .features
+        .iter()
+        .any(|feature| feature == FOLDERS_FEATURE));
+    let fixture = Fixture::new();
+    std::fs::create_dir(fixture.home.join("my-app")).unwrap();
+    let answer = fixture.ask_input("folders", json!({"path": fixture.home}));
+    assert_eq!(answer["status"], "ok", "{answer}");
+    let data = &answer["payload"]["data"];
+    assert_eq!(data["schema"], "guard-cigar-workspace-result.v1");
+    assert_eq!(data["data_role"], true);
+    assert_eq!(data["result"]["schema"], "guard-context-folders.v1");
+    assert!(data["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["name"] == "my-app"));
+    assert!(!fixture.home.join("config.toml").exists());
+    assert_eq!(
+        fixture.ask_input("folders", json!({"path": "relative"}))["code"],
+        "native_context_assistance_folder_not_absolute"
+    );
+}
+
+#[test]
+fn the_savings_estimate_is_read_through_the_resident_and_takes_no_input() {
+    assert!(crate::resident_protocol::capabilities()
+        .features
+        .iter()
+        .any(|feature| feature == SAVINGS_FEATURE));
+    let fixture = Fixture::new();
+    let payload = json!({"session_id": "s1", "transcript_path": "/elsewhere/r.jsonl"});
+    let files = vec!["src/lib.rs".to_owned()];
+    crate::context_assistance_savings::noted(&fixture.home, &payload, "codex", 400, files);
+    let answer = fixture.ask("savings");
+    assert_eq!(answer["status"], "ok", "{answer}");
+    assert_eq!(answer["payload"]["data"]["data_role"], true);
+    let data = &answer["payload"]["data"]["result"];
+    assert_eq!(data["schema"], "guard-cigar-savings.v1");
+    assert_eq!(data["estimate"], true);
+    assert_eq!(data["total"]["sessions"], 1);
+    assert_eq!(data["total"]["context_tokens"], 100);
+    // A record Guard may not read gives no estimate.
+    assert_eq!(data["total"]["estimated_saved_tokens"], 0);
+    assert_eq!(data["apps"][0]["app"], "codex");
+    let refused = fixture.ask_input("savings", json!({"path": "/"}));
+    assert_eq!(
+        refused["code"],
+        "native_context_assistance_control_input_invalid"
+    );
 }

@@ -12,11 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_contained_tests_source import (
-    CONTAINED_TEST_HELPERS_SOURCE,
-)
-from codex_plugin_scanner.guard.adapters.pi_extension_previous_source import previous_managed_extension_source
-from codex_plugin_scanner.guard.adapters.pi_extension_source import managed_extension_source
+from tests.pi_extension_support import managed_extension_source, previous_managed_extension_source
+from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
 
 def test_routing_is_active_for_pi_and_omp_and_does_not_change_frozen_previous(tmp_path: Path) -> None:
@@ -195,17 +192,31 @@ const pytest = { decision: 'deny', policy_action: 'sandbox-required',
   reason_code: 'native_pytest_readonly_containment_required', required_execution_profile: 'pytest-readonly-v2' };
 const vitest = { decision: 'deny', policy_action: 'sandbox-required',
   reason_code: 'native_vitest_readonly_containment_required', required_execution_profile: 'vitest-readonly-v1' };
+const nodeTest = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_node_test_readonly_containment_required', required_execution_profile: 'node-test-readonly-v1' };
+const packageTest = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_package_test_readonly_containment_required',
+  required_execution_profile: 'package-test-readonly-v1' };
 const input = prepareContainedTestInput(python, snapshot('python-call', 'python3 test_calc.py'));
 const directory = containedTestRequests.get('python-call');
 const raw = directory ? readFileSync(join(directory, 'request.json'), 'utf8') : null;
 const pytestInput = prepareContainedTestInput(pytest, snapshot('pytest-call', 'nice -n 10 pytest -q'));
 const pytestDirectory = containedTestRequests.get('pytest-call');
-// Vitest has no Windows sink profile, so it keeps its block.
-const rejected = prepareContainedTestInput(vitest, snapshot('vitest-call', 'npx vitest run'));
+// Jest, Vitest and Cucumber runs go to the Windows sink's Node test profile.
+const jestInput = prepareContainedTestInput(vitest, snapshot('jest-call', 'npx jest --ci'));
+const jestDirectory = containedTestRequests.get('jest-call');
+// So does Node's own runner.
+const nodeTestInput = prepareContainedTestInput(nodeTest, snapshot('node-test-call', 'node --test'));
+const nodeTestDirectory = containedTestRequests.get('node-test-call');
+// A package script has no Windows sink profile, so it keeps its block.
+const rejected = prepareContainedTestInput(packageTest, snapshot('package-call', 'npm test'));
 // A request root removed after install denies the route instead of throwing.
 rmSync(process.argv[2], { recursive: true, force: true });
 const gone = prepareContainedTestInput(python, snapshot('gone-call', 'python3 test_calc.py'));
-console.log(JSON.stringify({ input, directory, raw, pytestInput, pytestDirectory, rejected, gone }));
+console.log(JSON.stringify({
+  input, directory, raw, pytestInput, pytestDirectory, jestInput, jestDirectory,
+  nodeTestInput, nodeTestDirectory, rejected, gone,
+}));
 """,
         encoding="utf-8",
     )
@@ -226,6 +237,12 @@ console.log(JSON.stringify({ input, directory, raw, pytestInput, pytestDirectory
     assert pytest_argv[:6] == argv[:6]
     assert Path(result["pytestDirectory"]).parent == request_root
     assert pytest_argv[pytest_argv.index("--request-file") + 1] == str(Path(result["pytestDirectory"]) / "request.json")
+    jest_argv = shlex.split(result["jestInput"]["command"])
+    assert jest_argv[:6] == argv[:6]
+    assert Path(result["jestDirectory"]).parent == request_root
+    node_test_argv = shlex.split(result["nodeTestInput"]["command"])
+    assert node_test_argv[:6] == argv[:6]
+    assert Path(result["nodeTestDirectory"]).parent == request_root
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the runtime's own sink runs only on macOS and Linux")

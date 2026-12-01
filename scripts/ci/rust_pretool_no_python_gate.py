@@ -125,25 +125,26 @@ def _keyword_value(call: ast.Call, name: str) -> ast.AST | None:
 
 
 def _server_graph_failures(root: Path) -> list[str]:
+    # The native daemon owns the hook route; the resident library steps it
+    # calls must not hydrate a payload or answer without a fail-safe.
     failures: list[str] = []
-    server = root / "src/codex_plugin_scanner/guard/daemon/server.py"
-    server_ingress = _function_node_or_none(server, "_handle_runtime_hook", class_name="_GuardDaemonHandler")
-    server_execute = _function_node_or_none(server, "_execute_runtime_hook", class_name="_GuardDaemonHandler")
-    server_fast = _function_node_or_none(server, "_handle_runtime_hook_fast", class_name="_GuardDaemonHandler")
-    if server_ingress is None or server_execute is None or server_fast is None:
-        failures.append("server native hook fallback graph is incomplete")
+    calls = root / "src/codex_plugin_scanner/guard/routes/hook_calls.py"
+    prepare = _function_node_or_none(calls, "hook_prepare")
+    review = _function_node_or_none(calls, "hook_review")
+    if prepare is None or review is None:
+        failures.append("daemon hook library steps are incomplete")
         return failures
-    if _called_node(server_ingress, "hydrate_hook_payload_reference") is not None:
-        failures.append("daemon hook ingress hydrates a payload before native dispatch")
-    if _called_node(server_execute, "hydrate_hook_payload_reference") is not None:
-        failures.append("daemon hook execution hydrates a payload before native dispatch")
-    if _function_node_or_none(server, "_handle_runtime_hook_compatibility_cli", class_name="_GuardDaemonHandler"):
-        failures.append("server still carries the retired compatibility CLI hook path")
-    if "_native_mode_requires_rust" in function_calls(server_execute):
-        failures.append("server execute path still consults a retired native-mode predicate")
-    generic = _exception_handler(server_fast, "Exception")
-    if generic is None or "_runtime_hook_fail_safe_response" not in function_calls(generic):
-        failures.append("server fast path worker exception has no fail-safe response")
+    if _called_node(prepare, "hydrate_hook_payload_reference") is not None:
+        failures.append("daemon hook admission hydrates a payload before native dispatch")
+    if _called_node(review, "hydrate_hook_payload_reference") is not None:
+        failures.append("daemon hook review hydrates a payload before native dispatch")
+    if (root / "src/codex_plugin_scanner/guard/daemon/server_runtime_hook.py").exists():
+        failures.append("the retired Python hook route is back")
+    generic = _exception_handler(review, "Exception")
+    if generic is None or not any(
+        isinstance(node, ast.Constant) and node.value == "daemon_worker_exception" for node in ast.walk(generic)
+    ):
+        failures.append("daemon hook review worker exception has no fail-safe response")
     return failures
 
 
@@ -161,7 +162,15 @@ def _native_cli_graph_failures(root: Path) -> list[str]:
             failures.append(f"CLI native route still calls retired Python route {retired}")
     if "_native_mode_requires_rust" in function_calls(native_route):
         failures.append("CLI native route still consults a retired native-mode predicate")
-    if not _has_typed_fail_safe(native_route):
+    unavailable_response = _function_node_or_none(native_cli, "_unavailable_cli_response")
+    if not (
+        _has_typed_fail_safe(native_route)
+        or (
+            "_unavailable_cli_response" in function_calls(native_route)
+            and unavailable_response is not None
+            and _has_typed_fail_safe(unavailable_response)
+        )
+    ):
         failures.append("CLI native route has no fail-safe native terminal")
     return failures
 
@@ -249,7 +258,13 @@ def _contract_failures(root: Path) -> list[str]:
         ),
         (
             root / "rust/crates/guard-runtime/src/edge.rs",
-            ("evaluate_pre_tool_envelope", "edge_result_check::validate_pre_tool_result"),
+            ("evaluate_pre_tool_chain(", "edge_result_check::validate_pre_tool_result"),
+        ),
+        (
+            # The native review and the policy join the edge runs before its
+            # session stop; chained command steps are judged through it too.
+            root / "rust/crates/guard-runtime/src/edge_pre_tool_chain.rs",
+            ("evaluate_pre_tool_envelope", "apply_pre_tool_policy_for_hook"),
         ),
         (
             # PostToolUse is decided by the same native edge: the Rust review,
@@ -327,8 +342,8 @@ def _bridge_failures(root: Path) -> list[str]:
 
 def _worker_failures(root: Path) -> list[str]:
     failures: list[str] = []
-    hook_worker = root / "src/codex_plugin_scanner/guard/daemon/hook_worker.py"
-    native_hook = root / "src/codex_plugin_scanner/guard/daemon/hook_worker_native.py"
+    hook_worker = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker.py"
+    native_hook = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker_native.py"
     failures.extend(
         required_tokens(
             hook_worker,
@@ -336,7 +351,7 @@ def _worker_failures(root: Path) -> list[str]:
         )
     )
     failures.extend(required_tokens(native_hook, ("native_pre_tool_unavailable",)))
-    native_review = root / "src/codex_plugin_scanner/guard/daemon/hook_worker_native_review.py"
+    native_review = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker_native_review.py"
     review_chain = (
         (native_hook, "_review_native_edge", "HookWorkerNativeMixin", "review_native_edge"),
         (native_review, "review_native_edge", None, "_review_native_edge_once"),
@@ -351,8 +366,13 @@ def _worker_failures(root: Path) -> list[str]:
     native_edge_snapshot = function_node(
         native_hook, "_review_native_edge_with_snapshot", class_name="HookWorkerNativeMixin"
     )
-    if "_review_raw_hook_native" not in function_calls(native_edge_snapshot):
+    if "native_or_daemon_edge" not in function_calls(native_edge_snapshot):
         failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge")
+    direct_route_path = root / "src/codex_plugin_scanner/guard/native_hook_direct_route.py"
+    if direct_route_path.exists():
+        direct_route = function_node(direct_route_path, "native_or_daemon_edge")
+        if "_review_raw_hook_native" not in function_calls(direct_route):
+            failures.append("native_or_daemon_edge does not invoke the daemon edge fallback")
     # The resident renders the harness response for the edge decision; the
     # worker returns that rendering instead of building PostToolUse output.
     edge_calls = function_calls(native_edge_snapshot)

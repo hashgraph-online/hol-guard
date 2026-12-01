@@ -16,6 +16,7 @@ pub mod bound_fs;
 pub mod bound_output;
 #[cfg(unix)]
 pub mod deferred_output;
+pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
@@ -354,6 +355,8 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
     unix::process_ceiling(additional)
 }
 
+#[cfg(windows)]
+pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{run_readonly_snapshot, BuildRun, ReadonlySnapshotRun};
 #[cfg(windows)]

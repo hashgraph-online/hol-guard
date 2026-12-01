@@ -6,21 +6,41 @@ pub mod repository_scanner;
 pub mod secret_detection;
 pub mod staged_scanner;
 
+mod case_label;
 mod code_cursor;
 mod code_expression;
+mod code_shapes;
 mod code_value;
+mod command_value;
 mod continuation;
+mod escaped_line_break;
 mod field_copy;
+mod finding_location;
+mod fixture_token;
+mod format_placeholder;
 mod guard_link;
 mod masked_value;
 mod match_spans;
+mod path_segment;
+mod payment_key;
 mod prose_answer_value;
+mod punctuation_value;
 mod reference_value;
+mod result_pass;
 mod self_named_value;
 mod url_credential;
 mod wiped_read;
 
+#[cfg(test)]
+#[path = "shell_reference_tests.rs"]
+mod shell_reference_tests;
+
+#[cfg(test)]
+#[path = "empty_assignment_tests.rs"]
+mod empty_assignment_tests;
+
 pub use match_spans::scan_match_spans;
+pub use payment_key::holds_live_payment_key;
 
 use guard_rules::{CONTEXT_CHARS, MAX_MATCHES, MAX_SCAN_BYTES};
 use regex::{Regex, RegexBuilder};
@@ -106,6 +126,17 @@ const PATTERNS: &[PatternDef] = &[
         multi_line: false,
     },
     PatternDef {
+        classifier: "stripe-secret-key",
+        family: "Stripe secret key",
+        sensitivity: "high",
+        reason: "Guard found a Stripe live secret key pattern.",
+        // Live keys only: `sk_test_` and `rk_test_` keys fill Stripe's own
+        // documentation and move no money.
+        pattern: r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b",
+        case_insensitive: false,
+        multi_line: false,
+    },
+    PatternDef {
         classifier: "hedera-private-key",
         family: "Hedera private key",
         sensitivity: "critical",
@@ -149,7 +180,14 @@ const PATTERNS: &[PatternDef] = &[
         // `pass` and `pwd` count only after `_` or `-` (`DB_PASS`, `WEBDAV_PWD`), so
         // `bypass`, `compass`, test tallies (`"pass": 12`) and the shell's
         // `PWD=`/`OLDPWD=` paths stay clean.
-        pattern: r#"[\"']?\b[A-Za-z0-9_-]*(?:api[_-]?key|auth[_-]?token|credential|credentials|npm[_-]?token|private[_-]?key|secret|token|password|passwd|passphrase|access[_-]?key|[_-]pass|[_-]pwd)\b[\"']?\s*[:=]\s*(?:(?:get_secret\([^\)\r\n]*\)|\{(?:r|result|response|proc|process)\.(?:stderr|stdout)\}|[fF](?:\"\{[A-Za-z_][A-Za-z0-9_.]*\}\"|'\{[A-Za-z_][A-Za-z0-9_.]*\}'))\s*$|\"[^\"\r\n]+\"|'[^'\r\n]+'|[^ \t\r\n\"',}]+)"#,
+        //
+        // After `=`, a quoted value may start on the next line, where a
+        // formatter wraps a long string below its name, but an unquoted one
+        // must start on the separator's own line: in an environment template,
+        // `API_TOKEN=` followed by `NODE_ENV=development` leaves the token
+        // empty, and the next line is its own setting. After `:` an unquoted
+        // value may still sit on the next line, where YAML indents it.
+        pattern: r#"[\"']?\b[A-Za-z0-9_-]*(?:api[_-]?key|auth[_-]?token|credential|credentials|npm[_-]?token|private[_-]?key|secret|token|password|passwd|passphrase|access[_-]?key|[_-]pass|[_-]pwd)\b[\"']?\s*(?::\s*(?:(?:get_secret\([^\)\r\n]*\)|\{(?:r|result|response|proc|process)\.(?:stderr|stdout)\}|[fF](?:\"\{[A-Za-z_][A-Za-z0-9_.]*\}\"|'\{[A-Za-z_][A-Za-z0-9_.]*\}'))\s*$|\"[^\"\r\n]+\"|'[^'\r\n]+'|[^ \t\r\n\"',}]+)|=(?:\s*(?:(?:get_secret\([^\)\r\n]*\)|\{(?:r|result|response|proc|process)\.(?:stderr|stdout)\}|[fF](?:\"\{[A-Za-z_][A-Za-z0-9_.]*\}\"|'\{[A-Za-z_][A-Za-z0-9_.]*\}'))\s*$|\"[^\"\r\n]+\"|'[^'\r\n]+')|[ \t]*[^ \t\r\n\"',}]+))"#,
         case_insensitive: true,
         multi_line: true,
     },
@@ -276,6 +314,44 @@ fn interpolates(value: &str) -> bool {
         })
 }
 
+/// Whether a match that crossed a line break swallowed a line holding a
+/// credential assignment of its own. The match consumed that line's first
+/// word, so the rule cannot match its key again, and the softeners judge the
+/// swallowed word instead: `if not password:` followed by
+/// `password = "..."` reads as a self-named value and would pass unread.
+fn next_line_flagged(
+    matched: &str,
+    rest_of_line: &str,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> bool {
+    let Some(index) = matched.find([':', '=']) else {
+        return false;
+    };
+    let swallowed = matched[index + 1..].trim_start_matches([' ', '\t']);
+    if !swallowed.starts_with(['\r', '\n']) {
+        return false;
+    }
+    let line = format!("{}{}", swallowed.trim_start(), rest_of_line);
+    assignment_flagged(&line, suppress_samples, documentation_sample_context)
+}
+
+/// Whether `line` holds a credential assignment that is not a sample.
+fn assignment_flagged(
+    line: &str,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> bool {
+    PATTERNS
+        .iter()
+        .position(|def| def.classifier == "credential-assignment")
+        .is_some_and(|rule| {
+            counted_matches(rule, line, suppress_samples, documentation_sample_context)
+                .next()
+                .is_some()
+        })
+}
+
 fn is_sample(
     classifier: &str,
     matched: &str,
@@ -285,6 +361,12 @@ fn is_sample(
     suppress_samples: bool,
     documentation_sample_context: bool,
 ) -> bool {
+    // `_authToken=${NPM_TOKEN}` in an `.npmrc` and `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}`
+    // in a publish workflow name where the token comes from. Sample wording
+    // still proves nothing for this rule, so only a reference passes.
+    if classifier == "npm-auth-token" {
+        return reference_value::is_reference(matched, preceding, rest_of_line);
+    }
     if !suppressible(classifier) {
         return false;
     }
@@ -295,13 +377,37 @@ fn is_sample(
         return url_credential::password(matched).is_some_and(url_credential::is_placeholder);
     }
     if classifier == "credential-assignment"
+        && next_line_flagged(
+            matched,
+            rest_of_line,
+            suppress_samples,
+            documentation_sample_context,
+        )
+    {
+        return false;
+    }
+    if classifier == "credential-assignment"
         && (field_copy::is_field_copy(matched, rest_of_line)
-            || guard_link::is_guard_link(matched, preceding)
-            || self_named_value::is_self_named(matched, rest_of_line)
-            || assignment_value(matched).is_some_and(|value| {
-                inert_code_expression_regex().is_match(value) || masked_value::is_masked(value)
+            || escaped_line_break::is_settings_template(matched, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
-            || reference_value::is_reference(matched, rest_of_line)
+            || guard_link::is_guard_link(matched, preceding)
+            || code_value::is_block_header(matched, preceding)
+            || self_named_value::is_self_named(matched, rest_of_line)
+            || result_pass::is_result_pass(matched)
+            || finding_location::is_finding_location(matched, preceding, rest_of_line)
+            || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)
+            || case_label::is_case_outcome(matched, rest_of_line)
+            || path_segment::is_path_segment(matched, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            })
+            || assignment_value(matched).is_some_and(|value| {
+                inert_code_expression_regex().is_match(value)
+                    || masked_value::is_masked(value)
+                    || punctuation_value::is_bare_marks(value, preceding, rest_of_line)
+            })
+            || reference_value::is_reference(matched, preceding, rest_of_line)
+            || command_value::is_command_substitution(matched, rest_of_line)
             || code_value::is_code_value(matched, rest_of_line)
             || code_expression::is_code_expression(matched, rest_of_line))
     {
@@ -315,7 +421,10 @@ fn is_sample(
         if sample_regex().is_match(token) && !has_long_alphanumeric_run(token) {
             return true;
         }
-        return documentation_sample_context && doc_sample_regex().is_match(token);
+        return documentation_sample_context
+            && (doc_sample_regex().is_match(token)
+                || fixture_token::is_fixture_token(token.trim_matches(['\'', '"', ';', ',']))
+                    && fixture_token::ends_the_value(rest_of_line));
     }
     if sample_regex().is_match(matched) {
         return true;
@@ -326,6 +435,7 @@ fn is_sample(
     !continued
         && assignment_value(matched).is_some_and(|value| {
             doc_sample_regex().is_match(value)
+                || fixture_token::is_fixture_token(value)
                 || (declared_sample_value_regex().is_match(value)
                     && !interpolates(value)
                     && !deployed_value_marker_regex().is_match(value)
@@ -348,6 +458,11 @@ fn counted_matches<'t>(
     let mut line_end = 0;
     let mut last_value = None;
     compiled()[index].find_iter(text).filter(move |matched| {
+        // A stand-in such as `sk_live_xxxxxxxx...` is a placeholder; a
+        // Stripe key body mixes digits with both letter cases.
+        if classifier == "stripe-secret-key" && !payment_key::mixed_key_body(matched.as_str()) {
+            return false;
+        }
         if matched.end() > line_end {
             let rest = &text[matched.end()..];
             line_end = matched.end() + rest.find(['\r', '\n']).unwrap_or(rest.len());
@@ -362,6 +477,17 @@ fn counted_matches<'t>(
                 &text[matched.end()..line_end],
                 &text[..matched.start()],
                 last_value.is_some_and(|start| start >= matched.end()),
+            )
+        {
+            return false;
+        }
+        // The parameter list is read from the lines after this one, which
+        // `is_sample` does not see.
+        if answers
+            && code_shapes::opens_typed_parameter_list(
+                matched.as_str(),
+                &text[matched.end()..line_end],
+                &text[line_end..],
             )
         {
             return false;
@@ -522,9 +648,86 @@ pub fn scan_chunks<'a>(
 mod tests {
     use super::*;
 
+    /// A pytest traceback has no file path of its own, so the only evidence
+    /// that its credential-shaped values are fixtures is the surrounding text.
+    #[test]
+    fn keeps_a_test_runner_traceback_with_fixture_credentials_readable() {
+        let text = concat!(
+            "tests/test_guard_approval_gate.py:742: AssertionError\n",
+            "kwargs = {'params': {'enabled': True, 'new_",
+            "password': 'correct-",
+            "password', 'confirm_",
+            "password': 'correct-",
+            "password'}}\n",
+            "    assert payload.get(\"resolved\") is not True\n",
+        );
+        let result = scan_text(text, true, true, MAX_SCAN_BYTES, None);
+        assert!(
+            result.matches.is_empty(),
+            "fixture traceback was treated as a secret: {:?}",
+            result
+                .matches
+                .iter()
+                .map(|matched| matched.classifier)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// The pathless fixture allowance must not cover a real credential that
+    /// happens to sit next to test wording.
+    #[test]
+    fn still_blocks_a_real_looking_credential_beside_test_wording() {
+        let value = ["Zq7Z4vK9rT", "2mXb8LpW3sNh"].concat();
+        let text = format!(
+            "tests/test_login.py:12: AssertionError\n    assert client.api_{} == 200\n    api_{}: '{value}'\n",
+            "status", "password"
+        );
+        let result = scan_text(&text, true, true, MAX_SCAN_BYTES, None);
+        assert!(
+            !result.matches.is_empty(),
+            "a high-entropy credential in a traceback was allowed through"
+        );
+    }
+
     fn github_like_token() -> String {
         let prefix = ["gh", "p_"].concat();
         format!("{prefix}{}", "a".repeat(30))
+    }
+
+    #[test]
+    fn detects_a_stripe_live_key_but_not_a_test_key_or_stand_in() {
+        let live = ["sk_", "live_", "dx6YHRDb2BC8G4NQr2TyUskf"].concat();
+        let result = scan_text(
+            &format!("Leaked config dump:\n{live}"),
+            false,
+            false,
+            MAX_SCAN_BYTES,
+            None,
+        );
+        assert!(result
+            .matches
+            .iter()
+            .any(|matched| matched.classifier == "stripe-secret-key"));
+        for clean in [
+            ["sk_", "test_", "dx6YHRDb2BC8G4NQr2TyUskf"].concat(),
+            ["sk_", "live_", "xxxxxxxxxxxxxxxxxxxxxxxx"].concat(),
+            ["sk_", "live_", "..."].concat(),
+        ] {
+            let result = scan_text(
+                &format!("Set STRIPE_KEY to {clean}"),
+                false,
+                false,
+                MAX_SCAN_BYTES,
+                None,
+            );
+            assert!(
+                !result
+                    .matches
+                    .iter()
+                    .any(|matched| matched.classifier == "stripe-secret-key"),
+                "{clean}"
+            );
+        }
     }
 
     #[test]

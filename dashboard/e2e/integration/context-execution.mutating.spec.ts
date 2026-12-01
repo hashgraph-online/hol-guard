@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { addContextProject } from "./context-project";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { contextStatus } from "./context-status";
@@ -33,7 +34,7 @@ test("execution opt-in and browser approvals reach the installed native executor
     // builtins. Approvals themselves must come through the browser below.
     expect(sink("allow-once", "configure")).toMatchObject({ code: 0, execution_review_required: true });
     await page.goto("/cigar?section=runtime");
-    await page.getByRole("button", { name: "Refresh runtime list", exact: true }).click();
+    await page.getByRole("button", { name: "Refresh versions", exact: true }).click();
     const enabled = page.getByRole("switch", { name: "Use CIGAR on this machine", exact: true });
     await expect(enabled).toHaveAttribute("aria-checked", "false");
     await enabled.click();
@@ -41,14 +42,14 @@ test("execution opt-in and browser approvals reach the installed native executor
       const toggle = page.getByRole("switch", { name: label, exact: true });
       if (await toggle.getAttribute("aria-checked") === "true") await toggle.click();
     }
-    await page.getByText("Sources, limits and runtime details", { exact: true }).click();
+    await page.getByText("Sources, limits, storage and runtime details", { exact: true }).click();
     const execution = page.getByRole("switch", { name: "Associate native context with execution", exact: true });
     await expect(execution).toHaveAttribute("aria-checked", "false");
     await execution.focus();
     await page.keyboard.press("Space");
     await save(page, state);
     expect((await status()).effective_enabled).toBe(false);
-    await page.getByRole("button", { name: "Start context assistance", exact: true }).click();
+    await page.getByRole("button", { name: "Turn on CIGAR", exact: true }).click();
     await expect.poll(async () => (await status()).execution_ready, { timeout: 90_000 }).toBe(true);
     const ready = await status();
     expect(ready.runtime?.interpreter.version.slice(0, 2)).toEqual([3, 14]);
@@ -59,16 +60,14 @@ test("execution opt-in and browser approvals reach the installed native executor
     await expect(panel.getByText(/Preparation is ready for Pi and Oh My Pi/)).toBeVisible();
     await expect(panel.getByText("No recent execution-context observations.", { exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Projects & AI apps", exact: true }).click();
-    const consumer = page.getByRole("combobox", { name: "Context consumer", exact: true });
-    expect(await consumer.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)))
-      .toEqual(["dashboard", "pi", "omp"]);
-    await consumer.selectOption("omp");
-    await page.getByLabel("Workspace folder", { exact: true }).fill(state.workspace);
-    await page.getByRole("button", { name: "Grant review source access", exact: true }).click();
-    const grantProof = page.getByRole("dialog");
+    await addContextProject(page, state.workspace, { app: "Oh My Pi", files: [] });
+    const apps = page.getByRole("group", { name: "Which app can use it?", exact: true }).getByRole("radio");
+    expect(await apps.evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value))).toEqual(["dashboard", "pi", "omp"]);
+    await page.getByRole("button", { name: "Give CIGAR access", exact: true }).click();
+    const grantProof = page.getByRole("dialog", { name: "Confirm CIGAR access", exact: true });
     await expect(grantProof).toContainText("Oh My Pi");
     await grantProof.getByLabel("Approval password").fill(state.approvalPassword);
-    await grantProof.getByRole("button", { name: "Grant source access", exact: true }).click();
+    await grantProof.getByRole("button", { name: "Give access", exact: true }).click();
     await expect(grantProof).toHaveCount(0);
     for (const choice of ["allow-once", "always-allow"]) {
       const queued = sink(choice, "prepare");

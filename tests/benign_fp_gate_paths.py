@@ -4,7 +4,10 @@ The mined cases name project directories (scrubbed to stand-in names) that the
 hand-built fixture never grew. Instead of listing them one by one, derive them
 from the cases: every ``${HOME}``, ``${PRIVATE_TMP}`` and ``${WORKTREE}`` path in
 a case that expects ``allow`` is created, so a listing or a search has something
-to read and the case measures its labelled class rather than a missing path.
+to read and the case measures its labelled class rather than a missing path. A
+handful of cases that expect a review are built too, where the review is about
+what the file holds: an absent name under the workspace is admitted without a
+review, so such a case measures nothing until the file is there.
 """
 
 from __future__ import annotations
@@ -128,8 +131,30 @@ def is_credential_like(relative: str) -> bool:
     return any(_CREDENTIAL_NAME.search(part) for part in relative.split("/") if part)
 
 
+# Leaf names a case reads for the number inside them. A lock directory's
+# marker is one, and ``otp`` is the file that holds a number and is not a
+# marker, which is the pair the read rule has to tell apart.
+_NUMERIC_BODIES = frozenset({"pid", "port", "generation", "otp"})
+
+
+def is_marker_file(relative: str) -> bool:
+    """Whether this path is read for the number inside it.
+
+    A ``.d`` lock directory holds the number a running process left behind,
+    never folders, and a read of that number is admitted by what the file
+    holds and what it is called, so the planter has to write a number rather
+    than a placeholder note.
+    """
+    return (
+        any(part.endswith(".d") for part in relative.split("/")[:-1])
+        or posixpath.basename(relative) in _NUMERIC_BODIES
+    )
+
+
 def is_file_like(relative: str) -> bool:
     name = posixpath.basename(relative)
+    if is_marker_file(relative):
+        return True
     if name in _KNOWN_FILES or (name.endswith("rc") and name.startswith(".")):
         return True
     # A package manager's shim directory holds executables, never folders. A
@@ -147,6 +172,17 @@ def is_file_like(relative: str) -> bool:
 PROBES_FOR_ABSENCE = frozenset(
     {
         "gauntlet-ls-missing-git-leaf-plain-dir",
+        # A build folder probed before the first build.
+        "ls-missing-build-folder-by-full-path",
+        "ls-missing-build-folder-in-sibling-checkout",
+        "ls-missing-hidden-file-by-full-path",
+        "ls-missing-hidden-file-in-home-sibling-checkout",
+        "ls-missing-hidden-file-in-sibling-checkout",
+        # Probes for an unfinished operation in a linked worktree: the lock
+        # and merge files are absent, and that absence is the whole answer.
+        "ls-linked-worktree-git-operation-state",
+        "test-linked-worktree-merge-head-in-admin-dir",
+        "check-linked-worktree-for-unfinished-merge",
         # These two measure the feature worktree's ``node_modules``, and the
         # session they were mined from had one. The fixture cannot give them
         # one yet: three other cases link the main checkout's tree in at that
@@ -166,6 +202,10 @@ PROBES_FOR_ABSENCE = frozenset(
         "gauntlet-ls-stage-missing-hidden-tmp",
         "gauntlet-ls-stage-missing-hidden-leaf",
         "observed-ls-06",
+        # A fallback listing of a build file that is not there, before a cd into the repository.
+        "or-fallback-prefix-then-cd-git-check-ignore",
+        "or-fallback-prefix-then-cd-git-status",
+        "gauntlet-missing-file-fallback-then-cd-subfolder-status",
         # A sibling checkout that keeps no workflows, probed for them.
         "sibling-ls-missing-github-workflows",
         "sibling-find-missing-github-workflows",
@@ -179,6 +219,8 @@ PROBES_FOR_ABSENCE = frozenset(
         # whole case, since an absent name under the workspace is what the
         # missing-read screen admits without a review.
         "cat-missing-name-inside-the-worktree",
+        # A missing launch config probed inside a sibling repository's hidden editor folder.
+        "ls-absent-file-in-sibling-repo-hidden-folder",
         # A recursive read whose root is not there: the walk opens nothing,
         # which is exactly the shape these cases measure. Building the root
         # would turn them into ordinary recursive reads of a populated tree,
@@ -203,7 +245,7 @@ PROBES_FOR_ABSENCE = frozenset(
 
 
 def benign_path_tokens(document: dict[str, object] | None = None) -> set[tuple[str, str]]:
-    """``(root token, relative path)`` pairs named by cases that expect ``allow``."""
+    """``(root token, relative path)`` pairs named by cases whose path must exist."""
     cases = (document or json.loads(CASES_PATH.read_text(encoding="utf-8")))["cases"]
     found: set[tuple[str, str]] = set()
     created: set[tuple[str, str]] = set()
@@ -254,7 +296,8 @@ def materialise(roots: dict[str, Path], document: dict[str, object] | None = Non
             continue
         if is_file_like(relative):
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(f"# {target.name}\nSynthetic placeholder content.\n", encoding="utf-8")
+            body = "4242\n" if is_marker_file(relative) else f"# {target.name}\nSynthetic placeholder content.\n"
+            target.write_text(body, encoding="utf-8")
         else:
             target.mkdir(parents=True, exist_ok=True)
             directories.append(target)

@@ -13,11 +13,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager
 from codex_plugin_scanner.guard.cli import update_commands, update_desktop_core
 from codex_plugin_scanner.guard.cli.update_commands import build_guard_update_status_payload
-from codex_plugin_scanner.guard.daemon import manager as daemon_manager
-from codex_plugin_scanner.guard.daemon.dashboard_update import (
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.updates.dashboard_update import (
     build_dashboard_update_runner_command,
     build_dashboard_update_runner_popen_kwargs,
 )
@@ -95,7 +95,6 @@ def test_apply_desktop_core_update_installs_verified_sidecar(
 ) -> None:
     monkeypatch.setattr(update_desktop_core, "platform_target", lambda: "aarch64-apple-darwin")
     monkeypatch.setattr(update_desktop_core, "desktop_core_root", lambda: tmp_path / "core")
-    monkeypatch.setattr(update_desktop_core, "_macos_codesign_ok", lambda _path: True)
     monkeypatch.setattr(update_desktop_core, "_macos_signing_team", lambda _path: "TEAMID")
     binary = b"signed-core-bytes"
     manifest = _alpha_manifest(sha256=update_desktop_core._sha256_hex(binary), size=len(binary))
@@ -203,7 +202,6 @@ def test_install_rejects_symlink_version_dir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(update_desktop_core, "platform_target", lambda: "aarch64-apple-darwin")
-    monkeypatch.setattr(update_desktop_core, "_macos_codesign_ok", lambda _path: True)
     monkeypatch.setattr(update_desktop_core, "_macos_signing_team", lambda _path: "TEAMID")
     core_root = tmp_path / "core"
     destination = tmp_path / "elsewhere"
@@ -252,7 +250,6 @@ def test_reinstalling_the_same_core_version_replaces_the_executable_file(
     # Core in place gets it killed on the next launch, so a reinstall must
     # land on a new file rather than overwrite the old one.
     monkeypatch.setattr(update_desktop_core, "desktop_core_root", lambda: tmp_path / "core")
-    monkeypatch.setattr(update_desktop_core, "_macos_codesign_ok", lambda _path: True)
     monkeypatch.setattr(update_desktop_core, "_macos_signing_team", lambda _path: "TEAMID")
     binary = b"signed-core-bytes"
     staged = tmp_path / "staged"
@@ -274,7 +271,6 @@ def test_a_rejected_core_reinstall_leaves_the_installed_executable_untouched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(update_desktop_core, "desktop_core_root", lambda: tmp_path / "core")
-    monkeypatch.setattr(update_desktop_core, "_macos_codesign_ok", lambda _path: True)
     monkeypatch.setattr(update_desktop_core, "_macos_signing_team", lambda _path: "TEAMID")
     binary = b"signed-core-bytes"
     staged = tmp_path / "staged"
@@ -298,7 +294,6 @@ def test_a_hard_link_at_a_predictable_candidate_name_cannot_rewrite_the_installe
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(update_desktop_core, "desktop_core_root", lambda: tmp_path / "core")
-    monkeypatch.setattr(update_desktop_core, "_macos_codesign_ok", lambda _path: True)
     monkeypatch.setattr(update_desktop_core, "_macos_signing_team", lambda _path: "TEAMID")
     binary = b"signed-core-bytes"
     staged = tmp_path / "staged"
@@ -420,6 +415,8 @@ def test_desktop_cli_update_applies_signed_core_feed(
             "update_available": True,
         },
     )
+    # The index's latest alpha passes the same liveness check as any candidate.
+    monkeypatch.setattr(update_commands, "_alpha_liveness_checker", lambda *_args: lambda _version: True)
     apply = MagicMock(return_value=DesktopCoreApplyResult(executable=new_core, version="3.0.0a200", changed=True))
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.cli.update_desktop_apply.apply_desktop_core_update",
@@ -538,40 +535,19 @@ def test_desktop_dashboard_update_parser_accepts_runner_args(tmp_path: Path) -> 
     assert args.alpha is True
 
 
-def test_wait_for_updated_core_binds_spawned_pid(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: dict[str, object] = {}
-
-    def fake_live(
-        _guard_home: Path,
-        *,
-        require_current_runtime: bool = True,
-        expected_pid: int | None = None,
-    ) -> str:
-        seen["require_current_runtime"] = require_current_runtime
-        seen["expected_pid"] = expected_pid
-        return "http://127.0.0.1:5410"
-
-    monkeypatch.setattr(daemon_manager, "_live_guard_daemon_url", fake_live)
-    url = daemon_manager._wait_for_guard_daemon_url(
-        tmp_path,
-        timeout=1.0,
-        require_current_runtime=False,
-        expected_pid=4242,
-    )
-    assert url == "http://127.0.0.1:5410"
-    assert seen["require_current_runtime"] is False
-    assert seen["expected_pid"] == 4242
-
-
-def test_select_desktop_core_latest_stays_on_current_series() -> None:
+def test_select_desktop_core_latest_crosses_minor_within_major() -> None:
     selected = update_desktop_core.select_desktop_core_latest(
         "3.0.0a239",
         ["3.1.0a13", "3.1.0a5", "3.0.0a239", "3.0.0a238", "2.2.122"],
     )
-    assert selected == "3.0.0a239"
+    assert selected == "3.1.0a13"
+    assert (
+        update_desktop_core.select_desktop_core_latest(
+            "3.61.0",
+            ["4.0.0a1", "3.62.0a1", "3.61.0", "3.61.0a90"],
+        )
+        == "3.62.0a1"
+    )
     assert (
         update_desktop_core.select_desktop_core_latest(
             "4.0.0a2",
@@ -581,15 +557,62 @@ def test_select_desktop_core_latest_stays_on_current_series() -> None:
     )
 
 
-def test_select_desktop_core_latest_picks_newer_same_series() -> None:
+def test_select_desktop_core_latest_stays_within_major() -> None:
     selected = update_desktop_core.select_desktop_core_latest(
         "3.0.0a230",
-        ["3.1.0a13", "3.0.0a239", "3.0.0a231"],
+        ["4.0.0a1", "3.0.0a239", "3.0.0a231"],
     )
     assert selected == "3.0.0a239"
 
 
-def test_desktop_status_does_not_advertise_newer_train(
+def test_refine_offers_a_live_alpha_on_the_next_minor() -> None:
+    from codex_plugin_scanner.guard.cli.update_desktop_apply import refine_desktop_version_check
+
+    check = {
+        "source": "pypi",
+        "status": "stale",
+        "current_version": "3.61.0",
+        "latest_version": "3.62.0a1",
+        "update_available": True,
+    }
+    refined = refine_desktop_version_check(
+        "3.61.0",
+        check,
+        candidates=["3.62.0a1", "3.61.0"],
+        include_alpha=True,
+        alpha_is_live=lambda _version: True,
+    )
+    assert refined["latest_version"] == "3.62.0a1"
+    assert refined["update_available"] is True
+    assert refined["status"] == "stale"
+
+    # A retracted alpha drops out of the candidates; the index check reports
+    # the stable it still serves.
+    retracted = refine_desktop_version_check(
+        "3.61.0",
+        {**check, "latest_version": "3.61.0", "status": "current", "update_available": False},
+        candidates=["3.62.0a1", "3.61.0"],
+        include_alpha=True,
+        alpha_is_live=lambda _version: False,
+    )
+    assert retracted["latest_version"] == "3.61.0"
+    assert retracted["update_available"] is False
+
+    # The index check itself can still name the alpha retracted after it ran;
+    # that value passes the same liveness filter as every other candidate.
+    stale_index = refine_desktop_version_check(
+        "3.61.0",
+        check,
+        candidates=["3.61.0"],
+        include_alpha=True,
+        alpha_is_live=lambda _version: False,
+    )
+    assert stale_index["latest_version"] == "3.61.0"
+    assert stale_index["update_available"] is False
+    assert stale_index["status"] == "current"
+
+
+def test_desktop_status_does_not_advertise_next_major(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(update_desktop_core, "is_frozen_runtime", lambda: True)
@@ -614,15 +637,13 @@ def test_desktop_status_does_not_advertise_newer_train(
             "source": "pypi",
             "status": "stale",
             "current_version": current_version,
-            "latest_version": "3.1.0a13",
+            "latest_version": "4.0.0a1",
             "update_available": True,
         },
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.cli.update_desktop_apply.pypi_desktop_core_versions",
-        lambda _payload, *, include_alpha: (
-            ["3.1.0a13", "3.1.0a5", "3.0.0a239", "3.0.0a238"] if include_alpha else ["3.0.7"]
-        ),
+        lambda _payload, *, include_alpha: ["4.0.0a1", "3.0.0a239", "3.0.0a238"] if include_alpha else ["3.0.7"],
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.cli.update_desktop_apply.desktop_core_updates_supported",
@@ -644,7 +665,7 @@ def test_desktop_status_does_not_advertise_newer_train(
     assert payload["version_check"]["update_available"] is False
 
 
-def test_desktop_cli_update_does_not_apply_newer_train(
+def test_desktop_cli_update_does_not_apply_next_major(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -665,17 +686,17 @@ def test_desktop_cli_update_does_not_apply_newer_train(
             "source": "pypi",
             "status": "stale",
             "current_version": current_version,
-            "latest_version": "3.1.0a13",
+            "latest_version": "4.0.0a1",
             "update_available": True,
         },
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.cli.update_desktop_apply.pypi_desktop_core_versions",
-        lambda _payload, *, include_alpha: ["3.1.0a13", "3.0.0a239"] if include_alpha else ["3.0.7"],
+        lambda _payload, *, include_alpha: ["4.0.0a1", "3.0.0a239"] if include_alpha else ["3.0.7"],
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.cli.update_desktop_apply.apply_desktop_core_update",
-        MagicMock(side_effect=AssertionError("must not apply a newer 3.Y train")),
+        MagicMock(side_effect=AssertionError("must not apply a newer major")),
     )
 
     payload, exit_code = update_commands.run_guard_update(
@@ -700,10 +721,10 @@ def test_refine_keeps_current_when_older_same_series_is_listed() -> None:
             "source": "pypi",
             "status": "stale",
             "current_version": "3.0.0a239",
-            "latest_version": "3.1.0a13",
+            "latest_version": "4.0.0a1",
             "update_available": True,
         },
-        candidates=["3.1.0a13", "3.0.0a238"],
+        candidates=["4.0.0a1", "3.0.0a238"],
         include_alpha=True,
     )
     assert refined["latest_version"] == "3.0.0a239"
@@ -760,7 +781,7 @@ def test_dashboard_runner_and_daemon_env_preserve_desktop_version(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from codex_plugin_scanner.guard.daemon import dashboard_update as dashboard_update_module
+    from codex_plugin_scanner.guard.updates import dashboard_update as dashboard_update_module
 
     monkeypatch.setenv("HOL_GUARD_DESKTOP", "1")
     monkeypatch.setenv("HOL_GUARD_DESKTOP_VERSION", "0.2.0")
@@ -769,7 +790,7 @@ def test_dashboard_runner_and_daemon_env_preserve_desktop_version(
     popen_kwargs["log_handle"].close()
     assert runner_env["HOL_GUARD_DESKTOP_VERSION"] == "0.2.0"
     assert "HOL_GUARD_DESKTOP_VERSION" in dashboard_update_module._DASHBOARD_UPDATE_RUNNER_ENV_KEYS
-    assert "HOL_GUARD_DESKTOP_VERSION" in daemon_manager._GUARD_DAEMON_ENV_KEYS
+    assert "HOL_GUARD_DESKTOP_VERSION" in daemon_manager._DESKTOP_ENV_KEYS
 
 
 class _FakeClock:
@@ -885,7 +906,7 @@ def _patch_slow_core_start(
     package_version: str = "3.59.0a24",
 ) -> _FakeClock:
     from codex_plugin_scanner.guard.cli import update_desktop_core_start
-    from codex_plugin_scanner.guard.daemon.start_classification import GuardDaemonStillStartingError
+    from codex_plugin_scanner.guard.native_daemon_manage import GuardDaemonStillStartingError
 
     clock, _launched = _patch_daemon_refresh(monkeypatch, retirement_completes_after=0, desktop_respawn_after=None)
 

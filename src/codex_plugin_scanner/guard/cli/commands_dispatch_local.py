@@ -26,7 +26,9 @@ from ..package_shim_status import PACKAGE_SHIM_STATUS_FD_ENV_VAR
 from . import protect_output as _protect_output
 from ._commands_shared import *
 from .commands_parser_helpers import *
+from .install_failure import report_install_failure
 from .network_status_command import load_network_status_payload
+from .update_preload import emit_update_result
 
 _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER = _protect_output._EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER
 _protect_payload_for_human_output = _protect_output._protect_payload_for_human_output
@@ -260,8 +262,6 @@ def _run_guard_command_inspection_command(
 
         guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
         return run_extension_controls_command(args, guard_home=guard_home, output_stream=output_stream)
-    from ..daemon.client import GuardDaemonRequestError
-    from ..runtime.command_inspection import command_extensions_payload, unavailable_command_inspection
     from .extension_controls_commands import _client
 
     command_command = str(getattr(args, "command_command", ""))
@@ -277,34 +277,31 @@ def _run_guard_command_inspection_command(
             _emit("command-setup", payload, bool(getattr(args, "json", False)))
             return 0
         if command_command == "extensions":
-            payload = command_extensions_payload(getattr(args, "extension_id", None))
+            from .command_extension_listing import command_extensions_listing
+
+            guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
+            payload = command_extensions_listing(guard_home, getattr(args, "extension_id", None))
             _emit("command-extensions", payload, bool(getattr(args, "json", False)))
             return 0
         if command_command not in {"test", "explain"}:
             print("Choose command test, command explain, command extensions, or command setup.", file=sys.stderr)
             return 2
+        if command_command == "explain" and getattr(args, "cloud", False):
+            from .cloud_pack_explain_command import run_cloud_explain
+
+            return run_cloud_explain(args, output=output_stream)
         command_text = str(getattr(args, "command_text", "")).strip()
         if not command_text:
             raise ValueError("Command text cannot be empty")
         guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
         workspace, home = Path.cwd(), Path.home()
-        try:
-            from ..daemon.manager import ensure_guard_daemon
+        from ..native_daemon_manage import ensure_guard_daemon
+        from .command_inspection_client import inspect_through_daemon
 
-            try:
-                payload = _client(guard_home).inspect_command({
-                    "command": command_text, "cwd": str(workspace), "home_dir": str(home),
-                })
-            except GuardDaemonRequestError:
-                try:
-                    ensure_guard_daemon(guard_home, home_dir=home)
-                except RuntimeError as error:
-                    raise GuardDaemonRequestError(str(error)) from error
-                payload = _client(guard_home).inspect_command({
-                    "command": command_text, "cwd": str(workspace), "home_dir": str(home),
-                })
-        except GuardDaemonRequestError:
-            payload = unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
+        payload = inspect_through_daemon(
+            command_text, guard_home=guard_home, workspace=workspace, home=home,
+            client_for=_client, ensure_daemon=ensure_guard_daemon,
+        )
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
@@ -379,11 +376,9 @@ def _run_guard_update_command(
         )
         return 0
     dry_run = bool(getattr(args, "dry_run", False))
-    store: GuardStore | None
+    store: GuardStore | None = None
     update_store_error: OSError | RuntimeError | sqlite3.Error | None = None
-    if dry_run:
-        store = None
-    else:
+    if not dry_run:
         try:
             store = GuardStore(guard_home)
             _migrate_legacy_macos_secrets(store)
@@ -413,7 +408,7 @@ def _run_guard_update_command(
         notes = [str(item) for item in (notes_value if isinstance(notes_value, list) else []) if isinstance(item, str)]
         notes.append(f"Skipped local Guard repair during update: {update_store_error}")
         payload["notes"] = notes
-    _emit("update", payload, getattr(args, "json", False))
+    emit_update_result(_emit, payload, getattr(args, "json", False))
     return exit_code
 
 def _run_guard_protect_command(
@@ -531,6 +526,10 @@ def _run_guard_protect_command(
                         config=current_protect_config(),
                         current_config_provider=current_protect_config,
                         unsafe_raw_output=bool(getattr(args, "unsafe_raw_output", False)),
+                        # A Cloud resolution of these requests is honored
+                        # here, by the install that waited on them, and only
+                        # here.
+                        waited_request_ids=tuple(request_ids),
                     )
                 except NativeProtectRequestError as error:
                     return _emit_protect_resident_failure(error)
@@ -683,10 +682,7 @@ def _run_guard_dashboard_command(
         "dashboard",
         {
             "generated_at": _now(),
-            "approval_center_url": result.approval_center_url,
-            "browser_url": result.browser_url,
-            "opened": result.opened,
-            "reason": result.reason,
+            **{key: value for key, value in result.to_payload().items() if key != "error"},
             **({"error": result.error} if result.error else {}),
         },
         getattr(args, "json", False),
@@ -805,14 +801,23 @@ def _run_guard_install_command(
                 _now(),
             )
     except ValueError as error:
-        print(str(error), file=sys.stderr)
+        report_install_failure(error, bool(getattr(args, "json", False)), output_stream)
         return 2
+    except RuntimeError as error:
+        if not getattr(args, "json", False):
+            raise
+        # A JSON caller (Desktop's harness rebind) reads stdout only.
+        report_install_failure(error, True, output_stream)
+        return 1
     if native_repair is not None:
         payload["native_runtime_repair"] = native_repair
     if not bool(getattr(args, "dry_run", False)):
-        from ..adapters.harness_mcp_discovery import observe_configured_mcp_servers
+        from ..mcp_discovery_client import observe_configured_mcp_servers
 
         observe_configured_mcp_servers(store, context=context, seen_at=_now())
+        from .install_daemon_prewarm import prewarm_after_install
+
+        prewarm_after_install(context.guard_home, home_dir=context.home_dir)
     _emit("install", payload, getattr(args, "json", False))
     return 0
 

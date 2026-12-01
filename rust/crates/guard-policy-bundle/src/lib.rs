@@ -8,6 +8,9 @@ mod policy_bundle_decisions;
 mod policy_bundle_delivery;
 mod policy_bundle_dpop;
 mod policy_bundle_dpop_proof;
+mod policy_bundle_failed_ack;
+#[cfg(test)]
+mod policy_bundle_failed_ack_tests;
 mod policy_bundle_families;
 #[cfg(test)]
 mod policy_bundle_generic_ack_tests;
@@ -15,6 +18,9 @@ mod policy_bundle_json;
 mod policy_bundle_keys;
 mod policy_bundle_keys_ctx;
 mod policy_bundle_op;
+mod policy_bundle_op_admission;
+#[cfg(test)]
+mod policy_bundle_op_admission_tests;
 mod policy_bundle_op_delivery;
 mod policy_bundle_op_keys;
 mod policy_bundle_op_page;
@@ -30,6 +36,9 @@ mod policy_bundle_op_validate;
 #[cfg(test)]
 mod policy_bundle_op_vectors_tests;
 mod policy_bundle_py;
+mod policy_bundle_rejection;
+#[cfg(test)]
+mod policy_bundle_rejection_tests;
 mod policy_bundle_time;
 mod policy_bundle_v1;
 mod policy_bundle_v1_rules;

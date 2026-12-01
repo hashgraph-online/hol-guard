@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.pi_extension_source import managed_extension_source
+from tests.pi_continuation_support import WATCH_POSTURE_STUB
+from tests.pi_extension_support import managed_extension_source
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
@@ -29,6 +30,8 @@ def test_input_prepares_cold_workspace_and_retries_failed_setup(tmp_path: Path, 
 const callbacks = {}, notices = [], events = [];
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 const GUARD_TIMEOUT_MS = 4250, GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 let inputApprovalResumeGeneration = 0;
 const pi = { on(name, callback) { callbacks[name] = callback; } };
 let connection = {stateId: 'daemon-a'}, ready = true, setupCalls = 0;
@@ -37,6 +40,7 @@ function invalidateInputApprovalResumes() { inputApprovalResumeGeneration++; }
 function invalidateToolApprovalResumes() {}
 function invalidateApprovalContinuations() {}
 function handlerAbortSignal(ctx) { return ctx.signal; }
+function contextSessionId(ctx) { return ctx.sessionId ?? null; }
 function captureInputApprovalResumeBinding() { return null; }
 function approvalBlockedReason(_response, reason) { return reason; }
 function scheduleApprovalResume() {}
@@ -52,7 +56,7 @@ async function runGuard(payload, cwd) {
   return payload.prompt === 'protected' ? {decision: 'deny', reason: 'protected'} : {decision: 'allow'};
 }
 """
-        + source[cache_start:cache_end]
+        + WATCH_POSTURE_STUB + source[cache_start:cache_end]
         + source[input_start:input_end]
         + """
 const ctx = {cwd: '/fixture', ui: {notify(reason) { notices.push(reason); }}};
@@ -139,12 +143,15 @@ def test_pending_input_returns_in_time_and_rejects_changed_context(tmp_path: Pat
     script = (
         """
 const GUARD_CONFIG_PATH = '/fixture/settings.json', GUARD_TIMEOUT_MS = 30, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const callbacks = {}, notices = [];
 let inputApprovalResumeGeneration = 0, setupCalls = 0, reviews = 0, finished = false;
 const pi = {on(name, callback) {callbacks[name] = callback;}};
 function loadGuardDaemonConnection() {return {stateId: 'fixture'};}
 function invalidateInputApprovalResumes() {inputApprovalResumeGeneration++;}
 function invalidateToolApprovalResumes() {}
+function contextSessionId(ctx) { return ctx.sessionId ?? null; }
 function captureInputApprovalResumeBinding() {return null;}
 function handlerAbortSignal(ctx) {return ctx.signal;}
 async function daemonWorkspaceReadiness() {
@@ -159,7 +166,7 @@ async function runGuard(_payload, _cwd, options) {
   return {decision: 'allow'};
 }
 """
-        + source[start:end]
+        + WATCH_POSTURE_STUB + source[start:end]
         + source[input_start:input_end]
         + """
 const controller = new AbortController();

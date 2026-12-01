@@ -11,6 +11,9 @@ use crate::guard_store_db::{
     int, placeholders, query_all, query_one, text, Row, StoreError, StoreResult,
 };
 
+#[path = "guard_store_cmd_store_reads.rs"]
+pub(crate) mod reads;
+
 const INVALID: StoreError = StoreError::Invalid("native_guard_store_args_invalid");
 const MAX_PAGE: i64 = 100;
 const DIMENSIONS: [&str; 8] = [

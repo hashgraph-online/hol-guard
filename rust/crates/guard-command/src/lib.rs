@@ -28,7 +28,25 @@ pub mod attestation_verify;
 mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
+pub mod browser_action_project;
+pub(crate) mod browser_action_target;
+pub mod browser_card;
+pub mod browser_card_provider;
+pub mod browser_cdp_methods;
+pub mod browser_driver_compile;
+pub mod browser_driver_enablement;
+pub mod browser_driver_match;
+pub mod browser_driver_observe;
+pub mod browser_first_party_drivers;
+pub mod browser_guard_origin;
+pub mod browser_hook_mcp;
+pub(crate) mod browser_launch_args;
+pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
+pub mod browser_omp_eval_action;
+pub mod browser_page_origin;
+pub mod browser_provider_switches;
+pub mod browser_relay_action;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -46,10 +64,77 @@ pub mod cloud_action;
 pub mod cloud_action_activation;
 pub mod cloud_action_binding;
 pub mod cloud_action_canonical;
+pub mod cloud_action_classifier;
+pub mod cloud_action_inspect;
+mod cloud_action_inspect_pii;
+#[cfg(test)]
+mod cloud_action_inspect_tests;
 pub mod cloud_action_policy;
+pub mod cloud_action_serve;
 #[cfg(test)]
 mod cloud_action_tests;
+pub mod cloud_action_v2;
+pub mod cloud_action_v2_consent;
+pub mod cloud_action_v2_unclassified;
 pub mod cloud_catalog;
+pub mod cloud_pack;
+pub mod cloud_pack_artifact;
+pub mod cloud_pack_cli;
+pub mod cloud_pack_connection;
+#[cfg(test)]
+mod cloud_pack_connection_tests;
+#[cfg(test)]
+mod cloud_pack_corpus_tests;
+pub mod cloud_pack_diff;
+pub mod cloud_pack_explain;
+#[cfg(test)]
+mod cloud_pack_explain_tests;
+pub mod cloud_pack_facts;
+pub mod cloud_pack_fixtures;
+mod cloud_pack_form;
+pub mod cloud_pack_generate;
+#[cfg(test)]
+mod cloud_pack_generate_edge_tests;
+mod cloud_pack_generate_mcp;
+mod cloud_pack_generate_openapi;
+mod cloud_pack_generate_response;
+#[cfg(test)]
+mod cloud_pack_generate_tests;
+#[cfg(test)]
+mod cloud_pack_keyed_tests;
+pub mod cloud_pack_mail;
+#[cfg(test)]
+mod cloud_pack_mail_tests;
+#[cfg(test)]
+mod cloud_pack_mcp_tests;
+mod cloud_pack_money;
+#[cfg(test)]
+mod cloud_pack_money_tests;
+pub mod cloud_pack_pattern;
+#[cfg(test)]
+mod cloud_pack_reconcile_tests;
+pub mod cloud_pack_request;
+pub mod cloud_pack_response;
+#[cfg(test)]
+mod cloud_pack_review_tests;
+#[cfg(test)]
+mod cloud_pack_shape_tests;
+pub mod cloud_pack_simulate;
+#[cfg(test)]
+mod cloud_pack_simulate_tests;
+pub mod cloud_pack_sql;
+mod cloud_pack_sql_lex;
+#[cfg(test)]
+mod cloud_pack_sql_tests;
+#[cfg(test)]
+mod cloud_pack_tests;
+pub mod cloud_pack_transport;
+#[cfg(test)]
+mod cloud_pack_transport_tests;
+pub mod cloud_pack_validate;
+mod cloud_pack_validate_facts;
+mod cloud_pack_validate_request;
+pub mod cloud_policy_pack;
 pub mod cloud_scrub;
 mod cloud_scrub_shell;
 mod cloud_scrub_source_search;
@@ -62,6 +147,7 @@ mod command_ascii_comparison;
 mod command_candidate_common;
 mod command_common_cli_matchers;
 pub mod command_expression_match;
+pub mod command_pattern_allow;
 mod credential_store_names;
 pub mod cursor_shell_command;
 pub mod editor_task_risk;
@@ -114,6 +200,7 @@ mod command_workspace_write_candidates;
 pub mod content_sensitivity;
 pub mod contributed_mcp_decision;
 mod contributed_mcp_url;
+mod shell_comment_lines;
 pub use contributed_mcp_url::normalized_remote_mcp_url;
 mod data_flow;
 pub mod dep_map;
@@ -167,6 +254,7 @@ pub mod launch_identity_environment;
 #[cfg(windows)]
 mod launch_identity_windows;
 pub mod launch_screen;
+pub mod lifecycle_scripts_flag;
 pub mod local_tool_eligibility;
 pub mod mcp_arguments;
 pub mod mcp_config_risk;
@@ -189,6 +277,8 @@ pub mod network_url;
 pub mod node_build_output;
 pub mod npm_source_spec;
 pub mod ordered_json;
+pub mod output_endpoint_lure;
+pub mod output_injection;
 #[cfg(unix)]
 pub mod package_context_build;
 pub mod package_execution_context;
@@ -197,12 +287,14 @@ pub mod package_intent_common;
 pub mod package_intent_parser;
 pub mod package_manager_command;
 pub mod package_manifest_diff;
+pub mod package_manifest_sections;
 #[cfg(not(guard_source_bootstrap))]
 mod packaged_blob;
 mod parser_brace_command;
 mod parser_executables;
 mod parser_segments;
 mod parser_wrappers;
+mod parser_xargs_signal;
 mod powershell_command;
 mod powershell_effects;
 mod powershell_floors;
@@ -217,15 +309,21 @@ mod protection_health_facts_containment_tests;
 mod protection_health_facts_tests;
 #[cfg(test)]
 mod protection_health_tests;
+pub mod provider_integration_compile;
+pub mod provider_origin_share;
+pub mod public_suffix;
 pub mod pytest_argv;
 #[cfg(test)]
 mod pytest_argv_tests;
 mod read_only_fanout;
+mod remote_mcp_origin;
+pub use remote_mcp_origin::remote_mcp_origin;
 pub mod reviewed_invocation_bindings;
 pub mod rich_command_model_api;
 use parser_executables::*;
 use parser_segments::*;
 pub mod developer_inspection_authority;
+mod environment_name_filters;
 pub mod environment_secret_dump;
 pub mod pretool;
 pub mod runtime_artifact_identity;
@@ -233,6 +331,7 @@ pub mod runtime_artifact_identity;
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
 pub mod secret_path_probe;
+mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
 mod sfrs_benign_reads;
@@ -386,10 +485,12 @@ mod sfrs_tool_request;
 mod sfrs_typescript_graphql;
 mod sfrs_upload_arguments;
 mod shell_command_wrappers;
+mod shell_conditional;
 pub mod shell_execution_context;
 mod shell_execution_context_support;
 pub mod shell_helpers;
 mod shell_model_limits;
+mod shell_plain_ansi_c;
 mod shell_read_literal_wrapper;
 pub mod shell_request_authority;
 #[cfg(test)]
@@ -402,9 +503,13 @@ mod shell_secret_read_glob_tests;
 mod shell_secret_read_script_operand_tests;
 #[cfg(test)]
 mod shell_secret_read_search_reader_tests;
+mod shell_secret_read_stdin_search;
+#[cfg(test)]
+mod shell_secret_read_stdin_search_tests;
 mod shell_secret_read_support;
 pub mod shell_secret_reads;
 mod shell_structure;
+mod shell_template_reads;
 pub mod source_cli;
 pub mod tool_action_identity;
 #[cfg(test)]
@@ -433,8 +538,8 @@ pub(crate) use command_parse_surface::{
     parse_posix_command, uncertain, Quote, RawSegment,
 };
 pub use command_parse_surface::{
-    parse_command, CanonicalCommandV1, CommandModelRequestV1, CommandSegmentV1, CommandSpanV1,
-    MAX_COMMAND_BYTES, MAX_COMMAND_SEGMENTS, MAX_COMMAND_TOKENS,
+    inline_shell_script_text, parse_command, CanonicalCommandV1, CommandModelRequestV1,
+    CommandSegmentV1, CommandSpanV1, MAX_COMMAND_BYTES, MAX_COMMAND_SEGMENTS, MAX_COMMAND_TOKENS,
 };
 pub use critical_floor_context::critical_floor_action;
 
@@ -485,7 +590,9 @@ pub mod composition_rules;
 pub mod contained_argv;
 #[cfg(unix)]
 pub mod contained_execution;
+mod contained_expectation;
 mod contained_git;
+mod contained_inline_target;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for
 /// the `contained_path` fuzz target, which no operation reaches it through.
@@ -517,6 +624,8 @@ pub mod false_positive_rules;
 #[cfg(unix)]
 mod forwarded_settings;
 pub mod guard_sync_transport;
+#[path = "adapters/hook/hook_adapter_browser.rs"]
+pub mod hook_adapter_browser;
 #[path = "adapters/hook/hook_adapter_envelope.rs"]
 pub mod hook_adapter_envelope;
 #[path = "adapters/hook/hook_adapter_envelope_tables.rs"]
@@ -608,3 +717,4 @@ mod verified_read_plan_tests;
 pub mod vite_output;
 #[cfg(test)]
 mod vite_output_tests;
+pub mod windows_script_ops;

@@ -49,6 +49,8 @@ jobs:
       VERSION: ${{ inputs.version }}
       RUST_TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       SUFFIX: ${{ matrix.suffix }}
       HOL_GUARD_BUILD_SHA: ${{ inputs.source_sha || github.sha }}
       HOL_GUARD_APPROVAL_ENROLLMENT_ROOT_HEX: ${{ vars.HOL_GUARD_APPROVAL_ENROLLMENT_ROOT_HEX }}
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.9.26'
       - name: Bind exact source and version
@@ -93,8 +95,8 @@ jobs:
       - name: Install pinned Rust target
         shell: bash
         run: |
-          rustup toolchain install 1.88.0 --profile minimal
-          rustup default 1.88.0
+          rustup toolchain install 1.89.0 --profile minimal
+          rustup default 1.89.0
           rustup target add "$RUST_TARGET"
       - name: Install Linux static toolchain
         if: runner.os == 'Linux'

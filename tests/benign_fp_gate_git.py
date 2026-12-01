@@ -127,6 +127,33 @@ def _stopped_rebase(org: Path, home: Path, name: str, *options: str) -> None:
     _git(worktree, "add", "README.md", home=home)
 
 
+def _tool_checkouts(home: Path) -> None:
+    """Checkouts tools keep in their own hidden home directories.
+
+    A test harness caches a repository under ``~/.cache``, a plugin manager
+    clones under ``~/.local/share`` and a shell framework is itself the
+    checkout. Agents read the committed files of all three.
+    """
+    # Laid out one entry per line, as a checked-in catalog is, and past the
+    # small-document budget so the whole-file scan reads it.
+    catalog = '{\n  "scenarios": [\n' + ",\n".join(['    {"id": "case"}'] * 20_000) + "\n  ]\n}\n"
+    checkouts = {
+        home / ".cache" / "suite-runner" / "trusted-main": {
+            "ci/suite/scenarios.json": catalog,
+            "ci/suite/README.md": "# Suite\n",
+            "src/lib.rs": "pub fn run() {}\n",
+        },
+        home / ".local" / "share" / "editor" / "lazy" / "outline": {"lua/outline/init.lua": "return {}\n"},
+        home / ".shellkit": {"shellkit.sh": "echo ready\n", "lib/prompt.sh": "PS1='> '\n"},
+    }
+    for repository, files in checkouts.items():
+        for name, contents in files.items():
+            _write(repository / name, contents)
+        _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+        _git(repository, "add", "-A", home=home)
+        _git(repository, "commit", "--quiet", "-m", "tool checkout", home=home)
+
+
 def signed_checkout_include(home: Path) -> str:
     """The conditional include that makes the signed checkout's own signing settings a restatement.
 
@@ -184,5 +211,7 @@ def _signed_checkout(home: Path) -> None:
         ("core.pager", "cat"),
         ("pager.log", "false"),
         ("pull.rebase", "false"),
+        # The checkout names its own exclude file as its ignore list.
+        ("core.excludesfile", ".git/info/exclude"),
     ):
         _git(repository, "config", "--local", key, value, home=home)

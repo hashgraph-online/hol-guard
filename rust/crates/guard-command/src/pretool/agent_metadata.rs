@@ -1,17 +1,62 @@
 use serde_json::Value;
 
 /// Only host task-list data is admitted here, never commands or external tools.
-pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> bool {
-    if !matches!(
-        tool_name,
-        Some("TodoWrite" | "TaskOutput" | "TaskStop" | "Skill" | "AskUserQuestion")
-    ) {
+pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harness: &str) -> bool {
+    let host_turn_tool = matches!(tool_name, Some(HOST_PLAN_TOOL | HOST_WRAP_UP_TOOL));
+    if !host_turn_tool
+        && !matches!(
+            tool_name,
+            Some(
+                "TodoWrite"
+                    | "TaskOutput"
+                    | "TaskStop"
+                    | "Skill"
+                    | "AskUserQuestion"
+                    | "ReadNotifications"
+                    | "ListAgents"
+            )
+        )
+    {
+        return false;
+    }
+    // The turn tools belong to the Claude desktop app, which serves them to
+    // Claude Code. Under any other harness the same name could only come
+    // from a server the user configured, so it keeps its MCP review.
+    if host_turn_tool && harness != "claude-code" {
         return false;
     }
     let Some(root) = payload.as_object() else {
         return false;
     };
-    if root.keys().any(|key| {
+    // The app names the server that runs its turn tools in `mcp_server`, as
+    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
+    // server someone configured, so the call keeps its review.
+    let mut envelope = root.clone();
+    if let Some(server) = envelope.remove("mcp_server") {
+        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
+            return false;
+        }
+    }
+    if !host_envelope_only(&envelope) {
+        return false;
+    }
+    let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
+        return false;
+    };
+    if ["toolInput", "arguments"].iter().any(|alias| {
+        payload
+            .get(*alias)
+            .is_some_and(|value| value.as_object() != Some(input))
+    }) {
+        return false;
+    }
+    bounded_task_input(input, tool_name)
+}
+
+/// The payload root carries only the tool call and host context: nothing
+/// outside `tool_input` names a command, path or target.
+pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool {
+    !root.keys().any(|key| {
         !matches!(
             key.as_str(),
             "tool_name"
@@ -47,20 +92,47 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> boo
                 | "scratchpad_dir"
                 | "harness"
                 | "guard_execution_environment"
+                // Cursor names the conversation, the generation, its own
+                // client version, the signed-in account and the roots the
+                // window opened. None of them names a command or a target.
+                | "conversation_id"
+                | "generation_id"
+                | "cursor_version"
+                | "cursor_source_hook_event"
+                | "user_email"
+                | "workspace_roots"
+                | "workspaceRoots"
+                // The model the host picked for the turn, and who provides it.
+                | "model"
+                | "model_provider"
+                // The agent the call came from, as the host labels it.
+                | "agent_id"
+                | "agent_type"
+                | "subagent_type"
+                | "subagentType"
+                // camelCase spellings of host context already admitted above.
+                | "hookName"
+                | "permissionMode"
+                | "toolUseId"
+                | "taskId"
+                // Fields Guard's own hook adapters add to the envelope.
+                | "guard_remaining_ms"
+                | "guard_bound_bash_host"
+                | "guard_codex_browser_wait_process"
+                | "guard_codex_browser_wait_timeout_seconds"
+                | "guard_containment_receipt_only"
+                | "execution_environment"
+                | "home_dir"
+                | "config_path"
+                // Admitted only with its value checked below.
+                | "toolInputTruncated"
         )
-    }) {
-        return false;
-    }
-    let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
-        return false;
-    };
-    if ["toolInput", "arguments"].iter().any(|alias| {
-        payload
-            .get(*alias)
-            .is_some_and(|value| value.as_object() != Some(input))
-    }) {
-        return false;
-    }
+    }) && root
+        .get("toolInputTruncated")
+        .is_none_or(|truncated| truncated == &Value::Bool(false))
+}
+
+fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<&str>) -> bool {
     if tool_name == Some("Skill") {
         return input
             .keys()
@@ -93,6 +165,25 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> boo
                 .get("timeout")
                 .is_none_or(|value| value.as_u64().is_some_and(|n| n <= 600000));
     }
+    if tool_name == Some("ReadNotifications") {
+        // Claude Code's notification inbox for the session: it takes no
+        // arguments and only returns what the host has queued for it.
+        return input.is_empty();
+    }
+    if tool_name == Some(HOST_PLAN_TOOL) {
+        return bounded_turn_plan(input);
+    }
+    if tool_name == Some(HOST_WRAP_UP_TOOL) {
+        return bounded_turn_wrap_up(input);
+    }
+    if tool_name == Some("ListAgents") {
+        // Claude Code's roster of the agents and sessions this one can message.
+        // It only lists names the host already tracks; a page cursor and a
+        // filter are short text, and nothing it takes names a command or path.
+        return input.iter().all(|(key, value)| {
+            matches!(key.as_str(), "cursor" | "channel" | "q") && bounded_text(Some(value), 256)
+        });
+    }
     if input.len() != 1 {
         return false;
     }
@@ -122,6 +213,115 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>) -> boo
                         _ => !text.is_empty() && text.len() <= 2048,
                     }
                 })
+        })
+}
+
+/// The Claude desktop app's turn plan: the step list it draws beside the
+/// conversation. Each step is display text and a status; the other fields
+/// only move the marker along that list.
+const HOST_PLAN_TOOL: &str = "mcp__ccd_turn__update_plan";
+
+/// The Claude desktop app's end-of-turn card: a recap, an optional question
+/// and at most two buttons from a fixed set. A button only proposes the next
+/// step to the user, who still starts it; the card itself runs nothing.
+const HOST_WRAP_UP_TOOL: &str = "mcp__ccd_turn__wrap_up";
+
+fn bounded_turn_plan(input: &serde_json::Map<String, Value>) -> bool {
+    let small_index = |value: &Value| value.as_u64().is_some_and(|index| index < 64);
+    input.iter().all(|(key, value)| match key.as_str() {
+        "items" => value.as_array().is_some_and(|items| {
+            (1..=12).contains(&items.len()) && items.iter().all(bounded_plan_item)
+        }),
+        "advance" => value.is_boolean(),
+        "done" => value
+            .as_array()
+            .is_some_and(|done| done.len() <= 12 && done.iter().all(small_index)),
+        "start" => small_index(value),
+        "scope" => matches!(
+            value.as_str(),
+            Some("first_task" | "continuation" | "new_task")
+        ),
+        _ => false,
+    })
+}
+
+fn bounded_plan_item(item: &Value) -> bool {
+    item.as_object().is_some_and(|item| {
+        item.keys()
+            .all(|key| matches!(key.as_str(), "content" | "status" | "session"))
+            && bounded_text(item.get("content"), 2048)
+            && matches!(
+                item.get("status").and_then(Value::as_str),
+                Some("pending" | "in_progress" | "completed")
+            )
+            && item
+                .get("session")
+                .is_none_or(|session| bounded_text(Some(session), 128))
+    })
+}
+
+fn bounded_turn_wrap_up(input: &serde_json::Map<String, Value>) -> bool {
+    bounded_text(input.get("recap"), 8192)
+        && input.iter().all(|(key, value)| match key.as_str() {
+            "recap" => true,
+            "ask" => short_text(value, 2048),
+            "blocked" => value.is_boolean(),
+            "actions" => value.as_array().is_some_and(|actions| {
+                (1..=2).contains(&actions.len()) && actions.iter().all(bounded_wrap_up_action)
+            }),
+            _ => false,
+        })
+}
+
+fn bounded_wrap_up_action(action: &Value) -> bool {
+    action.as_object().is_some_and(|action| {
+        action
+            .keys()
+            .all(|key| matches!(key.as_str(), "label" | "action"))
+            && bounded_text(action.get("label"), 128)
+            && matches!(
+                action.get("action").and_then(Value::as_str),
+                Some(
+                    "commit"
+                        | "create_pr"
+                        | "merge"
+                        | "fix_ci"
+                        | "address_comments"
+                        | "resolve_conflicts"
+                        | "verify"
+                        | "archive"
+                        | "new_session"
+                )
+            )
+    })
+}
+
+/// Claude Code's `Agent` (formerly `Task`) starts a subagent with a written
+/// brief. The brief is prompt text, so the caller still applies the prompt
+/// detectors to it; this only proves the call carries nothing else. Every
+/// tool the subagent then runs reaches Guard as its own call.
+pub(super) fn subagent_brief(payload: &Value, tool_name: Option<&str>) -> bool {
+    if !matches!(tool_name, Some("Agent" | "Task")) {
+        return false;
+    }
+    let Some(root) = payload.as_object() else {
+        return false;
+    };
+    let Some(input) = root.get("tool_input").and_then(Value::as_object) else {
+        return false;
+    };
+    host_envelope_only(root)
+        && ["toolInput", "arguments"].iter().all(|alias| {
+            root.get(*alias)
+                .is_none_or(|value| value.as_object() == Some(input))
+        })
+        && bounded_text(input.get("prompt"), 65536)
+        && input.iter().all(|(key, value)| match key.as_str() {
+            "prompt" => true,
+            "description" | "subagent_type" | "model" | "name" | "team_name" | "mode"
+            | "isolation" => short_text(value, 512),
+            "run_in_background" => value.is_boolean(),
+            _ => false,
         })
 }
 
@@ -260,3 +460,7 @@ fn bounded_task_id(value: Option<&Value>) -> bool {
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     })
 }
+
+#[cfg(test)]
+#[path = "agent_metadata_subagent_tests.rs"]
+mod subagent_tests;

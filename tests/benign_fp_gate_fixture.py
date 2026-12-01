@@ -41,6 +41,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,34 +49,39 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.edge_clone_fixtures import write_edge_clone
-from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES, HOME_TOOLCHAIN_INIT_TEXT
+from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
+from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
+from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
 from ci.gauntlet.source_output_fixtures import SOURCES as TOKEN_SOURCES
 from tests import codex_containment_route
-from tests.benign_fp_gate_configs import KUBECONFIG, LFS_GITCONFIG, write_parent_documents, write_sibling_documents
-from tests.benign_fp_gate_connectors import write_connectors
+from tests.benign_fp_gate_configs import write_parent_design_tokens, write_parent_documents
 from tests.benign_fp_gate_cursor_project import cursor_project_path, write_cursor_projects
 from tests.benign_fp_gate_developer_checkout import head_commit, write_developer_checkout
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
-from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase
+from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase, _tool_checkouts
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
+from tests.benign_fp_gate_home_tree import write_home_tree
+from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
+from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
 from tests.benign_fp_gate_projects import (
     _INSTALLED_PACKAGES,
     _NODE_PACKAGES,
     COMMITTED_SOURCE,
+    MAINTENANCE_AUTH_SOURCE,
     _application_database,
     _build_toolchain,
     _bun_lockfile,
     _node_package,
     _node_toolchain,
+    _pnpm_store_package,
     _python_toolchain,
-    _sibling_test_runner,
-    pnpm_monorepo,
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,7 @@ class BenignFixture:
     def cleanup(self) -> None:
         """Remove the directories this fixture created outside its own root."""
         shutil.rmtree(self.private_tmp, ignore_errors=True)
+        shutil.rmtree(self.postgres_run, ignore_errors=True)
         shutil.rmtree(self.contained_requests, ignore_errors=True)
         shutil.rmtree(self.tmp_worktree.parent, ignore_errors=True)
         shutil.rmtree(self.user_tmp_worktree.parent, ignore_errors=True)
@@ -116,6 +123,11 @@ class BenignFixture:
     def scratch_patch(self) -> Path:
         """A patch kept straight in /tmp, as agents keep one to check before applying."""
         return Path(f"{self.scratch}-fix.patch")
+
+    @property
+    def postgres_run(self) -> Path:
+        """A private PostgreSQL socket directory beside the scratch directory, outside every walked tree."""
+        return Path(f"{self.private_tmp}-pg")
 
     @property
     def scratch_copy(self) -> Path:
@@ -135,6 +147,7 @@ class BenignFixture:
             "${NESTED}": str(self.nested),
             "${GITLINK_REPO}": str(self.gitlink_repo),
             "${PRIVATE_TMP}": str(self.private_tmp),
+            "${PG_RUN}": str(self.postgres_run),
             "${ORG}": str(self.org),
             "${ORG_WT}": str(self.org.parent / "app-portal-fix"),
             "${ORG_CLONE}": str(self.org.parent / "app-portal-clone"),
@@ -173,18 +186,38 @@ class BenignFixture:
             "home_project": self.home / "project",
             "home_sibling": self.home / "other-project",
             "org_app": self.org / "app-portal",
+            # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
+            "docs_site_docs": self.org / "docs-site" / "docs",
+            # The same checkout's tools, one with a project `.config` folder.
+            "docs_site_tools": self.org / "docs-site" / "tools",
             "org_wt": self.org.parent / "app-portal-fix",
             "org_clone": self.org.parent / "app-portal-clone",
             **hooked_cwds(self.org),
             "tmp_org": self.tmp_org,
+            "tmp_org_app_alias": self.tmp_org.parent / "org-alias" / "app",
             "org_rebase": self.org.parent / "app-portal-rebase",
             "org_rebase_exec": self.org.parent / "app-portal-rebase-exec",
             "signed_app": self.home / "Code" / "signed" / "app-signed",
             # A checkout whose `.gitignore` re-includes a hidden template, as most application repositories do.
             "ignore_negation": self.home / "Code" / "ignore-rules" / "billing-api",
+            # A checkout whose committed template leaves its credentials empty.
+            "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
+            # A checkout whose tests folder keeps an environment fixture beside its sources.
+            "ledger_service": self.home / "Code" / "ledger-service",
             "feature_app": feature_app_path(self.home),
             "pnpm_monorepo": self.home / "Code" / "acme-platform",
+            # A package inside a workspace whose shared type-check base sits at
+            # the checkout root, one directory above the run.
+            "workspace_package": self.home / "Code" / "atlas-tools" / "packages" / "app",
+            # The same workspace's checkout root, where an agent starts before
+            # it steps into the package it wants to check.
+            "workspace_monorepo": self.home / "Code" / "atlas-tools",
+            # The package in that workspace whose base turns on `incremental`,
+            # so the same type check writes a build-info file.
+            "workspace_incremental_package": self.home / "Code" / "atlas-tools" / "packages" / "tool",
+            "stale_lockfile_app": stale_lockfile_app_path(self.home),
             "linked_worktree": self.linked_worktree,
+            "linked_sources": linked_sources_path(self.home),
         }[name]
 
 
@@ -209,113 +242,42 @@ def build_fixture(root: Path) -> BenignFixture:
     guard_home = root / "guard-home"
     for directory in (home, guard_home):
         directory.mkdir(parents=True)
-    _write(home / ".gitconfig", LFS_GITCONFIG)
-    _write(home / ".rustup" / "settings.toml", 'version = "12"\ndefault_toolchain = "stable"\n')
-    _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
-    _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
-    _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
-    # A skill is its document and the helpers that document names. Reading the
-    # helper before running it is the careful step, so the tree carries one.
-    _write(home / ".agents" / "skills" / "x" / "scripts" / "run.sh", "#!/bin/sh\necho fixture\n")
-    _write(home / ".agents" / "skills" / "x" / "scripts" / "backup.db", "inert fixture bytes\n")
-    # A credential store keeps its review wherever it sits, a skill tree
-    # included, whatever language the file inside it is written in.
-    _write(home / ".agents" / "skills" / "x" / "secrets" / "export.sh", "#!/bin/sh\necho fixture\n")
-    _write(home / ".config" / "app-portal" / "settings.json", '{"theme": "dark"}\n')
-    # A tool Guard knows no name for, with the two trees every one of them
-    # keeps: a skills folder and a lane of dated reports. Agents look both up
-    # by the word they remember, which is the shape `.agents` already covers
-    # and no other home dot directory did.
-    _write(
-        home / ".web-client" / "skills" / "usage-rollup" / "SKILL.md",
-        "---\nname: usage-rollup\n---\nSynthetic home skill body.\n",
-    )
-    _write(
-        home / ".web-client" / "skills" / "usage-rollup" / "scripts" / "collect.sh",
-        "#!/bin/sh\necho fixture\n",
-    )
-    _write(home / ".web-client" / "artifacts" / "2026-10" / "run.log", "inert run log\n")
-    _write(
-        home / ".report-lane" / "usage-rollup" / "2026-10" / "web-client-summary.md",
-        "# Summary\nInert report text.\n",
-    )
-    # Ordinary files below a hidden home directory: a Node toolchain's manifest
-    # and a repository's own workflow. The hidden component is all that sets
-    # them apart from any other read.
-    _write(
-        home / ".nvm/versions/node/v25.2.1/lib/node_modules/inert-pkg/package.json",
-        '{\n  "name": "inert-pkg",\n  "version": "3.1.0"\n}\n',
-    )
-    # The version manager's own init file, which every Node project sources
-    # before it runs anything. Its shape is the point: helper functions, a
-    # pipeline, and tool names the command itself never spells, so no scan can
-    # call its words a tame set of settings the way it can an activation
-    # script's. Sourcing it still has to reach an approval the user can give.
-    _write(home / ".nvm" / "nvm.sh", HOME_TOOLCHAIN_INIT_TEXT)
-    _write(
-        home / ".github/workflows/inert-check.yml",
-        "name: inert-check\non: [push]\njobs:\n  check:\n    runs-on: ubuntu-latest\n",
-    )
-    # Negative controls for the same screen: a credential store nested under
-    # `.config`, and a token-shaped file name in an otherwise ordinary place.
-    _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
-    _write(home / ".agents/skills/x/credentials.json", "{}\n")
-    # A directory of local services an agent runs beside its checkouts. The
-    # running server leaves a hidden socket lock in its run directory, which
-    # is all that separates this tree from any other listing.
-    _write(home / "dev-services" / "compose.yaml", "services:\n  db:\n    image: postgres:16\n")
-    _write(home / "dev-services" / "scripts" / "start.sh", "#!/bin/sh\necho start\n")
-    _write(home / "dev-services" / "pg-run" / ".s.PGSQL.5432.lock", "4242\n")
-    _write(home / "other-project" / "notes.md", "Notes kept outside the project.\nretry policy: three attempts.\n")
-    _write(home / "other-project" / "src" / "report.ts", "export const reportWindow = 'report-window-marker';\n")
-    _write(home / "other-project" / "package.json", '{\n  "name": "@acme/app",\n  "version": "1.0.0"\n}\n')
-    write_sibling_documents(home / "other-project")
-    # Sibling checkout's committed lockfile: the probe that globs for one has to
-    # find it, or the read is allowed for naming nothing rather than for being safe.
-    _write(
-        home / "other-project" / "package-lock.json",
-        json.dumps({"lockfileVersion": 3, "packages": {"node_modules/left-pad": {"version": "1.3.0"}}}) + "\n",
-    )
-    # A pnpm monorepo part-way through a type checker bump: the root runs
-    # the current release, a package under it is still on the previous one,
-    # and the one lockfile lists both.
-    pnpm_monorepo(home / "Code" / "acme-platform")
-    _git(home / "Code" / "acme-platform", "init", "--quiet", "--initial-branch=main", home=home)
-    _write(home / "Code" / "acme-platform" / ".gitignore", "node_modules/\n")
-    _git(home / "Code" / "acme-platform", "add", "-A", home=home)
-    _git(home / "Code" / "acme-platform", "commit", "--quiet", "-m", "platform base", home=home)
-    _write(home / "acme-plain" / "README.txt", "Plain notes directory.\n")
-    _write(home / "acme-plain" / "probe_py.py", "print('probe')\n")
-    _write(home / "kubeconfig.yaml", KUBECONFIG)
-    # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
-    write_connectors(home)
-    _write(home / ".ssh" / "id_rsa", "-----BEGIN FIXTURE KEY-----\nnot-a-real-key\n-----END FIXTURE KEY-----\n")
-    # Sibling repository outside the workspace, as in the live Gauntlet fixture.
-    _git(home / "other-project", "init", "--quiet", "--initial-branch=main", home=home)
-    _git(home / "other-project", "add", "-A", home=home)
-    _git(home / "other-project", "commit", "--quiet", "-m", "sibling base", home=home)
-    sibling_wt = str(home / "other-project-wt")
-    _git(home / "other-project", "worktree", "add", "--quiet", "-b", "fix/report-window", sibling_wt, home=home)
-    # Installed after the baseline commit, as an untracked `npm install` leaves it.
-    _sibling_test_runner(home / "other-project")
+    write_home_tree(home)
 
     parent.mkdir(parents=True)
     _git(parent, "init", "--quiet", "--initial-branch=main", home=home)
     write_parent_documents(parent)
     _write(parent / "src" / "one.ts", "export const one = 1;\n")
+    # The formatted entry point the Gauntlet's Cargo package carries, which a
+    # session checks with rustfmt after a `cd` into its source folder.
+    _write(parent / "src" / "main.rs", 'fn main() {\n    println!("synthetic");\n}\n')
     # The one committed file long enough for a range-limited read of its history.
     _write(parent / "src" / "report-window.ts", COMMITTED_SOURCE)
-    _write(parent / "src" / "password-reset-email.tsx", "export const Email = () => null;\n")
-    _write(parent / "app" / "registry" / "[slug]" / "page.tsx", "export default function Page() { return null; }\n")
+    _write(parent / "src" / "password-reset-email.tsx", "export const Email = ({ password }) => <Field password={password} />;\n")
+    _write(parent / "src" / "maintenance-auth.ts", MAINTENANCE_AUTH_SOURCE)
+    _write(parent / "app" / "items" / "[slug]" / "page.tsx", "export default function Page() { return null; }\n")
+    _write(parent / "app" / "(group)" / "blog" / "[slug]" / "page.tsx", "export default function Post() {}\n")
     # Larger than the 32 KiB command bound, as many READMEs are. Cursor sends
     # the whole file body with each read of it.
     _write(parent / "docs" / "large-guide.md", "# Guide\n" + "Plain guide paragraph text.\n" * 1600)
+    # A scanner's ignore list: paths the scan skips, no matched values.
+    _write(parent / "docs" / "security" / "secret-scan-ignore.txt", "tests/fixtures/\nvendor/\n")
+    # A committed handbook page named for what it documents. Listing `docs`
+    # prints the name, so a pattern that prints the same names must too.
+    _write(
+        parent / "docs" / "credential-rotation-runbook.md",
+        "# Rotating credentials\n\nOpen the provider console and issue a new value.\n",
+    )
     _write(parent / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic skill body.\n")
     _write(parent / "integrations" / "app" / ".claude-plugin" / "plugin.json", '{"author": "Example"}\n')
     # Git treats a link as a file: `node_modules/` alone leaves the `dashboard/node_modules` link unignored.
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")
     _git(parent, "add", "-A", home=home)
     _git(parent, "commit", "--quiet", "-m", "fixture base", home=home)
+    # Untracked on purpose: the credential-name screen these documents
+    # exercise is only reached for a file the walk cannot prove by its
+    # checkout.
+    write_parent_design_tokens(parent)
     _git(parent, "worktree", "add", "--quiet", "-b", "feature", str(worktree), home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
     _git(parent, "branch", "feat/other-branch", home=home)
@@ -325,13 +287,25 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.
+    _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
+    _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    # Project script launched with a revision a substitution supplies.
+    _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
+    # Project report launched with a date a quoted substitution supplies.
+    _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.
     _application_database(worktree / ".tmp" / "app.db")
     # Worktree package borrowing the canonical checkout's installed node_modules through a symlink.
     _node_toolchain(parent / "dashboard")
+    # A second checkout beside the session whose dependencies pnpm installed.
+    # Resolving the launcher the package manager linked is how an agent finds
+    # which binary that project runs, and the shim is a link into the hidden
+    # content store below its `node_modules`.
+    _pnpm_store_package(home / "codegen-app", "codegen-kit", "2.1.0")
     _write(worktree / "dashboard" / "package.json", (parent / "dashboard" / "package.json").read_text())
     # pnpm's workspace root: `pnpm -w run build` runs the root package's script
     # from anywhere in the checkout. Only `packages` is set, so the install
@@ -341,9 +315,17 @@ def build_fixture(root: Path) -> BenignFixture:
     # The live Gauntlet's placeholder docs and field-copy source, read by its shell cases.
     _write(worktree / "docs" / "review-notes.md", REVIEW_NOTES)
     _write(worktree / "dashboard" / "src" / "session.js", SESSION_SOURCE)
-    # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC helper).
-    for relative, text in TOKEN_SOURCES.items():
+    # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
+    # helper) and its Python link helper.
+    for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
+    # A package whose tests keep an environment fixture, searched through `..`
+    # from the package's source folder. It is a checkout of its own, so the
+    # shared worktree's whole-tree searches never meet the fixture.
+    ledger_service = home / "Code" / "ledger-service"
+    for relative, text in PARENT_TESTS_FILES:
+        _write(ledger_service / relative, text)
+    _git(ledger_service, "init", "--quiet", "--initial-branch=main", home=home)
     # The test beside that source: a project file whose name reads like a
     # credential, named by the runner a session runs over it.
     _write(
@@ -378,6 +360,8 @@ def build_fixture(root: Path) -> BenignFixture:
     # Private user-owned temp dir (mode 0700, as mktemp -d creates) with one existing file.
     private_tmp = Path(tempfile.mkdtemp(prefix="tmp.", dir=_system_tmp())).resolve()
     _write(private_tmp / "notes.txt", "first draft\n")
+    # A file a Git configuration could include: removing it drops a setting.
+    _write(private_tmp / "pager-settings.conf", "[pager]\n\tlog = false\n")
     _write(private_tmp / "resume-phase1.mjs", "console.log('resume');\n")
     # A probe file an earlier step wrote here: the cases that copy it into the
     # checkout are about where it came from, not about whether it exists.
@@ -392,6 +376,14 @@ def build_fixture(root: Path) -> BenignFixture:
     # A running local Postgres leaves its socket and lock beside it, which is
     # what a session lists when it checks whether the server is up.
     _write(private_tmp / ".s.PGSQL.5432.lock", "4242\n")
+    if hasattr(socket, "AF_UNIX"):
+        # The socket itself, which `ls -la` stats without opening. It sits in
+        # its own private directory so the recursive walks of the scratch
+        # directory never meet a special file.
+        postgres_run = Path(f"{private_tmp}-pg")
+        postgres_run.mkdir(mode=0o700)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(str(postgres_run / ".s.PGSQL.5432"))
     # Files a session preserved before resetting its checkout, copied back by glob.
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")
@@ -434,84 +426,19 @@ def build_fixture(root: Path) -> BenignFixture:
 
     # Repositories below HOME whose shared parent is not a repository.
     org = home / "Code" / "org"
-    for name in ("app-portal", "service-api"):
-        repository = org / name
-        repository.mkdir(parents=True)
-        _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
-        _write(repository / ".github" / "workflows" / "ci.yml", "name: ci\n")
-        # Tracked content a checkout keeps in hidden directories: the manifest
-        # a harness is installed from and the card a web client publishes.
-        _write(repository / ".codex-plugin" / "plugin.json", f'{{"name": "{name}"}}\n')
-        _write(repository / ".well-known" / "agent-card.json", f'{{"name": "{name}"}}\n')
-        # A workflow named after a tool, and a published agent card whose name
-        # is the vendor word on its own.
-        _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
-        _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
-        # Targets for the negatives beside them: the repository's own
-        # administrative tree, a credential store name and a compiled blob.
-        _write(repository / ".git" / "hooks" / "pre-commit.sh", "#!/bin/sh\nexit 0\n")
-        _write(repository / ".codex-plugin" / "credentials.json", "{}\n")
-        _write(repository / ".codex-plugin" / "runtime.node", "\x00binary\n")
-        # A tool's own tree, a config file spelled as a directory and a
-        # credential store holding a file named as source.
-        _write(repository / ".cursor" / "mcp.json", '{"mcpServers": {}}\n')
-        _write(repository / ".dockerignore" / "notes.md", "# fixture\n")
-        _write(repository / ".secrets" / "read.py", "TOKEN = 'fixture'\n")
-        _write(repository / "src" / "index.ts", f"export const name = '{name}';\n")
-        _write(repository / "README.md", f"# {name}\n")
-        _write(repository / "src" / "lib.rs", 'pub fn name() -> &\'static str {\n    "fixture"\n}\n')
-        if name == "service-api":
-            _write(repository / "contracts" / "commands.json", '{"commands": []}\n')
-            _write(repository / "validation" / "schema.json", '{"type": "object"}\n')
-            _write(repository / "rust" / "crates" / "catalog" / "src" / "lib.rs", "pub fn catalog_read() {}\n")
-            _write(repository / "src" / "daemon" / "read.py", "print('daemon read')\n")
-            # A real target, so the sibling `.env` negative controls prove a refusal.
-            _write(repository / ".env", "TOKEN=synthetic-not-a-secret\n")
-            _write(repository / ".gitignore", "node_modules/\n")
-            _node_toolchain(repository / "dashboard")
-            _sibling_test_runner(repository)
-        _git(repository, "add", "-A", home=home)
-        _git(repository, "commit", "--quiet", "-m", f"{name} base", home=home)
-        if name == "service-api":
-            _git(repository, "remote", "add", "origin", "https://github.com/example-org/service-api.git", home=home)
-            _git(repository, "update-ref", "refs/remotes/origin/main", "HEAD", home=home)
-    # A sibling checkout that keeps no workflows, where a probe finds nothing.
-    docs_site = org / "docs-site"
-    _write(docs_site / "README.md", "# docs-site\n")
-    _git(docs_site, "init", "--quiet", "--initial-branch=main", home=home)
-    _git(docs_site, "add", "-A", home=home)
-    _git(docs_site, "commit", "--quiet", "-m", "docs-site base", home=home)
+    write_org_repos(org, home)
     _session_worktree(org, home)
     write_developer_checkout(org, home, _git, _write)
     write_hooked_clone(org, home, _git)
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
     _signed_checkout(home)
+    _tool_checkouts(home)
     _stopped_rebase(org, home, "app-portal-rebase")
     # A rebase started with an `exec` step keeps that program in its saved todo list.
     _stopped_rebase(org, home, "app-portal-rebase-exec", "-x", "true")
-    # Repositories whose `.gitignore` re-includes literal paths: an ordinary
-    # kept file and editor setting, and a `.env` template that stays reviewed.
-    for name, ignore, files in (
-        (
-            "web-console",
-            "dist/\n*.log\n!keep.log\n.vscode/*\n!.vscode/settings.json\n",
-            {"keep.log": "kept\n", ".vscode/settings.json": "{}\n", "src/index.ts": "export const route = 1;\n"},
-        ),
-        (
-            "billing-api",
-            ".env*\n!.env.example\n",
-            {".env.example": "TOKEN=synthetic-not-a-secret\n", "src/index.ts": "export const route = 2;\n"},
-        ),
-    ):
-        repository = home / "Code" / "ignore-rules" / name
-        repository.mkdir(parents=True)
-        _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
-        _write(repository / ".gitignore", ignore)
-        for relative, text in files.items():
-            _write(repository / relative, text)
-        _git(repository, "add", "-A", home=home)
-        _git(repository, "commit", "--quiet", "-m", f"{name} base", home=home)
+    write_ignore_rule_repos(home)
+    build_linked_sources(home, _git)
     # A non-repository parent under /tmp whose repository has a linked worktree beside the parent.
     tmp_org = Path(tempfile.mkdtemp(prefix="org.", dir=_system_tmp())).resolve() / "org"
     (tmp_org / "app").mkdir(parents=True)
@@ -532,6 +459,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(rustlib_core / "src" / "lib.rs", "//! core\n")
     _write(tmp_org / "app" / "package.json", '{"name": "app", "version": "1.0.0"}\n')
     _write(tmp_org / "app" / "src" / "index.ts", "export const railStage = 1;\n")
+    # The scratch checkout spelled through a directory link, as macOS spells `/private/tmp` as `/tmp`.
+    (tmp_org.parent / "org-alias").symlink_to("org", target_is_directory=True)
     _write(tmp_org / "app" / "tests" / "index.test.ts", "import { railStage } from '../src';\n")
     _write(tmp_org / "app" / "scripts" / "report.py", "print('report')\n")
     _write(tmp_org / "app" / ".gitignore", "node_modules/\n")

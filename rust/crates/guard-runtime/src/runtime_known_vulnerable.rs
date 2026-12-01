@@ -24,6 +24,9 @@ use crate::runtime_known_vulnerable_source as source;
 
 pub(crate) const RISK_KEY: &str = "runtime_known_vulnerable";
 const FINDING: &str = "native_runtime_known_vulnerable";
+/// The finding over a call already held for review for another reason, which
+/// a saved script grant does not answer.
+const FINDING_WITH_REVIEW: &str = "native_runtime_known_vulnerable_with_review";
 const OBSERVED: &str = "native_runtime_known_vulnerable_observed";
 const RUNTIME_NAMES: &[&str] = &["node", "nodejs"];
 /// Launches checked per command; a command naming more is checked up to here.
@@ -32,21 +35,45 @@ const MAX_LAUNCHES: usize = 8;
 /// Whether `reason_code` is this overlay's review finding. It matched the
 /// verified bundle, so it holds the hook verdict at review before execution.
 pub(crate) fn is_review_finding(reason_code: &str) -> bool {
+    reason_code == FINDING || reason_code == FINDING_WITH_REVIEW
+}
+
+/// Whether a saved grant for the script the runtime launches answers this
+/// review: the finding is the only risk on the call, apart from Guard not
+/// recognizing the launch. The user allowed that script under every runtime
+/// that runs it, so the grant settles it as it settles the non-recognition
+/// review. A finding over another review keeps that review's risk signal.
+pub(crate) fn grant_answers(reason_code: &str) -> bool {
     reason_code == FINDING
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Finding {
-    advisory_id: String,
-    severity: String,
-    known_exploited: bool,
-    version: String,
-    resolved_path: String,
-    expired_at: Option<f64>,
+    pub(crate) advisory_id: String,
+    pub(crate) severity: String,
+    pub(crate) known_exploited: bool,
+    pub(crate) version: String,
+    pub(crate) resolved_path: String,
+    pub(crate) expired_at: Option<f64>,
+}
+
+#[cfg(test)]
+impl Finding {
+    /// A high-severity finding for a Node.js build, for overlay order tests.
+    pub(crate) fn for_tests(advisory_id: &str) -> Self {
+        Self {
+            advisory_id: advisory_id.into(),
+            severity: "high".into(),
+            known_exploited: false,
+            version: "22.1.0".into(),
+            resolved_path: "/opt/node/bin/node".into(),
+            expired_at: None,
+        }
+    }
 }
 
 impl Finding {
-    fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         let mut text = format!(
             "Node.js {} at {} is affected by {} ({}{})",
             self.version,
@@ -114,7 +141,7 @@ pub(crate) fn apply_to_envelope(
 
 /// The shell text of a command tool call, a `[shell, -c, script, args...]`
 /// argv included.
-fn command_text(payload: &Value) -> Option<String> {
+pub(crate) fn command_text(payload: &Value) -> Option<String> {
     match payload.pointer("/tool_input/command")? {
         Value::String(text) => Some(text.clone()),
         Value::Array(argv) => {
@@ -160,11 +187,16 @@ fn runtime_launches(
             true,
         );
         for segment in &model.segments {
-            if let Some(executable) = launched(segment).filter(|name| is_runtime_name(name)) {
+            if let Some((executable, arguments)) =
+                launched(segment).filter(|(name, _)| is_runtime_name(name))
+            {
                 let cwd = cwd.filter(|_| known.cwd);
                 let search_path = search_path.filter(|_| known.path && !segment.path_overridden);
                 if let Some(path) = resolve(executable, cwd, search_path) {
-                    if !launches.contains(&path) {
+                    let probe = model.wrapper_chain.is_empty()
+                        && version_probe(segment, arguments)
+                        && !script(&path);
+                    if !probe && !launches.contains(&path) {
                         launches.push(path);
                     }
                 }
@@ -233,24 +265,62 @@ impl Known {
     }
 }
 
-/// The program a segment starts, looking through the shell's `exec`.
-fn launched(segment: &CommandSegment) -> Option<&str> {
+/// The program a segment starts and the arguments it gets, looking through
+/// the shell's `exec`.
+fn launched(segment: &CommandSegment) -> Option<(&str, &[String])> {
     let executable = segment.executable.as_deref()?;
     if executable != "exec" {
-        return Some(executable);
+        return Some((executable, &segment.arguments));
     }
-    let mut arguments = segment.arguments.iter();
-    while let Some(argument) = arguments.next() {
+    let arguments = &segment.arguments;
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
-            "-a" => {
-                arguments.next();
+            "-a" => index += 1,
+            "--" => {
+                let program = arguments.get(index + 1)?;
+                return Some((program, &arguments[index + 2..]));
             }
-            "--" => return arguments.next().map(String::as_str),
             flag if flag.starts_with('-') => {}
-            program => return Some(program),
+            program => return Some((program, &arguments[index + 1..])),
         }
+        index += 1;
     }
     None
+}
+
+/// `node -v` and `node --version` print the build's version and exit before
+/// any script, module or option file is read, so the advisories have nothing
+/// to reach. An environment prefix such as `NODE_OPTIONS` or a wrapper keeps
+/// it a launch.
+fn version_probe(segment: &CommandSegment, arguments: &[String]) -> bool {
+    segment.environment_names.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && matches!(arguments, [only] if only == "-v" || only == "--version")
+}
+
+/// A script that calls itself `node` runs whatever it holds, `--version`
+/// included. Only a compiled build answers the flag itself, so only a regular
+/// file that opens as ELF, Mach-O or PE is one. A FIFO or device is never
+/// opened, and text without `#!` (which a shell still runs) stays a launch.
+fn script(path: &Path) -> bool {
+    use std::io::Read;
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return true;
+    }
+    let mut head = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .map_or(true, |()| {
+            !matches!(
+                head,
+                [0x7f, b'E', b'L', b'F']
+                    | [0xfe, 0xed, 0xfa, 0xce | 0xcf]
+                    | [0xce | 0xcf, 0xfa, 0xed, 0xfe]
+                    | [0xca, 0xfe, 0xba, 0xbe]
+                    | [b'M', b'Z', _, _]
+            )
+        })
 }
 
 fn is_runtime_name(executable: &str) -> bool {
@@ -309,7 +379,7 @@ fn anchored(search_path: &str, cwd: Option<&Path>) -> String {
 
 /// The strongest high or critical advisory this executable's build is known
 /// to be affected by.
-fn affected(path: &Path, advisories: &LaunchAdvisories) -> Option<Finding> {
+pub(crate) fn affected(path: &Path, advisories: &LaunchAdvisories) -> Option<Finding> {
     let (resolved_path, artifact) = source::probe(path)?;
     affected_artifact(resolved_path, &artifact, advisories)
 }
@@ -319,16 +389,28 @@ fn affected_artifact(
     artifact: &Value,
     advisories: &LaunchAdvisories,
 ) -> Option<Finding> {
-    let report = crate::runtime_identity::assess_launch(artifact, advisories).ok()?;
+    assessed(resolved_path, artifact, advisories).ok().flatten()
+}
+
+/// The worst high or critical finding for an identified runtime: `Ok(None)`
+/// when its assessment names none, `Err` when it could not be assessed.
+pub(crate) fn assessed(
+    resolved_path: String,
+    artifact: &Value,
+    advisories: &LaunchAdvisories,
+) -> Result<Option<Finding>, ()> {
+    let report = crate::runtime_identity::assess_launch(artifact, advisories).map_err(|_| ())?;
     let affected_ids: Vec<&str> = report["artifacts"]
-        .as_array()?
+        .as_array()
+        .ok_or(())?
         .iter()
         .flat_map(|row| row["matches"].as_array().into_iter().flatten())
         .filter(|row| row["status"] == "affected")
         .filter_map(|row| row["advisory_id"].as_str())
         .collect();
     let best = report["advisories"]
-        .as_array()?
+        .as_array()
+        .ok_or(())?
         .iter()
         .filter(|row| {
             row["advisory_id"]
@@ -343,18 +425,20 @@ fn affected_artifact(
             };
             Some((rank, row["known_exploited"] == true, row))
         })
-        .max_by_key(|(rank, exploited, _)| (*rank, *exploited))?;
-    let (_, known_exploited, row) = best;
-    Some(Finding {
-        advisory_id: row["advisory_id"].as_str()?.to_owned(),
-        severity: row["severity"].as_str()?.to_owned(),
+        .max_by_key(|(rank, exploited, _)| (*rank, *exploited));
+    let Some((_, known_exploited, row)) = best else {
+        return Ok(None);
+    };
+    Ok(Some(Finding {
+        advisory_id: row["advisory_id"].as_str().ok_or(())?.to_owned(),
+        severity: row["severity"].as_str().ok_or(())?.to_owned(),
         known_exploited,
         version: artifact["version"].as_str().unwrap_or("unknown").to_owned(),
         resolved_path,
         expired_at: (advisories.source["state"] == "stale")
             .then(|| advisories.source["expired_at"].as_f64())
             .flatten(),
-    })
+    }))
 }
 
 /// Raises `result` to the configured action for a finding. Observe mode, and
@@ -374,6 +458,14 @@ pub(crate) fn raise(
     };
     let (floor, floor_action, reason_code) = if observe || configured <= ActionFloor::Warn {
         (ActionFloor::Warn, "warn", OBSERVED)
+    } else if minimum >= ActionFloor::Review
+        && configured < ActionFloor::Block
+        && !crate::connector_setup::is_non_recognition(Some(&result.reason_code))
+        && !is_review_finding(&result.reason_code)
+    {
+        // A call already held for its own risk keeps that apart from the
+        // finding, so a script grant cannot lift it with the finding.
+        (configured, action, FINDING_WITH_REVIEW)
     } else {
         (configured, action, FINDING)
     };

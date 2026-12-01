@@ -9,9 +9,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from codex_plugin_scanner.guard.daemon import hook_worker_native as native_module
-from codex_plugin_scanner.guard.daemon import hook_worker_native_review as review
-from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_module
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
@@ -100,6 +101,11 @@ def test_missing_or_expired_deadline_stays_blocked(
 ) -> None:
     native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"))
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
+    monkeypatch.setattr(
+        evidence,
+        "native_unavailable_event_response",
+        Mock(return_value={"event_name": "UserPromptSubmit", "response": {"decision": "block"}}),
+    )
     assert _call(worker, tmp_path, deadline)["decision"] == "block"
     native.assert_called_once()
     worker.policy_snapshot_publisher.request_control_binding_refresh.assert_not_called()
@@ -347,7 +353,7 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker_native.render_recording_only_pre_tool",
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_render_recording_only_pre_tool",
         lambda *_args, **_kwargs: {"policy_action": "allow"},
     )
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})

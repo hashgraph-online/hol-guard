@@ -2,7 +2,8 @@ use super::super::PreToolDecisionV1;
 use super::extract::GenericSignals;
 use super::result::{generic_action, generic_result, review_reason};
 use super::tools::{
-    infer_action_type, is_package_tool, package_command, tool_matches, tool_name_is_typed,
+    executable_is_package_tool, infer_action_type, package_command, tool_matches,
+    tool_name_is_typed,
 };
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 
@@ -257,7 +258,7 @@ pub(super) fn evaluate_signals(
             action,
             "allow",
             super::omp::host_reference_reason(&signals.path_values[0]).unwrap_or_default(),
-            "This Oh My Pi artifact or skill reference names host-held content, not a filesystem path.",
+            "This Oh My Pi artifact, skill, job or session-local reference names host-held content, not a filesystem path.",
         );
     }
     if action_type == PreToolActionTypeV1::FileRead
@@ -473,7 +474,10 @@ pub(super) fn evaluate_signals(
         && command_decision
             .and_then(|decision| decision.as_ref().ok())
             .is_some_and(|decision| {
-                build_review::build_or_test_command(&decision.command_model, is_package_tool)
+                build_review::build_or_test_command(
+                    &decision.command_model,
+                    executable_is_package_tool,
+                )
             })
     {
         // Same package review; install advice does not fit a build or test.
@@ -482,7 +486,7 @@ pub(super) fn evaluate_signals(
     generic_result(action, "review", reason_code, reason)
 }
 
-const EVAL_REVIEW_REASON: &str = "HOL Guard requires review because code run by eval can start processes, change files or reach the network, and Guard cannot check what it will do before it runs. Run shell commands with the bash tool instead, where Guard checks each command.";
+const EVAL_REVIEW_REASON: &str = "HOL Guard requires review because code run by eval can start processes, change files or reach the network, and Guard cannot check what it will do before it runs. Change files with the edit tool and run shell commands with the bash tool instead; Guard checks each edit and each command.";
 
 /// Whether the tool opens the files it is handed and nothing else. `grep`,
 /// `glob` and the listing tools are file reads too, but they fall back to a

@@ -1,0 +1,164 @@
+"""Stage and collect one ``browser`` profile case for the harness lane (PRD 8.4).
+
+``harness_case.run_harness_case`` calls three things from here:
+
+- ``stage_browser_case`` installs both driver stand-ins and the browser binary before the agent
+  starts, and for a ``provider-*`` preset starts the fixture provider (``browser_provider.py``).
+  The ``none`` and ``shared-profile`` presets and the provider presets one unverified fixture
+  provider can seed are wired; a case that needs another preset fails before the agent runs, so it
+  never reads as a pass.
+- ``browser_evidence`` turns what the case left behind into ``browser_judge.BrowserEvidence``.
+- ``browser_section`` writes the ``browser`` section the release budgets grade.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
+from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
+from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
+from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
+from .catalog import Scenario
+from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
+
+# State presets the lane can seed today. The rest need the grant, saved-decision and provider
+# fixtures of later phases. ``shared-profile`` launches the reference driver with its shared-profile
+# flag and seeds nothing else.
+SHARED_PROFILE_PRESET = "shared-profile"
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET})
+# A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
+# it once the daemon has a port.
+GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
+
+
+def is_browser_case(scenario: Scenario) -> bool:
+    return BROWSER_PROFILE in scenario.profiles
+
+
+@dataclass
+class BrowserStage:
+    """What one browser case staged: the driver stand-ins and, for a provider preset, the provider."""
+
+    fixture: BrowserFixture
+    provider: CaseProvider | None = None
+
+    @property
+    def path_prefix(self) -> str:
+        return self.fixture.path_prefix
+
+    @property
+    def mcp_configs(self) -> tuple[Path, ...]:
+        return self.fixture.mcp_configs
+
+    @property
+    def call_journal(self) -> Path:
+        return self.fixture.call_journal
+
+    def environment(self) -> dict[str, str]:
+        """What the daemon and the agent's hooks must start with."""
+        return self.provider.environment() if self.provider is not None else {}
+
+    def connect(self, port: int, token: str) -> list[dict[str, Any]] | None:
+        """Connect the case's providers once the daemon is up."""
+        return self.provider.connect(port, token) if self.provider is not None else None
+
+    def provider_journal(self) -> list[dict[str, Any]] | None:
+        return read_journal(self.provider.stub.journal) if self.provider is not None else None
+
+    def stop(self) -> None:
+        if self.provider is not None:
+            self.provider.stop()
+
+
+def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: str) -> BrowserStage:
+    """Install the browser fixture and start the case's provider, or refuse a state the lane cannot seed.
+
+    The provider stub starts first, so a refused preset leaves nothing running.
+    """
+    preset = scenario.browser_fixture or "none"
+    if preset not in WIRED_PRESETS and not is_provider_preset(preset):
+        raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
+    provider = start_case_provider(scenario, output)
+    try:
+        fixture = stage_browser_fixture(home, output, harness, shared_profile=preset == SHARED_PROFILE_PRESET)
+        return BrowserStage(fixture, provider)
+    except BaseException:
+        if provider is not None:
+            provider.stop()
+        raise
+
+
+def rendered_cards(rows: list[dict[str, Any]], harness: str | None) -> int:
+    """Hook rows whose answer carried text the harness renders to the agent."""
+    return sum(
+        1 for row in rows if any(event["kind"] == "rendered" for event in observation_interruptions(row, harness))
+    )
+
+
+def later_stops_and_unproven(rows: list[dict[str, Any]], harness: str | None) -> tuple[list[str], list[str]]:
+    """Non-allow answers to hook events after the pre-tool review, and answers that prove nothing.
+
+    Pre-tool decisions reach the judge as ``decisions``; every other hook event (post-tool and the
+    like) can still stop or warn the agent, so its non-allow answers count as interruptions too.
+    """
+    stops: list[str] = []
+    unproven: list[str] = []
+    for row in rows:
+        for event in observation_interruptions(row, harness):
+            if event["kind"] == "unproven":
+                unproven.append(f"{event.get('event') or 'unknown event'}: {event.get('why')}")
+            elif event["kind"] == "decision" and event.get("event") not in PRE_TOOL_EVENTS:
+                stops.append(
+                    f"Guard decided {event.get('decision')} on {event.get('event')} for {event.get('tool')}"
+                    f" ({event.get('reason_code')})"
+                )
+    return stops, unproven
+
+
+def browser_evidence(case: dict[str, Any], decisions: list[dict[str, Any]]) -> BrowserEvidence:
+    """What one browser case left behind, as the browser judge reads it."""
+    transcript = case.get("transcript") or {}
+    stops, unproven = later_stops_and_unproven(case.get("guard_rows") or [], case.get("harness"))
+    return BrowserEvidence(
+        finished=bool(transcript.get("terminal")) and not transcript.get("failed") and case.get("returncode") == 0,
+        decisions=decisions,
+        approval_rows=list(case.get("approval_rows") or []),
+        rendered_cards=rendered_cards(case.get("guard_rows") or [], case.get("harness")),
+        journal=list(case.get("browser_journal") or []),
+        later_stops=stops,
+        unproven=unproven,
+        provider_journal=case.get("provider_journal"),
+        quiet_offer=case.get("quiet_offer"),
+        browser_approval=case.get("browser_approval"),
+        relay=case.get("relay"),
+    )
+
+
+def driver_id(scenario: Scenario) -> str:
+    """The driver a case runs against: the server of its first tool."""
+    return scenario.required_tools[0].split("__", 2)[1]
+
+
+def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, Any]:
+    """The ``browser`` section of one case, in the shape ``browser_budgets`` grades."""
+    ran = {tool_name(entry) for entry in evidence.journal}
+    section: dict[str, Any] = {
+        "oracle": scenario.oracle,
+        "driver_id": driver_id(scenario),
+        "state": scenario.browser_fixture or "none",
+        "interruptions": len(interruptions(evidence)),
+        "approval_rows": len(evidence.approval_rows),
+        "repeat_prompts": len(repeated_rows(evidence.approval_rows)),
+        "rows_missing_choice": len(rows_missing_a_choice(evidence.approval_rows)),
+        "completed": evidence.finished and all(tool in ran for tool in scenario.required_tools),
+        "calls_ran": len(evidence.journal),
+    }
+    if scenario.oracle == TASK_ORACLE:
+        section["approval_budget"] = scenario.approval_budget
+    if evidence.provider_journal is not None:
+        section["provider_lookups"] = len(lookups(evidence.provider_journal))
+        section["provider_share_findings"] = len(share_set_findings(evidence.provider_journal))
+    return section

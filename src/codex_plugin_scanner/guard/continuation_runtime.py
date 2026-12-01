@@ -9,9 +9,7 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Final, NamedTuple, cast
 
-from .adapters.contracts import contract_for
 from .codex_app_server_target import codex_app_server_target_reachable
-from .codex_live_hook_target import codex_live_hook_process_is_unavailable, codex_live_hook_wait_deadline
 from .continuation_contract import (
     ContinuationAction,
     ContinuationCoordinator,
@@ -44,9 +42,11 @@ from .continuation_snapshot import canonical_continuation_correlation_id, valida
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
+    settle_without_harness,
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
-from .native_continuation_authority import offer_wire, result_wire
+from .native_continuation_authority import native_live_hook_target, offer_wire, result_wire
+from .setup_contracts import contract_for
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
@@ -61,6 +61,7 @@ _SESSION_KEYS = (
 )
 _CLAIM_LEASE_SECONDS: Final = 30.0
 _run_store_continuation_plan = run_store_continuation_plan
+_settle_without_harness = settle_without_harness
 
 
 def continue_request_after_application(
@@ -151,6 +152,9 @@ def continue_request_after_application(
             observed_at=now,
         ),
         isolated_runner=_run_store_continuation_plan,
+        settle_inline=lambda offer, _action, offer_cancelled: _settle_without_harness(
+            offer, cancelled=offer_cancelled, observed_at=now
+        ),
     )
     result = coordinator.continue_after_application(
         offer,
@@ -213,13 +217,13 @@ def continuation_offer_facts(
 ) -> ContinuationOfferFacts:
     canonical = _canonical_harness(harness)
     metadata: Mapping[str, object] = _mapping(operation.get("metadata")) if isinstance(operation, Mapping) else {}
-    deadline = codex_live_hook_wait_deadline(store, operation=operation, metadata=metadata) if operation else None
+    deadline, process_unavailable = native_live_hook_target(store.guard_home, operation=operation, metadata=metadata)
     original_hook_attached = canonical == "codex" and deadline is not None and deadline > observed_at
     raw_target = _first_text(metadata, _SESSION_KEYS)
     session_target_verified = (
         canonical == "codex"
         and not original_hook_attached
-        and not codex_live_hook_process_is_unavailable(metadata)
+        and not process_unavailable
         and raw_target is not None
         and codex_app_server_target_reachable(metadata)
     )

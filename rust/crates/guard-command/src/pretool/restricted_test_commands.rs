@@ -5,15 +5,22 @@
 //! containment boundary, so the file is runtime policy, not a test module.
 
 #[cfg(test)]
+#[path = "restricted_test_commands_entry_tests.rs"]
+mod entry_tests;
+#[cfg(test)]
 #[path = "restricted_test_commands_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "restricted_test_commands_tsx_tests.rs"]
+mod tsx_tests;
 
 use crate::contained_argv::{
-    contained_runner_call, jest_contained_call, mocha_contained_call, npm_exec_inert_option,
+    ava_contained_call, borp_contained_call, contained_runner_call, cucumber_contained_call,
+    jasmine_contained_call, jest_contained_call, lab_contained_call, mocha_contained_call,
+    npm_exec_inert_option, poku_contained_call, qunit_contained_call, tap_contained_call,
+    tape_contained_call, tsd_contained_call, uvu_contained_call,
 };
-use crate::contained_node_tool::{
-    entry_tool, local_package_entry, supported_tool_in, writes_or_chains, ToolMode,
-};
+use crate::contained_node_tool::{entry_tool, supported_tool_in, writes_or_chains, ToolMode};
 use crate::CanonicalCommandV1;
 use std::path::Path;
 
@@ -101,26 +108,6 @@ fn test_script_name(script: &str) -> bool {
             || matches!(stem, "test" | "tests" | "runtests" | "run_tests"))
 }
 
-/// `math.test.ts`, `api.spec.mjs`, `test_calc.js`: the usual JavaScript and
-/// TypeScript test file names.
-fn node_test_script_name(script: &str) -> bool {
-    let name = script.rsplit('/').next().unwrap_or(script);
-    let Some((stem, extension)) = name.rsplit_once('.') else {
-        return false;
-    };
-    matches!(
-        extension,
-        "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx"
-    ) && stem
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-        && (stem.ends_with(".test")
-            || stem.ends_with(".spec")
-            || stem.starts_with("test_")
-            || stem.ends_with("_test")
-            || matches!(stem, "test" | "tests"))
-}
-
 /// Type stripping and warning filters change how Node loads and reports a
 /// script, not what the script can reach.
 fn node_after_script_flags(arguments: &[String]) -> &[String] {
@@ -148,11 +135,12 @@ fn node_after_script_flags(arguments: &[String]) -> &[String] {
 /// script shares the inline evaluation boundary, as Python test scripts do.
 fn node_test_script_args(arguments: &[String]) -> bool {
     matches!(node_after_script_flags(arguments), [script, ..]
-        if workspace_relative(script) && node_test_script_name(script))
+        if crate::contained_argv::workspace_test_script(script))
 }
 
-/// `tsx math.test.ts` in its installed forms. The sink loads the file through
-/// the package's own loader inside the Vitest transform boundary.
+/// `tsx math.test.ts` in its installed forms, with or without the Node
+/// test-runner flags Node reads ahead of the script. The sink loads the file
+/// through the package's own loader inside the Vitest transform boundary.
 fn tsx_test_script_args(name: &str, arguments: &[String]) -> bool {
     let rest = match (name, arguments) {
         ("tsx", rest) => rest,
@@ -177,7 +165,20 @@ fn tsx_test_script_args(name: &str, arguments: &[String]) -> bool {
         }
         _ => return false,
     };
-    matches!(rest, [script, ..] if workspace_relative(script) && node_test_script_name(script))
+    let (flags, rest) = rest.split_at(crate::contained_argv::tsx_runner_flag_count(rest));
+    let named = |script: &String| crate::contained_argv::workspace_test_script(script);
+    if crate::contained_argv::tsx_runner_test_mode(flags) {
+        // Node runs each remaining word as a test file of its own, walks a
+        // directory for the files inside it, or discovers them itself when the
+        // run names none. A word that leaves the workspace is code the run
+        // loads rather than inert argv, so the path still has to stay inside
+        // it -- but which leaf names count as tests is Node's own business,
+        // and `node --test` already takes the same paths without asking.
+        return rest
+            .iter()
+            .all(|value| crate::contained_argv::workspace_script_path(value));
+    }
+    matches!(rest, [script, ..] if named(script))
 }
 
 /// Classify a direct pytest invocation for delegation, never direct allowance.
@@ -230,15 +231,10 @@ fn executable_is_bunx(executable: &str) -> bool {
     super::executable_basename(executable) == "bunx"
 }
 
-/// A lexical subdirectory; the sink resolves it and rejects escapes.
+/// A lexical subdirectory; the sink resolves it and rejects escapes. The
+/// sink reads the same answer, so the two cannot drift apart.
 fn workspace_relative(directory: &str) -> bool {
-    !directory.is_empty()
-        && !directory.starts_with(['-', '/', '~', '$'])
-        && !directory.contains(['\\', '$', '`'])
-        && directory
-            .trim_end_matches('/')
-            .split('/')
-            .all(|part| !part.is_empty() && part != "..")
+    crate::contained_node_tool::workspace_relative(directory)
 }
 
 fn bun_eval_flag(flag: &str) -> bool {
@@ -523,8 +519,19 @@ pub(crate) fn manager_script_task<'a>(
 /// answer: the tail still has to read as a single contained pass.
 fn local_runner_entry_call(arguments: &[String]) -> bool {
     matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_vitest_entry(&entry.replace('\\', "/")) && crate::contained_argv::vitest_runs_once(rest))
-        || matches!(arguments, [entry, rest @ ..] if local_package_entry(&entry.replace('\\', "/"), "jest/bin/jest.js") && jest_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_jest_entry(&entry.replace('\\', "/")) && jest_contained_call(rest))
         || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_mocha_entry(&entry.replace('\\', "/")) && mocha_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_ava_entry(&entry.replace('\\', "/")) && ava_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_jasmine_entry(&entry.replace('\\', "/")) && jasmine_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_qunit_entry(&entry.replace('\\', "/")) && qunit_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_uvu_entry(&entry.replace('\\', "/")) && uvu_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_tape_entry(&entry.replace('\\', "/")) && tape_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_tsd_entry(&entry.replace('\\', "/")) && tsd_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_tap_entry(&entry.replace('\\', "/")) && tap_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_borp_entry(&entry.replace('\\', "/")) && borp_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_poku_entry(&entry.replace('\\', "/")) && poku_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_lab_entry(&entry.replace('\\', "/")) && lab_contained_call(rest))
+        || matches!(arguments, [entry, rest @ ..] if crate::contained_argv::local_cucumber_entry(&entry.replace('\\', "/")) && cucumber_contained_call(rest))
 }
 
 /// The mode the supported tool behind this command runs in, read through the
@@ -536,20 +543,30 @@ fn node_tool_mode(
     arguments: &[String],
     directory: Option<&Path>,
 ) -> Option<ToolMode> {
+    // The runner's own options are peeled where the route peels them, so the
+    // tool this reading admits is the tool the sink starts: `--no-install`
+    // only refuses to fetch what is missing, and Bun's `--cwd` names the
+    // directory the run stands in. That directory is where a `tsc` run reads
+    // its no-emit mode from, so it is read here as well.
+    let mut run_directory = directory.map(Path::to_path_buf);
     let (name, rest) = match (executable, arguments) {
-        // A local-bin runner names the tool, and `node` names the entrypoint
-        // file the tool published, so each is read back to the tool's own name.
-        // `--no-install` only refuses to fetch what is missing, so the route
-        // steps over it and this reading does too.
-        ("bunx" | "npx", [flag, tool, rest @ ..]) if flag == "--no-install" => {
+        ("bunx" | "npx", []) => return None,
+        ("bunx" | "npx", arguments) => {
+            let (named, rest) =
+                crate::contained_node_tool::runner_options_peeled(executable, arguments, directory);
+            if let Some(named) = named {
+                run_directory = run_directory.map(|base| base.join(named));
+            }
+            let (tool, rest) = rest.split_first()?;
             (tool.as_str(), rest)
         }
-        ("bunx" | "npx", [tool, rest @ ..]) => (tool.as_str(), rest),
+        // `node` names the entrypoint file the tool published, which is read
+        // back to the tool's own name.
         ("node" | "nodejs", [entry, rest @ ..]) => (entry_tool(entry), rest),
-        ("bunx" | "npx" | "node" | "nodejs", []) => return None,
+        ("node" | "nodejs", []) => return None,
         _ => (executable, arguments),
     };
-    supported_tool_in(name, rest, directory).map(|(_, _, mode)| mode)
+    supported_tool_in(name, rest, run_directory.as_deref()).map(|(_, _, mode)| mode)
 }
 
 pub(super) fn readonly_test_reason(
@@ -604,7 +621,16 @@ pub(super) fn readonly_test_reason(
     } else {
         arguments
     };
-    match (super::executable_basename(executable), arguments) {
+    // Windows hands over the resolved image, `bun.exe` for `bun`.
+    let bun = crate::program_basename(executable) == "bun";
+    match (
+        if bun {
+            "bun"
+        } else {
+            super::executable_basename(executable)
+        },
+        arguments,
+    ) {
         (name, args)
             if python_runtime_name(name)
                 && (python_inline_eval_args(args)
@@ -625,6 +651,13 @@ pub(super) fn readonly_test_reason(
         ("bun", [test, args @ ..])
             if test == "test" && crate::contained_argv::bun_test_runs_once(args) =>
         {
+            return Some("native_node_test_readonly_containment_required");
+        }
+        // `bun math.test.ts` runs that one file as a script; Bun starts no
+        // test runner for it. The pass is that `bun test` already loads the
+        // same file, inside the same read-only profile, as one of the test
+        // files it discovers, so naming it widens nothing.
+        ("bun", args) if crate::contained_argv::bun_test_script_once(args) => {
             return Some("native_node_test_readonly_containment_required");
         }
         (name, args) if tsx_test_script_args(name, args) => {
@@ -667,6 +700,15 @@ pub(super) fn readonly_test_reason(
             }
             _ => None,
         };
+        // npm reads its own configuration options anywhere on the line, so a
+        // trailing one names no test argument. Measured against npm 11.6.2,
+        // `npm test --silent`, `npm test -s` and `npm test --loglevel=error`
+        // each hand the script an empty argv, while pnpm, yarn and Bun pass
+        // the same word through to the script, so only npm's tail is peeled.
+        let rest = rest.map(|rest| match manager {
+            "npm" => crate::contained_argv::manager_reporting_options_peeled(manager, rest),
+            _ => rest,
+        });
         if rest.is_some_and(|rest| rest.is_empty() || rest.first().is_some_and(|arg| arg == "--")) {
             // This is only a routing receipt. The sink resolves the manifest,
             // rejects lifecycle/shell effects and checks the underlying runner.
@@ -784,6 +826,17 @@ pub(super) fn readonly_test_reason(
         "vitest" => crate::contained_argv::vitest_runs_once(arguments),
         "jest" => jest_contained_call(arguments),
         "mocha" => mocha_contained_call(arguments),
+        "ava" => ava_contained_call(arguments),
+        "jasmine" => jasmine_contained_call(arguments),
+        "qunit" => qunit_contained_call(arguments),
+        "uvu" => uvu_contained_call(arguments),
+        "tape" => tape_contained_call(arguments),
+        "tsd" => tsd_contained_call(arguments),
+        "tap" => tap_contained_call(arguments),
+        "borp" => borp_contained_call(arguments),
+        "poku" => poku_contained_call(arguments),
+        "lab" => lab_contained_call(arguments),
+        "cucumber-js" => cucumber_contained_call(arguments),
         "node" | "nodejs" => local_runner_entry_call(arguments),
         _ => false,
     };

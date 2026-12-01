@@ -39,8 +39,12 @@ pub(crate) const PROFILE: &str = "workspace-contained-v1";
 mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
+#[path = "workspace_contained_climb_cd.rs"]
+mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
+#[path = "workspace_contained_credential_names.rs"]
+mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
 #[path = "workspace_contained_git.rs"]
@@ -52,11 +56,13 @@ pub(super) mod home_exec;
 #[path = "workspace_git_keeps_work.rs"]
 mod keeps_work;
 #[path = "workspace_contained_kill.rs"]
-mod kill;
+pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
 #[path = "workspace_contained_links.rs"]
 mod links;
+#[path = "workspace_contained_lookups.rs"]
+mod lookups;
 #[path = "workspace_contained_package.rs"]
 pub(super) mod package;
 #[path = "workspace_contained_python.rs"]
@@ -69,6 +75,10 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+#[path = "workspace_contained_search_widening.rs"]
+mod search_widening;
+#[path = "workspace_contained_sed.rs"]
+mod sed;
 #[path = "workspace_contained_settings.rs"]
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
@@ -252,6 +262,9 @@ pub(crate) fn command_shape(
             return None;
         }
         let name = super::executable_basename(executable);
+        if !sed::segment_without_execution(name, &segment.arguments) {
+            return None;
+        }
         // A scratch script outside the workspace is read as that one file.
         let script = script::outside_script(segment, workspace);
         // The sandbox has no network, so a network client would only fail,
@@ -487,7 +500,8 @@ pub(crate) fn cursor_shell_route(harness: &str, payload: &Value) -> bool {
 }
 
 pub(super) fn sandbox_available() -> bool {
-    cfg!(target_os = "macos") || linux_workspace_sandbox_available()
+    !super::in_process_scope::active()
+        && (cfg!(target_os = "macos") || linux_workspace_sandbox_available())
 }
 
 /// Whether a redirect in `command` names a path outside `workspace`.
@@ -516,12 +530,33 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
-    if !host_eligible(harness, event, payload)
+    if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
         )
         || result.action.sensitive_target
+        // A spelled-out key, token or password is already in the transcript,
+        // and the sandbox still lets the command write it into the workspace.
+        || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
+        // A printed Social Security number lands in the transcript whether
+        // or not the sandbox runs the print.
+        || model.is_some_and(|model| super::literal_ssn_echo::echoes_ssn(&model.normalized_text))
+        // A bare Go environment dump, or a compiler-dependent named setting,
+        // can launch a configured compiler. Containment does not replace the
+        // explicit review required by these commands.
+        || model.is_some_and(|model| {
+            model.segments.iter().any(|segment| {
+                segment.executable.as_deref().map(super::executable_basename) == Some("go")
+                    && super::go_toolchain::env_requires_approval_even_when_contained(
+                        &segment.arguments,
+                    )
+            })
+        })
+        // The sandbox writes anywhere in the workspace, so a hook overwritten
+        // with a do-nothing script, or renamed away, stays switched off once
+        // the contained run ends.
+        || model.is_some_and(|model| super::hook_neutering::neuters_git_hooks(&model.normalized_text))
     {
         return;
     }
@@ -548,10 +583,21 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) {
+        // Windows runs no shell in its sandbox: only the command lists the
+        // planner reads into steps are admitted, and Git steps keep their
+        // review.
+        if generic && !git_floor && !package {
+            windows_chain(result, model, controls, context, cwd, command_text);
+        }
+        return;
+    }
     let (launch_context, sent_text) = (context, command_text);
     // The sink expands a leading `cd ~/<dir>` itself and runs the rest from
     // the directory it reaches, so the checks below see that directory.
-    let home = home_cd::as_absolute_cd(model, context);
+    // A leading `cd ../<dir>` climb is resolved by the sink the same way.
+    let home = home_cd::as_absolute_cd(model, context)
+        .or_else(|| climb_cd::as_absolute_climb(model, context));
     let model = home.as_ref().map_or(model, |list| &list.model);
     let command_text = home
         .as_ref()
@@ -641,6 +687,16 @@ pub(super) fn convert(
         })
         .is_none()
         || command_shape(shaped, &workspace, command_text.filter(|_| rest.is_none())).is_none()
+        // The sandbox's fresh shell has none of the session's definitions.
+        || lookups::looks_up_session_definitions(
+            issued,
+            execution_environment.map(|environment| environment.path.as_str()),
+        )
+        // The sandbox does not withhold every file the read review holds.
+        || search_widening::widens_past_ignore_rules(issued, Path::new(cwd))
+        || search_widening::widens_past_ignore_rules(shaped, Path::new(root))
+        || credential_names::names_credential_path(issued, Path::new(cwd))
+        || credential_names::names_credential_path(shaped, Path::new(root))
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
@@ -649,6 +705,17 @@ pub(super) fn convert(
     }
     // Last, so a check above that keeps the review keeps its own reason.
     if super::script_content::keeps_network_review(result, issued, sent_text, launch_context) {
+        return;
+    }
+    if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {
+        return;
+    }
+    if super::script_content::keeps_destructive_git_review(
+        result,
+        issued,
+        sent_text,
+        launch_context,
+    ) {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -662,6 +729,47 @@ pub(super) fn convert(
             )
             .into();
         }
+        return;
+    }
+    mark_contained(result);
+}
+
+/// Whether Windows runs the workspace sandbox for this harness hook: the
+/// harnesses whose rewritten command reaches the sink on a Windows shell.
+fn windows_eligible(harness: &str, event: &str) -> bool {
+    cfg!(windows)
+        && event == "PreToolUse"
+        && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
+        && !super::in_process_scope::active()
+}
+
+/// Admit a command list the Windows sink can step. `split` is the planner's
+/// own reading, so a list admitted here is one the runtime plans.
+fn windows_chain(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    controls: &CompiledNativeCommandControls,
+    context: PathContext<'_>,
+    cwd: &str,
+    command_text: Option<&str>,
+) {
+    use super::windows_workspace::{Action, Program};
+    let Some(text) = command_text else {
+        return;
+    };
+    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
+    else {
+        return;
+    };
+    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
+    if chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
+    }) {
+        return;
+    }
+    if !extensions_contain(result, controls, model, false)
+        || credential_names::names_credential_path(model, &chain.root)
+    {
         return;
     }
     mark_contained(result);

@@ -15,35 +15,18 @@ with the controls it retired.
 
 from __future__ import annotations
 
-import json
 import sqlite3
+from pathlib import Path
 from typing import Any, Final
 
 from .runtime.command_extensions import CommandSafetyExtensionRegistry
-from .runtime.extension_control_contract import ExtensionControlLayer
-from .runtime.generated_command_catalog_provenance import catalog_provenance, version_ordinal
+from .runtime.generated_command_catalog_provenance import catalog_provenance, is_downgrade
 
 MIGRATED_EVENT: Final = "extension_control_authority_catalog_migrated"
 REGRESSED_EVENT: Final = "extension_control_authority_catalog_regressed"
 
-# A store accumulates one migration event per revision, so the scan for the
-# previous catalog's writer is bounded rather than reading the whole table.
-_WRITER_LOOKUP_LIMIT: Final = 512
 
-
-def _encode(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
-
-
-def _decode(raw: object) -> dict[str, Any] | None:
-    try:
-        recorded = json.loads(str(raw))
-    except (json.JSONDecodeError, TypeError):
-        return None
-    return recorded if isinstance(recorded, dict) else None
-
-
-def _recorded_writer_version(connection: sqlite3.Connection, catalog_digest: str) -> str | None:
+def recorded_writer_version(store: Any, catalog_digest: str) -> str | None:
     """The Guard version that produced the catalog ``catalog_digest`` names.
 
     The lookup is keyed on the catalog, not on the revision that last moved the
@@ -60,147 +43,48 @@ def _recorded_writer_version(connection: sqlite3.Connection, catalog_digest: str
     Only an event written by the install performing that migration carries a
     writer version. An event backfilled by a later reader describes a revision
     it found rather than one it wrote, and reading the reader's version as the
-    writer's would invent a downgrade on the next migration, or hide one.
+    writer's would invent a downgrade on the next migration, or hide one. The
+    native store scans the newest migration events and answers the version.
     """
 
-    rows = connection.execute(
-        "select payload_json from guard_events where event_name = ? order by event_id desc limit ?",
-        (MIGRATED_EVENT, _WRITER_LOOKUP_LIMIT),
-    ).fetchall()
-    for row in rows:
-        recorded = _decode(row["payload_json"])
-        if recorded is None or recorded.get("catalog_digest") != catalog_digest:
-            continue
-        provenance = recorded.get("provenance")
-        if isinstance(provenance, dict):
-            version = provenance.get("writer_version")
-            if isinstance(version, str) and version:
-                return version
-    return None
-
-
-def _regression(
-    connection: sqlite3.Connection,
-    *,
-    previous_catalog_digest: str,
-    provenance: dict[str, Any],
-    retired_targets: tuple[str, ...],
-) -> dict[str, Any] | None:
-    """Describe a migration that hands the store back to an older Guard."""
-
-    previous_version = _recorded_writer_version(connection, previous_catalog_digest)
-    if previous_version is None:
+    answer = store._native_store_call("catalog_recorded_writer_version", {"catalog_digest": catalog_digest})
+    if not isinstance(answer, dict) or set(answer) != {"writer_version"}:
+        raise sqlite3.DatabaseError("native catalog_recorded_writer_version returned no answer")
+    version = answer["writer_version"]
+    if version is None:
         return None
-    writer_version = provenance.get("writer_version")
-    if not isinstance(writer_version, str):
-        return None
-    if version_ordinal(writer_version) >= version_ordinal(previous_version):
-        return None
-    return {
-        "previous_writer_version": previous_version,
-        "writer_version": writer_version,
-        "retired_target_count": len(retired_targets),
-        "retired_target_ids": list(retired_targets),
-    }
+    if not isinstance(version, str) or not version:
+        raise sqlite3.DatabaseError("native catalog_recorded_writer_version returned no answer")
+    return version
 
 
-def build_catalog_migration_payload(
-    connection: sqlite3.Connection,
-    *,
-    previous_revision: int,
-    revision: int,
-    previous_catalog_digest: str,
+def migration_provenance(
+    previous_writer_version: str | None,
     catalog_digest: str,
-    layers: tuple[ExtensionControlLayer, ...],
-    retired_targets: tuple[str, ...],
     registry: CommandSafetyExtensionRegistry | None,
+    *,
     trigger: str,
     writer: bool,
-) -> tuple[str, dict[str, Any] | None]:
-    """Build the migration event, and the regression record if there is one.
+    guard_home: Path,
+) -> tuple[dict[str, Any], str | None]:
+    """The migration's provenance, and the newer writer it hands the store back from.
 
-    ``writer`` says whether this process is the one moving the store to
-    ``catalog_digest``. A backfilled event describes a revision an earlier
-    install wrote, so it names no writer and claims no regression: the record
-    stays, and the comparison waits for a migration that can be attributed.
+    Both come from the store home's native runtime, so callers settle them
+    before a store transaction opens: a slow resident never holds the write lock.
     """
 
-    provenance = catalog_provenance(catalog_digest=catalog_digest, catalog=registry, trigger=trigger, writer=writer)
-    regression = _regression(
-        connection,
-        previous_catalog_digest=previous_catalog_digest,
-        provenance=provenance,
-        retired_targets=retired_targets,
+    provenance = catalog_provenance(
+        catalog_digest=catalog_digest, catalog=registry, trigger=trigger, writer=writer, guard_home=guard_home
     )
-    payload: dict[str, Any] = {
-        "previous_revision": previous_revision,
-        "revision": revision,
-        "previous_catalog_digest": previous_catalog_digest,
-        "catalog_digest": catalog_digest,
-        "layer_count": len(layers),
-        "control_count": sum(len(layer.controls) for layer in layers),
-        "retired_target_count": len(retired_targets),
-        "retired_target_ids": list(retired_targets),
-        "provenance": provenance,
-    }
-    if regression is not None:
-        payload["regression"] = regression
-    return _encode(payload), regression
-
-
-def already_recorded(connection: sqlite3.Connection, revision: int) -> bool:
-    """Whether this revision's migration event is already in the store."""
-
-    rows = connection.execute(
-        "select payload_json from guard_events where event_name = ?",
-        (MIGRATED_EVENT,),
-    ).fetchall()
-    for row in rows:
-        recorded = _decode(row["payload_json"])
-        if recorded is not None and recorded.get("revision") == revision:
-            return True
-    return False
-
-
-def insert_catalog_migration_event(
-    connection: sqlite3.Connection,
-    *,
-    payload: str,
-    regression: dict[str, Any] | None,
-    occurred_at: str,
-    revision: int,
-    previous_catalog_digest: str,
-    catalog_digest: str,
-) -> None:
-    """Record the migration, and a separate row when it loses protection."""
-
-    connection.execute(
-        "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)",
-        (MIGRATED_EVENT, payload, occurred_at),
-    )
-    if regression is None:
-        return
-    connection.execute(
-        "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)",
-        (
-            REGRESSED_EVENT,
-            _encode(
-                {
-                    "revision": revision,
-                    "previous_catalog_digest": previous_catalog_digest,
-                    "catalog_digest": catalog_digest,
-                    **regression,
-                }
-            ),
-            occurred_at,
-        ),
-    )
+    writer_version = provenance.get("writer_version")
+    if previous_writer_version is None or not isinstance(writer_version, str):
+        return provenance, None
+    downgrade = is_downgrade(writer_version, previous_writer_version, guard_home=guard_home)
+    return provenance, previous_writer_version if downgrade else None
 
 
 __all__ = [
     "MIGRATED_EVENT",
     "REGRESSED_EVENT",
-    "already_recorded",
-    "build_catalog_migration_payload",
-    "insert_catalog_migration_event",
+    "recorded_writer_version",
 ]

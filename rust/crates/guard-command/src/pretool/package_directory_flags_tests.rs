@@ -200,3 +200,106 @@ fn other_workspace_root_spellings_keep_the_unprojected_text() {
         None
     );
 }
+
+/// A leading `NAME=value` assignment is part of the manager call, not of the
+/// directory flag, so it rides along into the projected list. Without this an
+/// everyday `PORT=3000 bun --cwd web run build` fell past the peel into the
+/// package review while both `bun --cwd web run build` and
+/// `PORT=3000 bun run build` were contained silently.
+#[test]
+fn a_leading_assignment_rides_along_into_the_projected_list() {
+    let root = fixture("assignments");
+    let cwd = root.to_str().unwrap();
+    let web = root.join("web");
+    let web = web.to_str().unwrap();
+    for (raw, expected) in [
+        (
+            "PORT=3000 bun --cwd web run build",
+            format!("cd {web} && PORT=3000 bun run build"),
+        ),
+        (
+            "PORT=3000 PROJECT=probe bun --cwd=web build",
+            format!("cd {web} && PORT=3000 PROJECT=probe bun build"),
+        ),
+        (
+            "CI=1 npm --prefix web run build 2>&1 | tail -20",
+            format!("cd {web} && CI=1 npm run build 2>&1 | tail -20"),
+        ),
+        (
+            "_UNDERSCORE=1 pnpm -C web test",
+            format!("cd {web} && _UNDERSCORE=1 pnpm test"),
+        ),
+    ] {
+        assert_eq!(projection(raw, cwd).as_deref(), Some(&*expected), "{raw}");
+    }
+}
+
+/// An assignment the peel cannot copy over unchanged keeps the unprojected
+/// text: a quoted or expanded value is not the word the source holds, and a
+/// command that sets `PATH` is refused before the peel is reached at all.
+#[test]
+fn an_unreadable_assignment_keeps_the_unprojected_text() {
+    let root = fixture("assignments-refused");
+    let cwd = root.to_str().unwrap();
+    for raw in [
+        "PATH=/tmp bun --cwd web run build",
+        "PORT=\"3000\" bun --cwd web run build",
+        "PORT=$OTHER bun --cwd web run build",
+    ] {
+        assert_eq!(projection(raw, cwd), None, "{raw}");
+    }
+}
+
+/// A run closed with a line that says how it went projects like the run
+/// itself: the report is kept verbatim behind the rewritten `cd`, so the
+/// same work reaches the same reading whichever way the agent names the
+/// directory.
+#[test]
+fn a_trailing_report_rides_the_projection() {
+    let root = fixture("report");
+    let cwd = root.to_str().unwrap();
+    let web = root.join("web");
+    let web = web.to_str().unwrap();
+    for (raw, expected) in [
+        (
+            "bun --cwd web run test; echo done",
+            format!("cd {web} && bun run test; echo done"),
+        ),
+        (
+            "bun --cwd web run test && echo PASS",
+            format!("cd {web} && bun run test && echo PASS"),
+        ),
+        (
+            "bun --cwd web run test || echo FAIL",
+            format!("cd {web} && bun run test || echo FAIL"),
+        ),
+        (
+            "bun --cwd web run test && echo PASS || echo FAIL",
+            format!("cd {web} && bun run test && echo PASS || echo FAIL"),
+        ),
+        (
+            "bun --cwd web run test 2>&1 | tail -20 && echo PASS",
+            format!("cd {web} && bun run test 2>&1 | tail -20 && echo PASS"),
+        ),
+        (
+            "bun --cwd web run test; echo \"exit=$?\"",
+            format!("cd {web} && bun run test; echo \"exit=$?\""),
+        ),
+    ] {
+        assert_eq!(
+            projection(raw, cwd).as_deref(),
+            Some(expected.as_str()),
+            "{raw}"
+        );
+    }
+    // A step that is not a report is work of its own, and the projection
+    // leaves the whole command alone.
+    for raw in [
+        "bun --cwd web run test && cat notes.txt",
+        "bun --cwd web run test && echo PASS && echo AGAIN",
+        "bun --cwd web run test && echo -n",
+    ] {
+        assert_eq!(projection(raw, cwd), None, "{raw}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.pi_extension_source import managed_extension_source
+from tests.pi_continuation_support import WATCH_POSTURE_STUB
+from tests.pi_extension_support import managed_extension_source
 
 
 @pytest.mark.parametrize(
@@ -32,6 +33,8 @@ def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_pa
 let connection = {stateId: 'a'};
 let calls = 0, invalidations = 0, reviews = 0, approvalContinuationGeneration = 0;
 const GUARD_TIMEOUT_MS = 80, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const GUARD_DAEMON_READINESS_RESPONSE_RESERVE_MS = 10;
 const callbacks = {}, pi = {on(name, fn) {callbacks[name] = fn;}};
 const GUARD_CONFIG_PATH = '/fixture/config';
@@ -56,6 +59,7 @@ async function daemonWorkspaceReadiness() {
     reasonCode: 'native_policy_not_ready', daemonStateId: stateId};
 }
 """
+        + WATCH_POSTURE_STUB
         + cache
         + tool
         + """

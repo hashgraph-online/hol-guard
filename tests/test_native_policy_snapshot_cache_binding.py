@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import codex_plugin_scanner.guard.daemon.hook_worker as hook_worker_module
+import codex_plugin_scanner.guard.hook_review.hook_worker as hook_worker_module
 from codex_plugin_scanner.guard import native_policy_snapshot as snapshot_api
 from codex_plugin_scanner.guard.native_policy_snapshot import native_policy_snapshot_v3
 from codex_plugin_scanner.guard.native_policy_snapshot_acked import acked_snapshot_binding_for_store
@@ -33,7 +33,7 @@ class _TimeoutPublisher:
     def start(self) -> None:
         return
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         del workspace
         return True
 
@@ -63,7 +63,7 @@ class _PoisonPublisher(_TimeoutPublisher):
     def start(self) -> None:
         raise AssertionError("CLI hook workers must not start a competing publisher")
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         del workspace
         raise AssertionError("CLI hook workers must not request a competing publish")
 
@@ -72,7 +72,7 @@ class _StartupWorkspacePublisher(_TimeoutPublisher):
     def __init__(self) -> None:
         self.events: list[tuple[str, Path | None]] = []
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         self.events.append(("register", workspace))
         return True
 

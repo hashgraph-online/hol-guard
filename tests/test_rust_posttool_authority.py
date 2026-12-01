@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.cli.commands_hook_native_authority import try_native_hook_authority
-from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_direct_route import native_or_daemon_edge
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -26,7 +27,7 @@ def test_hook_worker_fails_closed_when_forced_posttool_native_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
@@ -47,11 +48,11 @@ def test_hook_worker_fails_closed_when_available_native_posttool_returns_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
         lambda: NativeRuntimeStatus(
             mode="auto",
             available=True,
@@ -83,11 +84,11 @@ def test_hook_worker_fails_closed_when_auto_native_is_unavailable(
         return None
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         _missing_native,
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
         lambda: NativeRuntimeStatus(
             mode="auto",
             available=False,
@@ -113,16 +114,45 @@ class _ActivityWriter:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
 
-    def submit_command_activity(
+    def submit_post_tool_activity(
         self,
         *,
         harness: str,
         event: str,
         payload: object,
-        succeeded: bool,
     ) -> bool:
-        self.calls.append({"harness": harness, "event": event, "payload": payload, "succeeded": succeeded})
+        self.calls.append({"harness": harness, "event": event, "payload": payload})
         return True
+
+
+def test_native_route_forwards_activity_eligibility_to_rust(tmp_path: Path) -> None:
+    class _Host:
+        activity_writer = None
+
+        def __init__(self) -> None:
+            self.kwargs: dict[str, object] = {}
+
+        def _review_raw_hook_native(self, **kwargs: object) -> dict[str, object]:
+            self.kwargs = kwargs
+            return {}
+
+    host = _Host()
+    native_or_daemon_edge(
+        host,  # pyright: ignore[reportArgumentType]
+        payload={},
+        harness="codex",
+        event_name="PreToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot={"generation": 1},
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=False,
+    )
+    assert host.kwargs["record_activity"] is True
 
 
 def test_hook_worker_records_activity_when_auto_native_is_unavailable(
@@ -133,7 +163,7 @@ def test_hook_worker_records_activity_when_auto_native_is_unavailable(
     monkeypatch.delenv("HOL_GUARD_PYTHON_ORACLE", raising=False)
     monkeypatch.delenv("HOL_GUARD_NATIVE_DIAGNOSTIC", raising=False)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     writer = _ActivityWriter()
@@ -157,7 +187,7 @@ def test_cli_auto_posttool_uses_native_worker_not_python_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     result = try_native_hook_authority(
@@ -197,7 +227,7 @@ def test_cli_native_authority_leaves_the_resident_writer_running(
             return None
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.cli.commands_hook_native_authority.NativeHookEvidenceWriter",
+        "codex_plugin_scanner.guard.cli.commands_hook_native_authority.ResidentEvidenceClient",
         _Writer,
     )
     monkeypatch.setattr(

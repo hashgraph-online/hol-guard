@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import sqlite3
 import sys
 from collections.abc import Generator
@@ -16,16 +17,16 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Final, cast
 
-from .edge_events import build_policy_event
-from .extension_control_events import extension_control_change_payload
 from .native_extension_control import NativeExtensionControlError, compose_control_layers
 from .native_extension_control_authority import anchor_from_wire
+from .native_extension_control_head import extension_control_snapshot_head
+from .native_extension_control_schema import extension_control_schema_compatible
+from .native_extension_control_snapshot import extension_control_snapshot_layers
 from .runtime.extension_control_authority import (
     AuthorityAnchor,
     AuthorityHealth,
     ExtensionControlAuthorityError,
     ExtensionControlAuthorityView,
-    layers_from_json,
 )
 from .runtime.extension_control_contract import (
     ControlLayerKind,
@@ -37,8 +38,8 @@ from .store_base import (
     SecretStore,
     SystemKeyringSecretStore,
 )
-from .store_extension_control_authority_schema import ensure_extension_control_authority_schema
 
+_LOGGER = logging.getLogger(__name__)
 _KEY_REF_SUFFIX = ":authentication-key"
 _ANCHOR_REF_SUFFIX = ":anchor"
 _MAX_TRANSITION_ID_LENGTH = 256
@@ -94,8 +95,7 @@ class _ExtensionControlAuthoritySupportMixin:
         begin_native_command_control_mutation(cast(GuardStore, self), explicit_recovery=explicit_recovery)
 
     def _require_compatible_extension_control_schema(self) -> None:
-        with self._connect() as connection:
-            ensure_extension_control_authority_schema(connection)
+        extension_control_schema_compatible(self)
 
     def read_persisted_extension_control_authority(self) -> ExtensionControlAuthorityView:
         """Read the authenticated authority using its persisted catalog identity."""
@@ -106,12 +106,9 @@ class _ExtensionControlAuthoritySupportMixin:
         try:
             with self._extension_control_authority_lock():
                 self._require_compatible_extension_control_schema()
-                with self._connect() as connection:
-                    row = connection.execute(
-                        "select catalog_digest from extension_control_authority_snapshot where singleton = 1"
-                    ).fetchone()
-                if row is not None:
-                    catalog_digest = _row_str(row, "catalog_digest")
+                head = extension_control_snapshot_head(self)
+                if head is not None:
+                    catalog_digest = head.catalog_digest
                 return self._read_extension_control_authority_locked(catalog_digest)
         except NativeCommandControlAuthorityUnavailableError:
             # A busy lease is an outage, not a verdict on this authority.
@@ -151,21 +148,22 @@ class _ExtensionControlAuthoritySupportMixin:
         return anchor_from_wire(reply.get("anchor"))
 
     def _write_and_verify_anchor(self, anchor: AuthorityAnchor, *, key: bytes) -> None:
-        sealed = self._extension_control_authority_op(
-            "seal_anchor",
+        """Have the resident write an anchor the store has earned, then mirror it."""
+
+        reply = self._extension_control_authority_op(
+            "write_anchor",
             key=key,
+            anchor_json=self._read_anchor_json(),
             revision=anchor.revision,
             snapshot_digest=anchor.snapshot_digest,
             phase=anchor.phase.value,
-        ).get("anchor_json")
+        )
+        sealed = reply.get("anchor_json")
         if not isinstance(sealed, str):
             raise ExtensionControlAuthorityError("invalid extension control anchor seal")
-        encoded = sealed
-        self._secret_store().set_secret(self._anchor_ref(), encoded)
-        observed = self._secret_store().get_secret(self._anchor_ref())
-        if observed != encoded:
-            raise ExtensionControlAuthorityError("extension control anchor read-back mismatch")
-        self._export_last_good_authority(anchor)
+        self._mirror_resident_anchor(sealed)
+        if reply.get("last_good_exported") is False:
+            _LOGGER.warning("Guard could not refresh the extension-control last-good export.")
 
     def _secret_store(self) -> SecretStore:
         current = self._extension_control_authority_secret_store
@@ -190,13 +188,8 @@ class _ExtensionControlAuthoritySupportMixin:
 
         if sys.platform != "darwin":
             return False
-        with self._connect() as connection:
-            ensure_extension_control_authority_schema(connection)
-            snapshot_exists = (
-                connection.execute("select 1 from extension_control_authority_snapshot where singleton = 1").fetchone()
-                is not None
-            )
-        if not snapshot_exists:
+        # The snapshot read runs the schema check first.
+        if not extension_control_snapshot_layers(self).present:
             return False
         store = EncryptedFileSecretStore(cast(Path, self.guard_home))
         return any(store.get_secret(secret_ref) is None for secret_ref in (self._key_ref(), self._anchor_ref()))
@@ -283,31 +276,6 @@ class _ExtensionControlAuthoritySupportMixin:
         if len(layers_json.encode("utf-8")) > _MAX_SERIALIZED_LAYERS_BYTES:
             raise ExtensionControlAuthorityError("extension control layers exceed storage limit")
 
-    def _queue_extension_control_change_event(
-        self,
-        connection: sqlite3.Connection,
-        *,
-        revision: int,
-        previous_revision: int,
-        layers_json: str,
-        occurred_at: str,
-    ) -> None:
-        layers = layers_from_json(layers_json)
-        self._add_guard_event_v1(
-            connection,
-            build_policy_event(
-                policy_key=f"extension-controls:{revision}",
-                occurred_at=occurred_at,
-                device_id=None,
-                workspace_id=self._cloud_workspace_id_from_connection(connection),
-                payload=extension_control_change_payload(
-                    revision=revision,
-                    previous_revision=previous_revision,
-                    layers=layers,
-                ),
-            ),
-        )
-
     def _degraded_view(self, catalog_digest: str) -> ExtensionControlAuthorityView:
         health = (
             AuthorityHealth.DEGRADED_ACKNOWLEDGED
@@ -360,27 +328,8 @@ def _plan_int(plan: dict[str, object], name: str) -> int:
     return value
 
 
-def _plan_pack_digest(plan: dict[str, object]) -> str | None:
-    """The command-pack record digest the resident found the transition binds."""
-
-    value = plan.get("command_pack_record_digest")
-    if value is not None and not isinstance(value, str):
-        raise ExtensionControlAuthorityError("invalid extension control authority plan")
-    return value
-
-
 def _plan_map(plan: dict[str, object], name: str) -> dict[str, object]:
     value = plan.get(name)
     if not isinstance(value, dict):
         raise ExtensionControlAuthorityError("invalid extension control authority plan")
     return cast(dict[str, object], value)
-
-
-def _plan_record(plan: dict[str, object], name: str) -> tuple[str, str, str]:
-    """The ``json``, ``digest`` and ``mac`` of a record the resident sealed."""
-
-    record = _plan_map(plan, name)
-    sealed = (record.get("json"), record.get("digest"), record.get("mac"))
-    if not all(isinstance(part, str) for part in sealed):
-        raise ExtensionControlAuthorityError("invalid extension control authority plan")
-    return cast(tuple[str, str, str], sealed)

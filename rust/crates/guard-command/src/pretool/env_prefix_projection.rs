@@ -9,22 +9,38 @@
 use crate::cloud_scrub_shell::{shell_tokens, ShellToken};
 use crate::pretool::PathContext;
 
+#[path = "env_prefix_leading.rs"]
+mod leading;
 #[path = "env_prefix_reviewed.rs"]
 mod reviewed;
 #[path = "env_prefix_search_path.rs"]
 mod search_path;
+#[path = "env_prefix_settings.rs"]
+mod settings;
 #[path = "env_prefix_values.rs"]
 mod values;
+#[path = "env_prefix_words.rs"]
+mod words;
+pub(super) use leading::{code_loading_setting, credential_setting, substituted_setting};
 pub(super) use reviewed::join_reviewed;
+pub use settings::bindable_setting;
+use settings::{inert_assignment, inert_unset, ordinary_project_setting};
 pub(super) use values::removes_values;
+use words::{
+    assignment, literal_assignment_word, literal_word, private_temp_word, quoted_assignment_word,
+    shell_assignment,
+};
 
 const MAX_PROJECTED_CHARS: usize = 32_768;
 
 /// Command separators after which a new simple command starts.
 const COMMAND_SEPARATORS: [&str; 6] = ["|", "||", "&&", ";", "&", "|&"];
 
-/// Exact settings that only quiet a tool, accepted despite a denied prefix.
-const QUIETING_SETTINGS: [(&str, &str); 11] = [
+/// Exact settings that only quiet a tool or switch one of its loaders off,
+/// accepted despite a denied prefix. `PYTEST_DISABLE_PLUGIN_AUTOLOAD` carries
+/// a code-loading word, but setting it stops pytest from importing the plugins its
+/// installed packages advertise, so it loads less code, never more.
+const QUIETING_SETTINGS: [(&str, &str); 13] = [
     ("GH_NO_UPDATE_NOTIFIER", "1"),
     ("GH_PAGER", "cat"),
     ("GH_PAGER", ""),
@@ -36,6 +52,8 @@ const QUIETING_SETTINGS: [(&str, &str); 11] = [
     ("GIT_TERMINAL_PROMPT", "0"),
     ("PAGER", "cat"),
     ("PAGER", ""),
+    ("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1"),
+    ("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "true"),
 ];
 
 /// Settings that only shape output, locale or time.
@@ -124,8 +142,8 @@ pub(super) struct ReviewedProjection {
 
 /// The command with every inert environment prefix removed, or `None` when
 /// there is nothing to remove or any prefix might change execution.
-pub(super) fn project(command: &str) -> Option<String> {
-    project_with(command, None, PathContext::default())
+pub(super) fn project(command: &str, context: PathContext<'_>) -> Option<String> {
+    project_with(command, None, context)
 }
 
 /// The command with its literal environment prefixes removed when at least
@@ -144,6 +162,16 @@ pub(super) fn project_reviewed(
     })
 }
 
+/// Where a simple command's settings are read: the caller's path context,
+/// and whether this is the first simple command on the line. Only the first
+/// one still stands in the caller's working directory, so only there can a
+/// relative setting value be resolved against it.
+#[derive(Clone, Copy)]
+struct SettingSite<'a> {
+    context: PathContext<'a>,
+    first_command: bool,
+}
+
 fn project_with(
     command: &str,
     mut setting: Option<&mut reviewed::Reviewed>,
@@ -153,13 +181,27 @@ fn project_with(
         return None;
     }
     let chars: Vec<char> = command.chars().collect();
-    let tokens = shell_tokens(&chars)?;
+    let tokens = open_subshells(&chars, shell_tokens(&chars)?);
     let mut removed = vec![false; tokens.len()];
     let mut index = 0usize;
     let mut command_start = true;
+    // The caller's working directory is the one this command line started in.
+    // A later simple command may run after a `cd`, so only the first one can
+    // read a relative setting value against it. The flag is cleared at the
+    // separator, not after a simple command is read: a leading redirection
+    // (`>/dev/null cd /etc && DATA_DIR=ssl/private ls`) keeps a command from
+    // being read here at all, and clearing it only on a read would leave the
+    // command after the `cd` holding the caller's working directory.
+    let mut first_command = true;
     while index < tokens.len() {
         if tokens[index].is_control {
-            command_start = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str());
+            let separator = COMMAND_SEPARATORS.contains(&tokens[index].value.as_str());
+            command_start = separator || tokens[index].value == SUBSHELL_OPEN;
+            // A subshell starts in the directory of the shell that opens it,
+            // so a `(` alone does not end the first simple command's reach.
+            if separator {
+                first_command = false;
+            }
             index += 1;
             continue;
         }
@@ -174,7 +216,10 @@ fn project_with(
             index,
             &mut removed,
             setting.as_deref_mut(),
-            context,
+            SettingSite {
+                context,
+                first_command,
+            },
         )?;
     }
     if !removed.contains(&true) {
@@ -193,6 +238,59 @@ fn project_with(
     (!projected.is_empty() && projected != command.trim()).then_some(projected)
 }
 
+/// The unquoted `(` that opens a subshell.
+const SUBSHELL_OPEN: &str = "(";
+
+/// `tokens` with the unquoted `(` that opens a subshell split off as a token
+/// of its own, after which a new simple command starts.
+///
+/// The tokenizer leaves `(` in the word it touches, so `(LC_ALL=C ls src >
+/// out.log 2>&1)` read as a command whose first word, `(LC_ALL=C`, is no
+/// assignment. Its settings were never projected away, the redirect behind
+/// them left the evaluation nothing it could read, and the command blocked
+/// outright with no approval left to give it, while the same words without
+/// the parentheses kept their ordinary verdict. Inside the parentheses the
+/// shell reads exactly the simple command it would read outside them, so the
+/// settings are judged the same way. `((` opens arithmetic, not a subshell,
+/// and a quoted or escaped `(` is an ordinary character: both stay as they
+/// are, so nothing new is projected from them. Only a `(` where a command
+/// starts opens a subshell; anywhere else the shell refuses the text.
+fn open_subshells(chars: &[char], tokens: Vec<ShellToken>) -> Vec<ShellToken> {
+    let mut opened = Vec::with_capacity(tokens.len());
+    let mut command_start = true;
+    for token in tokens {
+        let opens = command_start
+            && !token.is_control
+            && chars.get(token.start) == Some(&'(')
+            && chars.get(token.start + 1) != Some(&'(');
+        if !opens {
+            command_start = token.is_control && COMMAND_SEPARATORS.contains(&token.value.as_str());
+            opened.push(token);
+            continue;
+        }
+        command_start = token.end == token.start + 1;
+        opened.push(ShellToken {
+            value: SUBSHELL_OPEN.to_owned(),
+            start: token.start,
+            end: token.start + 1,
+            is_control: true,
+        });
+        if token.end > token.start + 1 {
+            opened.push(ShellToken {
+                value: token
+                    .value
+                    .strip_prefix('(')
+                    .unwrap_or(&token.value)
+                    .to_owned(),
+                start: token.start + 1,
+                end: token.end,
+                is_control: false,
+            });
+        }
+    }
+    opened
+}
+
 /// Mark leading assignments and `env` wrappers of one simple command and
 /// return the index of its executable; `None` when a prefix is not inert.
 fn strip_prefixes(
@@ -201,7 +299,7 @@ fn strip_prefixes(
     mut index: usize,
     removed: &mut [bool],
     mut setting: Option<&mut reviewed::Reviewed>,
-    context: PathContext<'_>,
+    site: SettingSite<'_>,
 ) -> Option<usize> {
     let mut stripped = false;
     let mut required = Vec::new();
@@ -234,13 +332,27 @@ fn strip_prefixes(
         let token = &tokens[index];
         if let Some((name, value)) = shell_assignment(chars, token) {
             let reviewed = setting.is_some();
-            if !(literal_word(chars, token) || reviewed && private_temp_word(chars, token)) {
+            if matches!(name, "HOME" | "PWD") {
+                return None;
+            }
+            let known_search_path = reviewed && search_path::programs(name, value).is_some();
+            if !(literal_assignment_word(chars, token, name)
+                || known_search_path
+                || reviewed && private_temp_word(chars, token))
+            {
                 return None;
             }
             if !(inert_assignment(name, value)
-                || !reviewed && ordinary_project_setting(name, value))
+                || !reviewed
+                    && ordinary_project_setting(name, value, site.context, site.first_command))
             {
-                search_path::review(setting.as_deref_mut(), &mut required, name, value, context)?;
+                search_path::review(
+                    setting.as_deref_mut(),
+                    &mut required,
+                    name,
+                    value,
+                    site.context,
+                )?;
             }
         } else if token.value == "env" || token.value == "/usr/bin/env" {
             removed[index] = true;
@@ -251,7 +363,7 @@ fn strip_prefixes(
                 removed,
                 setting.as_deref_mut(),
                 &mut required,
-                context,
+                site,
             )?;
             stripped = true;
             continue;
@@ -300,11 +412,15 @@ fn strip_env_options(
     removed: &mut [bool],
     mut setting: Option<&mut reviewed::Reviewed>,
     required: &mut Vec<&'static [&'static str]>,
-    context: PathContext<'_>,
+    site: SettingSite<'_>,
 ) -> Option<usize> {
     while index < tokens.len() && !tokens[index].is_control {
         let token = &tokens[index];
-        if !literal_word(chars, token) {
+        let literal = match assignment(token) {
+            Some((name, _)) => quoted_assignment_word(chars, token, name),
+            None => literal_word(chars, token),
+        };
+        if !literal {
             return None;
         }
         let value = token.value.as_str();
@@ -334,9 +450,16 @@ fn strip_env_options(
             return None;
         } else if let Some((name, assigned)) = assignment(token) {
             if !(inert_assignment(name, assigned)
-                || setting.is_none() && ordinary_project_setting(name, assigned))
+                || setting.is_none()
+                    && ordinary_project_setting(name, assigned, site.context, site.first_command))
             {
-                search_path::review(setting.as_deref_mut(), required, name, assigned, context)?;
+                search_path::review(
+                    setting.as_deref_mut(),
+                    required,
+                    name,
+                    assigned,
+                    site.context,
+                )?;
             }
         } else {
             break;
@@ -345,382 +468,6 @@ fn strip_env_options(
         index += 1;
     }
     Some(index)
-}
-
-fn assignment(token: &ShellToken) -> Option<(&str, &str)> {
-    let (name, value) = token.value.split_once('=')?;
-    let mut characters = name.chars();
-    let first = characters.next()?;
-    ((first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|value| value == '_' || value.is_ascii_alphanumeric()))
-    .then_some((name, value))
-}
-
-/// A prefix word is an assignment only when its name and `=` are unquoted;
-/// the shell runs `'LC_ALL=C' ls` as a program named `LC_ALL=C`.
-fn shell_assignment<'t>(chars: &[char], token: &'t ShellToken) -> Option<(&'t str, &'t str)> {
-    let (name, value) = assignment(token)?;
-    let raw = chars.get(token.start..token.end)?;
-    (raw.len() > name.len()
-        && raw[name.len()] == '='
-        && raw[..name.len()].iter().copied().eq(name.chars()))
-    .then_some((name, value))
-}
-
-/// The raw word has no expansion, substitution, glob or escape.
-fn literal_word(chars: &[char], token: &ShellToken) -> bool {
-    literal_chars(&chars[token.start..token.end])
-}
-
-/// The raw word's only expansions are `$TMPDIR`, `${TMPDIR}` or
-/// `${TMPDIR:-/tmp}` and nothing in the command rebinds `TMPDIR`. Only a
-/// reviewed projection drops such a setting: the projection never settles
-/// below review, and moving it to the workspace sandbox, which sets `TMPDIR`
-/// itself, re-checks the raw command.
-fn private_temp_word(chars: &[char], token: &ShellToken) -> bool {
-    let word: String = chars[token.start..token.end].iter().collect();
-    let command: String = chars.iter().collect();
-    if !crate::pretool::workspace_contained::private_temp_expansions_only(&word)
-        || crate::pretool::workspace_contained::rebinds_private_temp(&command)
-    {
-        return false;
-    }
-    let fallback = format!(
-        "${}",
-        crate::pretool::workspace_contained::PRIVATE_TEMP_WITH_FALLBACK
-    );
-    let rest: Vec<char> = word
-        .replace(&fallback, "")
-        .replace("${TMPDIR}", "")
-        .replace("$TMPDIR", "")
-        .chars()
-        .collect();
-    literal_chars(&rest)
-}
-
-fn literal_chars(word: &[char]) -> bool {
-    !word.iter().any(|character| {
-        matches!(
-            character,
-            '$' | '`'
-                | '\\'
-                | '('
-                | ')'
-                | '{'
-                | '}'
-                | '*'
-                | '?'
-                | '['
-                | ']'
-                | '~'
-                | '<'
-                | '>'
-                | '!'
-        )
-    })
-}
-
-fn inert_assignment(name: &str, value: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    if QUIETING_SETTINGS
-        .iter()
-        .any(|(known, quiet)| upper == *known && value == *quiet)
-    {
-        return true;
-    }
-    // The same `NODE_OPTIONS` the runtime already treats as inert when a
-    // developer's shell exports it: only flags that size the engine or change
-    // what it prints. Written in front of the command it is the same setting,
-    // so reading it differently would block `NODE_OPTIONS=--max-old-space-size=4096 npm test`
-    // while the identical inherited value passes. A preload, a loader or an
-    // inspector is not inert, and those keep failing closed below.
-    if upper == "NODE_OPTIONS" && guard_contracts::node_options_inert(value) {
-        return true;
-    }
-    // Clearing a credential only removes authority from the command.
-    if value.is_empty()
-        && CREDENTIAL_MARKERS
-            .iter()
-            .any(|marker| upper.contains(marker))
-    {
-        return true;
-    }
-    if (upper.starts_with("LC_") || PRESENTATION_NAMES.contains(&upper.as_str()))
-        && plain_scalar(value)
-    {
-        return true;
-    }
-    // Any program may read any other name, so other settings are reviewed
-    // through the projection instead of passing as inert.
-    false
-}
-
-/// An ordinary project setting carries a value the command reads for itself.
-/// The shared screen keeps every family that can redirect what runs — lookup,
-/// loading, configuration, a home, a credential, the trust anchor and the
-/// endpoint — out of this branch, and a plain scalar cannot spell a path or
-/// an option for the program to act on. A reviewed projection still names
-/// such a setting, so this widening belongs to the proof side alone.
-///
-/// A build or test setting whose name says "options" or "flags" while the
-/// value only chooses how the run reports or how often it repeats belongs
-/// here rather than with the inert settings. The name alone cannot tell
-/// `GOFLAGS=-count=1` from `GOFLAGS=-toolexec=./x`, so that module reads the
-/// value against a closed list; but `-count=1` is still a value `go` reads,
-/// and a contained run of the projected command would repeat a cached test
-/// the caller asked to rerun. Keeping it on the proof side leaves the
-/// value screen in `env_prefix_values` free to say so.
-fn ordinary_project_setting(name: &str, value: &str) -> bool {
-    inert_tool_setting(name, value)
-        || plain_scalar(value)
-            && crate::command_compatibility::environment::ordinary_setting_name(name)
-}
-
-/// [`super::inert_tool_settings::inert_tool_setting`], reachable from the
-/// `reviewed` child module beside this one.
-pub(super) fn inert_tool_setting(name: &str, value: &str) -> bool {
-    super::inert_tool_settings::inert_tool_setting(name, value)
-}
-
-fn plain_scalar(value: &str) -> bool {
-    value.len() <= MAX_SCALAR_CHARS
-        && !value.starts_with('-')
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "._:+,-".contains(character))
-}
-
-/// Unsetting removes context; only names whose absence changes which config
-/// or executables a tool loads stay unproven.
-/// Commit identity a caller may clear so Git falls back to its configured
-/// author and committer; clearing one changes no program, path or config.
-const GIT_IDENTITY_SETTINGS: &[&str] = &[
-    "GIT_AUTHOR_NAME",
-    "GIT_AUTHOR_EMAIL",
-    "GIT_AUTHOR_DATE",
-    "GIT_COMMITTER_NAME",
-    "GIT_COMMITTER_EMAIL",
-    "GIT_COMMITTER_DATE",
-];
-
-fn inert_unset(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    if GIT_IDENTITY_SETTINGS.contains(&upper.as_str()) {
-        return true;
-    }
-    assignment_name_shape(name)
-        && !matches!(upper.as_str(), "PATH" | "HOME")
-        && ![
-            "XDG_", "GIT_", "GUARD_", "HOL_", "CLAUDE", "CODEX_", "ZCODE",
-        ]
-        .iter()
-        .any(|prefix| upper.starts_with(prefix))
-}
-
-/// A setting that may change behavior but leaves the program, its loader and
-/// its credentials alone, so a human can review the command it prefixes.
-fn reviewable_assignment(name: &str, value: &str, context: PathContext<'_>) -> bool {
-    // `GOFLAGS`, `RUSTFLAGS` and `PYTEST_ADDOPTS` are spelled like loader
-    // settings, so the name test below refuses them outright and the command
-    // keeps no reviewable form at all. Their values are read against a closed
-    // list first, and one that passes it only chooses how the run reports,
-    // how often it repeats or which lint it refuses -- nothing a reviewer
-    // could not read off the command as written.
-    if inert_tool_setting(name, value) {
-        return true;
-    }
-    let upper = name.to_ascii_uppercase();
-    if upper == "NODE_PATH" {
-        return trusted_node_path(value, context);
-    }
-    name.len() <= MAX_SETTING_CHARS
-        && !UNREVIEWABLE_NAMES.contains(&upper.as_str())
-        && !UNREVIEWABLE_PREFIXES
-            .iter()
-            .any(|prefix| upper.starts_with(prefix))
-        && !upper.ends_with("PROXY")
-        && !CREDENTIAL_MARKERS
-            .iter()
-            .any(|marker| upper.contains(marker))
-        && !code_loading_name(&upper)
-}
-
-/// Whether `NAME=value` is a setting a one-time approval may bind by its
-/// spelling: a reviewable name (the same test as above) with a short plain
-/// value. A search path, a file or any text a program could parse as a
-/// program stays outside, so the approved retry runs what was reviewed.
-pub fn bindable_setting(name: &str, value: &str) -> bool {
-    assignment_name_shape(name)
-        && !name.eq_ignore_ascii_case("NODE_PATH")
-        && reviewable_assignment(name, value, PathContext::default())
-        && plain_scalar(value)
-}
-
-/// `NODE_PATH` as one canonical, existing `node_modules` directory inside the
-/// working directory or home, with no hidden component, symlink or list
-/// separator. Module lookup then falls back to a dependency tree the project
-/// already trusts. The command still never settles below review.
-fn trusted_node_path(value: &str, context: PathContext<'_>) -> bool {
-    use std::path::{Component, Path};
-    let path = Path::new(value);
-    if value.len() > 1024
-        || !path.is_absolute()
-        || value.contains([':', ';', '\\'])
-        || path.file_name().is_none_or(|name| name != "node_modules")
-        || path.components().any(|component| match component {
-            Component::Normal(name) => name.to_string_lossy().starts_with('.'),
-            Component::RootDir | Component::Prefix(_) => false,
-            _ => true,
-        })
-    {
-        return false;
-    }
-    let Ok(canonical) = std::fs::canonicalize(path) else {
-        return false;
-    };
-    if canonical != path || !canonical.is_dir() {
-        return false;
-    }
-    let inside = |root: Option<&str>| {
-        root.and_then(|root| std::fs::canonicalize(root).ok())
-            .is_some_and(|root| canonical.starts_with(root))
-    };
-    (inside(context.cwd) || inside(context.home_dir))
-        && guard_secure_fs::sensitive_path_family(&canonical).is_none()
-        && !guard_secure_fs::credential_named_path(&canonical)
-}
-
-fn code_loading_name(upper: &str) -> bool {
-    crate::command_compatibility::code_or_redirect_environment_name(upper)
-}
-
-/// The first leading setting of any simple command that can load other code
-/// and whose value this module does not read as inert, as a shape-checked
-/// name a reason may echo. A setting the projection removes stopped nothing,
-/// so naming it would send the agent after the wrong word.
-pub(super) fn code_loading_setting(command: &str) -> Option<String> {
-    leading_setting(command, |name, value| {
-        crate::command_compatibility::code_or_redirect_environment_name(&name.to_ascii_uppercase())
-            && !inert_assignment(name, value)
-    })
-}
-
-/// The first leading setting of any simple command named for a credential
-/// (`API_KEY`, `GH_TOKEN`), as a shape-checked name a reason may echo.
-pub(super) fn credential_setting(command: &str) -> Option<String> {
-    leading_setting(command, |name, _| {
-        crate::command_compatibility::credential_routing_environment_name(
-            &name.to_ascii_uppercase(),
-        )
-    })
-}
-
-fn leading_setting(command: &str, matches: impl Fn(&str, &str) -> bool) -> Option<String> {
-    leading_assignment(command, matches).map(|(name, _)| name)
-}
-
-fn leading_assignment(
-    command: &str,
-    matches: impl Fn(&str, &str) -> bool,
-) -> Option<(String, String)> {
-    if command.len() > MAX_PROJECTED_CHARS {
-        return None;
-    }
-    let chars: Vec<char> = command.chars().collect();
-    let tokens = shell_tokens(&chars)?;
-    let mut command_start = true;
-    let mut in_prefix = false;
-    for token in &tokens {
-        if token.is_control {
-            command_start = COMMAND_SEPARATORS.contains(&token.value.as_str());
-            in_prefix = false;
-            continue;
-        }
-        if command_start {
-            command_start = false;
-            in_prefix = true;
-        }
-        if !in_prefix {
-            continue;
-        }
-        if token.value == "env" || token.value == "/usr/bin/env" {
-            continue;
-        }
-        let Some((name, value)) = shell_assignment(chars.as_slice(), token) else {
-            in_prefix = false;
-            continue;
-        };
-        if name.len() <= MAX_SETTING_CHARS && assignment_name_shape(name) && matches(name, value) {
-            return Some((name.to_owned(), value.to_owned()));
-        }
-    }
-    None
-}
-
-/// The first leading setting of any simple command whose value carries a
-/// command substitution, backtick or variable expansion, as a shape-checked
-/// name a reason may echo.
-pub(super) fn substituted_setting(command: &str) -> Option<String> {
-    if command.len() > MAX_PROJECTED_CHARS {
-        return None;
-    }
-    let chars: Vec<char> = command.chars().collect();
-    let tokens = shell_tokens(&chars)?;
-    let mut command_start = true;
-    let mut in_prefix = false;
-    // Only a setting that a command follows reaches that command's
-    // environment. A bare `n=$((n+1))` sets a shell variable.
-    let mut pending: Option<String> = None;
-    let mut bare_env = false;
-    for token in &tokens {
-        if token.is_control {
-            // `env` with nothing after it still passes the setting on.
-            if bare_env && pending.is_some() {
-                return pending;
-            }
-            bare_env = false;
-            command_start = COMMAND_SEPARATORS.contains(&token.value.as_str());
-            in_prefix = false;
-            pending = None;
-            continue;
-        }
-        if command_start {
-            command_start = false;
-            in_prefix = true;
-        }
-        if !in_prefix || token.value == "env" || token.value == "/usr/bin/env" {
-            bare_env = in_prefix;
-            continue;
-        }
-        let Some((name, _)) = shell_assignment(chars.as_slice(), token) else {
-            bare_env = false;
-            if pending.is_some() {
-                return pending;
-            }
-            in_prefix = false;
-            continue;
-        };
-        let raw = chars.get(token.start..token.end)?;
-        if pending.is_none()
-            && name.len() <= MAX_SETTING_CHARS
-            && assignment_name_shape(name)
-            && raw.iter().any(|character| matches!(character, '$' | '`'))
-        {
-            pending = Some(name.to_owned());
-        }
-    }
-    if bare_env {
-        return pending;
-    }
-    None
-}
-
-fn assignment_name_shape(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|value| value == '_' || value.is_ascii_alphanumeric())
 }
 
 fn next_word_start(chars: &[char], mut index: usize) -> usize {
@@ -733,6 +480,14 @@ fn next_word_start(chars: &[char], mut index: usize) -> usize {
 #[cfg(test)]
 #[path = "env_prefix_projection_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "env_prefix_value_tests.rs"]
+mod value_tests;
+
+#[cfg(test)]
+#[path = "env_prefix_workspace_path_tests.rs"]
+mod workspace_path_tests;
 
 /// Settings that only remove Git configuration sources. Isolating the global
 /// and system files leaves a subset of the configuration the unexported

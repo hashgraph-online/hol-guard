@@ -14,16 +14,24 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "chain_literals_lex.rs"]
 mod lex;
+#[path = "chain_literals_loop.rs"]
+mod loops;
 use lex::{identifier, items, names_variable, opaque, tokenize, Token};
 #[path = "chain_literals_inert.rs"]
 pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
-mod launch;
+pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
 mod pwd;
+#[path = "chain_literals_start.rs"]
+mod start;
+#[path = "chain_literals_timeout.rs"]
+mod timeout;
+#[path = "chain_literals_unused.rs"]
+mod unused;
 
 const MAX_COMMAND_CHARS: usize = 8192;
 const MAX_VALUE_CHARS: usize = 256;
@@ -99,6 +107,18 @@ pub(super) fn rejudge(
     context: PathContext<'_>,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
+    let producers = timeout::Producers::default();
+    let judged = project(raw, payload, context, &evaluate, &producers);
+    timeout::settle(judged, payload, &producers, evaluate)
+}
+
+fn project(
+    raw: PreToolResultV1,
+    payload: &Value,
+    context: PathContext<'_>,
+    evaluate: impl Fn(&Value) -> PreToolResultV1,
+    producers: &timeout::Producers,
+) -> PreToolResultV1 {
     let unevaluated = raw.reason_code == EVALUATION_FAILED;
     if raw.minimum_action != "review" && !unevaluated {
         return raw;
@@ -111,10 +131,24 @@ pub(super) fn rejudge(
     };
     // A value producer counts only when it would be allowed as a command of
     // its own, so lockdown, managed policy and extension controls on it hold.
+    // A bare `cat` or `printf`, the program of a literal commit message, is
+    // the exception (`inert::cat_unrefused`).
     let allowed = |body: &str| {
-        evaluate(&super::payload_with_command(payload, &command, body)).minimum_action == "allow"
+        let verdict = evaluate(&super::payload_with_command(payload, &command, body));
+        let allowed = verdict.minimum_action == "allow"
+            || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
+        producers.note(body, &verdict, allowed)
     };
-    let opened = inert::project(&command, allowed);
+    // A loop over plain words whose body labels a read of each word, such as
+    // `for f in a b; do echo "$f: $(head -1 $f)"; done`, opens as the list it
+    // unrolls to: the substitutions there read the written words, which the
+    // stand-ins judge one by one. A `~/` word unrolls only while the shell's
+    // HOME is the declared home.
+    let opened = inert::project(&command, allowed).or_else(|| {
+        let home = context.home_dir.filter(|_| context.shell_home_matches);
+        let unrolled: String = crate::pretool::for_loop_unroll::unroll_at(&command, home)?;
+        inert::project(&unrolled, allowed)
+    });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.
@@ -151,7 +185,11 @@ pub(super) fn rejudge(
         .filter(|_| context.shell_home_matches)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
-    let Some(substituted) = substitute(base).or(homed).or(directory).or(opened) else {
+    let Some(substituted) = substitute_in(base, Some(context))
+        .or(homed)
+        .or(directory)
+        .or(opened)
+    else {
         return raw;
     };
     let projected_payload = super::payload_with_command(payload, &command, &substituted);
@@ -180,6 +218,15 @@ pub(super) fn rejudge(
 /// when nothing is substituted or the command has any shape outside a plain
 /// `&&` / `;` list of simple commands and pipelines.
 pub(crate) fn substitute(command: &str) -> Option<String> {
+    substitute_in(command, None)
+}
+
+/// [`substitute`], told where the command starts: `f=~/x` then binds the
+/// home path (see [`start::declared_home`]), an assignment after a leading
+/// `cd` that cannot fail (see [`start::enters`]) always runs, and an
+/// assignment every use of which was written out is dropped (see
+/// [`unused::removals`]).
+fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<String> {
     // zsh reads a non-ASCII letter after `$NAME` as part of the name.
     if !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
@@ -197,10 +244,14 @@ pub(crate) fn substitute(command: &str) -> Option<String> {
         .flat_map(|(stages, _)| stages.iter().flatten())
         .filter_map(|&(start, end)| assignment(&chars[start..end]).map(|(name, _)| name))
         .collect();
+    let home = start::declared_home(command, context);
+    let layout = unused::Layout::of(&list)?;
+    let mut candidates: Vec<(usize, Vec<String>)> = Vec::new();
     let mut bindings: HashMap<String, Binding> = HashMap::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut first_in_list = true;
-    for (stages, separator) in list {
+    let mut constructs = loops::Constructs::default();
+    for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
             .flatten()
@@ -209,16 +260,39 @@ pub(crate) fn substitute(command: &str) -> Option<String> {
             return None;
         }
         let piped = stages.len() > 1;
-        let words = &stages[0];
+        let mut assigns_only = false;
+        let texts: Vec<String> = stages[0]
+            .iter()
+            .map(|&(start, end)| chars[start..end].iter().collect())
+            .collect();
+        let assigns = stages
+            .iter()
+            .flatten()
+            .any(|&(start, end)| assignment(&chars[start..end]).is_some());
+        let (skip, closes) = match constructs.item(&texts, piped, assigns)? {
+            loops::Keyed::Command { skip } => (skip, false),
+            loops::Keyed::Close => (0, true),
+        };
+        let words = &stages[0][skip..];
         let leading = words
             .iter()
             .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
             .count();
-        if !piped && leading == words.len() {
+        if closes {
+            // A lone `done` or `fi` runs nothing and binds nothing.
+        } else if !piped && leading == words.len() {
             // `A=1 B=2` sets shell variables in order.
+            let mut names = Vec::new();
             for &(start, end) in words {
-                let (name, value) = assignment(&chars[start..end])?;
-                bind(&mut bindings, name, value, first_in_list)?;
+                let (name, value) = assignment_in(&chars[start..end], home)?;
+                let known = value.is_some() && ordinary_name(&name);
+                bind(&mut bindings, name.clone(), value, first_in_list)?;
+                names.extend(known.then_some(name));
+            }
+            // A literal value cannot fail to assign.
+            if names.len() == words.len() {
+                candidates.push((position, names));
+                assigns_only = true;
             }
         } else if !piped
             && leading == 0
@@ -234,7 +308,12 @@ pub(crate) fn substitute(command: &str) -> Option<String> {
             }
         } else {
             let mut sealed = false;
-            for stage in &stages {
+            for (index, stage) in stages.iter().enumerate() {
+                let stage = if index == 0 {
+                    &stage[skip..]
+                } else {
+                    &stage[..]
+                };
                 let leading = stage
                     .iter()
                     .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
@@ -280,13 +359,22 @@ pub(crate) fn substitute(command: &str) -> Option<String> {
         if bindings.len() > MAX_BINDINGS {
             return None;
         }
-        first_in_list = separator != Token::And;
+        // A literal assignment always succeeds, so what follows its `&&`
+        // runs whenever the assignment did.
+        first_in_list = separator != Token::And
+            || (first_in_list && assigns_only)
+            || (position == 0 && !piped && start::enters(&chars, words, &bindings, context));
         if separator == Token::Sequence {
             bindings.retain(|_, binding| binding.unconditional);
         }
     }
-    if edits.is_empty() {
+    if edits.is_empty() || !constructs.closed() {
         return None;
+    }
+    // Only the rejudge projection drops what it no longer needs; other
+    // callers read the substituted text as the command itself.
+    if context.is_some() {
+        layout.drop_unused(&chars, &candidates, &mut edits);
     }
     let mut out = String::with_capacity(command.len());
     let mut cursor = 0usize;
@@ -337,12 +425,20 @@ fn modifies_in_place(word: &[char]) -> bool {
 /// plain literal (bare, or wholly single- or double-quoted). Appends,
 /// subscripts and other near-assignments refuse the command.
 fn assignment(word: &[char]) -> Option<(String, Option<String>)> {
+    assignment_in(word, None)
+}
+
+/// [`assignment`], reading a bare leading `~` as `home`, as the shell does.
+fn assignment_in(word: &[char], home: Option<&str>) -> Option<(String, Option<String>)> {
     let equals = word.iter().position(|&c| c == '=')?;
     let name: String = word[..equals].iter().collect();
     if !identifier(&name) {
         return None;
     }
     let raw = &word[equals + 1..];
+    if raw.first() == Some(&'~') {
+        return Some((name, start::home_value(&raw[1..], home)));
+    }
     let inner = match (raw.first(), raw.last()) {
         (Some(&open @ ('\'' | '"')), Some(&close)) if raw.len() >= 2 && open == close => {
             &raw[1..raw.len() - 1]
@@ -350,14 +446,11 @@ fn assignment(word: &[char]) -> Option<(String, Option<String>)> {
         _ => raw,
     };
     let value: String = inner.iter().collect();
-    let literal = !value.is_empty()
+    let known = !value.is_empty()
         && value.chars().count() <= MAX_VALUE_CHARS
-        && value.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-')
-        })
+        && start::literal(&value)
         && !listed(KEYWORDS, &value);
-    Some((name, literal.then_some(value)))
+    Some((name, known.then_some(value)))
 }
 
 pub(crate) fn ordinary_name(name: &str) -> bool {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,11 +34,17 @@ def _load_guard_command_hub() -> None:
 
 
 def _supported_harness_values() -> tuple[str, ...]:
-    # Deferred: product_model transitively imports the whole Guard command
+    # Deferred: the harness registry transitively imports the whole Guard command
     # surface, which short-lived invocations must not pay for.
-    from .guard.product_model import SUPPORTED_HARNESS_VALUES
+    from .guard.native_runner_authority import NativeRunnerAuthorityError
+    from .guard.setup_contract_registry import harness_names
 
-    return SUPPORTED_HARNESS_VALUES
+    try:
+        return harness_names()
+    except NativeRunnerAuthorityError:
+        # Without a runtime no argument names a harness; the scanner's
+        # doctor still runs.
+        return ()
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -156,6 +163,14 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     scan_parser.add_argument("--json", action="store_true")
     scan_parser.add_argument("--format", choices=("text", "json", "markdown", "sarif"), default="text")
     scan_parser.add_argument("--output", "-o")
+    scan_parser.add_argument("--source-revision", help="Immutable source revision for the evidence record")
+    scan_parser.add_argument("--release-version", help="Release version for the evidence record")
+    scan_parser.add_argument("--package-digest", help="Package digest for the evidence record")
+    scan_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Include bounded MCP stdio discovery probes in the JSON evidence and gate.",
+    )
     _add_common_policy_args(scan_parser)
     scan_parser.add_argument("--min-score", type=int, default=0)
     scan_parser.add_argument(
@@ -194,6 +209,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     verify_parser = subparsers.add_parser("verify", help="Run runtime verification checks")
     verify_parser.add_argument("plugin_dir", nargs="?", default=".")
     verify_parser.add_argument("--online", action="store_true")
+    verify_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
@@ -203,6 +223,11 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     submit_parser.add_argument("--baseline")
     submit_parser.add_argument("--attest", required=True)
     submit_parser.add_argument("--online", action="store_true")
+    submit_parser.add_argument(
+        "--behavior",
+        action="store_true",
+        help="Include bounded MCP stdio discovery probes in the release verification evidence.",
+    )
     submit_parser.add_argument(
         "--min-score",
         type=int,
@@ -283,7 +308,12 @@ def _resolve_legacy_args(
         is_hol_guard_default_doctor = _is_hol_guard_program(program_name) and (
             len(argv) == 1 or "-h" in argv[1:] or "--help" in argv[1:]
         )
-        has_harness_arg = len(argv) >= 2 and not argv[1].startswith("-") and argv[1] in _supported_harness_values()
+        # Only a bare name can be a harness; a path never asks the runtime.
+        has_harness_arg = (
+            len(argv) >= 2
+            and re.fullmatch(r"[a-z][a-z0-9-]*", argv[1]) is not None
+            and argv[1] in _supported_harness_values()
+        )
         if has_guard_doctor_flag or is_hol_guard_default_doctor or has_harness_arg:
             return ["guard", *argv]
     known_commands = {
@@ -345,7 +375,7 @@ def _resolve_legacy_args(
         "disconnect",
         "login",
         "sync",
-        *("device", "cloud-review"),
+        *("device", "cloud-review", "cloud-actions"),
         "bridge",
         "daemon",
         "hook",
@@ -371,15 +401,15 @@ def _run_frozen_early_dispatch(requested_argv: list[str]) -> int | None:
     if not bool(getattr(sys, "frozen", False)):
         return None
     if requested_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.adapters.bounded_cli_hook_bridge import main_from_argv
+        from .guard.bounded_cli_hook_bridge import main_from_argv
 
         return main_from_argv(requested_argv[1:])
     if requested_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.adapters.cursor_hook_config import run_frozen_cursor_hook
+        from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
         return run_frozen_cursor_hook(requested_argv[1:])
     if requested_argv[:1] == ["__guard-claude-hook"]:
-        from .guard.adapters._modules.claude.claude_frozen_hook import run_frozen_claude_hook
+        from .guard.claude_hook_entry import run_frozen_claude_hook
 
         return run_frozen_claude_hook(requested_argv[1:])
     from .guard.shims import resolve_frozen_package_shim_path, run_frozen_package_shim
@@ -415,11 +445,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = _frozen_module_argv(sys.argv[1:] if argv is None else argv)
     effective_argv = argv
     if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.adapters.bounded_cli_hook_bridge import main_from_argv
+        from .guard.bounded_cli_hook_bridge import main_from_argv
 
         return main_from_argv(effective_argv[1:])
     if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.adapters.cursor_hook_config import run_frozen_cursor_hook
+        from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
         return run_frozen_cursor_hook(effective_argv[1:])
     program_name = _program_name(sys.argv[0])
@@ -429,9 +459,11 @@ def main(argv: list[str] | None = None) -> int:
         return frozen_exit
     requested_argv = _resolve_hol_guard_help_alias(program_name, requested_argv)
     if _is_hol_guard_program(program_name) and requested_argv and requested_argv[0] == "secrets":
-        from .guard.secrets.cli import main as secrets_main
+        legacy_secret_commands = {"scan", "rules", "install-hook", "uninstall-hook"}
+        if len(requested_argv) == 1 or requested_argv[1] in (*legacy_secret_commands, "--help", "-h"):
+            from .guard.secrets.cli import main as secrets_main
 
-        return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
+            return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
     if _is_hol_guard_program(program_name) and list(requested_argv[:2]) == ["plugin", "updates"]:
         from .guard.plugin_telemetry.updates import main as plugin_updates_main
 
@@ -479,6 +511,16 @@ def main(argv: list[str] | None = None) -> int:
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
+            except Exception as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+        from .guard.cli.desktop_daemon_workers import is_daemon_workers_fast_path_argv, run_daemon_workers_cli
+
+        if is_daemon_workers_fast_path_argv(requested_argv):
+            # Fast path: the native daemon starts its worker host on every cold
+            # start and is not ready until the host publishes policy.
+            try:
+                return run_daemon_workers_cli(requested_argv)
             except Exception as exc:
                 print(str(exc), file=sys.stderr)
                 return 1

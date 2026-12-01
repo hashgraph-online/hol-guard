@@ -3,7 +3,7 @@ name = "guard-command-build"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 autobins = false
 autotests = false
@@ -22,7 +22,7 @@ bench = false
 
 [dependencies]
 guard-hook-payload = { path = "../guard-hook-payload" }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 tempfile = "3.10"
 base64 = "=0.22.1"
 mailparse = "=0.17.0"
@@ -50,7 +50,7 @@ rsa = "0.9.8"
 base64ct = "1.6.0"
 caseless = "0.2.2"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
-url = "=2.5.8"
+url = "=2.5.9"
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"

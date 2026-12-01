@@ -106,6 +106,8 @@ const GUARD_OBJECT_KEY_LIMIT = 24;
 const GUARD_MAX_DEPTH = 24;
 const GUARD_TIMEOUT_MS = {guard_timeout_ms};
 const GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const GUARD_STRUCTURED_MAX_BYTES = 64 * 1024;
 const GUARD_STRUCTURED_MAX_DEPTH = 8;
 const GUARD_STRUCTURED_MAX_NODES = 128;
@@ -138,6 +140,9 @@ function cleanupContainedTestRequest() {{}}
 function boundBashPostObservation() {{ return undefined; }}
 function markBoundBashResultDelivery() {{ return undefined; }}
 function toolCallIdKey(value) {{ return typeof value === "string" && value.trim() ? value.trim() : null; }}
+// The extracted handler reads the local posture itself; the fixture has no
+// config, so it defaults to enforcement (fail closed), matching Protected.
+function guardWatchPostureActive() {{ return false; }}
 {blocked_reason}
 function blockedToolResult(reason, details) {{
   return {{ content: [{{ type: "text", text: reason }}], details, isError: true }};

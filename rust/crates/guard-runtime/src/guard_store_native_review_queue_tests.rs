@@ -127,6 +127,21 @@ fn a_prompted_review_becomes_the_plain_queue_write() {
     assert_eq!(delegated.args["cwd"], "/work");
 }
 
+#[test]
+fn a_review_without_a_policy_snapshot_falls_back_to_a_silent_block() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let mut call = args(json!({"respond": {"native_review": {}}}));
+    call["review"]["guard_home"] = json!(guard_home.path().to_string_lossy());
+    call["review"]["envelope"]["workspace"] = json!(workspace.path().to_string_lossy());
+    let delegated = delegate(&call).unwrap();
+    assert_eq!(
+        delegated.method,
+        "add_silent_native_review_approval_request"
+    );
+    assert_eq!(delegated.args["daemon"], true);
+}
+
 fn paused_with(extensions: Value) -> Value {
     let mut review = query(shell());
     review["result"]["command_extensions"] = extensions;
@@ -156,7 +171,7 @@ fn a_missing_hint_is_stored_as_none() {
 
 #[test]
 fn a_review_without_extension_evidence_has_no_hint() {
-    let delegated = delegate(&args(json!({"hint": {"budget_ms": 2_000}}))).unwrap();
+    let delegated = delegate(&args(json!({"hint": {"deadline_left_ms": 2_350}}))).unwrap();
     assert_eq!(
         delegated.args["request"]["extension_allow_hint"],
         Value::Null
@@ -165,7 +180,7 @@ fn a_review_without_extension_evidence_has_no_hint() {
 
 #[test]
 fn a_connector_review_queues_under_its_group_with_its_setup_hint() {
-    let call = unrecognised(json!({"hint": {"budget_ms": 2_000}}));
+    let call = unrecognised(json!({"hint": {"deadline_left_ms": 2_350}}));
     let delegated = looked_up(&call, 10_000, local_cli()).unwrap();
     assert!(!delegated.args.contains_key("connector_lookup"));
     let request = &delegated.args["request"];
@@ -179,7 +194,7 @@ fn a_connector_review_queues_under_its_group_with_its_setup_hint() {
 
 #[test]
 fn the_hint_never_spends_the_time_the_write_needs() {
-    let call = unrecognised(json!({"hint": {"budget_ms": 2_000}}));
+    let call = unrecognised(json!({"hint": {"deadline_left_ms": 2_350}}));
     let delegated = looked_up(&call, 350, local_cli()).unwrap();
     assert_eq!(
         delegated.args["request"]["extension_allow_hint"],
@@ -196,7 +211,7 @@ fn the_hint_never_spends_the_time_the_write_needs() {
 fn a_launch_that_names_no_local_cli_stays_an_ordinary_review() {
     let mut mcp = local_cli();
     mcp["surface"] = json!("mcp");
-    let call = unrecognised(json!({"hint": {"budget_ms": 2_000}}));
+    let call = unrecognised(json!({"hint": {"deadline_left_ms": 2_350}}));
     let delegated = looked_up(&call, 10_000, mcp).unwrap();
     let request = &delegated.args["request"];
     assert_eq!(request["queue_group_id"], Value::Null);
@@ -322,12 +337,14 @@ fn malformed_calls_are_refused() {
     assert!(invalid(delegate(&args(json!({"review": unknown})))));
     assert!(invalid(delegate(&args(json!({"hint": "hint"})))));
     assert!(invalid(delegate(&args(
-        json!({"hint": {"budget_ms": 2_000, "paused": {}}})
+        json!({"hint": {"deadline_left_ms": 2_350, "paused": {}}})
     ))));
-    assert!(invalid(delegate(&args(json!({"hint": {"budget_ms": -1}})))));
+    assert!(invalid(delegate(&args(
+        json!({"hint": {"deadline_left_ms": -1}})
+    ))));
     assert!(invalid(delegate(&args(json!({"silent": "yes"})))));
     assert!(invalid(delegate(&args(
-        json!({"hint": {"budget_ms": 2_000, "connector": local_cli()}})
+        json!({"hint": {"deadline_left_ms": 2_350, "connector": local_cli()}})
     ))));
     assert!(invalid(delegate(&args(
         json!({"connector_lookup": "acme"})
@@ -369,6 +386,11 @@ fn a_paused_review_is_rendered_with_its_stored_row() {
         .with_response(stored_reply(), NO_TOKEN_HOME);
     assert_eq!(reply["row"], stored_reply()["row"]);
     assert!(reply["response"].to_string().contains("Deletes files."));
+    assert_eq!(
+        reply["response"]["approval_center_url"],
+        "http://127.0.0.1:4781/approvals"
+    );
+    assert_eq!(reply["response"]["prompted"], true);
     assert!(reply.get("connector_setup").is_none());
 }
 
@@ -535,3 +557,6 @@ fn a_call_with_no_time_past_the_writes_reserve_skips_the_lookup() {
         local_cli()["queue_group_id"]
     );
 }
+
+#[path = "guard_store_native_review_queue_live_wait_tests.rs"]
+mod live_wait_tests;

@@ -15,23 +15,41 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod file_mutation_output;
+mod output_instructions;
 mod source_slice;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractedOutput {
+    /// The output exactly as the host presented it: every text part
+    /// concatenated. This is the wire surface. `reviewed_output_sha256` and
+    /// every other proof digest hash it, and the Pi extension recomputes the
+    /// same digest over its own copy, so nothing may be inserted here.
     pub text: String,
+    /// The same parts with a newline between them, for rule scanning only.
+    /// Two short fields running into one word hid a credential from a rule
+    /// that anchors on a word boundary; the separator restores that boundary
+    /// without touching the digested bytes.
+    pub boundary_text: String,
     pub chars: usize,
     pub truncated: bool,
 }
 
-fn collect_output_text(value: &Value) -> ExtractedOutput {
+/// Collect the text under `value`, counting `used` characters as already
+/// spent. The caller passes the running total so one payload's keys share a
+/// single character budget: both returned forms then cover the same content,
+/// and the separator allowance the scan adds back stays a count of
+/// separators rather than of everything the budget cut.
+fn collect_output_text(value: &Value, used: usize) -> ExtractedOutput {
     fn append(parts: &mut Vec<String>, chars: &mut usize, truncated: &mut bool, text: &str) {
         if *truncated || text.is_empty() {
             return;
         }
         let remaining = MAX_OUTPUT_CHARS.saturating_sub(*chars);
         if text.chars().count() > remaining {
-            parts.push(text.chars().take(remaining).collect());
+            if remaining > 0 {
+                parts.push(text.chars().take(remaining).collect());
+            }
             *chars = MAX_OUTPUT_CHARS;
             *truncated = true;
             return;
@@ -108,12 +126,19 @@ fn collect_output_text(value: &Value) -> ExtractedOutput {
     }
 
     let mut parts = Vec::new();
-    let mut chars = 0usize;
+    let mut chars = used;
     let mut truncated = false;
     let mut seen = HashSet::new();
     traverse(value, 0, &mut parts, &mut chars, &mut truncated, &mut seen);
+    // Two surfaces, not one. `text` stays the concatenation the host's own
+    // digest covers. `boundary_text` carries the same parts with a newline
+    // between them, because a secret rule that needs a word boundary reads
+    // two fields run together as one word: `originalFile: "a"` ahead of
+    // `newString: "AKIA..."` scans as `aAKIA...` and the rule that anchors on
+    // the key's prefix never fires. Only the scan reads the separated form.
     ExtractedOutput {
         text: parts.concat(),
+        boundary_text: parts.join("\n"),
         chars,
         truncated,
     }
@@ -123,18 +148,28 @@ pub fn extract_payload_output(payload: &Value) -> ExtractedOutput {
     let Some(record) = payload.as_object() else {
         return ExtractedOutput {
             text: String::new(),
+            boundary_text: String::new(),
             chars: 0,
             truncated: false,
         };
     };
     let mut parts = Vec::new();
+    let mut boundary_parts = Vec::new();
     let mut truncated = false;
+    // One budget across every key. Capping only the concatenated form left
+    // the separated form carrying whole keys the cap had already dropped, so
+    // the scan allowance below counted cut content as separators and sent an
+    // output that used to come back as a reviewed excerpt past the scan
+    // budget into a deny.
+    let mut used = 0usize;
     for key in PAYLOAD_OUTPUT_KEYS {
         if let Some(value) = record.get(*key) {
-            let result = collect_output_text(value);
+            let result = collect_output_text(value, used);
+            used = result.chars;
             truncated |= result.truncated;
             if !result.text.is_empty() {
                 parts.push(result.text);
+                boundary_parts.push(result.boundary_text);
             }
         }
     }
@@ -145,6 +180,7 @@ pub fn extract_payload_output(payload: &Value) -> ExtractedOutput {
     }
     ExtractedOutput {
         text: joined.chars().take(MAX_OUTPUT_CHARS).collect(),
+        boundary_text: boundary_parts.join("\n"),
         chars: chars.min(MAX_OUTPUT_CHARS),
         truncated,
     }
@@ -236,6 +272,74 @@ fn tracked_project_document(target: &str, request: &NativeHookRequestV1) -> bool
     target.to_str().is_some_and(|target| {
         guard_command::pretool::proven_project_document(target, request.cwd.as_deref())
     })
+}
+
+/// The file a read's output comes from when it is the dotenv template the
+/// session's repository commits, such as `.env.example`. The read gate admits
+/// that read once the file proves it is tracked and holds no secret, so the
+/// output review repeats the same proof rather than answering the template as
+/// the local `.env`. The path the host read and the path the call named are
+/// each resolved once, against home for a `~/` spelling and the working
+/// directory otherwise, and must be the same file, which is the file the
+/// review reads and scans. The proof runs on each spelling with its `~/`
+/// expanded, so it screens the written name and the resolved file together. Only the read
+/// tool's output qualifies: a write or edit of the template is not the request
+/// the gate proved.
+///
+/// A committed page named for the key it documents
+/// (`private-key-jwt-client-auth.md`) is read on the same terms: the read gate
+/// admits it through the committed-document proof, so the output review
+/// repeats that proof instead of answering the page as a key file. Every
+/// spelling and the resolved file must pass the same one of the two proofs,
+/// so a link named like a template that lands on a key-named page, or the
+/// reverse, keeps the refusal.
+fn committed_named_document_read(
+    request: &NativeHookRequestV1,
+    candidate: &str,
+    target: &str,
+    cwd: &Path,
+    home: &Path,
+) -> Option<std::path::PathBuf> {
+    let read = request
+        .payload
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .is_some_and(|tool| tool.eq_ignore_ascii_case("read"));
+    if !read {
+        return None;
+    }
+    let resolve = |value: &str| {
+        let resolved = guard_secure_fs::resolve_candidate(value.trim(), Some(cwd), home).ok()?;
+        std::fs::canonicalize(resolved).ok()
+    };
+    let file = resolve(candidate)?;
+    if resolve(target)? != file {
+        return None;
+    }
+    // The proof screens the name as written as well as the file it resolves
+    // to: a link named `.env`, or one inside a credential store, stays the
+    // secret it is named after whatever it points at. So each spelling is
+    // proven with only its `~/` expanded, the way the read resolved it.
+    let proven = |value: &str, proof: fn(&str, Option<&str>) -> bool| {
+        let value = value.trim();
+        let spelled = match value.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => Path::new(value).to_path_buf(),
+        };
+        spelled
+            .to_str()
+            .is_some_and(|spelled| proof(spelled, request.cwd.as_deref()))
+    };
+    // Prove the resolved file too: a link can be retargeted between resolving
+    // it above and the spelling proofs, and the review reads `file`.
+    let proven_by = |proof: fn(&str, Option<&str>) -> bool| {
+        proven(candidate, proof)
+            && proven(target, proof)
+            && file.to_str().is_some_and(|file| proven(file, proof))
+    };
+    (proven_by(guard_command::pretool::proven_tracked_dotenv_template)
+        || proven_by(guard_command::pretool::proven_tracked_key_named_document))
+    .then_some(file)
 }
 
 fn sensitive_envelope_target(request: &NativeHookRequestV1) -> bool {
@@ -452,6 +556,7 @@ fn sensitive_reason(family: &str) -> &'static str {
         "SSH client config" => "Guard treats SSH config as sensitive because it may reveal or shape host credentials.",
         "GnuPG key material" => "Guard treats GnuPG key material as sensitive because it can unlock encrypted assets.",
         "Terraform variable secrets" => "Guard treats Terraform variable files as sensitive because they often contain secrets.",
+        "Wrangler local secrets file" => "Guard treats .dev.vars as sensitive because Wrangler keeps a worker's local secrets there.",
         _ => "Guard treats wallet and private-key files as sensitive because they can authorize account control.",
     }
 }
@@ -496,8 +601,11 @@ fn review_source(
         .map(Path::new)
         .unwrap_or_else(|| Path::new("."));
     let home = Path::new(&request.home_dir);
+    let template = committed_named_document_read(request, candidate, &target, cwd, home);
     if let Some((family, _)) = sensitive_path_family(Path::new(candidate)) {
-        return HookReviewResponseV1::deny("sensitive_path", sensitive_reason(family));
+        if template.is_none() {
+            return HookReviewResponseV1::deny("sensitive_path", sensitive_reason(family));
+        }
     }
     // A failed read of a missing file returns the host's error text, not file
     // content. No file backs the reference, so the presented text is reviewed
@@ -514,6 +622,8 @@ fn review_source(
         let decision = classify_scannable_source_path(value, cwd, Some(home), allow_external);
         if decision.allowed {
             decision.resolved_path
+        } else if template.is_some() {
+            template.clone()
         } else {
             repository_hidden_document(value, request, cwd, home)
         }
@@ -570,6 +680,9 @@ fn review_source(
         // Hosts may add line anchors or headers. Scan the entire presentation
         // independently, but never promote a partial excerpt to original output.
         return review_presented_output(request, source);
+    }
+    if let Some(response) = output_instructions::injected_instructions(request, text) {
+        return response;
     }
     let mut response = HookReviewResponseV1::allow("source_full_scan_allow");
     response.reviewed_output_sha256 = Some(source.output_sha256.clone());
@@ -689,6 +802,9 @@ fn clean_slice(request: &NativeHookRequestV1, file: &str, path: &str) -> bool {
 }
 
 fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
+    if let Some(response) = file_mutation_output::review_file_mutation(request) {
+        return response;
+    }
     let extracted = extract_payload_output(&request.payload);
     if extracted.text.is_empty() {
         if extracted.truncated {
@@ -709,8 +825,22 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
             .chars()
             .take(REVIEWED_EXCERPT_CHARS)
             .collect();
+        // Scan the separated form of the same prefix. The separators make the
+        // boundary text longer than the excerpt, so the allowance adds them
+        // back; the scan then always covers at least the content the excerpt
+        // returns.
+        let separators = extracted
+            .boundary_text
+            .chars()
+            .count()
+            .saturating_sub(extracted.text.chars().count());
+        let scanned: String = extracted
+            .boundary_text
+            .chars()
+            .take(REVIEWED_EXCERPT_CHARS.saturating_add(separators))
+            .collect();
         let scan = scan_text(
-            &excerpt,
+            &scanned,
             local_content,
             true,
             MAX_SCAN_BYTES,
@@ -719,10 +849,17 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
         if scan.budget_exhausted || !scan.matches.is_empty() {
             return HookReviewResponseV1::deny("output_too_large", "HOL Guard blocked this output because it could not be fully scanned within local limits.");
         }
+        // The excerpt joins parts without separators, so an instruction split
+        // across two parts reaches the agent whole there; read both forms.
+        if let Some(response) = output_instructions::injected_instructions(request, &excerpt)
+            .or_else(|| output_instructions::injected_instructions(request, &scanned))
+        {
+            return response;
+        }
         return HookReviewResponseV1::reviewed_excerpt("output_too_large", "HOL Guard returned a reviewed excerpt because the output was too large to scan in full within local limits.", excerpt);
     }
     let scan = scan_text(
-        &extracted.text,
+        &extracted.boundary_text,
         local_content,
         true,
         MAX_SCAN_BYTES,
@@ -739,6 +876,13 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
             "output_secret_match",
             "HOL Guard blocked this output because it contains sensitive content.",
         );
+    }
+    // Each part is screened on its own line too, so an instruction that
+    // opens a part is not glued to the end of the part before it.
+    if let Some(response) = output_instructions::injected_instructions(request, &extracted.text)
+        .or_else(|| output_instructions::injected_instructions(request, &extracted.boundary_text))
+    {
+        return response;
     }
     allow_inline_output("output_scan_allow", &extracted.text)
 }
@@ -915,6 +1059,18 @@ mod tests {
         assert_eq!(response.reason_code, "output_too_large");
         assert_eq!(response.reviewed_output_sha256, None);
         assert!(!response.observe_mode);
+    }
+
+    #[test]
+    fn a_test_runner_traceback_with_stand_in_credentials_stays_readable() {
+        let field = ["new_", "password"].concat();
+        let value = ["correct-", "password"].concat();
+        let traceback =
+            format!("tests/test_login.py:742: AssertionError\nkwargs = {{'{field}': '{value}'}}\n");
+
+        let response = review_post_tool(&request(json!({"stdout": traceback, "stderr": ""})));
+
+        assert_eq!(response.decision, "allow");
     }
 
     #[test]

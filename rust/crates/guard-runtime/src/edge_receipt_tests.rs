@@ -93,7 +93,8 @@ pub(super) fn encoded(
     resident: bool,
     edge: GuardHookEdgeResultV2,
 ) -> Value {
-    serde_json::from_slice(&encode(envelope, resident, edge, Instant::now()).unwrap()).unwrap()
+    serde_json::from_slice(&encode_for_test(envelope, resident, edge, Instant::now()).unwrap())
+        .unwrap()
 }
 
 #[test]
@@ -192,6 +193,20 @@ fn a_post_tool_edge_that_asks_queues_its_activity_behind_the_receipt() {
 }
 
 #[test]
+fn a_post_tool_edge_can_queue_activity_without_a_receipt_request() {
+    let home = store_home("edge-activity-only");
+    start_writer(&home);
+    let (mut envelope, edge) = post_tool_answered(&home, true);
+    envelope.record_receipt = false;
+    let answer = encoded(&envelope, true, edge);
+    assert!(answer.get("receipt_recorded").is_none());
+    assert_eq!(answer["activity_recorded"], json!(true));
+    assert_eq!(receipts_accepted(&home), json!(0));
+    assert_eq!(activities_accepted(&home), json!(2));
+    writer(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+}
+
+#[test]
 fn a_post_tool_activity_the_writer_refuses_is_left_to_the_daemon() {
     let home = store_home("edge-activity-refused");
     start_writer(&home);
@@ -260,7 +275,7 @@ fn queued(queue: &DirectEvidenceQueue) -> Vec<Value> {
         ack_epoch: None,
     };
     let page: Value =
-        serde_json::from_slice(&crate::hook_direct_evidence::drain(&request, queue).unwrap())
+        serde_json::from_slice(&crate::hook_direct_evidence::drain(&request, queue, None).unwrap())
             .unwrap();
     page["records"].as_array().unwrap().clone()
 }
@@ -363,7 +378,7 @@ fn a_receipt_the_writer_refuses_leaves_the_record_unmarked() {
     let queue = DirectEvidenceQueue::default();
     let record = json!({"harness": "claude-code", "receipt": {}});
     assert!(queue
-        .try_offer_recorded(record.clone(), &[DIRECT_RECEIPT_RECORDED], |_| 0)
+        .try_offer_recorded(record.clone(), &[DIRECT_RECEIPT_RECORDED], false, |_| 0)
         .is_ok());
     // The page still says the drain must not cite the receipt.
     let mut expected = record;
@@ -378,7 +393,7 @@ fn a_receipt_is_not_recorded_for_a_record_the_queue_refuses() {
     record["padding"] = json!("x".repeat(crate::hook_direct_evidence::MAX_RECORD_BYTES));
     let recorded = std::cell::Cell::new(false);
     assert!(queue
-        .try_offer_recorded(record, &[DIRECT_RECEIPT_RECORDED], |_| {
+        .try_offer_recorded(record, &[DIRECT_RECEIPT_RECORDED], false, |_| {
             recorded.set(true);
             1
         })

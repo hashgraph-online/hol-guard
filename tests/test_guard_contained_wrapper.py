@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime import restricted_vitest
 from codex_plugin_scanner.guard.runtime.contained_wrapper import (
     OutputFilter,
+    _output_filter,
     bounded_output,
     peel_contained_wrapper,
     sibling_project_root,
@@ -75,6 +77,31 @@ def test_peels_verified_cd_and_bounded_filters(tmp_path: Path) -> None:
         ),
         ("pytest -q; echo $?", "pytest -q", OutputFilter("all", 0, False, "")),
         ("pytest -q 2>&1", "pytest -q", OutputFilter("all", 0, True)),
+        (
+            "pytest -q; echo done",
+            "pytest -q",
+            OutputFilter("all", 0, False, success_label="done", failure_label="done"),
+        ),
+        (
+            "pytest -q && echo PASS",
+            "pytest -q",
+            OutputFilter("all", 0, False, success_label="PASS"),
+        ),
+        (
+            "pytest -q || echo FAIL",
+            "pytest -q",
+            OutputFilter("all", 0, False, failure_label="FAIL"),
+        ),
+        (
+            "pytest -q 2>&1 | tail -5 && echo PASS || echo FAIL",
+            "pytest -q",
+            OutputFilter("tail", 5, True, success_label="PASS", failure_label="FAIL"),
+        ),
+        (
+            'pytest -q 2>&1 | tail -5; echo "exit=${PIPESTATUS[0]}"',
+            "pytest -q",
+            OutputFilter("tail", 5, True, "exit=", status_from_core=True),
+        ),
     ],
 )
 def test_peels_merged_stderr_and_final_status_echo(
@@ -87,7 +114,22 @@ def test_status_echo_reports_the_shell_status() -> None:
     assert OutputFilter("all", 0, True, "exit=").status_line(3) == "exit=3\n"
     # After a pipe, `$?` is the filter's status, not the producer's.
     assert OutputFilter("tail", 5, True, "exit=").status_line(3) == "exit=0\n"
+    # `${PIPESTATUS[0]}` asks past the filter for the producer's own status.
+    assert OutputFilter("tail", 5, True, "exit=", status_from_core=True).status_line(3) == "exit=3\n"
     assert OutputFilter("all", 0, True).status_line(3) is None
+
+
+def test_a_report_prints_the_arm_the_shell_would_have_reached() -> None:
+    both = OutputFilter("all", 0, False, success_label="PASS", failure_label="FAIL")
+    assert both.status_line(0) == "PASS\n"
+    assert both.status_line(3) == "FAIL\n"
+    # `&& echo PASS` alone runs no echo when the command fails, and `|| echo
+    # FAIL` runs none when it succeeds, so the run keeps its own status.
+    assert OutputFilter("all", 0, False, success_label="PASS").status_line(3) is None
+    assert OutputFilter("all", 0, False, failure_label="FAIL").status_line(0) is None
+    # Behind a bounded filter the shell reads the filter's status, which is 0.
+    filtered = OutputFilter("tail", 5, True, success_label="PASS", failure_label="FAIL")
+    assert filtered.status_line(3) == "PASS\n"
 
 
 @pytest.mark.parametrize(
@@ -160,7 +202,13 @@ def test_other_operators_are_left_to_the_strict_unwrapped_path(tmp_path: Path, c
         ),
         ("pytest tests/a\\ b.py | head -3", "pytest 'tests/a b.py'", OutputFilter("head", 3, False)),
         ('pytest -k "a \\"b\\" (c)" | head -n 2', "pytest -k 'a \"b\" (c)'", OutputFilter("head", 2, False)),
-        ("pytest -q '|' x | tail -1", "pytest -q x", None),
+        # A quoted `|` is text the program reads, so the core keeps it. Windows
+        # quoting is not POSIX, so the peel there still refuses the word.
+        (
+            "pytest -q '|' x | tail -1",
+            "pytest -q '|' x",
+            None if sys.platform == "win32" else OutputFilter("tail", 1, False),
+        ),
         (
             'node -e "a(); if (!b) c(1); d()" | tail -3',
             "node -e 'a(); if (!b) c(1); d()'",
@@ -220,6 +268,14 @@ def emit() -> None:
         print(f"out {index}")
     for index in range(3):
         print(f"err {index}", file=sys.stderr)
+
+
+def test_a_scratch_log_is_left_to_the_native_sink() -> None:
+    """Only the native sink opens a peeled scratch log; the Python fallback refuses the plan."""
+    encoded = {"kind": "all", "count": 0, "merge_stderr": True, "file": "/tmp/hg-scratch.log"}
+    with pytest.raises(ValueError, match="unsupported wrapper shape"):
+        _output_filter(encoded)
+    assert _output_filter({**encoded, "file": None}) == OutputFilter("all", 0, True)
 
 
 def test_output_filter_runs_in_process(capsys: pytest.CaptureFixture[str]) -> None:

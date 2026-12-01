@@ -4,6 +4,9 @@
 
 use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 
+#[path = "for_loop_unroll_binding.rs"]
+mod binding;
+
 /// A parsed command list: its items with the separator that follows each, the
 /// keyword that closed the list, and the text after that keyword.
 pub(crate) type CommandList<'a> = (Vec<(String, &'static str)>, &'static str, &'a str);
@@ -23,7 +26,29 @@ pub(crate) fn body_items<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, false)
+    body_items_at(text, name, terminators, 0, Mode::Substitute)
+}
+
+/// How a reader treats the references and substitutions in a list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The caller puts a word of its own where the loop variable stood.
+    Substitute,
+    /// The caller writes the loop variable back as a `$NAME` expansion.
+    Rewrite,
+    /// A list that binds no name keeps each plain `$( … )` as written.
+    KeepSubstitutions,
+}
+
+/// [`body_items`] for a list that binds no name and keeps a plain `$( … )`
+/// (plain words, nothing expanded inside) as written. A poll binds the value
+/// it reads with one: `t=$(date +%s)`. Other readers leave substitutions out
+/// of their grammar.
+pub(crate) fn body_items_keeping_substitutions<'a>(
+    text: &'a str,
+    terminators: &[&'static str],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -37,7 +62,7 @@ pub(crate) fn body_items_rewriting_references<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, true)
+    body_items_at(text, name, terminators, 0, Mode::Rewrite)
 }
 
 /// How deep a subshell group may nest inside a command list. A group holds a
@@ -53,7 +78,7 @@ fn body_items_at<'a>(
     name: &str,
     terminators: &[&'static str],
     depth: usize,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<CommandList<'a>> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut items: Vec<(String, &'static str)> = Vec::new();
@@ -63,6 +88,11 @@ fn body_items_at<'a>(
     let mut command_position = true;
     let mut redirect_target = false;
     let mut at_word_start = true;
+    // A list that a `done` closes may hold an `until` or `while` loop of its
+    // own, whose `done` closes that loop and not the list. The loop's items
+    // stay in the list as written; the reader of the list decides whether it
+    // follows them.
+    let mut open_loops = 0usize;
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -123,6 +153,12 @@ fn body_items_at<'a>(
                         }
                     }
                 } else {
+                    if terminators.contains(&"done")
+                        && (starts_with_keyword(&trimmed, "until")
+                            || starts_with_keyword(&trimmed, "while"))
+                    {
+                        open_loops += 1;
+                    }
                     items.push((trimmed, separator));
                 }
                 item.clear();
@@ -133,7 +169,9 @@ fn body_items_at<'a>(
                 if separator == "; " {
                     let after = &text[chars.get(i).map_or(text.len(), |(b, _)| *b)..];
                     let lead = after.trim_start_matches([' ', '\t', '\n', ';']);
-                    if let Some(&closer) = terminators
+                    if open_loops > 0 && starts_with_keyword(lead, "done") {
+                        open_loops -= 1;
+                    } else if let Some(&closer) = terminators
                         .iter()
                         .find(|keyword| starts_with_keyword(lead, keyword))
                     {
@@ -154,6 +192,38 @@ fn body_items_at<'a>(
                 at_word_start = true;
                 i += 1;
             }
+            // `{ list; }` in command position groups a list in the current
+            // shell, as `[ -f "$f" ] && { printf …; sed -n … "$f"; }` reads a
+            // file only when the test holds. Its list is read the way a
+            // subshell's is and written back with the braces, so the proofs
+            // below read the group, `cd` and all, as the shell runs it. A
+            // brace anywhere else is a word or an expansion this grammar does
+            // not model.
+            '{' if command_position
+                && depth < MAX_GROUP_DEPTH
+                && rest[1..].starts_with([' ', '\t', '\n']) =>
+            {
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
+                if inner.is_empty()
+                    || !inner
+                        .iter()
+                        .all(|(list_item, _)| stages_are_plain(list_item))
+                {
+                    return None;
+                }
+                item.push_str("{ ");
+                for (inner_item, separator) in &inner {
+                    item.push_str(inner_item);
+                    item.push_str(separator);
+                }
+                item.push('}');
+                at_word_start = false;
+                command_position = false;
+                redirect_target = false;
+                let consumed = text.len() - after.len();
+                i = chars.partition_point(|(index, _)| *index < consumed);
+            }
             '`' | '{' | '}' => return None,
             // A `(` in command position opens a subshell, whose body is a
             // command list read the same way this one is. The group runs what
@@ -166,13 +236,8 @@ fn body_items_at<'a>(
             // subshell, and arithmetic assigns without an `=` sign. It is not
             // a command list, so it keeps its review.
             '(' if command_position && depth < MAX_GROUP_DEPTH && !rest.starts_with("((") => {
-                let (inner, _, after) = body_items_at(
-                    &text[byte + 1..],
-                    name,
-                    &[")"],
-                    depth + 1,
-                    rewrites_references,
-                )?;
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -258,13 +323,7 @@ fn body_items_at<'a>(
                             item.push('\\');
                             item.push(escaped);
                         }
-                        '$' => item.push_str(&reference(
-                            &chars,
-                            &mut i,
-                            name,
-                            argument,
-                            rewrites_references,
-                        )?),
+                        '$' => item.push_str(&reference(&chars, &mut i, name, argument, mode)?),
                         other => item.push(other),
                     }
                 }
@@ -275,13 +334,7 @@ fn body_items_at<'a>(
             '$' => {
                 let argument = !command_position && !redirect_target;
                 i += 1;
-                item.push_str(&reference(
-                    &chars,
-                    &mut i,
-                    name,
-                    argument,
-                    rewrites_references,
-                )?);
+                item.push_str(&reference(&chars, &mut i, name, argument, mode)?);
                 at_word_start = false;
                 command_position = false;
                 redirect_target = false;
@@ -317,85 +370,24 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
     // Quoting is how a rebinding hides: the shell builds one word out of
     // `o''pt=secret`, while the written text holds no run that spells the
     // name. Scanning both forms covers a name split across quotes and one
-    // that quoting would instead join to its neighbour.
-    may_rebind(item, name) || may_rebind(&unquoted(item), name)
+    // that quoting would instead join to its neighbour. A binding builtin is
+    // read from the words the shell builds, so `select` inside a quoted jq
+    // filter is text handed to jq, while `'re'ad n` is still `read`. Whether
+    // the shell rewrites the text is read from it as written for both forms.
+    let found = (
+        binding::holds_a_binding_word(item),
+        binding::rewritten(item),
+    );
+    may_rebind(item, name, found) || may_rebind(&unquoted(item), name, found)
 }
 
 /// A bare `NAME` only binds where something in the same item can bind a name:
 /// the word is an assignment, a builtin that takes a name is there, or the
 /// item opens an arithmetic command, which assigns without an `=` sign. A
 /// name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
-fn may_rebind(text: &str, name: &str) -> bool {
-    names_a_target(text, name)
-        && (assigns(text, name) || holds_a_binding_word(text) || text.contains("(("))
-}
-
-/// `NAME=`, `NAME+=` and `NAME[index]=` at the start of a word.
-fn assigns(text: &str, name: &str) -> bool {
-    words(text).any(|word| {
-        word.strip_prefix(name).is_some_and(|rest| {
-            rest.starts_with('=') || rest.starts_with("+=") || rest.starts_with('[')
-        })
-    })
-}
-
-/// The builtins and keywords that bind the name written beside them.
-/// `command` and `builtin` are here because they run the builtins that do,
-/// and `set` because ksh spells an array assignment `set -A name`. The list
-/// is a shell's, not one shell's: zsh stores output in a name with
-/// `print -v`, reads a line with `getln`, and parses options with
-/// `zparseopts`, `zstyle -s` and `zformat -a`, and bash 5.3 fills an array
-/// with `compgen -V`.
-const BINDING_WORDS: &[&str] = &[
-    ".",
-    "builtin",
-    "command",
-    "compgen",
-    "coproc",
-    "declare",
-    "eval",
-    "exec",
-    "export",
-    "float",
-    "for",
-    "getln",
-    "getopts",
-    "integer",
-    "let",
-    "local",
-    "mapfile",
-    "nameref",
-    "print",
-    "printf",
-    "read",
-    "readarray",
-    "readonly",
-    "select",
-    "set",
-    "source",
-    "typeset",
-    "unset",
-    "vared",
-    "wait",
-    "zformat",
-    "zparseopts",
-    "zstyle",
-];
-
-fn holds_a_binding_word(text: &str) -> bool {
-    words(text).any(|word| {
-        let bare: String = word
-            .chars()
-            .filter(|c| !matches!(c, '\'' | '"' | '\\'))
-            .collect();
-        BINDING_WORDS.contains(&bare.as_str())
-    })
-}
-
-/// The item's words, split where the shell starts a new one.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>'))
-        .filter(|word| !word.is_empty())
+fn may_rebind(text: &str, name: &str, (binding_word, rewritten): (bool, bool)) -> bool {
+    let assigns = || binding::assigns(text, name, rewritten);
+    names_a_target(text, name) && (assigns() || binding_word || text.contains("(("))
 }
 
 /// The word the shell builds once it removes the quoting, which is the text
@@ -484,16 +476,20 @@ fn starts_with_keyword(text: &str, keyword: &str) -> bool {
 
 /// Consume a `$NAME` or `${NAME}` reference (the `$` is already consumed) and
 /// return a placeholder. A reference in command or redirect position, a
-/// different variable, or any other expansion rejects the loop.
+/// different variable, or any other expansion rejects the loop. A plain
+/// command substitution is read by [`plain_substitution`].
 fn reference(
     chars: &[(usize, char)],
     i: &mut usize,
     name: &str,
     argument: bool,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<String> {
     if !argument {
         return None;
+    }
+    if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
+        return plain_substitution(chars, i, name, mode);
     }
     let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
     if braced {
@@ -538,7 +534,7 @@ fn reference(
     // and fails the name comparison -- so only it is checked. A caller that
     // substitutes a word of its own keeps the gluing it was given, so the
     // check is its caller's to ask for.
-    if rewrites_references
+    if mode == Mode::Rewrite
         && braced
         && chars
             .get(*i)
@@ -547,6 +543,111 @@ fn reference(
         return None;
     }
     Some(MARKER.to_string())
+}
+
+/// Consume a plain `$( … )` command substitution (the `$` is already consumed
+/// and `chars[*i]` is its `(`) whose words may read the loop variable, and
+/// return it with each reference turned into the placeholder.
+///
+/// The loop writes its word where the reference stood, and the unrolled text
+/// is judged in full, so the substitution has to read as the same command
+/// once the word is in place. Only plain words are taken: no quote, escape,
+/// pattern, operator, nested expansion, arithmetic or other name, and the
+/// reference never names the command. Anything else keeps the loop reviewed.
+///
+/// A list that binds no name (an empty `name`) keeps a substitution only for a
+/// caller that reads with [`Mode::KeepSubstitutions`]. It is written back as
+/// it stood, as [`reference`] does for a plain `$NAME`, so the flat list runs
+/// the same command the construct ran. Such a substitution may expand nothing.
+fn plain_substitution(
+    chars: &[(usize, char)],
+    i: &mut usize,
+    name: &str,
+    mode: Mode,
+) -> Option<String> {
+    if mode == Mode::Rewrite || (name.is_empty() && mode != Mode::KeepSubstitutions) {
+        return None;
+    }
+    *i += 1;
+    if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
+        return None;
+    }
+    let mut inner = String::new();
+    loop {
+        let c = chars.get(*i)?.1;
+        *i += 1;
+        match c {
+            ')' => break,
+            '$' if name.is_empty() => return None,
+            '$' => {
+                let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
+                if braced {
+                    *i += 1;
+                }
+                let mut ident = String::new();
+                while let Some(&(_, c)) = chars.get(*i) {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        ident.push(c);
+                        *i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if ident != name {
+                    return None;
+                }
+                if braced {
+                    if chars.get(*i)?.1 != '}' {
+                        return None;
+                    }
+                    *i += 1;
+                }
+                inner.push(MARKER);
+            }
+            c if c.is_ascii_alphanumeric() || " -_./:=,+%@".contains(c) => inner.push(c),
+            _ => return None,
+        }
+    }
+    // The reference may be an argument but never any part of the command word.
+    // A leading `NAME=value` is an assignment that hands command position to
+    // the next word, so a first word holding `=` is refused outright.
+    let command = inner.split(' ').find(|word| !word.is_empty())?;
+    if command.contains(MARKER) || command.contains('=') {
+        return None;
+    }
+    Some(format!("$({inner})"))
+}
+
+/// Whether a substitution in the item reads the loop variable, which only
+/// [`plain_substitution`] writes: a `$(` the shell opens (not one inside
+/// single quotes or behind an escape) whose closing `)` comes after a
+/// placeholder.
+pub(crate) fn reads_the_variable_in_a_substitution(item: &str) -> bool {
+    let mut single = false;
+    let mut double = false;
+    let mut escaped = false;
+    for (at, c) in item.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single
+                && item[at + 1..].starts_with('(')
+                && item[at + 2..]
+                    .split(')')
+                    .next()
+                    .is_some_and(|inner| inner.contains(MARKER)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Where the loop variable stood in the body, kept out of the shell's own
@@ -569,14 +670,145 @@ const MARKER: char = '\u{1}';
 /// larger word keeps its review. A reference the body quotes on its own is
 /// read here as the whole word it is, because `unquote_whole_references` has
 /// already taken the quotes off.
+///
+/// A reference followed by a plain relative path, as in `cat $d/package.json`,
+/// stands alone as well. Written out it is `cat packages/*/package.json`: the
+/// pattern then has a wildcard directory, and the glob proof that walks it
+/// refuses every matched directory whose name holds whitespace or a glob
+/// character, so no name the loop would split or expand again is admitted.
+/// The loop reads `<match>/package.json` for every match, and those that
+/// exist are exactly the words the written-out pattern expands to; the rest
+/// read nothing.
+///
+/// A space, `|` or `;` ends a word only outside quotes: in `cat "x;$f;"` they
+/// are letters of one quoted word glued to the reference.
 pub(crate) fn references_stand_alone(item: &str) -> bool {
     let chars: Vec<char> = item.chars().collect();
+    let quoted = quoted_positions(&chars);
+    let boundary_at = |at: usize| {
+        chars
+            .get(at)
+            .is_none_or(|&character| !quoted[at] && word_boundary(Some(character)))
+    };
     chars.iter().enumerate().all(|(index, &current)| {
         current != MARKER
-            || (index.checked_sub(1).is_none_or(|before| {
-                word_boundary(Some(chars[before])) && !escaped(&chars, before)
-            }) && word_boundary(chars.get(index + 1).copied()))
+            || (index
+                .checked_sub(1)
+                .is_none_or(|before| boundary_at(before) && !escaped(&chars, before))
+                && (boundary_at(index + 1)
+                    || plain_path_suffix(&chars, index + 1).is_some_and(boundary_at)))
     })
+}
+
+/// For each character, whether it sits inside single or double quotes. The
+/// quote characters themselves count as quoted, so neither ends a word.
+fn quoted_positions(chars: &[char]) -> Vec<bool> {
+    let (mut single, mut double) = (false, false);
+    chars
+        .iter()
+        .enumerate()
+        .map(|(index, &current)| {
+            let opens_or_closes = match current {
+                '\'' if !double && (single || !escaped(chars, index)) => {
+                    single = !single;
+                    true
+                }
+                '"' if !single && !escaped(chars, index) => {
+                    double = !double;
+                    true
+                }
+                _ => false,
+            };
+            opens_or_closes || single || double
+        })
+        .collect()
+}
+
+/// The end of a `/name/name` run that starts at `start`: one or more visible
+/// or hidden components of plain filename characters, none of them `.` or
+/// `..`, so the suffix only ever descends below the matched name.
+fn plain_path_suffix(chars: &[char], start: usize) -> Option<usize> {
+    if chars.get(start) != Some(&'/') {
+        return None;
+    }
+    let end = chars[start..]
+        .iter()
+        .position(|character| {
+            !(character.is_ascii_alphanumeric()
+                || matches!(character, '/' | '.' | '_' | '-' | '+' | '@' | ','))
+        })
+        .map_or(chars.len(), |offset| start + offset);
+    let suffix: String = chars[start + 1..end].iter().collect();
+    suffix
+        .split('/')
+        .all(|component| !component.is_empty() && component != "." && component != "..")
+        .then_some(end)
+}
+
+/// The commands of an item, cut at the `;`, `&&` and `||` that separate them
+/// and at the braces of a `{ …; }` group, outside quotes. A group's list is
+/// written back into one item, so a reference that ends one of its commands
+/// stands beside `;` rather than a space; each command is held to the
+/// reference rules on its own. Pipelines stay whole.
+pub(crate) fn grouped_commands(item: &str) -> Vec<&str> {
+    let bytes = item.as_bytes();
+    let mut pieces = Vec::new();
+    let (mut single, mut double) = (false, false);
+    let (mut start, mut index) = (0, 0);
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' && !single {
+            index += 2;
+            continue;
+        }
+        match byte {
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            _ if single || double => {}
+            b';' | b'{' | b'}' => {
+                pieces.push(&item[start..index]);
+                start = index + 1;
+            }
+            b'&' | b'|' if bytes.get(index + 1) == Some(&byte) => {
+                pieces.push(&item[start..index]);
+                start = index + 2;
+                index += 2;
+                continue;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    pieces.push(&item[start.min(item.len())..]);
+    pieces
+        .into_iter()
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .collect()
+}
+
+/// Whether `item` only prints, with every reference inside double quotes.
+///
+/// `echo "### $f"` labels each file a loop prints. Inside double quotes the
+/// shell neither splits nor expands the matched name, so the item prints one
+/// argument and reads nothing, whatever name the loop hands it. Written out
+/// over the loop's pattern it prints the pattern instead, which is the same
+/// work: text to standard output. That holds only for a lone `echo`, or a
+/// `printf` whose format is a single-quoted literal the reference cannot
+/// reach, with no redirection, pipe or group that could carry the name
+/// anywhere else.
+pub(crate) fn prints_quoted_references(item: &str) -> bool {
+    let Some((command, rest)) = item.split_once(' ') else {
+        return false;
+    };
+    let printer = match command {
+        "echo" => true,
+        "printf" => rest.trim_start().starts_with('\''),
+        _ => false,
+    };
+    printer
+        && !item.contains(['|', '<', '>', '(', ')', '{', '}', '&', ';', '`'])
+        && references_are_quoted(item)
 }
 
 /// Whether every reference in `item` stands inside quotes of the body's own.
@@ -608,14 +840,16 @@ pub(crate) fn references_are_quoted(item: &str) -> bool {
 /// Whether the character beside a reference ends the word, counting the ends
 /// of the item itself.
 fn word_boundary(character: Option<char>) -> bool {
-    character.is_none_or(|character| character.is_whitespace() || character == '|')
+    // An unquoted `;` ends a word as a space does. A `{ …; }` group is
+    // written back into one item, so `"$f";` closes its last command there.
+    character.is_none_or(|character| character.is_whitespace() || matches!(character, '|' | ';'))
 }
 
 /// Cutting a body item into the stages the shell reads.
 #[path = "for_loop_unroll_pipeline.rs"]
 mod pipeline;
 
-use pipeline::pipeline_stages;
+pub(in crate::pretool) use pipeline::pipeline_stages;
 
 /// Whether a backslash makes the character at `at` a literal. The shell reads
 /// `\ ` as a space stuck to the word beside it, so `cat \ $f` is one glued
@@ -666,13 +900,18 @@ pub(crate) fn unquote_whole_references(item: &str) -> String {
         if !in_double
             && current == '"'
             && chars.get(index + 1) == Some(&MARKER)
-            && chars.get(index + 2) == Some(&'"')
             && word_boundary(index.checked_sub(1).map(|before| chars[before]))
-            && word_boundary(chars.get(index + 3).copied())
         {
-            out.push(MARKER);
-            index += 3;
-            continue;
+            // `"$d"` or `"$d/package.json"`: the quoted run holds only the
+            // reference and a plain path below it, which no split or glob
+            // expansion would change.
+            let close = plain_path_suffix(&chars, index + 2).unwrap_or(index + 2);
+            if chars.get(close) == Some(&'"') && word_boundary(chars.get(close + 1).copied()) {
+                out.push(MARKER);
+                out.extend(&chars[index + 2..close]);
+                index = close + 1;
+                continue;
+            }
         }
         if current == '\\' && index + 1 < chars.len() {
             out.push(current);
@@ -687,6 +926,11 @@ pub(crate) fn unquote_whole_references(item: &str) -> String {
         index += 1;
     }
     out
+}
+
+/// Whether a body item reads the loop variable anywhere in its text.
+pub(crate) fn reads_the_variable(item: &str) -> bool {
+    item.contains(MARKER)
 }
 
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
@@ -800,4 +1044,39 @@ pub(crate) fn redirect_tail(tail: &str) -> Option<String> {
         }
     }
     Some(tail.to_owned())
+}
+
+#[cfg(test)]
+mod quoted_boundary_tests {
+    use super::{references_stand_alone, MARKER};
+
+    fn item(text: &str) -> String {
+        text.replace("$f", &MARKER.to_string())
+    }
+
+    #[test]
+    fn a_reference_stands_alone_beside_an_unquoted_end_of_word() {
+        for text in [
+            "cat $f",
+            "cat $f | head",
+            "cat $f;",
+            "{ cat $f; }",
+            "cat $f/package.json",
+        ] {
+            assert!(references_stand_alone(&item(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_space_bar_or_semicolon_does_not_end_the_word() {
+        for text in [
+            "cat \"x;$f;\"",
+            "cat \"x $f \"",
+            "cat \"x|$f|\"",
+            "cat 'x;'$f",
+            "cat \"x;$f/package.json;\"",
+        ] {
+            assert!(!references_stand_alone(&item(text)), "{text}");
+        }
+    }
 }

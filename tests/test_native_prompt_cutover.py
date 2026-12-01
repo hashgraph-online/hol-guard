@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import native_execution, native_prompt
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
 from codex_plugin_scanner.guard.config import GuardConfig
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.models import HarnessDetection
 from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run_evaluation
 from codex_plugin_scanner.guard.runtime import runner
@@ -208,6 +208,6 @@ def test_actual_hook_uses_request_home_instead_of_ambient_default(native_hook_fo
     )
     payload = json.loads(capsys.readouterr().out)
     assert code == 0
-    assert payload["decision"] == "block"
+    assert "decision" not in payload
     assert payload.get("reason_code") != "native_prompt_unavailable"
-    assert "HOL Guard" in payload["reason"]
+    assert "HOL Guard" in payload["systemMessage"]

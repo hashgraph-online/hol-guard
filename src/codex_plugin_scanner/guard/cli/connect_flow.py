@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import NoReturn, TypedDict
 
 from typing_extensions import Unpack
@@ -23,8 +23,8 @@ from ..dpop_key_binding import signed_dpop_proof
 from ..mdm.network import managed_urlopen
 from ..native_guard_store import NativeGuardStoreUnavailable, unavailable_outbox_status
 from ..native_policy_bundle import PolicyBundleNativeError, PolicyBundleNativeUnavailableError
-from ..oauth_token_claims import decode_oauth_access_token_claims as _decode_access_token_claims
-from ..oauth_token_claims import oauth_device_id
+from ..native_runner_authority import NativeRunnerAuthorityError
+from ..oauth_token_claims import oauth_access_token_expires_at, oauth_token_identity
 from ..package_firewall_defaults import extract_cloud_user_profile as _extract_cloud_user_profile
 from ..package_firewall_entitlement import (
     build_oauth_package_firewall_entitlement,
@@ -36,6 +36,12 @@ from ..store import GuardStore
 from ..store_connect import build_connect_state_response
 from .commands_parser_constants import DEFAULT_GUARD_CONNECT_URL
 from .commands_parser_constants import DEFAULT_GUARD_SYNC_URL as DEFAULT_GUARD_SYNC_URL
+from .connect_cloud_actions import (
+    CloudActionsConnectReport,
+    connect_status_cloud_actions,
+    parse_cloud_actions_connect_report,
+    record_connect_cloud_actions,
+)
 from .oauth_client import (
     GuardDpopKeyMaterial,
     GuardOAuthClientConfig,
@@ -117,19 +123,21 @@ class GuardOAuthTokenExchangeResult:
     device_id: str | None = None
     cloud_user_profile: dict[str, str] | None = None
     access_token_expires_at: str | None = None
+    cloud_actions: CloudActionsConnectReport | None = None
 
     def __post_init__(self) -> None:
         if self.access_token_expires_at is not None:
             return
-        object.__setattr__(
-            self,
-            "access_token_expires_at",
-            _guard_access_token_expires_at(
-                access_token=self.access_token,
+        try:
+            expires_at = oauth_access_token_expires_at(
+                self.access_token,
                 expires_in=self.expires_in,
                 now=datetime.now(timezone.utc),
-            ),
-        )
+            )
+        except (NativeRunnerAuthorityError, OSError):
+            # No saved expiry only means the token is refreshed before reuse.
+            expires_at = None
+        object.__setattr__(self, "access_token_expires_at", expires_at)
 
     def target_binding(self, *, machine_fallback: str | None = None) -> GuardOAuthTargetBinding:
         return {
@@ -176,21 +184,6 @@ def _read_nested_string(payload: dict[str, object], *path: str) -> str | None:
             return None
         current = current.get(segment)
     return current if isinstance(current, str) and current else None
-
-
-def _guard_access_token_expires_at(
-    *,
-    access_token: str,
-    expires_in: int,
-    now: datetime,
-) -> str | None:
-    claims = _decode_access_token_claims(access_token)
-    exp = claims.get("exp")
-    if isinstance(exp, (int, float)) and float(exp) > 0:
-        return datetime.fromtimestamp(float(exp), tz=timezone.utc).isoformat()
-    if expires_in <= 0:
-        return None
-    return (now + timedelta(seconds=expires_in)).isoformat()
 
 
 def _int_payload_value(payload: dict[str, object], key: str, default: int) -> int:
@@ -283,22 +276,27 @@ def _build_browser_authorize_url(
     code_challenge: str,
     machine_id: str,
     machine_label: str,
+    cloud_workspace_id: str | None = None,
+    cloud_actions_declined: bool = False,
 ) -> str:
-    query = urllib.parse.urlencode(
-        {
-            "response_type": "code",
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "state": state,
-            "scope": " ".join(DEFAULT_GUARD_DEVICE_SCOPES),
-            "code_challenge": code_challenge,
-            "code_challenge_method": "S256",
-            "requested_machine_id": machine_id,
-            "requested_machine_label": machine_label,
-            "requested_runtime_id": "hol-guard",
-            "requested_runtime_label": "HOL Guard CLI",
-        }
-    )
+    params: dict[str, str] = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "state": state,
+        "scope": " ".join(DEFAULT_GUARD_DEVICE_SCOPES),
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+        "requested_machine_id": machine_id,
+        "requested_machine_label": machine_label,
+        "requested_runtime_id": "hol-guard",
+        "requested_runtime_label": "HOL Guard CLI",
+    }
+    if cloud_workspace_id is not None:
+        params["workspace_id"] = cloud_workspace_id
+    if cloud_actions_declined:
+        params["cloud_actions"] = "off"
+    query = urllib.parse.urlencode(params)
     return f"{authorize_endpoint}?{query}"
 
 
@@ -398,6 +396,8 @@ def start_guard_browser_session(
     connect_url: str,
     machine_id: str,
     machine_label: str,
+    cloud_workspace_id: str | None = None,
+    cloud_actions_declined: bool = False,
 ) -> GuardOAuthBrowserSession:
     _, allowed_origin = resolve_connect_url(connect_url)
     client = resolve_guard_oauth_client_config(allowed_origin)
@@ -420,6 +420,8 @@ def start_guard_browser_session(
         code_challenge=build_pkce_s256_challenge(pkce_verifier),
         machine_id=machine_id,
         machine_label=machine_label,
+        cloud_workspace_id=cloud_workspace_id,
+        cloud_actions_declined=cloud_actions_declined,
     )
     session.authorize_url = authorize_url
     session.pkce_verifier = pkce_verifier
@@ -464,6 +466,7 @@ def build_device_authorization_request_body(
     runtime_label: str,
     client_id: str,
     scopes: tuple[str, ...] = DEFAULT_GUARD_DEVICE_SCOPES,
+    cloud_actions_declined: bool = False,
 ) -> str:
     payload = {
         "client_id": client_id,
@@ -475,6 +478,8 @@ def build_device_authorization_request_body(
     }
     if isinstance(machine_location_label, str) and machine_location_label.strip():
         payload["requested_machine_location_label"] = machine_location_label.strip()
+    if cloud_actions_declined:
+        payload["cloud_actions"] = "off"
     return urllib.parse.urlencode(payload)
 
 
@@ -500,34 +505,58 @@ def _require_string(payload: dict[str, object], key: str) -> str:
     return value
 
 
-def _parse_guard_token_exchange_payload(payload: dict[str, object]) -> GuardOAuthTokenExchangeResult:
+def _parse_guard_token_exchange_payload(
+    payload: dict[str, object],
+    *,
+    require_entitlement: bool = True,
+) -> GuardOAuthTokenExchangeResult:
+    """Parse a token response; a refresh passes ``require_entitlement=False``.
+
+    A connect replaces the stored credentials, so it needs the plan the
+    response grants. A refresh must still save a rotated refresh token when
+    the runtime cannot read the plan, and keeps the entitlement it stored.
+    """
     access_token = _require_string(payload, "access_token")
     token_type = _require_string(payload, "token_type")
     if token_type.lower() != "bearer":
         raise RuntimeError("Guard OAuth token exchange failed: missing access token.")
     now = datetime.now(timezone.utc)
-    claims = _decode_access_token_claims(access_token)
     expires_in = _int_payload_value(payload, "expires_in", 0)
+    try:
+        identity = oauth_token_identity(access_token)
+    except (NativeRunnerAuthorityError, OSError) as error:
+        if require_entitlement:
+            # A new connection saved before its claims were read would leave a
+            # row no later sync can tell apart from an unbound one.
+            raise RuntimeError(
+                "Guard OAuth token exchange failed: Guard's local runtime could not read the access token."
+            ) from error
+        # A refresh keeps the binding already saved with the credential; the
+        # rotated refresh token must still reach the store.
+        identity: dict[str, str | None] = dict.fromkeys(("grant_id", "machine_id", "workspace_id", "device_id"))
+    try:
+        access_token_expires_at = oauth_access_token_expires_at(access_token, expires_in=expires_in, now=now)
+    except (NativeRunnerAuthorityError, OSError):
+        # No saved expiry only means the token is refreshed before reuse.
+        access_token_expires_at = None
     return GuardOAuthTokenExchangeResult(
         access_token=access_token,
-        access_token_expires_at=_guard_access_token_expires_at(
-            access_token=access_token,
-            expires_in=expires_in,
-            now=now,
-        ),
+        access_token_expires_at=access_token_expires_at,
         refresh_token=str(payload.get("refresh_token") or "").strip() or None,
         expires_in=expires_in,
         scope=str(payload.get("scope") or "").strip(),
         token_type=token_type,
-        grant_id=_read_nested_string(claims, "grant", "grantId"),
-        machine_id=_read_nested_string(claims, "machine", "machineId"),
-        device_id=oauth_device_id(claims),
+        grant_id=identity["grant_id"],
+        machine_id=identity["machine_id"],
+        device_id=identity["device_id"],
         supply_chain_entitlement=build_oauth_package_firewall_entitlement(
             payload,
             now=now,
+            required=require_entitlement,
         ),
-        workspace_id=_read_nested_string(claims, "workspace", "workspaceId"),
+        workspace_id=identity["workspace_id"],
         cloud_user_profile=_extract_cloud_user_profile(payload),
+        cloud_actions=parse_cloud_actions_connect_report(payload),
     )
 
 
@@ -861,7 +890,7 @@ def refresh_guard_access_token(
         now=now,
         on_http_error=_raise_guard_oauth_token_exchange_error,
     )
-    return _parse_guard_token_exchange_payload(_require_guard_oauth_payload(payload))
+    return _parse_guard_token_exchange_payload(_require_guard_oauth_payload(payload), require_entitlement=False)
 
 
 class GuardOAuthTokenExchangeError(RuntimeError):
@@ -1116,6 +1145,7 @@ def run_guard_device_connect_command(
     ci_safe: bool = False,
     machine_label: str | None = None,
     include_sync_auth_context: bool = False,
+    cloud_actions_declined: bool = False,
 ) -> dict[str, object]:
     prepare_guard_cloud_connect_authorization(store)
     device = store.get_device_metadata()
@@ -1131,6 +1161,7 @@ def run_guard_device_connect_command(
         runtime_label=HEADLESS_RUNTIME_LABEL,
         client_id=oauth_client.client_id,
         scopes=_resolve_guard_device_scopes(ci_safe=ci_safe),
+        cloud_actions_declined=cloud_actions_declined,
     )
     restarts_left = DEVICE_CODE_LOST_APPROVAL_RESTARTS
     approval_lost = False
@@ -1215,6 +1246,9 @@ def run_guard_device_connect_command(
             "connect_command": CONNECT_COMMAND,
             "connect_status_command": CONNECT_STATUS_COMMAND,
             "connect_repair_command": CONNECT_REPAIR_COMMAND,
+            "cloud_actions": record_connect_cloud_actions(
+                store, grant_id=token_result.grant_id, report=token_result.cloud_actions, now=timestamp
+            ),
         }
     )
     if include_sync_auth_context:
@@ -1236,6 +1270,8 @@ def run_guard_browser_connect_command(
     now: str | None = None,
     wait_timeout_seconds: float = 180,
     include_sync_auth_context: bool = False,
+    cloud_workspace_id: str | None = None,
+    cloud_actions_declined: bool = False,
 ) -> dict[str, object]:
     from .progress import GuardProgress
 
@@ -1252,6 +1288,8 @@ def run_guard_browser_connect_command(
             connect_url=connect_url,
             machine_id=str(device["installation_id"]),
             machine_label=str(device["device_label"]),
+            cloud_workspace_id=cloud_workspace_id,
+            cloud_actions_declined=cloud_actions_declined,
         )
         try:
             bar.step("Opening browser for sign-in...")
@@ -1307,6 +1345,9 @@ def run_guard_browser_connect_command(
         "connect_command": CONNECT_COMMAND,
         "connect_status_command": CONNECT_STATUS_COMMAND,
         "connect_repair_command": CONNECT_REPAIR_COMMAND,
+        "cloud_actions": record_connect_cloud_actions(
+            store, grant_id=token_result.grant_id, report=token_result.cloud_actions, now=timestamp
+        ),
     }
     if include_sync_auth_context:
         payload[CONNECT_SYNC_AUTH_CONTEXT_KEY] = _build_sync_auth_context(
@@ -1315,6 +1356,21 @@ def run_guard_browser_connect_command(
             sync_url=sync_url,
         )
     return payload
+
+
+_SYNC_SUMMARY_UNAVAILABLE_REASON = (
+    "The native Guard runtime is unavailable, so the last Guard Cloud sync cannot be read."
+)
+
+
+def _connected_milestone(has_sync_summary: bool, unavailable_reason: str | None) -> str:
+    """The first-sync milestone of a connected machine with no stored connect state."""
+
+    if unavailable_reason is not None:
+        return "sync_status_unavailable"
+    if has_sync_summary:
+        return "first_sync_succeeded"
+    return "first_sync_pending"
 
 
 def build_connect_status_payload(
@@ -1351,14 +1407,22 @@ def build_connect_status_payload(
     oauth_repair_required = (
         bool(oauth_storage_health.get("configured")) and oauth_storage_health.get("state") == "degraded"
     )
-    has_sync_summary = bool(store.get_sync_payload("sync_summary"))
+    sync_summary_unavailable: str | None = None
+    try:
+        has_sync_summary = bool(store.cloud_status_rows().sync_summary)
+    except NativeGuardStoreUnavailable as error:
+        # The receipt sync summary is unknown: report that, never a guessed milestone.
+        has_sync_summary = False
+        sync_summary_unavailable = error.reason
     status = str(latest_state.get("status") or "not_paired") if latest_state is not None else "not_paired"
     milestone = str(latest_state.get("milestone") or "not_started") if latest_state is not None else "not_started"
     reason = latest_state.get("reason") if latest_state is not None else None
     stored_sync_url = latest_state.get("sync_url") if latest_state is not None else None
     if latest_state is None and cloud_profile is not None:
         status = "connected"
-        milestone = "first_sync_succeeded" if has_sync_summary else "first_sync_pending"
+        milestone = _connected_milestone(has_sync_summary, sync_summary_unavailable)
+        if sync_summary_unavailable is not None:
+            reason = _SYNC_SUMMARY_UNAVAILABLE_REASON
     recovery_command = connect_recovery_command(latest_state)
     if latest_state is None and cloud_profile is not None and has_sync_summary:
         recovery_command = "hol-guard sync"
@@ -1389,6 +1453,12 @@ def build_connect_status_payload(
         "connect_status_command": CONNECT_STATUS_COMMAND,
         "connect_repair_command": CONNECT_REPAIR_COMMAND,
         "review_event_outbox": review_event_status,
+        "sync_summary": (
+            {"available": True}
+            if sync_summary_unavailable is None
+            else {"available": False, "unavailable_reason": sync_summary_unavailable}
+        ),
+        "cloud_actions": connect_status_cloud_actions(store, oauth_storage_health=oauth_storage_health),
     }
     if review_event_status.get("binding_state") == "quarantined" and review_event_binding is not None:
         source = review_event_binding["oauth_source"]
@@ -1503,12 +1573,3 @@ def resolve_guard_cloud_state(
     if sync_completed or remote_payload_active:
         return "paired_active"
     return "paired_waiting"
-
-
-def resolve_guard_cloud_repair_detail(
-    *,
-    shared_proof_recorded: bool,
-    first_sync_message: str,
-    resume_message: str,
-) -> str:
-    return resume_message if shared_proof_recorded else first_sync_message

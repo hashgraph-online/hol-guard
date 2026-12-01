@@ -7,9 +7,12 @@ import { ContextWorkspacesPanel } from "./workspaces-panel";
 import { CigarWorkspace } from "./workspace";
 import { CigarVersionsPanel } from "./versions-panel";
 import { CigarSetupProof } from "./one-click-setup";
+import { CodexLeanSessions } from "./codex-lean";
+import { CodexShortReplies } from "./codex-short-replies";
 import { useCigarOneClick } from "./use-one-click";
-import { commitDashboardLocation } from "../dashboard-location";
+import { CigarAllowFilesProof, useCigarAllowFiles } from "./allow-files";
 import { sameCigarPreferences } from "./selection-settings";
+import { cigarWaking } from "./workspace-model";
 
 type Props = {
   workspace?: boolean;
@@ -63,7 +66,8 @@ export function ContextAssistanceSettings(props: Props) {
     request.current = controller;
     try {
       // Opening the CIGAR workspace lists registered metadata. It never scans
-      // PATH, probes Python, imports CIGAR, or activates an optional runtime.
+      // PATH, probes Python or imports CIGAR. Only a runtime the user already
+      // turned on is woken, below.
       const result = await (workspace ? fetchContextInstallations(controller.signal) : fetchContextAssistance(controller.signal));
       if (current !== revision.current) return;
       setStatus(result);
@@ -119,11 +123,30 @@ export function ContextAssistanceSettings(props: Props) {
     onSaved: (config, previous) => props.onSelectionChanged?.(config, previous),
     onTurnOff: () => void perform("stop"),
   });
+  const allowFiles = useCigarAllowFiles({
+    saved, dirty, disabled: props.disabled || props.locked || busy || setup.busy, gate: props.gate ?? null,
+    onSaved: (config, previous) => props.onSelectionChanged?.(config, previous),
+    onRestart: () => void perform("activate"),
+  });
   useEffect(() => {
     if (!setup.busy) return;
     onBusyChange(true);
     return () => onBusyChange(false);
   }, [setup.busy, onBusyChange]);
+
+  // A saved opt-in that went to rest wakes when someone opens CIGAR, once per
+  // resting spell, so the page never asks the user to turn it on again. The
+  // latch clears only after CIGAR is running, so a start that fails is not retried.
+  const woke = useRef(false);
+  const resting = status?.diagnostic === "runtime_resting" && !status.job;
+  useEffect(() => {
+    if (status?.effective_enabled) woke.current = false;
+    if (!resting || dirty || busy || setup.busy || props.disabled || woke.current) return;
+    woke.current = true;
+    void perform("activate");
+    // perform reads the latest props and status itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resting, status?.effective_enabled, dirty, busy, setup.busy, props.disabled]);
 
   async function perform(action: ContextControlAction | "installations") {
     // Stop always wins over a one-click setup that is still running.
@@ -152,7 +175,7 @@ export function ContextAssistanceSettings(props: Props) {
     } catch (cause) {
       if (current !== revision.current) return;
       setStatus(null);
-      setError(cause instanceof Error ? cause.message : "The context assistance operation did not return a verified result. Refresh its status.");
+      setError(cause instanceof Error ? cause.message : "CIGAR could not finish that. Refresh and try again.");
     } finally {
       pending.current = false;
       if (mounted.current && current === revision.current) {
@@ -166,25 +189,29 @@ export function ContextAssistanceSettings(props: Props) {
   const controls = <ContextSettingsControls value={value} status={status} installations={installations}
     loading={loading} busy={busy} disabled={props.disabled} locked={props.locked}
     dirty={dirty} error={workspace ? null : error}
+    headerControls={workspace}
+    lean={workspace ? <>
+      <CodexShortReplies gate={props.gate ?? null} disabled={props.disabled} cigarOn={props.savedValue?.enabled === true} />
+      <CodexLeanSessions gate={props.gate ?? null} disabled={props.disabled} />
+    </> : undefined}
     onChange={props.onChange} onRefresh={() => void refresh()}
-    onChooseRuntime={() => void perform("installations")} onControl={(action) => void perform(action)}
-    onManageVersions={workspace ? () => {
-      const url = new URL(window.location.href); url.searchParams.set("section", "versions");
-      commitDashboardLocation(url.pathname + url.search + url.hash);
-    } : undefined} />;
-  const access = <ContextWorkspacesPanel ready={status?.effective_enabled === true} generation={status?.generation ?? null}
+    onChooseRuntime={() => void perform("installations")} onControl={(action) => void perform(action)} />;
+  const access = <ContextWorkspacesPanel ready={status?.effective_enabled === true} waking={cigarWaking(status)} generation={status?.generation ?? null}
       dirty={dirty} documentsAllowed={status?.effective_preferences.sources.workspace_documents === true}
       agentsAllowed={status?.effective_preferences.features.agent_context === true}
+      maxActiveWorkspaces={status?.effective_preferences.limits.max_active_workspaces}
       executionAllowed={status?.effective_preferences.features.execution_context === true
         && status?.capabilities?.execution_context === true}
       sharingAllowed={status?.effective_preferences.features.shared_agents === true && status?.runtime?.shared_compile_verified === true}
-      gate={props.gate ?? null} />;
+      gate={props.gate ?? null} allowFiles={allowFiles} />;
   return workspace ? <><CigarWorkspace status={status} installations={installations} loading={loading}
-    busy={busy} disabled={props.disabled} dirty={dirty} error={error} setup={setup}
+    busy={busy} disabled={props.disabled} dirty={dirty} error={error} setup={setup} allowFiles={allowFiles}
     stopAvailable={Boolean(value?.enabled || saved?.enabled || status?.job || status?.effective_enabled || error)}
-    controls={controls} access={access} data={props.data}
+    controls={controls}
+    access={access} data={props.data}
     versions={<CigarVersionsPanel status={status} disabled={props.disabled || busy} locked={props.locked}
       dirty={dirty} gate={props.gate ?? null} captureStatus={captureVersionStatus} />}
     onRefresh={() => { void refresh(); void setup.refresh(); }}
-    onStop={() => void perform("stop")} /><CigarSetupProof setup={setup} gate={props.gate ?? null} /></> : <>{controls}{access}</>;
+    onStop={() => void perform("stop")} /><CigarSetupProof setup={setup} gate={props.gate ?? null} />
+    <CigarAllowFilesProof allow={allowFiles} gate={props.gate ?? null} /></> : <>{controls}{access}<CigarAllowFilesProof allow={allowFiles} gate={props.gate ?? null} /></>;
 }

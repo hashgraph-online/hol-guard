@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,35 @@ def fixture_path_aliases(replacements: dict[str, str]) -> dict[str, str]:
 
 
 Redaction = str | re.Pattern[str]
+
+
+OPERATOR_HOME_PLACEHOLDER = "{{operator_home}}"
+
+
+def operator_home_replacements() -> dict[Redaction, str]:
+    """Hide the operator's own home directory from exported evidence.
+
+    Fixture replacements name only the directories a run created under its
+    temporary root. A failure raised outside that tree names the real home
+    instead - a login file the credential seed cannot read, a tool reporting
+    where its configuration lives - and that path carries the operator's
+    account name into a bundle published alongside a release.
+    """
+    try:
+        home = Path.home()
+    except (OSError, RuntimeError):
+        return {}
+    spellings = {str(home)}
+    with contextlib.suppress(OSError):
+        spellings.add(str(home.resolve(strict=False)))
+    result: dict[Redaction, str] = {}
+    for spelling in spellings:
+        # A home of ``/`` or a bare drive root would redact every absolute path.
+        if len(Path(spelling).parts) < 2:
+            continue
+        for form in (spelling, spelling.replace("\\", "/"), shlex.quote(spelling)):
+            result[form] = OPERATOR_HOME_PLACEHOLDER
+    return result
 
 
 def _redaction_order(item: tuple[Redaction, str]) -> tuple[int, int]:
@@ -120,6 +151,16 @@ def public_observations(rows: list[dict], replacements: dict[Redaction, str]) ->
     return result
 
 
+# Oh My Pi trims the whole header body, so padding may sit on either side of
+# the anchor hash: `[ notes.md#FB48 ]` opens notes.md just as `[notes.md#FB48]` does.
+EDIT_HEADER = re.compile(r"^\[([^\n]+)#[0-9A-Fa-f]{4}[ \t]*\]$", re.MULTILINE)
+
+
+def edit_headers(patch: str) -> list[str]:
+    """The trimmed path of every hashline header in one edit patch."""
+    return [header.strip(" \t") for header in EDIT_HEADER.findall(patch)]
+
+
 def input_matches(tool: str, executed: dict, reviewed: dict) -> bool:
     """Accept identity or the pinned OMP adapter's derived edit-path metadata."""
     expected = {key: value for key, value in executed.items() if key not in {"i", "intent"}}
@@ -131,7 +172,7 @@ def input_matches(tool: str, executed: dict, reviewed: dict) -> bool:
     target = expected.get("path", expected.get("file_path"))
     patch = expected.get("input")
     if isinstance(patch, str):
-        headers = [header.strip(" \t") for header in re.findall(r"^\[([^\n]+)#[0-9A-Fa-f]{4}\]$", patch, re.MULTILINE)]
+        headers = edit_headers(patch)
         if len(headers) != 1 or (target is not None and target != headers[0]):
             return False
         target = headers[0]
@@ -141,6 +182,33 @@ def input_matches(tool: str, executed: dict, reviewed: dict) -> bool:
     if any(key in expected and expected[key] != enriched[key] for key in ("path", "paths")):
         return False
     return actual == enriched
+
+
+# An OMP internal document address such as `help://eval`. `file://` and any
+# address with a backslash, whitespace or a further selector colon are not.
+INTERNAL_READ_URL = re.compile(r"(?!file://)[a-z][a-z0-9+.-]*://[A-Za-z0-9_./-]+")
+
+
+def displays_selected_line(display: dict[str, Any], first: int, *, single: bool) -> bool:
+    """The host result starts at the selected line, or shows it after leading context.
+
+    A range (`:1-15`) and a raw read start exactly at their first line. A single
+    line (`:100000`) is shown with the line before it, so its display may start
+    earlier, but the line numbers it lists must still contain the selected line.
+    """
+    start = display.get("startLine")
+    if start == first:
+        return True
+    if not single or not isinstance(start, int) or isinstance(start, bool) or not 1 <= start < first:
+        return False
+    numbers = display.get("lineNumbers")
+    return (
+        isinstance(numbers, list)
+        and bool(numbers)
+        and numbers[0] == start
+        and first in numbers
+        and all(type(n) is int for n in numbers)
+    )
 
 
 def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str, Any], result: Any = None) -> bool:
@@ -158,27 +226,43 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
         return False
     # A bare `:raw` returns the whole file without line formatting, so its
     # result must still prove the same resolved source from the first line.
-    selector = re.fullmatch(r"(.+):(?:([1-9][0-9]*)(?:-([1-9][0-9]*))?|raw)", original)
+    # OMP also takes a line range combined with raw, in either order
+    # (`:1-5:raw`, `:raw:1-5`); the prelude's own located read uses the latter.
+    selector = re.fullmatch(
+        r"(.+?):(?:([1-9][0-9]*)(?:-([1-9][0-9]*))?(?::raw)?|raw(?::([1-9][0-9]*)(?:-([1-9][0-9]*))?)?)",
+        original,
+    )
     if selector:
-        base, first, last = selector.groups()
+        base, first, last, raw_first, raw_last = selector.groups()
+        if raw_first is not None:
+            first, last = raw_first, raw_last
         first = first or "1"
         if last is not None and int(last) < int(first):
             return False
         details = result.get("details") if isinstance(result, dict) else None
         if not isinstance(details, dict):
             return False
+        single_line = last is None and "raw" not in original[len(base) :]
         meta, display = details.get("meta"), details.get("displayContent")
         source = meta.get("source") if isinstance(meta, dict) else None
+        # OMP's own documents (`help://eval`) resolve to an internal source,
+        # not a file. The eval prelude reads them with `:raw`, so the selector
+        # is stripped from exactly that address and nothing else.
+        internal = INTERNAL_READ_URL.fullmatch(resolved) is not None
         if (
             not isinstance(source, dict)
-            or source != {"type": "path", "value": resolved}
+            or source != {"type": "internal" if internal else "path", "value": resolved}
             or not isinstance(display, dict)
-            or display.get("startLine") != int(first)
+            or not displays_selected_line(display, int(first), single=single_line)
         ):
             return False
         # The actual SDK result proves it resolved a selector rather than read
         # a literal colon-named file. Guard alone cannot supply that proof.
         original = base
+        if internal:
+            return original == resolved and all(
+                completed[other] == reviewed[other] for other in reviewed if other != key
+            )
     # Windows agents resolve with backslash separators. Accept them only when
     # the whole resolved path is in that form and the reviewed path has no
     # backslash, so a POSIX name containing one never matches a different file.

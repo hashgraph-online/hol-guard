@@ -3,40 +3,35 @@
 //! The resident turns a Rust verdict into the exact JSON each harness expects,
 //! so no Python layer interprets a verdict to build a response. Key sets and
 //! values are byte-parity-critical: vectors recorded from the previous renderer bind every shape.
-
 use serde_json::{json, Map, Value};
-
+mod claude;
 pub mod cli_documents;
 mod containment;
+pub mod fail_closed;
 pub mod hermes;
 pub mod muse;
 mod prompt_risk;
-
-use prompt_risk::PROMPT_RISK_CLASSES;
-
+use prompt_risk::prompt_risk_signals;
 /// JSON object used for verdicts and rendered responses.
 pub type Object = Map<String, Value>;
 
 const REVIEW_DEFAULT_REASON: &str = "HOL Guard requires native review before execution.";
 const REVIEW_PAUSE_REASON: &str = "HOL Guard requires review before this action can execute.";
 const WATCH_REASON: &str = "Watch recorded this action without stopping it.";
-const POST_BLOCK_REASON: &str =
+pub(super) const POST_BLOCK_REASON: &str =
     "HOL Guard blocked this tool output because it could not be proven safe.";
 const POST_WARN_REASON: &str =
     "HOL Guard raised a non-blocking warning under the installed native policy.";
-const PROMPT_UNAVAILABLE_REASON: &str = "HOL Guard could not complete native prompt review safely.";
+const PROMPT_UNAVAILABLE_REASON: &str = "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>.";
 const SILENT_WARNING_CODES: [&str; 2] = ["native_policy_observed", "native_policy_warning"];
-
 /// The execution profile a containment `reason_code` requires, if any.
 pub fn contained_execution_profile(reason_code: &str) -> Option<&'static str> {
     containment::required_profile(reason_code)
 }
-
 /// Lower-cased, dash-normalised harness name used to select an envelope.
 pub fn canonical_hook_harness(harness: &str) -> String {
     harness.trim().to_lowercase().replace('_', "-")
 }
-
 fn is_decision_style(canonical: &str) -> bool {
     matches!(canonical, "pi" | "omp")
 }
@@ -193,6 +188,7 @@ pub fn pre_tool_review(
     let canonical = canonical_hook_harness(harness);
     let approval_url = trimmed(approval, "approval_url");
     let approval_request_id = trimmed(approval, "request_id");
+    let approval_center_url = trimmed(approval, "approval_center_url");
     if let (Some(_), Some(linked)) = (&approval_url, linked_reason) {
         reason = linked.to_owned();
     }
@@ -230,6 +226,9 @@ pub fn pre_tool_review(
     if let Some(id) = &approval_request_id {
         rendered.insert("approval_request_id".into(), json!(id));
     }
+    if let Some(center) = &approval_center_url {
+        rendered.insert("approval_center_url".into(), json!(center));
+    }
     if let (Some(id), Some(url)) = (&approval_request_id, &approval_url) {
         rendered.insert("primary_approval_request_id".into(), json!(id));
         rendered.insert("primary_approval_url".into(), json!(url));
@@ -262,29 +261,6 @@ fn observe_lifecycle(canonical: &str, event_name: &str, reason_code: &str) -> Ob
     }
 }
 
-fn prompt_risk_signals(response: &Object) -> Vec<&'static str> {
-    let Some(Value::Array(classes)) = response.get("prompt_risk_classes") else {
-        return Vec::new();
-    };
-    let order = |item: &Value| {
-        PROMPT_RISK_CLASSES
-            .iter()
-            .position(|(code, _)| item.as_str() == Some(code))
-    };
-    let indexes: Option<Vec<usize>> = classes.iter().map(order).collect();
-    match indexes {
-        Some(indexes)
-            if (1..=6).contains(&indexes.len()) && indexes.windows(2).all(|w| w[0] < w[1]) =>
-        {
-            indexes
-                .into_iter()
-                .map(|index| PROMPT_RISK_CLASSES[index].1)
-                .collect()
-        }
-        _ => Vec::new(),
-    }
-}
-
 /// Render a UserPromptSubmit verdict.
 pub fn prompt(harness: &str, response: &Object) -> Object {
     let canonical = canonical_hook_harness(harness);
@@ -292,14 +268,23 @@ pub fn prompt(harness: &str, response: &Object) -> Object {
     let reason_code = text_or(response, "reason_code", "native_prompt_unavailable");
     let signals = prompt_risk_signals(response);
     if is_allow(response) && matches!(action, Some("allow" | "warn")) {
+        // A flagged prompt Guard sent on tells the person why, where the
+        // harness shows a system message.
+        let notice = (action == Some("warn") && !signals.is_empty())
+            .then(|| text_or(response, "reason", ""))
+            .filter(|reason| !reason.is_empty());
         if canonical == "grok" {
             return Object::new();
         }
         if canonical == "codex" {
-            return object(vec![(
+            let mut output = object(vec![(
                 "hookSpecificOutput",
                 hook_output("UserPromptSubmit"),
             )]);
+            if let Some(notice) = notice {
+                output.insert("systemMessage".into(), json!(notice));
+            }
+            return output;
         }
         let mut output = object(vec![
             ("policy_action", json!(action)),
@@ -311,6 +296,20 @@ pub fn prompt(harness: &str, response: &Object) -> Object {
         }
         if !signals.is_empty() && canonical != "copilot" {
             output.insert("risk_signals".into(), json!(signals));
+        }
+        match (notice, canonical.as_str()) {
+            (Some(notice), "claude-code") => {
+                output.insert("systemMessage".into(), json!(notice));
+            }
+            // Muse shows a prompt hook's additional context and has no
+            // system message.
+            (Some(notice), "muse") => {
+                output.insert(
+                    "hookSpecificOutput".into(),
+                    json!({"hookEventName": "UserPromptSubmit", "additionalContext": notice}),
+                );
+            }
+            _ => {}
         }
         return output;
     }
@@ -416,6 +415,9 @@ pub fn post_tool(harness: &str, response: &Object) -> Object {
             ("policy_action", json!(action)),
             ("hookSpecificOutput", specific),
         ]);
+    }
+    if canonical == "claude-code" {
+        return claude::post_tool_flagged(response);
     }
     post_tool_block(
         &text_or(response, "reason", POST_BLOCK_REASON),

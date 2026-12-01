@@ -4,7 +4,8 @@
 use guard_command::browser_mcp_intent::evaluate_browser_mcp;
 use guard_command::mcp_tool_signals::browser_arguments;
 use guard_contracts::{
-    BrowserAutomationIntentV1, BrowserMcpRequestV1, BrowserMcpResultV1, McpToolPolicySubjectV1,
+    BrowserAutomationIntentV1, BrowserMcpArtifactV1, BrowserMcpRequestV1, BrowserMcpResultV1,
+    McpToolArgumentsV1, McpToolPolicySubjectV1,
 };
 use serde_json::{json, Value};
 
@@ -16,9 +17,17 @@ pub(crate) const INFORMATIONAL_CATEGORY: &str = "browser_external_domain";
 pub(crate) fn browser_intent(
     subject: &McpToolPolicySubjectV1,
 ) -> Result<Option<BrowserAutomationIntentV1>, &'static str> {
+    normalized_browser_intent(&subject.artifact, &subject.arguments)
+}
+
+/// The normalized browser intent the grant path reads for one call of `artifact`.
+pub(crate) fn normalized_browser_intent(
+    artifact: &BrowserMcpArtifactV1,
+    arguments: &McpToolArgumentsV1,
+) -> Result<Option<BrowserAutomationIntentV1>, &'static str> {
     let result = evaluate_browser_mcp(&BrowserMcpRequestV1::Normalize {
-        artifact: subject.artifact.clone(),
-        arguments: browser_arguments(&subject.arguments),
+        artifact: artifact.clone(),
+        arguments: browser_arguments(arguments),
     })?;
     match result {
         BrowserMcpResultV1::Normalize { intent } => Ok(intent.map(|boxed| *boxed)),
@@ -64,6 +73,11 @@ pub(crate) fn exact_match_context(intent: Option<&BrowserAutomationIntentV1>) ->
     String::from_utf8(bytes).ok()
 }
 
+/// The routine grant category of a normalized browser intent, if it has one.
+pub(crate) fn grant_category(intent: &BrowserAutomationIntentV1) -> Option<&'static str> {
+    enum_text(&intent.intent).as_deref().and_then(category_for)
+}
+
 pub(crate) fn category_for(intent: &str) -> Option<&'static str> {
     match intent {
         "browser.navigation" => Some("browser_navigation"),
@@ -71,6 +85,16 @@ pub(crate) fn category_for(intent: &str) -> Option<&'static str> {
         "browser.interact" => Some("browser_interaction"),
         _ => None,
     }
+}
+
+/// The grant rule every reader shares: the routine category is claimed, and
+/// nothing beyond it but the informational external-domain flag.
+pub(crate) fn risks_allow_grant<S: AsRef<str>>(category: &str, risks: &[S]) -> bool {
+    risks.iter().any(|risk| risk.as_ref() == category)
+        && risks.iter().all(|risk| {
+            let risk = risk.as_ref();
+            risk == category || risk == INFORMATIONAL_CATEGORY
+        })
 }
 
 /// Grant selectors, most specific first, for a routine browser capability.
@@ -90,23 +114,32 @@ pub(crate) fn grant_selectors(
         .map(python_strip)
         .filter(|hash| !hash.is_empty());
     let named = python_strip(&intent.mcp_server_name);
-    let category = enum_text(&intent.intent).as_deref().and_then(category_for);
+    let category = grant_category(intent);
     let (Some(identity), Some(category)) = (identity, category) else {
         return Vec::new();
     };
-    if named.is_empty()
-        || !risk_categories.iter().any(|item| item == category)
-        || risk_categories
-            .iter()
-            .any(|item| item != category && item != INFORMATIONAL_CATEGORY)
-    {
+    if named.is_empty() || !risks_allow_grant(category, risk_categories) {
         return Vec::new();
     }
+    vec![
+        exact_grant_selector(artifact_id, artifact_hash),
+        scope_grant_selector(identity, Some(category)),
+        scope_grant_selector(identity, None),
+    ]
+}
+
+/// `temporary_mcp_exact_grant_selector`: one exact call of one artifact.
+pub(crate) fn exact_grant_selector(artifact_id: &str, artifact_hash: &str) -> String {
     let digest =
         guard_policy_snapshot::digest_bytes(format!("{artifact_id}\0{artifact_hash}").as_bytes());
-    vec![
-        format!("{SELECTOR_PREFIX}:exact:{digest}"),
-        format!("{SELECTOR_PREFIX}:{identity}:category:{category}"),
-        format!("{SELECTOR_PREFIX}:{identity}:server"),
-    ]
+    format!("{SELECTOR_PREFIX}:exact:{digest}")
+}
+
+/// `temporary_mcp_grant_selector`: one category of a server, or the whole
+/// server when no category is named.
+pub(crate) fn scope_grant_selector(server_identity_hash: &str, category: Option<&str>) -> String {
+    match category {
+        Some(category) => format!("{SELECTOR_PREFIX}:{server_identity_hash}:category:{category}"),
+        None => format!("{SELECTOR_PREFIX}:{server_identity_hash}:server"),
+    }
 }

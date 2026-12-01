@@ -1,0 +1,225 @@
+//! BP-T083: the protocol relay's decider (ADR 0017, PRD 5.6).
+//!
+//! The relay reduces each driver command to its method and site and asks a [`RelayDecider`]
+//! whether to forward it. This decider answers through the same resident authority an MCP relay
+//! uses: each command becomes a `tools/call` of the shipped `browser.cdp-relay` profile's one
+//! `protocol` tool, on the `hol-guard-cdp-relay` server. That profile is a `cdpPassthrough` tool,
+//! so the resident projects the call through the CDP verb table exactly as `relay_action` does,
+//! and every approval, Always allow, session-site grant and evidence record works as it does for
+//! a browser MCP server. Nothing here decides a command itself, except that a command on one of
+//! Guard's own pages is held before it is asked about.
+//!
+//! The relay tracks the site each command acts on from the browser's own events, so that site is
+//! handed over as a confirmed page before the decision, the way an MCP relay hands over the
+//! answer to its page probe. A URL-bearing command is decided on its destination, and no page.
+//! The relay has no prompt to raise, so a call that would raise one is held and its review waits
+//! in the Guard inbox.
+
+use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
+use guard_command::browser_guard_origin::is_guard_origin;
+use guard_command::browser_relay_action::{
+    relay_action, relay_verdict, RelayCommand, RelayContext, RelayVerdict, RELAY_TOOL,
+};
+use guard_command::mcp_tool_signals::GUARD_ORIGIN_SUMMARY;
+use guard_contracts::McpCatalogCursorV1;
+use serde_json::{json, Map, Value};
+
+use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
+use crate::mcp_relay_catalog::RelayCatalog;
+
+/// The hold reason when the authority answered without a message of its own.
+const HELD: &str = "Guard held this command";
+/// The hold reason for a call that needs an approval the relay cannot ask for inline.
+const NEEDS_APPROVAL: &str = "Guard needs an approval for this command; review it in HOL Guard";
+
+/// Decides relayed commands through a relay authority.
+pub(crate) struct AuthorityDecider<A> {
+    authority: A,
+    catalog: RelayCatalog,
+    guard_origins: Vec<String>,
+    next_id: u64,
+}
+
+impl<A: RelayAuthority> AuthorityDecider<A> {
+    /// A decider over `authority`. The one-tool catalog is reported to it as a whole listing, so
+    /// the server shows in the inventory like any relayed MCP server.
+    pub(crate) fn new(mut authority: A, guard_origins: Vec<String>) -> Self {
+        let catalog = relay_catalog();
+        if let Some(tools) = catalog.complete_tools() {
+            authority.catalog_complete(&tools);
+        }
+        Self {
+            authority,
+            catalog,
+            guard_origins,
+            next_id: 0,
+        }
+    }
+
+    fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
+        // Guard's approval center may answer on several loopback ports and spellings, so the
+        // tracked site and a destination are also read the way a browser reads them.
+        let on_guard = [facts.site.as_deref(), facts.destination.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(is_guard_origin);
+        if on_guard {
+            return Some(GUARD_ORIGIN_SUMMARY.to_owned());
+        }
+        let origins: Vec<&str> = self.guard_origins.iter().map(String::as_str).collect();
+        let command = RelayCommand {
+            method: &facts.method,
+            url_bearing: facts.url_bearing,
+            destination: facts.destination.as_deref(),
+            site: facts.site.as_deref(),
+        };
+        let context = RelayContext {
+            session_ref_digest: None,
+            guard_origins: &origins,
+        };
+        match relay_verdict(&relay_action(&command, &context)) {
+            RelayVerdict::Block { reason } => Some(reason),
+            RelayVerdict::Review { .. } => None,
+        }
+    }
+}
+
+/// The `protocol` tool the relay server lists.
+pub(crate) fn tool_definition() -> Value {
+    json!({
+        "name": RELAY_TOOL,
+        "description": "One DevTools protocol command, relayed by HOL Guard.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "method": {"type": "string"},
+                "params": {"type": "object"}
+            },
+            "required": ["method"]
+        }
+    })
+}
+
+fn relay_catalog() -> RelayCatalog {
+    let mut catalog = RelayCatalog::default();
+    let generation = catalog.begin(McpCatalogCursorV1::None);
+    let listing = json!({"jsonrpc": "2.0", "id": 0, "result": {"tools": [tool_definition()]}});
+    catalog.capture(McpCatalogCursorV1::None, generation, &listing);
+    catalog
+}
+
+/// The `tools/call` params for one command. Only a URL-bearing command's bounded destination is
+/// passed as a parameter: the projection reads no other. Every command also carries the digest
+/// of its params.
+fn call_params(facts: &CommandFacts) -> Map<String, Value> {
+    let mut params = Map::new();
+    if let (true, Some(url)) = (facts.url_bearing, facts.destination.as_deref()) {
+        params.insert("url".to_owned(), Value::String(url.to_owned()));
+    }
+    let mut arguments = Map::new();
+    arguments.insert("method".to_owned(), Value::String(facts.method.clone()));
+    arguments.insert("params".to_owned(), Value::Object(params));
+    // An approval binds the command's full params, as Always allow binds an MCP call's
+    // arguments: changed script, typed text or other input asks again. A site-verb grant is the
+    // wider choice for routine commands.
+    arguments.insert(
+        "paramsDigest".to_owned(),
+        Value::String(facts.params_digest.clone()),
+    );
+    let mut call = Map::new();
+    call.insert("name".to_owned(), Value::String(RELAY_TOOL.to_owned()));
+    call.insert("arguments".to_owned(), Value::Object(arguments));
+    call
+}
+
+/// A page report naming `url`, in the shape a driver's page probe answers with.
+fn page_report(url: Option<&str>) -> Option<Value> {
+    url.map(|url| json!({"result": {"structuredContent": {"pageUrl": url}}}))
+}
+
+/// The page the command acts on before it runs: its tracked site. A URL-bearing command leaves
+/// its page, so it is decided on its destination and no page.
+fn page_before(facts: &CommandFacts) -> Option<&str> {
+    (!facts.url_bearing)
+        .then_some(facts.site.as_deref())
+        .flatten()
+}
+
+/// The page the command leaves the session on once forwarded.
+fn page_after(facts: &CommandFacts) -> Option<&str> {
+    if facts.url_bearing {
+        facts.destination.as_deref()
+    } else {
+        facts.site.as_deref()
+    }
+}
+
+fn hold(reason: &str) -> RelayDecision {
+    RelayDecision::Hold {
+        reason: reason.to_owned(),
+    }
+}
+
+/// The hold for a response the authority answered without forwarding: its error message.
+fn held(response: &Value) -> RelayDecision {
+    let message = response
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .filter(|message| !message.trim().is_empty())
+        .unwrap_or(HELD);
+    hold(message)
+}
+
+impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
+    fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
+        if let Some(reason) = self.guard_page(facts) {
+            return hold(&reason);
+        }
+        self.next_id += 1;
+        let params = call_params(facts);
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": self.next_id,
+            "method": "tools/call",
+            "params": Value::Object(params.clone()),
+        });
+        let before = page_report(page_before(facts));
+        self.authority.page_probed(before.as_ref());
+        let mut probed = false;
+        loop {
+            let verdict = match self
+                .authority
+                .decide(&message, &params, None, &self.catalog)
+            {
+                ToolCallVerdict::Claim(ticket) => self.authority.claim(ticket),
+                verdict => verdict,
+            };
+            let decision = match verdict {
+                ToolCallVerdict::Forward(ticket) => {
+                    let mut answered = page_report(page_after(facts))
+                        .unwrap_or_else(|| json!({"result": {"content": []}}));
+                    answered["jsonrpc"] = json!("2.0");
+                    answered["id"] = json!(self.next_id);
+                    self.authority.complete(ticket, answered);
+                    RelayDecision::Forward
+                }
+                ToolCallVerdict::Respond(response) => held(&response),
+                // One confirmation per command, as one page probe per MCP call: the relay's
+                // tracked site is the confirmation, so a second request for one decided nothing.
+                ToolCallVerdict::ConfirmPage(_) if !probed && before.is_some() => {
+                    probed = true;
+                    self.authority.page_probed(before.as_ref());
+                    continue;
+                }
+                ToolCallVerdict::ConfirmPage(_) | ToolCallVerdict::Claim(_) => hold(HELD),
+                ToolCallVerdict::Elicit(_) => hold(NEEDS_APPROVAL),
+            };
+            self.authority.settle();
+            return decision;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "browser_relay_decider_tests.rs"]
+mod tests;

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from codex_plugin_scanner.guard.adapters.pi_extension_source import managed_extension_source
+from tests.pi_extension_support import managed_extension_source
 
 
 def _generated_source(tmp_path: Path, *, harness: str = "omp") -> str:
@@ -38,7 +38,7 @@ def _strip_generated_types(fragment: str) -> str:
         "  payload: Record<string, unknown>,": "  payload,",
         "  cwd: string,": "  cwd,",
         "  cwd?: string,": "  cwd,",
-        "  options?: { enforceSizeCap?: boolean; deadlineAt?: number },": "  options,",
+        "  options?: { enforceSizeCap?: boolean; deadlineAt?: number; daemonTimeoutMs?: number },": "  options,",
         "options: { deadlineAt?: number; allowRecovery?: boolean }": "options",
         "  reasonCode: string,": "  reasonCode,",
         "  reason: string,": "  reason,",
@@ -59,7 +59,7 @@ def _strip_generated_types(fragment: str) -> str:
         """async function runGuard(
   payload: Record<string, unknown>,
   cwd?: string,
-  options?: { enforceSizeCap?: boolean; deadlineAt?: number },
+  options?: { enforceSizeCap?: boolean; deadlineAt?: number; daemonTimeoutMs?: number },
 ): Promise<GuardResponse> {""": """async function runGuard(
   payload,
   cwd,

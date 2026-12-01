@@ -19,11 +19,14 @@ mod source_path;
 pub use credential_path::{credential_directory_path, credential_named_path};
 use secure_open::{secure_open, SecureOpenError};
 pub use source_path::{
-    classify_scannable_source_path, classify_source_path, credential_path_markers,
-    hidden_empty_work_tree_file, hidden_project_document, hidden_read_parts_allowed,
-    is_source_code_extension, project_config_file_name, sensitive_external_filename,
-    sensitive_path_family, source_document_extension, source_like, tool_login_file_name,
-    tool_login_name, win32_name, EXTERNAL_SENSITIVE_PARTS,
+    classify_project_document, classify_scannable_source_path, classify_source_path,
+    credential_path_markers, dotenv_template_basename, hidden_empty_work_tree_file,
+    hidden_project_document, hidden_read_parts_allowed, hidden_request_parts_allowed,
+    hidden_write_parts_allowed, is_source_code_extension, project_config_file_name,
+    secret_scan_ignore_list_name, sensitive_external_filename, sensitive_path_family,
+    sensitive_path_family_beside_name_proof, source_document_extension, source_like,
+    tool_login_file_name, tool_login_name, wallet_key_named, win32_name, DOTENV_TEMPLATE_SUFFIXES,
+    EXTERNAL_SENSITIVE_PARTS,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,6 +369,10 @@ pub fn read_stable(
         return Err(SecureReadError::TooLarge);
     }
     let canonical_before = fs::canonicalize(path).map_err(|_| SecureReadError::ReadFailed)?;
+    #[cfg(windows)]
+    let mut file =
+        secure_open::secure_open_replaceable(&canonical_before).map_err(map_secure_open_error)?;
+    #[cfg(not(windows))]
     let mut file = secure_open(path, &canonical_before).map_err(map_secure_open_error)?;
     #[cfg(windows)]
     ensure_windows_handle_is(&file, source_id)?;

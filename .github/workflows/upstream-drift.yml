@@ -30,9 +30,105 @@ jobs:
         run: python -m scripts.upstream_drift --json upstream-drift.json
       - name: Keep the drift report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: upstream-drift
           path: upstream-drift.json
           if-no-files-found: ignore
           retention-days: 30
+
+  browser-tools:
+    # Starts each first-party browser driver's current npm release and drafts profile entries for
+    # tools its profile does not list (scripts/browser_tool_drift.py). It holds no write token: the
+    # issue job below files the drafted body.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Install the released Extension Builder
+        run: python -m pip install --quiet hol-guard
+      - name: Compare upstream tool lists with first-party profiles
+        run: python -m scripts.browser_tool_drift --json browser-tool-drift.json
+      - name: Keep the drift report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-tool-drift
+          path: browser-tool-drift.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  browser-tools-render:
+    # Runs no upstream code and holds no write token. The browser-tools job ran third-party
+    # packages, so anything it wrote may be hostile. This job rebuilds the issue body from that
+    # report with the repository's own script, which keeps only pinned driver ids and slug tool
+    # names and shows drafts only inside code blocks, and it refuses a report that does not cover
+    # every pinned driver, so a short or emptied report can never close the issue.
+    needs: browser-tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: browser-tool-drift
+          path: upstream-report
+      - name: Rebuild the issue body from the checked report
+        run: >-
+          python -m scripts.browser_tool_drift
+          --render-report upstream-report/browser-tool-drift.json --issue-body browser-tool-issue.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-tool-issue
+          path: browser-tool-issue.md
+          if-no-files-found: error
+          retention-days: 30
+
+  browser-tools-issue:
+    needs: browser-tools-render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: browser-tool-issue
+      - name: Open or update the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Browser driver tool drift
+        run: |
+          number="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | .[0].number // empty")"
+          if ! grep -q '[^[:space:]]' browser-tool-issue.md; then
+            # Once the profiles list every upstream tool, an open issue would read as current while
+            # it shows tools already mapped, so close it.
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "No first-party browser driver lists a new tool."
+            fi
+            exit 0
+          fi
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file browser-tool-issue.md
+          else
+            gh issue create --title "$TITLE" --body-file browser-tool-issue.md
+          fi

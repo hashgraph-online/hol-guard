@@ -216,7 +216,7 @@ fn kubernetes(
     {
         return;
     }
-    if plain_non_secret_read(arguments) {
+    if plain_non_secret_read(arguments) || super::kubernetes_payloads::prints_no_secret(arguments) {
         return;
     }
     let direct_resource = arguments.get(1).is_some_and(|resource| {
@@ -449,14 +449,48 @@ pub(super) fn observe(
         // agent was asked to make, also beside a stderr redirect: `vitest run
         // src/token.test.ts 2>&1` reads the test file it was asked to run.
         let text = crate::pretool::search_scope_tracked::screen(command, segment, context.cwd);
+        // A `grep` or `rg` pattern is text the search looks for, not a file it
+        // opens: `grep -rn scan_secret_text src 2>/dev/null` reads `src`. The
+        // words here have lost their quotes, so one the shell could still expand
+        // into file names or command output stays in the screen. A backslash
+        // only escapes the next character, as in `'process\.env'`, and never
+        // expands into anything. An escaped word that starts with `-` once its
+        // backslashes are gone is an option to the search, as `\-f.env` reads
+        // `.env` as a pattern file. A word `-e` or `--regexp` consumes is
+        // always a pattern, escaped or not. A pattern attached to its option,
+        // as in `--regexp=api_token`, keeps its exemption.
+        // The parser says whether it read the words as `-e`/`--regexp`
+        // values; a literal `-e` another option took as its value, as in
+        // `rg -g -e <word>`, supplies no pattern.
+        let (pattern_words, from_options) = crate::pretool::search_patterns(&executable, arguments)
+            .map(|patterns| (patterns.words, patterns.from_options))
+            .unwrap_or_default();
+        let patterns = pattern_words
+            .into_iter()
+            .filter(|pattern| {
+                !(pattern.contains(['/', '~', '*', '?', '[', '{', '$', '`', '('])
+                    || (pattern.starts_with('\\')
+                        && pattern.replace('\\', "").starts_with('-')
+                        && !from_options))
+                    && arguments
+                        .iter()
+                        .filter(|argument| *argument == pattern)
+                        .count()
+                        == 1
+            })
+            .collect::<Vec<_>>();
         let stderr_names_credential = redirect == Redirect::Stderr
-            && segment.tokens.iter().any(|token| {
-                if token.contains(char::is_whitespace) {
-                    sensitive_path(token)
-                } else {
-                    sensitive(token)
-                }
-            });
+            && segment
+                .tokens
+                .iter()
+                .filter(|token| !patterns.contains(token))
+                .any(|token| {
+                    if token.contains(char::is_whitespace) {
+                        sensitive_path(token)
+                    } else {
+                        sensitive(token)
+                    }
+                });
         if ((output_write && sensitive(&text)) || stderr_names_credential)
             && !source_names::only_source_file_names(&text, &segment.tokens, &executable)
         {
@@ -503,7 +537,7 @@ pub(super) fn observe(
             && !crate::pretool::dd_reads::proven_read_segment(command, segment, context))
             || (executable == "find"
                 && !is_contained_compile_check_arguments(arguments)
-                && crate::read_only_fanout::find_exec(arguments).is_none()
+                && !crate::read_only_fanout::find_exec_modeled(arguments, Some(&segment.text))
                 && option(
                     arguments,
                     &["-delete", "-exec", "-execdir", "-ok", "-okdir"],

@@ -262,6 +262,26 @@ pub enum ContextDigestKindV1 {
         #[serde(default)]
         edge: Value,
     },
+    /// Correlate one real installed-hook invocation with its transition
+    /// probe: the payload names the probe, the receipt must answer it.
+    TransitionHookObservation {
+        payload: Value,
+        #[serde(default)]
+        receipt: Value,
+    },
+    /// Spend (`action = "claim"`) or confirm (`"check"`) the one-use claim on
+    /// a publication-inverse approval grant. The registry is resident state.
+    PublicationInverseClaim {
+        action: String,
+        grant_id: String,
+        subject: String,
+        operation_id: String,
+        owner_pid: u64,
+        /// The caller's deadline as an opaque string, compared exactly.
+        deadline: String,
+        #[serde(default)]
+        retirement_seconds: f64,
+    },
     McpLaunchEnvironment {
         inherited: BTreeMap<String, String>,
         configured: BTreeMap<String, String>,
@@ -375,6 +395,11 @@ pub enum ContextDigestKindV1 {
         home_dir: Option<String>,
         #[serde(default)]
         launch_env: Option<BTreeMap<String, String>>,
+        /// The caller is launching a package manager, so the identity also
+        /// carries `binding_argv_sha256`: the digest the approval binds, taken
+        /// over the argv with the manager's presentation-only options removed.
+        #[serde(default)]
+        package_manager_binding: bool,
     },
     /// `runtime_launch_identity_matches` — rebuild the current identity and
     /// compare verification digests.
@@ -442,6 +467,13 @@ pub enum ContextDigestKindV1 {
     /// The generic fallback hook's saved-approval context and token.
     GenericHookApprovalContext {
         inputs: Value,
+    },
+    /// Compose a consumer artifact's saved-approval context (identity and
+    /// launch, content, capabilities, sandbox) for a detected or removed
+    /// artifact and return its token. The caller supplies the normalized
+    /// paths, the policy component and the detector telemetry.
+    ConsumerApprovalContextToken {
+        request: Value,
     },
     /// The bin a package-runner command launches (`npx wrangler` names
     /// `wrangler`). `None` for anything that is not a runner launch, and for
@@ -578,6 +610,14 @@ pub struct ContextDigestResultV1 {
     /// package-runner launch of a plain bin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_runner_target: Option<String>,
+    /// `transition_hook_observation` answer: the probe the payload names and
+    /// the observation the receipt makes of it; absent when the payload names
+    /// no valid probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_hook_observation: Option<Value>,
+    /// `publication_inverse_claim` answer: `ok`, or the refusal code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication_inverse_claim: Option<String>,
 }
 
 /// A remembered decision's behavior fingerprint and lookup candidates.

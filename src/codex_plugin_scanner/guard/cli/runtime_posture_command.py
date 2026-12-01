@@ -30,7 +30,7 @@ from ...argparse_utils import FriendlyArgumentParser
 from .commands_parser_helpers import _add_guard_common_args
 
 if TYPE_CHECKING:
-    from ..adapters.base import HarnessContext
+    from ..harness_context import HarnessContext
 
 
 def configure_runtime_parser(guard_subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -63,7 +63,7 @@ def run_runtime_posture_command(
     context: HarnessContext,
     output_stream: TextIO | None = None,
 ) -> int:
-    from ..adapters.harness_mcp_discovery import configured_harness_detections
+    from ..mcp_discovery_client import configured_harness_detections
     from ..runtime_advisory_bundle import BUNDLE_UNREADABLE, cached_advisory_bundle
     from ..runtime_posture import build_runtime_posture
     from ..store import GuardStore
@@ -216,7 +216,7 @@ def run_runtime_status_command(
     reaches no network, and it produces no verdict of its own.
     """
 
-    from ..adapters.diagnostic_probes import without_command_probes
+    from ..command_probes import without_command_probes
     from .doctor_native_runtime import native_runtime_section
 
     stream = output_stream if output_stream is not None else sys.stdout
@@ -264,7 +264,6 @@ def render_runtime_status(section: dict[str, object]) -> str:
         bundled_message = bundled.get("message")
         if isinstance(bundled_message, str) and bundled_message:
             lines.append(f"    {bundled_message}")
-    lines.append(f"  Daemon HTTP gate, this process: {_render_counters(section.get('daemon_http'))}")
     lines.append("Those counters cover this command only. The hook and the daemon keep their own.")
     return "\n".join(lines) + "\n"
 
@@ -325,12 +324,6 @@ def _render_restart(restart: object) -> list[str]:
         f"  Restarts on this account: paused ({attempts} recorded in this window); "
         f"the next one is allowed in {restart.get('retry_in_seconds', 0)}s"
     ]
-
-
-def _render_counters(counters: object) -> str:
-    if not isinstance(counters, dict) or not counters:
-        return "no counters recorded"
-    return ", ".join(f"{key} {counters[key]}" for key in sorted(counters))
 
 
 def _tristate(value: object) -> str:

@@ -12,6 +12,7 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use super::readonly::{self, ReadonlyPlan};
 use super::*;
+use guard_command::contained_argv::{transforms_through_esbuild, tsx_package_dir};
 
 /// The note for a failed run whose output names a denied write.
 const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM or EROFS). HOL Guard runs these tests with the project read-only; only $TMPDIR is writable. If a test writes reports, caches or other files into the project, point that output at $TMPDIR and run the same command again.";
@@ -78,7 +79,8 @@ pub(super) fn run(
     signals.clean_up(private.path.clone());
     let images = Images::create()?;
     signals.clean_up(images.path.clone());
-    let image = transform_image(payload, authority, &mut plan, &contexts, &images, true)?;
+    let required = transforms_through_esbuild(&plan.command);
+    let image = transform_image(payload, authority, &mut plan, &contexts, &images, required)?;
     let mut environment = readonly::environment(&plan, &private)?;
     if let Some(image) = &image {
         environment.insert("ESBUILD_BINARY_PATH".into(), path_text(&image.image)?);
@@ -95,12 +97,19 @@ pub(super) fn run(
     let preload = path_text(&write_preload(&private.path)?)?;
     plan.command
         .splice(1..1, ["--require".to_owned(), preload.clone()]);
-    // Vitest supplies its own worker execArgv. Only Guard-owned options,
-    // not the caller's NODE_OPTIONS or NODE_PATH, may reach those runtimes.
+    // Vitest supplies its own worker execArgv, so Guard's preload has to
+    // travel in NODE_OPTIONS to reach them. It joins what the Node sink
+    // already settled: Guard's own options and, behind them, the inert
+    // NODE_OPTIONS the command wrote in front of the runner.
     let quoted = serde_json::to_string(&preload).map_err(|_| unavailable("invalid_reply"))?;
-    let guard_options = environment.remove("NODE_OPTIONS").unwrap_or_default();
-    let options = format!("{guard_options} --require {quoted}");
-    environment.insert("NODE_OPTIONS".into(), options.trim().to_owned());
+    let settled = environment.remove("NODE_OPTIONS").unwrap_or_default();
+    let preload_option = format!("--require {quoted}");
+    let options = [settled.trim(), preload_option.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    environment.insert("NODE_OPTIONS".into(), options);
     readonly::launch(
         &plan,
         &private,
@@ -170,28 +179,6 @@ fn capability_allowed(response: &Map<String, Value>, route: readonly::Route) -> 
     response.get("observe_mode") != Some(&Value::Bool(true))
         && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
             || readonly::readonly_route(response) == Some(route))
-}
-
-/// The tsx package a contained `--import` loader names, read as
-/// `urllib.parse` reads its `file:` URL.
-fn tsx_package_dir(command: &[String]) -> Option<PathBuf> {
-    command.windows(2).find_map(|pair| {
-        let value = pair[1]
-            .strip_prefix("file:")
-            .filter(|_| pair[0] == "--import")?;
-        let value = value.split(['#', '?']).next().unwrap_or_default();
-        let path = match value.strip_prefix("//") {
-            Some(authority) => authority.find('/').map_or("", |at| &authority[at..]),
-            None => value,
-        };
-        let path = PathBuf::from(guard_command::local_supply_chain::unquote(path));
-        let dist = path.parent()?;
-        let package = dist.parent()?;
-        (path.file_name()? == "loader.mjs"
-            && dist.file_name()? == "dist"
-            && package.file_name()? == "tsx")
-            .then(|| package.to_path_buf())
-    })
 }
 
 /// Write the `localhost` preload, read-only, into the run's private root.

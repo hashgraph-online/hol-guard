@@ -86,6 +86,30 @@ fn textconv_driver_is_reviewed_only_where_git_can_run_it() {
             assert_eq!(result.decision, "deny", "{harness}: {command}");
             assert_eq!(result.reason_code, "native_git_execution_context_review");
         }
+        // A comparison between two trees honors `--no-textconv`, so the
+        // configured driver cannot run and the probe clears the read.
+        for command in [
+            "git diff --no-ext-diff --no-textconv",
+            "git diff --cached --no-ext-diff --no-textconv",
+        ] {
+            let result = evaluate(command);
+            assert_eq!(
+                result.decision, "allow",
+                "{harness}: {command}: {}",
+                result.reason_code
+            );
+        }
+        // `range-diff` reads each range through an inner `git log -p` it
+        // assembles itself and gives it neither switch, so the configured
+        // driver still runs and the probe must not clear the read.
+        for command in [
+            "git range-diff --no-ext-diff --no-textconv HEAD~1...HEAD",
+            "git range-diff --no-textconv HEAD~1...HEAD",
+            "git range-diff HEAD~1...HEAD",
+        ] {
+            let result = evaluate(command);
+            assert_eq!(result.decision, "deny", "{harness}: {command}");
+        }
     }
 
     let stamped = GuardExecutionEnvironmentV1 {
@@ -107,17 +131,23 @@ fn textconv_driver_is_reviewed_only_where_git_can_run_it() {
             None,
             None,
             guard_command::pretool::PathContext {
+                literal_words: &[],
+                guard_home: None,
                 home_dir: home.to_str(),
                 cwd: repository.to_str(),
                 cdpath_unset: false,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
+                python_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
+                openssl_config_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

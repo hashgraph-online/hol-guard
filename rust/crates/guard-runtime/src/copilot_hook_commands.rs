@@ -91,7 +91,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
 
 /// Whether Guard wrote `command`; `bridge` is the current `(interpreter,
 /// script)` pair of the isolated bridge.
-fn is_managed(command: &str, bridge: Option<(&str, &str)>) -> bool {
+pub(crate) fn is_managed(command: &str, bridge: Option<(&str, &str)>) -> bool {
     let lowered = command.to_lowercase();
     if LEGACY_PATTERNS
         .iter()
@@ -102,6 +102,11 @@ fn is_managed(command: &str, bridge: Option<(&str, &str)>) -> bool {
     let Some(mut tokens) = shlex_split(command) else {
         return false;
     };
+    if let [runtime, command, config] = tokens.as_slice() {
+        if !runtime.is_empty() && command == NATIVE_BOUNDED_HOOK_COMMAND {
+            return config_targets_copilot(config);
+        }
+    }
     if tokens.len() > 2 && !tokens[0].is_empty() && tokens[1] == NATIVE_BOUNDED_HOOK_COMMAND {
         tokens = tokens.split_off(2);
     }

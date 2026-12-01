@@ -58,6 +58,22 @@ ordinary server environment, recognized neutral launcher switches such as `-y`,
 and server arguments can still vary. Exact command, argument, and environment
 hashes continue to bind saved approvals.
 
+A versioned `launch.package` keeps that selector in the generated launch example.
+Catalog recognition normalizes it through the same native package-identity parser
+as runtime launches. Tightening `review` and `block` defaults apply to the package
+name even for an unversioned or different-version launch; a version mismatch must
+not remove those protections. For `allow`, a declared version selector must also
+match the recorded runtime selector exactly, in addition to all launcher, source,
+stdio, and environment checks above. Unversioned declarations retain their existing
+version-independent behavior. Catalog entries cannot claim the same normalized
+package name under different version selectors.
+
+The selector is evidence of the configured launch request, not an attestation of
+the installed package version or publisher. In particular, the REI Skills example
+remains pinned to `npx -y rei-skills@6.2.0`; its install and unknown-tool defaults
+only tighten policy to `review`. An unversioned or mismatched-version launch is
+not certified as the reviewed release and receives no contributed `allow`.
+
 These source checks follow the distinction between registry names and
 [aliases, folders, tarballs, and Git selectors](https://docs.npmjs.com/cli/v11/using-npm/package-spec/).
 The native `default` source token describes argv flags; it does not attest to the
@@ -100,12 +116,37 @@ Each package-launched tool is `inherit`, `allow`, `review`, or `block`. Remote H
 
 Evaluation order for a live `tools/call` is:
 
-1. Temporary browser MCP grant
-2. This-device custom MCP grant
-3. Contributed defaults when the catalog item is locally enabled
-4. First-party floors and stronger policy requirements
+1. A saved "Block on this site" choice for the call's browser origin or its site group, which blocks
+   the call before any grant or default is read
+2. Temporary browser MCP grant, tried in the order of PRD 5.5:
+   1. `session-site`
+   2. `site-category`
+   3. `site`
+   4. `site-group`
+   5. exact call
+   6. category
+   7. whole server
+
+   The site targets need the call's driver identity hash from the driver ledger and the call's
+   target origin. A call without them is checked only against the last three.
+3. This-device custom MCP grant
+4. Contributed defaults when the catalog item is locally enabled
+5. First-party floors and stronger policy requirements
 
 v1 enables the whole contributed server entry. Per-tool catalog permissions are out of scope.
+
+### Per-tool choices in Claude Code
+
+Guard learns which tools Claude Code has attempted from hook history, including calls held for review.
+In **Extensions → Add custom extension**, refresh the list and select the server entry labeled
+**Claude Code · observed tools**. The configured stdio entry describes the server launch.
+The observed entry supplies the native hook's per-tool choices for that harness and tool namespace.
+
+For example, after Claude Code has seen both tools on a connection named `tracetrim`, you can set
+`lookup` to **Allow** and `delete_records` to **Block**. Choose **Save tool permissions**.
+Once the revision is acknowledged, the native policy contains `claude-code:mcp__tracetrim__lookup`
+and `claude-code:mcp__tracetrim__delete_records` in `effective_policy.mcp_tool_actions`.
+Tools still absent from the observed list keep their usual handling. Stronger policy requirements still apply.
 
 ## Review bar
 

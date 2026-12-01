@@ -21,21 +21,168 @@ fn an_xargs_that_names_its_program_is_reviewable() {
     }
 }
 
-/// Reading the program out of an `xargs` leaves the operands standard input
-/// supplies unread. An extension that owns that program judges arguments this
-/// text does not hold, so the read-through does not stand in for its rules.
+/// A grouped `find` is not a read-only fan-out the parser models, so its
+/// `xargs` reaches this floor. Silencing the search's errors moves no data,
+/// so the redirect must not take the review away and block it outright.
 #[test]
-fn an_xargs_into_a_programs_own_extension_stays_unreadable() {
+fn a_named_xargs_pipeline_that_discards_output_is_reviewable() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "find . -type f \\( -name \"*.ts\" -o -name \"*.json\" \\) -not -path \"*/node_modules/*\" | xargs grep -l canonical 2>/dev/null",
+        "find . -type f \"(\" -name \"*.ts\" -o -name \"*.json\" \")\" | xargs grep -l canonical 2>&1",
+        "find . -type f \\( -name \"*.ts\" \\) 2>/dev/null | xargs grep -l canonical",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+    // Only a redirect that discards output is read past. A write to a file
+    // can follow a link the `xargs` program made from operands this text
+    // does not hold, and a parameter target is not a path at all.
+    for command in [
+        "find . \\( -name a -o -name b \\) | xargs grep -l x 2>\"$LOG\"",
+        "find /tmp/target \\( -type f \\) | xargs ln -s -t .; echo data >target",
+    ] {
+        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    }
+}
+
+/// A double-quoted home directory is a fixed path, so a listing under it
+/// that pipes into a named program reaches review instead of failing.
+#[test]
+fn a_quoted_home_root_does_not_fail_a_named_xargs_pipeline() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "find \"$HOME/.github/workflows\" -maxdepth 1 -type f -print 2>/dev/null | sort | xargs -r grep -nE 'runs-on|runner'",
+        "find \"${HOME}/notes\" -type f | xargs grep -l todo",
+        "printf '%s\\n' 'NVM:'; if [ -d \"$HOME/.nvm/versions/node\" ]; then find \"$HOME/.nvm/versions/node\" -mindepth 1 -maxdepth 1 -type d -print | sort; else echo '(missing)'; fi; printf '%s\\n' 'Workflow:'; if [ -f \"$HOME/.github/workflows\" ]; then :; fi; find \"$HOME/.github/workflows\" -maxdepth 1 -type f -print 2>/dev/null | sort | xargs -r grep -nE 'runs-on|runner' || true",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}\n{}", diagnose(command));
+        assert_ne!(action, "block", "{command}: {code}");
+    }
+    for command in [
+        "find \"$HOME/$DIR\" -type f | xargs grep -l todo",
+        // Bash binds HOME without writing `HOME=`.
+        "printf -v HOME -- -delete; find \"$HOME\" | xargs echo",
+        "read HOME; find \"$HOME/notes\" -type f | xargs grep -l todo",
+        "for HOME in /etc; do find \"$HOME\" -type f | xargs grep -l x; done",
+        "HOME+=/x; find \"$HOME/notes\" -type f | xargs grep -l todo",
+        // Quoting or escaping splits the name the shell still binds.
+        "printf -v HO''ME -- -delete; find \"$HOME\" | xargs echo",
+        "read HO\\ME; find \"$HOME/notes\" -type f | xargs grep -l todo",
+        "for H\"\"OME in /etc; do find \"$HOME\" -type f | xargs grep -l x; done",
+        "find $HOME/notes -type f | xargs grep -l todo",
+    ] {
+        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+    }
+}
+
+/// Subshells that only discard errors or join them to output move no data,
+/// so a test run behind a manifest read reaches review instead of failing.
+#[test]
+fn a_subshell_chain_that_only_joins_errors_is_reviewable() {
+    let controls = controls(github("enabled", None), false);
+    let command = "ls -la && (cat package.json 2>/dev/null || true) && (npm test -- --runInBand 2>&1 || npm test 2>&1)";
+    let (action, code) = decision(&controls, command);
+    assert_ne!(code, FAILED, "{command}\n{}", diagnose(command));
+    assert_ne!(action, "block", "{command}: {code}");
+}
+
+/// A conditional's comparison is read on the text the shell sees. A quoted
+/// `[[` runs as a command, so the `>` after it still writes a file once the
+/// quotes are removed.
+#[test]
+fn a_quoted_bracket_keeps_its_redirect_after_quote_removal() {
+    for command in [
+        r#"true & [['' a > "$target" ]]"#,
+        r#"[[ $(printf x > "$target") == x ]]"#,
+        r#"(true); ''[[ a > "$target" ]]"#,
+        "true # ; [[ a\necho b > \"$target\" ]]",
+    ] {
+        assert!(
+            super::moves_data(&super::unquoted_literal(command)),
+            "{command}"
+        );
+    }
+    assert!(!super::moves_data(&super::unquoted_literal(
+        "[[ 'a' > 'b' ]]"
+    )));
+}
+
+/// What each step of the xargs floor answered, for a failure message.
+fn diagnose(command: &str) -> String {
+    let request = crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: crate::default_dialect(),
+        transport: crate::default_transport(),
+        extraction_provenance: crate::default_provenance(),
+    };
+    let parsed = crate::parse_command(&request);
+    let (reason, confidence, normalized) = match &parsed {
+        Ok(parsed) => (
+            parsed.uncertainty_reason.clone(),
+            parsed.confidence.clone(),
+            parsed.normalized_text.clone(),
+        ),
+        Err(error) => (Some(error.clone()), String::new(), String::new()),
+    };
+    let fixed = super::xargs::with_fixed_home(&normalized);
+    let looked = super::without_lookups(&normalized);
+    let shell = match super::data_heredocs(&looked) {
+        Some((shell, _)) => shell,
+        None => super::shell_text(&looked),
+    };
+    let bare = super::without_plain_awk(&super::without_redirections(&shell));
+    let shell = super::without_plain_awk(&shell);
+    let interpreted = super::named_words(&super::joined_quotes(&bare));
+    let commanded = super::named_words(&super::joined_quotes(&super::text_in_command_positions(
+        &bare,
+    )));
+    let hits: Vec<&str> = super::INTERPRETERS
+        .iter()
+        .copied()
+        .filter(|name| interpreted.contains(*name) && commanded.contains(*name))
+        .collect();
+    format!(
+        "reason={reason:?} confidence={confidence} names={} input={} fixed_rejects={} named_pipeline={} moves={} brace={} ansi={} synth={} hits={hits:?} xargs={:?} xinput={} exec={:?} fd={:?} shell={shell:?} normalized={normalized:?}",
+        xargs_names_its_program(&normalized),
+        xargs_input_is_named(&normalized),
+        fixed.contains(['<', '`', '$', '\n']),
+        super::named_xargs_pipeline(&normalized),
+        super::moves_data(&super::unquoted_literal(&normalized)),
+        crate::parser_brace_command::brace_runs_a_command_unquoted(&looked),
+        shell.contains("$'") || shell.contains("$\""),
+        super::synthesizes_program(&super::unquoted_literal(&shell), false),
+        super::xargs_programs(&shell),
+        xargs_input_is_named(&shell),
+        super::find_exec_programs(&shell),
+        super::fd_exec_programs(&shell),
+    )
+}
+
+/// Reading the program out of an `xargs` leaves the operands its named input
+/// supplies unread, as a `while read` loop over the same file does. The
+/// extension that owns that program reviews it at its strongest floor, and an
+/// `xargs` that reads the caller's own standard input stays unreadable.
+#[test]
+fn an_xargs_into_a_programs_own_extension_takes_its_floor() {
     // Every permission enabled is the softest the extension gets; a disabled
     // or default permission only holds the command higher.
     let controls = controls(github("enabled", None), false);
     for command in [
         "xargs gh pr merge 17 --squash < list.txt",
         "cat list.txt | xargs gh pr close",
-        "xargs -n 1 gh pr close",
-        // A prefix option or a leading redirect is not the command, so the
-        // `xargs` after it still names `gh`.
+        // A prefix option is not the command, so the `xargs` after it still
+        // names `gh`, and the file it reads names its input.
         "cat list.txt | xargs rm; time -p xargs gh pr merge < list.txt",
+    ] {
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
+    }
+    // An `xargs` that reads the caller's own standard input hands `gh`
+    // operands no text names, however it is prefixed.
+    for command in [
+        "xargs -n 1 gh pr close",
         "xargs rm < list.txt; 2>/dev/null xargs gh pr merge",
         "cat list.txt | xargs rm; command -p xargs gh pr close",
     ] {

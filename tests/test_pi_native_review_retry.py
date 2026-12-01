@@ -60,6 +60,7 @@ def test_acknowledged_watch_does_not_queue_unsupported_pi_tools(
         "reason": "HOL Guard recorded this action under Watch.",
         "policy_action": "warn",
     }
+    edge["recording_only_response"] = True
     worker, store = _worker(tmp_path, monkeypatch, edge)
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda *_args, **_kwargs: {"mode": "observe"})
     response = worker.review_http_payload(
@@ -120,7 +121,7 @@ def test_unpresentable_native_action_stays_blocked(
         raise ValueError("fixture-private-value")
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_native_review_approval.native_review_query", cannot_describe
+        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.native_review_query", cannot_describe
     )
     result = worker.review_http_payload(
         payload={"hook_event_name": "PreToolUse", "tool_name": "eval", "tool_input": {"code": "1 + 1"}},

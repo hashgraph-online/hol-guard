@@ -77,17 +77,23 @@ fn shell(home: &Path, command: &str) -> String {
             None,
             None,
             PathContext {
+                literal_words: &[],
+                guard_home: None,
                 home_dir: home.to_str(),
                 cwd: project.to_str(),
                 cdpath_unset: false,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
+                python_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
+                openssl_config_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },
@@ -110,14 +116,24 @@ fn size_and_comparison_reads_proceed() {
         "du -sh",
         "du -h -d 1 src",
         "du -sh src old --max-depth=0",
+        "du -sh *",
+        "du -sh src/*",
+        "du -sh -- *",
+        "du -sh */ | sort -h",
+        "du -h src/*.ts",
         "df -h",
         "df -h /tmp",
         "df -kP .",
         "pwd && df -h /tmp | tail -1",
+        "df -g /tmp",
+        "df -gI .",
+        "df -c -g",
         "diff README.md src/one.ts",
         "diff -u src/one.ts old/one.ts",
         "diff -ru src old",
         "diff --brief src old",
+        "diff -u /dev/null README.md",
+        "diff -u src/one.ts /dev/null",
         "cmp src/one.ts old/one.ts",
         "cmp -s README.md src/one.ts",
         "cmp -l -n 64 src/one.ts old/one.ts",
@@ -137,15 +153,27 @@ fn unproven_size_and_comparison_reads_still_ask() {
         "du -sh ~/.ssh",
         "du -ah src",
         "du -h src",
-        "du -h -d 1 src",
+        "du -h -d 2 src",
+        "du -h *",
+        "du -sh src/*.env",
+        "du -sh ~/.s*",
+        "du -sh missing/*",
         "du -shL src",
         "du -L -s src",
         "df -h $(cat list)",
+        "df -g $(cat list)",
+        "df -t nfs -g",
+        "df -gT nfs",
         "diff -r src old",
         "diff src/.env README.md",
         "diff - README.md",
         "diff --from-file=README.md src/one.ts old/one.ts",
         "diff README.md",
+        // The empty side only shows the other file, which is still screened.
+        "diff -u /dev/null src/.env",
+        "diff -u /dev/null ~/.ssh/id_ed25519",
+        "diff -u /dev/null/x README.md",
+        "diff -u /dev/zero README.md",
         "cmp src/.env README.md",
         "cmp - README.md",
         "cmp README.md",
@@ -155,6 +183,56 @@ fn unproven_size_and_comparison_reads_still_ask() {
         "cmp -n $N README.md src/one.ts",
         "cmp --ignore-initial=1K README.md src/one.ts",
         "cmp -x README.md src/one.ts",
+    ] {
+        assert!(!shell(&home, command).contains("allow"), "{command}");
+    }
+}
+
+/// A bare pattern hands each match over as its own word, so a file named
+/// like an option would reach `du` as that option. After `--` it is an
+/// operand, and below a directory part it starts with that directory.
+#[test]
+fn a_glob_match_named_like_an_option_still_asks() {
+    let home = home();
+    write(home.join("project/--files0-from=notes.txt"), "x\n");
+    assert!(!shell(&home, "du -sh *").contains("allow"), "du -sh *");
+    for command in ["du -sh -- *", "du -sh src/*"] {
+        assert!(shell(&home, command).contains("allow"), "{command}");
+    }
+}
+
+/// `git show HEAD:a.ts | diff - a.ts` compares a committed copy against the
+/// working file. The dash reads only what the proven producer printed, so the
+/// file operand carries the whole proof.
+#[test]
+fn a_comparison_against_piped_output_proceeds() {
+    let home = home();
+    for command in [
+        "git show HEAD:src/one.ts | diff - src/one.ts",
+        "git show HEAD:README.md | diff -u README.md -",
+        "cat old/one.ts | diff -q - src/one.ts",
+        "git show HEAD:src/one.ts | cmp - old/one.ts",
+        "cat src/one.ts | cmp -s src/one.ts -",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_piped_comparison_still_proves_its_file_and_its_producer() {
+    let home = home();
+    write(home.join("project/src/.env"), "SYNTHETIC=1\n");
+    for command in [
+        "cat README.md | diff - src/.env",
+        "cat README.md | diff - ~/.ssh/id_ed25519",
+        "cat README.md | diff - -",
+        "cat README.md | diff -r - old",
+        "cat README.md | diff --from-file=README.md - src/one.ts",
+        "cat src/.env | diff - README.md",
+        "cat README.md | cmp - src/.env",
+        "cat README.md | cmp - -",
+        "cat README.md | cmp - README.md $N",
+        "cat src/.env | cmp - README.md",
     ] {
         assert!(!shell(&home, command).contains("allow"), "{command}");
     }
@@ -300,5 +378,48 @@ fn file_type_probes_proceed_but_magic_loads_and_secrets_ask() {
         "file /etc/passwd",
     ] {
         assert!(!shell(&home, command).contains("allow"), "{command}");
+    }
+}
+
+/// GNU stat reads `-f` and `-t` as flags, so the argument after one is still
+/// a file operand that must pass its own read proof.
+#[cfg(target_os = "linux")]
+#[test]
+fn gnu_stat_short_flags_do_not_hide_the_next_file_operand() {
+    let home = home();
+    for flag in ["-f", "-t"] {
+        let command = format!("stat {flag} /etc/shadow README.md");
+        assert!(!shell(&home, &command).contains("allow"), "{command}");
+    }
+}
+
+/// A pattern read prints only the entries its pattern matches. A header or
+/// token in an unrelated section of the user's global configuration does not
+/// stop `git config --get-regexp '^user\.'`, while a pattern that reaches that
+/// entry, a whole listing, and a pattern the shell could still expand keep
+/// their review.
+#[test]
+fn pattern_reads_screen_only_the_entries_they_print() {
+    let home = home();
+    let config = home.join(".gitconfig");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("[http \"https://git.example.test/\"]\n\textraHeader = X-Trace: fixture\n");
+    std::fs::write(&config, text).unwrap();
+    for command in [
+        "git config --get-regexp '^user\\.'",
+        "git config --get-regexp '^(user\\.|commit\\.gpgsign$|gpg\\.format$)'",
+        "git config --get-regexp '^core\\.editor$'",
+        "git config get --regexp '^user\\.'",
+    ] {
+        assert_eq!(shell(&home, command), "allow", "{command}");
+    }
+    for command in [
+        "git config --get-regexp '^http\\.'",
+        "git config --get-regexp 'header'",
+        "git config --get-regexp 'http.*header'",
+        "git config --get-regexp '^user\\.' && git config --list",
+        "git config --list",
+    ] {
+        assert_ne!(shell(&home, command), "allow", "{command}");
     }
 }

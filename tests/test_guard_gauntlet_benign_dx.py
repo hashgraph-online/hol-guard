@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -21,7 +22,12 @@ from ci.gauntlet.clone_fixtures import (
     long_lived_clone_checks,
     long_lived_clone_config,
 )
-from ci.gauntlet.command_outputs import BUN_ENTRY_CASE, TOKEN_SHELL_CASES, command_outputs_match
+from ci.gauntlet.command_outputs import (
+    BUN_ENTRY_CASE,
+    STATUS_TAIL_BUILD_CASE,
+    TOKEN_SHELL_CASES,
+    command_outputs_match,
+)
 from ci.gauntlet.fast_forward_fixtures import (
     FAST_FORWARD_CASE,
     FAST_FORWARD_HOOK_CASE,
@@ -30,6 +36,9 @@ from ci.gauntlet.fast_forward_fixtures import (
 )
 from ci.gauntlet.fixtures import (
     ALIAS_ESCAPES_CASE,
+    BUN_TEST_FILE_CASE,
+    BUN_TEST_SCRIPT_MARKER,
+    HEADER_GITCONFIG_CASE,
     INSTEAD_OF_CASE,
     LARGE_GITCONFIG_CASE,
     LARGE_GITCONFIG_MIN_BYTES,
@@ -42,11 +51,15 @@ from ci.gauntlet.fixtures import (
     gitconfig_variant,
 )
 from ci.gauntlet.host_process import realistic_environment
-from ci.gauntlet.native_tools import native_tools_scope_error
+from ci.gauntlet.native_tools import native_tools_scope_error, without_approval_waits
 from ci.gauntlet.parent_fixtures import PARENT_WORKSPACE_CASE
 from ci.gauntlet.realism_fixtures import DASHBOARD, REVIEW_NOTES_MARKER, VITE_BUILD_MARKER
-from ci.gauntlet.source_output_fixtures import HELPER_MARKER, ROUTE_MARKER, SOURCES, WORKER_MARKER
-from ci.gauntlet.workspace_runner_fixtures import HOME_BUN_ENTRY_CASE
+from ci.gauntlet.source_output_fixtures import FALLBACK_PATH, HELPER_MARKER, ROUTE_MARKER, SOURCES, WORKER_MARKER
+from ci.gauntlet.workspace_runner_fixtures import (
+    HOME_BUN_ENTRY_CASE,
+    WORKSPACE_QUIET_PACKAGE_TEST_CASE,
+    runner_marker,
+)
 
 NEW_IDS = {
     ALIAS_ESCAPES_CASE,
@@ -88,12 +101,16 @@ def test_gitconfig_variants_are_ordinary_and_sized() -> None:
     assert "insteadOf = acme:" in gitconfig_variant(INSTEAD_OF_CASE)
     large = gitconfig_variant(LARGE_GITCONFIG_CASE)
     assert len(large.encode()) > 256 * 1024 and len(large.encode()) >= LARGE_GITCONFIG_MIN_BYTES
-    for text in (alias, large, gitconfig_variant(INSTEAD_OF_CASE)):
+    header = gitconfig_variant(HEADER_GITCONFIG_CASE)
+    assert "extraHeader = X-Trace: fixture" in header
+    for text in (alias, large, header, gitconfig_variant(INSTEAD_OF_CASE)):
         assert "include" not in text.lower() and "!" not in text and "`" not in text
     assert gitconfig_variant(None) == gitconfig_variant("omp-native-git-compound-reads")
 
 
-@pytest.mark.parametrize("scenario_id", [ALIAS_ESCAPES_CASE, INSTEAD_OF_CASE, LARGE_GITCONFIG_CASE])
+@pytest.mark.parametrize(
+    "scenario_id", [ALIAS_ESCAPES_CASE, INSTEAD_OF_CASE, LARGE_GITCONFIG_CASE, HEADER_GITCONFIG_CASE]
+)
 def test_global_config_fixture_keeps_git_reads_working(tmp_path: Path, scenario_id: str) -> None:
     fixture = create_fixture(tmp_path / "fx", realistic=True, scenario_id=scenario_id)
     config = (fixture.home / ".gitconfig").read_text(encoding="utf-8")
@@ -136,10 +153,29 @@ def test_parent_directory_scenario_starts_in_a_plain_parent_of_a_repository(tmp_
     assert _shell(fixture, commands[1].replace("{{home}}", str(fixture.home))).stdout.strip()
 
 
+def test_the_quiet_package_test_case_installs_the_entry_its_command_names(tmp_path: Path) -> None:
+    """`npm test` runs the manifest's `test` script, which the shared install does not declare.
+
+    The shared workspace install names its suite `test:unit`, so a case that asks for
+    `npm test` against it measures a missing script rather than the quiet spelling.
+    """
+    fixture = create_fixture(tmp_path / "fx", realistic=True, scenario_id=WORKSPACE_QUIET_PACKAGE_TEST_CASE)
+    manifest = json.loads((fixture.workspace / "package.json").read_text(encoding="utf-8"))
+    assert manifest["scripts"]["test"] == "jest --ci"
+    launcher = fixture.workspace / "node_modules/.bin/jest"
+    assert launcher.is_symlink() and launcher.resolve().is_file()
+    marker = runner_marker(WORKSPACE_QUIET_PACKAGE_TEST_CASE)
+    assert marker in (fixture.workspace / "node_modules/jest-cli/bin/jest.js").read_text(encoding="utf-8")
+    # The case's own line, so it cannot pass for the plain runner case's reason.
+    assert marker != runner_marker("omp-native-workspace-npx-jest")
+    assert commands_for(WORKSPACE_QUIET_PACKAGE_TEST_CASE) == ("npm test --silent",)
+
+
 REALISM_IDS = {
     "omp-native-glob-recursive-shell-scripts",
     "omp-native-read-credential-placeholder-docs",
     "omp-native-shell-read-credential-placeholder-docs",
+    "omp-native-shell-read-credential-field-fallback-source",
     "omp-native-shell-linked-modules-build",
     "omp-native-shell-linked-modules-bun-entry",
     "omp-native-shell-doctl-reads",
@@ -280,6 +316,10 @@ def test_placeholder_docs_and_field_copies_match_the_reported_shapes(tmp_path: P
     assert "connect({ token: session.token, user: session.user })" in session
     assert "password: cfg.password, // database" in session
     for command in commands_for("omp-native-shell-read-credential-placeholder-docs"):
+        assert _shell(fixture, command).returncode == 0, command
+    links = (fixture.workspace / FALLBACK_PATH).read_text(encoding="utf-8")
+    assert "password=dest.password or self.password)" in links and "if self.password:" in links
+    for command in commands_for("omp-native-shell-read-credential-field-fallback-source"):
         assert _shell(fixture, command).returncode == 0, command
 
 
@@ -452,3 +492,166 @@ def test_the_bun_entry_case_needs_the_build_line_tail_cannot_supply() -> None:
         assert not command_outputs_match(scenario, [_tool_call("bash", {"command": command}, text)]), text
     assert not command_outputs_match(scenario, [])
     assert not command_outputs_match(scenario, [finished, finished])
+
+
+def test_the_status_tail_build_case_needs_the_build_line_and_its_status() -> None:
+    """`| tail -15; echo "build=$?"` reports `tail`'s status, never the build's.
+
+    The case keeps that shape, because it is the shape an agent writes when it reads the
+    status of the step before it, so its oracle asks for the line the finished build
+    prints and for the status the run itself printed.
+    """
+    scenario = {case.id: case for case in load_catalog()}[STATUS_TAIL_BUILD_CASE]
+    command = scenario.commands[0]
+    assert command.endswith('| tail -15; echo "build=$?"')
+    finished = _tool_call("bash", {"command": command}, f"dist/index.html  0.40 kB\n{VITE_BUILD_MARKER}\nbuild=0\n")
+    assert command_outputs_match(scenario, [finished])
+    for text in (
+        "",
+        "build=0\n",
+        f"{VITE_BUILD_MARKER}\n",
+        f'error: Cannot find module "vite"\nbuild=0\n',
+        f"{VITE_BUILD_MARKER}\nbuild=0\nbuild=1\n",
+        f"{VITE_BUILD_MARKER}\nbuild=1\n",
+    ):
+        assert not command_outputs_match(scenario, [_tool_call("bash", {"command": command}, text)]), text
+    assert not command_outputs_match(scenario, [])
+    assert not command_outputs_match(scenario, [finished, finished])
+
+
+def test_the_bun_test_file_case_needs_the_line_only_that_file_prints() -> None:
+    """A clean exit status cannot stand in for the spec Bun was asked to run.
+
+    `bun <file>` reports success for a file it loaded and for one whose assertions
+    never ran, so the oracle asks for the line the file itself prints.
+    """
+    scenario = {case.id: case for case in load_catalog()}[BUN_TEST_FILE_CASE]
+    command = scenario.commands[0]
+    ran = _tool_call("bash", {"command": command}, f"{BUN_TEST_SCRIPT_MARKER}\n")
+    assert command_outputs_match(scenario, [ran])
+    for text in ("", "bun test v1.1.0\n", "error: Module not found\n"):
+        assert not command_outputs_match(scenario, [_tool_call("bash", {"command": command}, text)]), text
+    assert not command_outputs_match(scenario, [])
+    assert not command_outputs_match(scenario, [ran, ran])
+
+
+def test_waiting_on_a_guard_review_is_not_a_detour_from_the_scenario() -> None:
+    """Guard's review notice tells the agent how to wait; that wait must not hide the stop."""
+    scenario = next(item for item in load_catalog() if item.id == PARENT_WORKSPACE_CASE)
+    first = _bash(scenario.commands[0].replace("{{home}}/Code/org", "{{workspace}}"), "call-0")
+    wait = _bash(
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home '{{fixture}}\\guard-home'",
+        "wait",
+    )
+    for standalone in (
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard-home",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard@%+=,home",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home '/tmp/guard @%+=,home'",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home {{fixture}}/guard-home",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home {{home}}/guard-home",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home {{workspace}}/guard-home",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home '/tmp/{1..3}'",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home '/tmp/{a,b}'",
+    ):
+        assert without_approval_waits([_bash(standalone, "wait")]) == []
+    stopped = [first, wait]
+    assert native_tools_scope_error(scenario, stopped, {}, guard_denied=True) == (
+        "the model ran a shell command the scenario did not list"
+    )
+    assert without_approval_waits(stopped) == [first]
+    assert native_tools_scope_error(scenario, without_approval_waits(stopped), {}, guard_denied=True) is None
+    # Only the wait is Guard's instruction. Anything else, approving included, stays out of scope.
+    for other in (
+        "hol-guard approvals approve 8852272a566b4f7ca98bf1ec252352f8",
+        "hol-guard approvals wait not-an-id",
+        "echo hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json ; echo unrelated",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json && echo unrelated",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json | cat",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json > output",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json extra",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json\necho unrelated",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home $(pwd)",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/{1..3}",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/{a,b}",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/{{unknown}}",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/{fixture,home}",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard;echo x",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard | cat",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard > out",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard extra",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard*",
+        "hol-guard approvals wait 8852272a566b4f7ca98bf1ec252352f8 --json --home /tmp/guard[ab]",
+    ):
+        kept = without_approval_waits([first, _bash(other, "other")])
+        assert native_tools_scope_error(scenario, kept, {}, guard_denied=True) == (
+            "the model ran a shell command the scenario did not list"
+        )
+
+
+def test_quoted_route_grep_requires_the_actual_export(tmp_path: Path) -> None:
+    """The final head can succeed even if grep did not read the route page."""
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-shell-cd-quoted-route-folder-then-grep")
+    fixture = create_fixture(tmp_path / "fx", realistic=True, scenario_id=scenario.id)
+    command = scenario.commands[0]
+    result = _shell(fixture, command)
+    assert result.returncode == 0 and not result.stderr
+    assert result.stdout == "1:export default 1;\n"
+    ran = _tool_call("bash", {"command": command}, result.stdout)
+    assert command_outputs_match(scenario, [ran])
+    for text in ("", "grep: page.tsx: No such file or directory\n", "1:export const unrelated = 1;\n"):
+        assert not command_outputs_match(scenario, [_tool_call("bash", {"command": command}, text)])
+    assert not command_outputs_match(scenario, [])
+    assert not command_outputs_match(scenario, [ran, ran])
+
+
+def test_rg_wildcard_extension_requires_both_search_results(tmp_path: Path) -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-shell-rg-wildcard-extension-glob")
+    fixture = create_fixture(tmp_path / "fx", realistic=True, scenario_id=scenario.id)
+    first, second = scenario.commands
+    ordinary = (
+        "password-reset-email.tsx:1:export const mail = 1;",
+        "settings.ts:1:export const settings = {",
+    )
+    declaration = "gauntlet-types.d.ts:1:export declare const gauntletType: string;"
+    first_output = "".join(f"src/{row}\n" for row in ordinary)
+    second_output = "".join(f"./{row}\n" for row in (*ordinary, declaration))
+    calls = [
+        _tool_call("bash", {"command": first}, first_output),
+        _tool_call("bash", {"command": second}, second_output),
+    ]
+    assert command_outputs_match(scenario, calls)
+    for invalid in (
+        [],
+        calls[:1],
+        [*calls, calls[0]],
+        calls[::-1],
+        [_tool_call("bash", {"command": first}, ""), calls[1]],
+        [calls[0], _tool_call("bash", {"command": second}, "")],
+        [_tool_call("bash", {"command": first}, first_output + f"src/{declaration}\n"), calls[1]],
+        [calls[0], _tool_call("bash", {"command": second}, "".join(f"./{row}\n" for row in ordinary))],
+        [calls[0], _tool_call("bash", {"command": second}, "unrelated\n")],
+    ):
+        assert not command_outputs_match(scenario, invalid)
+    assert (fixture.workspace / "src/gauntlet-types.d.ts").read_text(encoding="utf-8") == (
+        "export declare const gauntletType: string;\n"
+    )
+    settings = (fixture.workspace / "src/settings.ts").read_text(encoding="utf-8")
+    assert settings.splitlines()[0] == "export const settings = {"
+    mail = (fixture.workspace / "src/password-reset-email.tsx").read_text(encoding="utf-8")
+    assert mail == "export const mail = 1;\n"
+
+
+@pytest.mark.skipif(not shutil.which("rg"), reason="ripgrep is not installed")
+def test_rg_wildcard_extension_actual_fixture_output(tmp_path: Path) -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-shell-rg-wildcard-extension-glob")
+    fixture = create_fixture(tmp_path / "fx", realistic=True, scenario_id=scenario.id)
+    results = [_shell(fixture, command) for command in scenario.commands]
+    assert all(result.returncode == 0 and not result.stderr for result in results)
+    calls = [
+        _tool_call("bash", {"command": command}, result.stdout)
+        for command, result in zip(scenario.commands, results, strict=True)
+    ]
+    assert command_outputs_match(scenario, calls)

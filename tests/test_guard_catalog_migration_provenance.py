@@ -21,13 +21,14 @@ from codex_plugin_scanner.guard.runtime.extension_control_authority import Autho
 from codex_plugin_scanner.guard.runtime.generated_command_catalog import GeneratedCommandCatalog
 from codex_plugin_scanner.guard.runtime.generated_command_catalog_provenance import (
     catalog_provenance,
-    version_ordinal,
+    is_downgrade,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_extension_control_authority_catalog_events import (
     MIGRATED_EVENT,
     REGRESSED_EVENT,
-    build_catalog_migration_payload,
+    migration_provenance,
+    recorded_writer_version,
 )
 from tests.test_extension_control_clear_catalog_migration import (
     _activate_under_catalog,
@@ -189,23 +190,27 @@ def test_a_frozen_bundle_is_named_as_one(monkeypatch: pytest.MonkeyPatch) -> Non
     assert provenance["install_kind"] == "desktop-bundle"
 
 
-@pytest.mark.parametrize(
-    ("version", "expected"),
-    [
-        ("3.46.0", (3, 46, 0)),
-        ("3.47.0a2", (3, 47, 0)),
-        ("3.8.0", (3, 8, 0)),
-        ("", ()),
-        ("not-a-version", ()),
-    ],
-)
-def test_version_ordinal_reads_the_leading_numbers(version: str, expected: tuple[int, ...]) -> None:
-    assert version_ordinal(version) == expected
+def test_an_older_release_is_a_downgrade_and_a_newer_prerelease_is_not() -> None:
+    assert is_downgrade("3.36.0", "3.46.0")
+    assert not is_downgrade("3.47.0a2", "3.46.0")
+    assert not is_downgrade("3.47.0", "3.47.0a2")
 
 
-def test_an_older_release_orders_below_a_newer_prerelease() -> None:
-    assert version_ordinal("3.36.0") < version_ordinal("3.46.0")
-    assert version_ordinal("3.47.0a2") > version_ordinal("3.46.0")
+def test_a_runtime_that_cannot_answer_attributes_nothing_and_judges_no_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from codex_plugin_scanner.guard import native_runner_authority as authority_module
+
+    def unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
+        raise authority_module.NativeRunnerAuthorityError("native_runner_authority_unavailable")
+
+    monkeypatch.setattr(authority_module, "native_runner_authority", unavailable)
+    monkeypatch.setattr(loader_module, "_resolved_catalog_resource_path", "/opt/guard/site-packages/catalog.json")
+    provenance = catalog_provenance(catalog_digest=BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest, trigger="probe")
+
+    assert provenance["install_kind"] == "unavailable"
+    assert provenance["resource_root_digest"] is None
+    assert not is_downgrade("3.36.0", "3.46.0")
 
 
 def test_a_backfilled_event_names_no_writer_and_judges_no_downgrade(
@@ -266,24 +271,21 @@ def test_a_catalog_built_in_memory_is_not_attributed_to_the_packaged_resource() 
     ] not in {"in-process", "unattributed"}
 
 
-def _store_with_events(records: list[dict[str, object]]) -> sqlite3.Connection:
-    """A connection holding migration events in the order they were written."""
+def _store_with_events(tmp_path: Path, records: list[dict[str, object]]) -> GuardStore:
+    """A store holding migration events in the order they were written."""
 
-    connection = sqlite3.connect(":memory:")
-    connection.row_factory = sqlite3.Row
-    connection.execute(
-        "create table guard_events (event_id integer primary key autoincrement, event_name text, payload_json text)"
-    )
-    for record in records:
-        connection.execute(
-            "insert into guard_events (event_name, payload_json) values (?, ?)",
-            (MIGRATED_EVENT, json.dumps(record)),
-        )
-    return connection
+    store = GuardStore(tmp_path / "guard-home")
+    with store._connect() as connection:  # pyright: ignore[reportPrivateUsage]
+        for record in records:
+            connection.execute(
+                "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)",
+                (MIGRATED_EVENT, json.dumps(record), "2026-01-01T00:00:00Z"),
+            )
+    return store
 
 
 def test_a_backfill_over_an_attributed_revision_does_not_hide_the_downgrade(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The writer is looked up by catalog, not by the last migration to it.
 
@@ -296,30 +298,54 @@ def test_a_backfill_over_an_attributed_revision_does_not_hide_the_downgrade(
     """
 
     monkeypatch.setattr(version_module, "__version__", "3.45.0")
-    connection = _store_with_events(
+    store = _store_with_events(
+        tmp_path,
         [
             {"revision": 4, "catalog_digest": "catalog-x", "provenance": {"writer_version": "3.47.0"}},
             {"revision": 5, "catalog_digest": "catalog-y", "provenance": {"writer_version": "3.47.0"}},
             {"revision": 6, "catalog_digest": "catalog-x", "provenance": {"trigger": "authority-read-backfill"}},
-        ]
+        ],
     )
 
-    _payload, regression = build_catalog_migration_payload(
-        connection,
-        previous_revision=6,
-        revision=7,
-        previous_catalog_digest="catalog-x",
-        catalog_digest="catalog-z",
-        layers=(),
-        retired_targets=("control-a",),
-        registry=None,
+    provenance = migration_provenance(
+        recorded_writer_version(store, "catalog-x"),
+        "catalog-z",
+        None,
         trigger="catalog-migration",
         writer=True,
+        guard_home=tmp_path,
     )
+    described, downgraded_from = provenance
 
-    assert regression == {
-        "previous_writer_version": "3.47.0",
-        "writer_version": "3.45.0",
-        "retired_target_count": 1,
-        "retired_target_ids": ["control-a"],
-    }
+    assert downgraded_from == "3.47.0"
+    assert described["writer_version"] == "3.45.0"
+
+
+class _AnsweringStore:
+    def __init__(self, answer: object) -> None:
+        self.answer = answer
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def _native_store_call(self, method: str, args: dict[str, object]) -> object:
+        self.calls.append((method, args))
+        return self.answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [({"writer_version": "3.47.0"}, "3.47.0"), ({"writer_version": None}, None)],
+)
+def test_the_writer_version_is_the_native_answer(answer: object, expected: str | None) -> None:
+    store = _AnsweringStore(answer)
+
+    assert recorded_writer_version(store, "catalog-x") == expected
+    assert store.calls == [("catalog_recorded_writer_version", {"catalog_digest": "catalog-x"})]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [None, [], {}, {"writer_version": ""}, {"writer_version": 7}, {"writer_version": "3.47.0", "extra": 1}],
+)
+def test_a_malformed_native_answer_fails_the_lookup(answer: object) -> None:
+    with pytest.raises(sqlite3.DatabaseError):
+        recorded_writer_version(_AnsweringStore(answer), "catalog-x")

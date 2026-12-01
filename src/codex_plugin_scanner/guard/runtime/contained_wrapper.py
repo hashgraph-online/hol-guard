@@ -28,28 +28,54 @@ from .contained_output_filters import Stage, apply_filters, keep_lines
 
 @dataclass(frozen=True)
 class OutputFilter:
-    """A trailing `2>&1`, output filter chain or `; echo "<label>$?"`.
+    """A trailing `2>&1`, output filter chain or report the run ends with.
 
     `kind` is "head" or "tail" for one bounded filter, "pipe" for any other
     chain in `stages` (see `contained_output_filters`), else "all".
+
+    The report is `; echo "<label>$?"` in `status_label`, which prints the
+    label and the status itself -- the core's own when `status_from_core` says
+    the label was written `${PIPESTATUS[0]}` --, or the arms of `; echo <label>`,
+    `&& echo <label>`, `|| echo <label>` and `&& echo <label> || echo <label>`
+    in `success_label` and `failure_label`, of which the shell reaches the one
+    that matches how the run ended.
     """
 
     kind: str
     count: int
     merge_stderr: bool
     status_label: str | None = None
+    status_from_core: bool = False
+    success_label: str | None = None
+    failure_label: str | None = None
     stages: tuple[Stage, ...] = ()
     pipe_status: list[int] = field(default_factory=list, init=False, compare=False, repr=False)
 
-    def status_line(self, exit_code: int) -> str | None:
-        """The echo's output; after a pipe, `$?` is the last filter's own status."""
-        if self.status_label is None:
-            return None
+    def ended(self, exit_code: int) -> int:
+        """What the shell's `$?` reads after the run: a chain's own status."""
         if self.kind == "pipe":
-            exit_code = self.pipe_status[-1] if self.pipe_status else 0
-        elif self.kind in {"head", "tail"}:
-            exit_code = 0
-        return f"{self.status_label}{exit_code}\n"
+            return self.pipe_status[-1] if self.pipe_status else 0
+        if self.kind in {"head", "tail"}:
+            return 0
+        return exit_code
+
+    def status_line(self, exit_code: int) -> str | None:
+        """The report's output, or `None` when the shell would run no echo.
+
+        The labels and the shape behind them are decided natively, in
+        `guard-command`'s peel and `guard-runtime`'s `bounded`. This picks the
+        arm for the status the plan already describes and writes the line, and
+        has to print what `bounded` prints for the same plan;
+        `tests/test_guard_contained_wrapper.py` is what holds the two to the
+        same answers.
+        """
+        ended = self.ended(exit_code)
+        if self.status_label is not None:
+            # `${PIPESTATUS[0]}` names the first stage of the pipeline, which
+            # is the core, not the status the filters behind it left.
+            return f"{self.status_label}{exit_code if self.status_from_core else ended}\n"
+        label = self.success_label if ended == 0 else self.failure_label
+        return None if label is None else f"{label}\n"
 
 
 def _answer(
@@ -86,14 +112,27 @@ def _output_filter(encoded: object) -> OutputFilter | None:
     stages = fields.get("stages") or ()
     if not isinstance(count, int) or not isinstance(stages, Sequence):
         raise ValueError("unsupported wrapper shape")
+    if fields.get("file") is not None:
+        # Only the native sink writes a peeled scratch log.
+        raise ValueError("unsupported wrapper shape")
     label = fields.get("status_label")
+    success = fields.get("success_label")
+    failure = fields.get("failure_label")
     return OutputFilter(
         str(fields["kind"]),
         count,
         bool(fields["merge_stderr"]),
         status_label=None if label is None else str(label),
+        status_from_core=bool(fields.get("status_from_core")),
+        success_label=None if success is None else str(success),
+        failure_label=None if failure is None else str(failure),
         stages=tuple(tuple(str(word) for word in _words(stage)) for stage in stages),
     )
+
+
+def output_filter(encoded: object) -> OutputFilter | None:
+    """The output handling native authority described for one step of a list."""
+    return _output_filter(encoded)
 
 
 def _words(stage: object) -> Sequence[object]:
@@ -149,8 +188,10 @@ def peel_contained_wrapper(
     A cd target must lie in the workspace or, given `home`, in a sibling
     repository (see `sibling_project_root`). A relative target is accepted only
     when it names a sibling repository's root from `cwd`, such as a linked
-    worktree beside the checkout, or, on Windows, a workspace directory joined
-    by `&&`; after a cd into a sibling root, the core may be an `&&` list of
+    worktree beside the checkout, when it climbs with `..` from `cwd` into a
+    repository outside the workspace and resolves to the directory it spells,
+    or, on Windows, a workspace directory joined by `&&`; after a cd into a
+    sibling root, the core may be an `&&` list of
     plain commands, each optionally bounded by one `| head -N` or `| tail -N`,
     which is re-authorized there. Only a cd into a sibling
     repository may end in `;` or carry `2>/dev/null`: the directory is resolved

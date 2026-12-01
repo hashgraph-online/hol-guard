@@ -1,0 +1,143 @@
+//! First-party browser driver profiles shipped with Guard.
+//!
+//! The Chrome DevTools MCP, Playwright MCP, Puppeteer MCP, Browser MCP, computer-use, Browserbase
+//! (Stagehand), browser-use and harness built-in browser tool lists live in `contributions/browser-drivers/` as ordinary
+//! driver profiles. They compile once, with the same compiler and limits as a contributed profile,
+//! and replace the hand-kept operation tables that used to sit in `browser_mcp_patterns.rs`. Server-name detection and the generic operation-name
+//! fallback for other browser servers stay native.
+
+use std::sync::OnceLock;
+
+use sha2::{Digest, Sha256};
+
+use guard_contracts::{BrowserIntentV1, BrowserProfileModeV1};
+
+use crate::browser_driver_compile::{
+    compile_browser_driver_set, BrowserDriverOrigin, CompiledBrowserDriverV1, CompiledBrowserToolV1,
+};
+
+pub const CHROME_DEVTOOLS_DRIVER_ID: &str = "browser.chrome-devtools-mcp";
+pub const PLAYWRIGHT_DRIVER_ID: &str = "browser.playwright-mcp";
+pub const PUPPETEER_DRIVER_ID: &str = "browser.puppeteer-mcp";
+pub const BROWSERMCP_DRIVER_ID: &str = "browser.browsermcp";
+pub const COMPUTER_USE_DRIVER_ID: &str = "browser.computer-use";
+pub const BROWSERBASE_DRIVER_ID: &str = "browser.browserbase";
+pub const BROWSER_USE_DRIVER_ID: &str = "browser.browser-use";
+pub const HARNESS_BUILTINS_DRIVER_ID: &str = "browser.harness-builtins";
+/// The protocol relay (ADR 0017) presents each relayed command as this profile's one tool.
+pub const CDP_RELAY_DRIVER_ID: &str = "browser.cdp-relay";
+
+const CHROME_DEVTOOLS: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.chrome-devtools-mcp.json");
+const PLAYWRIGHT: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.playwright-mcp.json");
+const PUPPETEER: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.puppeteer-mcp.json");
+const BROWSERMCP: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.browsermcp.json");
+const COMPUTER_USE: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.computer-use.json");
+const BROWSERBASE: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.browserbase.json");
+const BROWSER_USE: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.browser-use.json");
+const HARNESS_BUILTINS: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.harness-builtins.json");
+const CDP_RELAY: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.cdp-relay.json");
+
+/// The publisher first-party profiles name. Only first-party profiles are compiled against it.
+const FIRST_PARTY_PUBLISHERS: &[&str] = &["HOL Guard"];
+
+/// The compiled first-party profiles. The files ship in this crate, so a compile failure is a
+/// build defect that the tests catch; at run time it leaves the table empty and the generic
+/// operation-name fallback applies.
+pub fn first_party_browser_drivers() -> &'static [CompiledBrowserDriverV1] {
+    static DRIVERS: OnceLock<Vec<CompiledBrowserDriverV1>> = OnceLock::new();
+    DRIVERS.get_or_init(|| compile_first_party().unwrap_or_default())
+}
+
+/// Each shipped profile with the id it declares.
+const SOURCES: [(&str, &str); 9] = [
+    (CHROME_DEVTOOLS_DRIVER_ID, CHROME_DEVTOOLS),
+    (PLAYWRIGHT_DRIVER_ID, PLAYWRIGHT),
+    (PUPPETEER_DRIVER_ID, PUPPETEER),
+    (BROWSERMCP_DRIVER_ID, BROWSERMCP),
+    (COMPUTER_USE_DRIVER_ID, COMPUTER_USE),
+    (BROWSERBASE_DRIVER_ID, BROWSERBASE),
+    (BROWSER_USE_DRIVER_ID, BROWSER_USE),
+    (HARNESS_BUILTINS_DRIVER_ID, HARNESS_BUILTINS),
+    (CDP_RELAY_DRIVER_ID, CDP_RELAY),
+];
+
+pub(crate) fn compile_first_party() -> Result<Vec<CompiledBrowserDriverV1>, String> {
+    let sources = SOURCES.map(|(_, source)| (source.as_bytes(), BrowserDriverOrigin::FirstParty));
+    compile_browser_driver_set(&sources, FIRST_PARTY_PUBLISHERS)
+        .map_err(|error| error.code().to_owned())
+}
+
+/// SHA-256 (lowercase hex) of the shipped profile file for `driver_id`. A changed profile is
+/// another driver identity, so browser grants filed under the old one stop matching (ADR 0019).
+pub fn first_party_profile_digest(driver_id: &str) -> Option<String> {
+    let (_, source) = SOURCES.iter().find(|(id, _)| *id == driver_id)?;
+    Some(hex::encode(Sha256::digest(source.as_bytes())))
+}
+
+fn driver(id: &str) -> Option<&'static CompiledBrowserDriverV1> {
+    first_party_browser_drivers()
+        .iter()
+        .find(|driver| driver.id == id)
+}
+
+/// The intent a first-party profile gives `operation`. `None` when the profile does not list the
+/// operation as a fixed tool.
+pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<BrowserIntentV1> {
+    match driver(driver_id)?.tools.get(operation)? {
+        CompiledBrowserToolV1::Fixed(compiled) => Some(compiled.intent),
+        _ => None,
+    }
+}
+
+/// Profile mode from launch arguments, using the first-party profiles' flag lists and then the
+/// native fallback lists in `browser_launch_args.rs`. A flag matches only as a whole argument or
+/// before `=`, so `--isolated-x` is not `--isolated`.
+///
+/// A flag that attaches to a running browser decides first, then one that drives the user's own
+/// browser: an `--isolated` beside either cannot make the browser it attaches to a fresh one. Then
+/// isolation, then a dedicated profile directory.
+pub fn first_party_profile_mode<'a>(
+    arguments: impl Iterator<Item = &'a str> + Clone,
+) -> BrowserProfileModeV1 {
+    use crate::browser_launch_args::{fallback_profile_mode, flag_name};
+    let drivers = first_party_browser_drivers();
+    let any = |pick: fn(&CompiledBrowserDriverV1) -> &[String], mode| {
+        arguments.clone().map(flag_name).any(|flag| {
+            fallback_profile_mode(flag) == Some(mode)
+                || drivers
+                    .iter()
+                    .flat_map(pick)
+                    .any(|listed| flag == listed.as_str())
+        })
+    };
+    use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+    if any(
+        |driver| &driver.profile_flags.remote_debugging,
+        RemoteDebugging,
+    ) {
+        return RemoteDebugging;
+    }
+    if any(|driver| &driver.profile_flags.shared, Shared) {
+        return Shared;
+    }
+    if any(|driver| &driver.profile_flags.isolated, Isolated) {
+        return Isolated;
+    }
+    if any(|driver| &driver.profile_flags.dedicated, Dedicated) {
+        return Dedicated;
+    }
+    Unknown
+}
+
+#[cfg(test)]
+#[path = "browser_first_party_drivers_tests.rs"]
+mod tests;

@@ -114,7 +114,8 @@ fn resolve(value: &str, cwd: &str) -> Option<String> {
 }
 
 /// Rewrite `<manager> [run] <flag> <dir> <rest>` (with only a bounded output
-/// filter or status echo after it) into `cd <resolved dir> && <manager> [run] <rest>`.
+/// filter and a trailing report after it) into
+/// `cd <resolved dir> && <manager> [run] <rest>`.
 /// `pnpm [run] -w <rest>` is rewritten the same way, with the workspace root
 /// standing in for the directory the flag does not spell.
 pub(in crate::pretool) fn as_cd_list(
@@ -132,14 +133,18 @@ pub(in crate::pretool) fn as_cd_list(
     let executable = first.executable.as_deref()?;
     let flags = directory_flags(executable);
     let root_flags = workspace_root_flags(executable);
+    // A trailing report rides along as itself: the projection keeps the text
+    // after the first segment verbatim, so the report reaches the same reading
+    // in the `cd` form that `cd <dir> && <manager> <rest>; echo done` gets
+    // when the user types it. Only the steps in front of it have to be the
+    // bounded output filters this projection already allows.
+    let reported = super::trailing_report_steps(model, &model.segments, 0);
+    let filtered = later.len().checked_sub(reported)?;
     if (flags.is_empty() && root_flags.is_empty())
         || first.pipeline_index != 0
-        || !first.environment_names.is_empty()
         || !first.wrapper_chain.is_empty()
         || first.path_overridden
-        || !later
-            .iter()
-            .all(|segment| super::output_filter(segment) || super::status_echo(model, segment))
+        || !later[..filtered].iter().all(super::output_filter)
     {
         return None;
     }
@@ -149,7 +154,28 @@ pub(in crate::pretool) fn as_cd_list(
         .get(first.span.start..first.span.end)?
         .iter()
         .collect();
-    let words: Vec<&str> = source.split_whitespace().collect();
+    let all_words: Vec<&str> = source.split_whitespace().collect();
+    // Leading `NAME=value` assignments ride along on the manager in the
+    // rewritten list: `ENV=1 bun --cwd web run build` is exactly
+    // `cd web && ENV=1 bun run build`. The flag beats the environment in
+    // every manager read here, and `PATH` is refused above, so carrying the
+    // assignments over changes nothing about which directory the flag names
+    // or what the rest runs. Dropping them would, which is why the words are
+    // matched against the recorded names rather than skipped.
+    let assignments = first.environment_names.len();
+    if all_words.len() <= assignments {
+        return None;
+    }
+    let (prefix, words) = all_words.split_at(assignments);
+    if prefix
+        .iter()
+        .zip(&first.environment_names)
+        .any(|(word, name)| {
+            !plain(word) || word.split_once('=').map(|(set, _)| set) != Some(name.as_str())
+        })
+    {
+        return None;
+    }
     if !chars
         .get(..first.span.start)?
         .iter()
@@ -208,8 +234,9 @@ pub(in crate::pretool) fn as_cd_list(
     // meets the node-tool containment route, and an implicit script run such
     // as `pnpm build` reaches the containment route the `cd` form reaches.
     let remainder: String = chars[first.span.end..].iter().collect();
+    let prefix: String = prefix.iter().map(|word| format!("{word} ")).collect();
     let text = format!(
-        "cd {directory} && {executable} {}{remainder}",
+        "cd {directory} && {prefix}{executable} {}{remainder}",
         rest.join(" ")
     );
     let projected = crate::parse_command(&CommandModelRequestV1 {

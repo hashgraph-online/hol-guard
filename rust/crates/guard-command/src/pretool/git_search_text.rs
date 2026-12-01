@@ -40,7 +40,9 @@ pub(super) fn sensitive_beyond_patterns(text: &str, without_patterns: Option<Str
 
 /// [`sensitive_beyond_patterns`] for one segment of `model`, reading `text`
 /// (or the segment's own) and its pattern-free rest without the words that
-/// name tracked documents.
+/// name tracked documents. The rest also leaves out the name patterns of a
+/// `find` listing or `pytest -k` run when nothing later in the pipeline can
+/// open what they select.
 pub(super) fn segment_sensitive(
     model: &CanonicalCommandV1,
     segment: &CommandSegmentV1,
@@ -49,6 +51,15 @@ pub(super) fn segment_sensitive(
 ) -> bool {
     let text = names::segment_screen_text(model, segment, text, cwd);
     let rest = segment_without_patterns(segment)
+        .or_else(|| super::git_message_text::segment_without_messages(segment))
+        .or_else(|| {
+            let index = model
+                .segments
+                .iter()
+                .position(|candidate| std::ptr::eq(candidate, segment))?;
+            super::name_pattern_text::segment_without_patterns(model, index)
+                .or_else(|| super::literal_text_args::segment_without_text(model, index))
+        })
         .map(|rest| names::screened(model, rest, names::segment_words(segment), cwd));
     sensitive_beyond_patterns(&text, rest)
 }
@@ -64,7 +75,12 @@ pub(super) fn segment_without_patterns(segment: &CommandSegmentV1) -> Option<Str
     {
         return None;
     }
-    let positions = pattern_positions(&segment.arguments);
+    // A plain source file a Git read names is set aside the same way: its
+    // name describes code, as it does for `cat` of the same file.
+    let mut positions = pattern_positions(&segment.arguments);
+    positions.extend(super::source_reads::git_source_path_positions(
+        &segment.arguments,
+    ));
     if positions.is_empty() {
         return None;
     }
@@ -82,17 +98,58 @@ pub(super) fn segment_without_patterns(segment: &CommandSegmentV1) -> Option<Str
     )
 }
 
-fn subcommand_position(arguments: &[String]) -> Option<usize> {
+/// Where the subcommand sits after Git's global options, or `None` when a
+/// global option this table does not know comes first. Git reads the value of
+/// `--attr-source` or `--config-env` from the next token, so `git
+/// --attr-source commit log` runs `log`; an option whose arity is unknown may
+/// do the same, and the subcommand after it cannot be known.
+pub(super) fn subcommand_position(arguments: &[String]) -> Option<usize> {
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
-        match argument.as_str() {
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => index += 2,
-            value if value.starts_with('-') => index += 1,
-            _ => return Some(index),
+        let value = argument.as_str();
+        if GLOBAL_OPTIONS_WITH_VALUE.contains(&value) {
+            index += 2;
+        } else if GLOBAL_FLAGS.contains(&value) || (value.starts_with("--") && value.contains('='))
+        {
+            index += 1;
+        } else if value.starts_with('-') {
+            return None;
+        } else {
+            return Some(index);
         }
     }
     None
 }
+
+/// Git global options that read the next token as their value.
+const GLOBAL_OPTIONS_WITH_VALUE: &[&str] = &[
+    "-C",
+    "-c",
+    "--attr-source",
+    "--config-env",
+    "--git-dir",
+    "--namespace",
+    "--super-prefix",
+    "--work-tree",
+];
+
+/// Git global options that take no value.
+const GLOBAL_FLAGS: &[&str] = &[
+    "-P",
+    "-p",
+    "--bare",
+    "--glob-pathspecs",
+    "--icase-pathspecs",
+    "--literal-pathspecs",
+    "--no-advice",
+    "--no-lazy-fetch",
+    "--no-literal-pathspecs",
+    "--no-optional-locks",
+    "--no-pager",
+    "--no-replace-objects",
+    "--noglob-pathspecs",
+    "--paginate",
+];
 
 /// Everything before the revisions and pathspecs of a `git grep` inside the
 /// closed grammar: closed options, counts and patterns.

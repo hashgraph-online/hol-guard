@@ -19,7 +19,8 @@
     "categories",
     "findings",
     "timestamp",
-    "pluginDir"
+    "pluginDir",
+    "universal"
   ],
   "properties": {
     "schema_version": {
@@ -143,6 +144,15 @@
       "items": {
         "$ref": "#/$defs/skippedTarget"
       }
+    },
+    "universal": {
+      "$ref": "#/$defs/universalResult"
+    },
+    "verification": {
+      "type": "object"
+    },
+    "guardCoverage": {
+      "$ref": "#/$defs/guardCoverage"
     },
     "contributorReview": {
       "type": "object",
@@ -504,6 +514,208 @@
         "name": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1},
         "sourcePath": {"type": ["string", "null"]}
+      }
+    },
+    "universalResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "artifact", "evidence", "decision", "drift", "coverage", "resultHash"],
+      "properties": {
+        "schemaVersion": {"const": "universal-scan-result.v1"},
+        "artifact": {"$ref": "#/$defs/universalArtifact"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/universalEvidence"}},
+        "decision": {"$ref": "#/$defs/universalDecision"},
+        "drift": {"$ref": "#/$defs/universalDrift"},
+        "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
+        "coverage": {"$ref": "#/$defs/universalCoverage"},
+        "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "universalArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifactKind", "sourceRevision", "releaseVersion", "packageDigest", "surfaces"],
+      "properties": {
+        "artifactKind": {"type": "string", "enum": ["plugin", "repository"]},
+        "sourceRevision": {"type": ["string", "null"]},
+        "releaseVersion": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "surfaces": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "universalEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
+      "properties": {
+        "type": {"enum": ["static", "behavior", "remote"]},
+        "producer": {"type": "string", "minLength": 1},
+        "scannerVersion": {"type": "string", "minLength": 1},
+        "rulesetVersion": {"type": "string", "minLength": 1},
+        "sourceRevision": {"type": ["string", "null"]},
+        "packageDigest": {"type": ["string", "null"]},
+        "collectedAt": {"type": "string", "minLength": 1},
+        "expiresAt": {"type": ["string", "null"]},
+        "redactionState": {"const": "redacted"},
+        "coverage": {"$ref": "#/$defs/universalCoverage"},
+        "evidenceHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "verificationPass": {"type": "boolean"},
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+            "properties": {
+              "name": {"type": ["string", "null"]},
+              "transport": {"type": ["string", "null"]},
+              "protocolVersion": {"type": ["string", "null"]},
+              "capabilities": {"type": "array", "items": {"type": "string"}},
+              "evidenceHash": {"type": ["string", "null"]},
+              "redacted": {"type": "boolean"},
+              "timedOut": {"type": "boolean"},
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}
+            }
+          }
+        }
+      }
+    },
+    "universalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eligibility", "safetyGate", "securityScore", "weightedScore", "rawSecurityScore", "scoreVersion", "scoreDimensions", "confidence", "tier", "reasonCodes", "profile"],
+      "properties": {
+        "eligibility": {"type": "string", "enum": ["eligible", "unassessed"]},
+        "safetyGate": {"type": "string", "enum": ["pass", "review", "blocked"]},
+        "securityScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weightedScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "rawSecurityScore": {"type": "integer", "minimum": 0, "maximum": 100},
+        "scoreVersion": {"type": "string", "minLength": 1},
+        "scoreDimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior", "maintenanceReliability", "transparency"],
+          "properties": {
+            "securityBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "packageProtocolConformance": {"$ref": "#/$defs/scoreDimension"},
+            "sourceDependencyProvenance": {"$ref": "#/$defs/scoreDimension"},
+            "runtimeBehavior": {"$ref": "#/$defs/scoreDimension"},
+            "maintenanceReliability": {"$ref": "#/$defs/scoreDimension"},
+            "transparency": {"$ref": "#/$defs/scoreDimension"}
+          }
+        },
+        "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "freshness": {"type": "string", "enum": ["fresh", "stale", "unknown"]},
+        "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
+        "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "profile": {"type": "string", "minLength": 1}
+      }
+    },
+    "universalDrift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "changedCapabilities"],
+      "properties": {
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "baselineCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"type": "array", "items": {"type": "string"}},
+        "observed": {"type": "array", "items": {"type": "string"}},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "universalCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicableCheckCount", "completedCheckCount", "integrationCount", "incompleteIntegrationCount", "pointsCovered", "pointsAvailable", "coveragePercent"],
+      "properties": {
+        "applicableCheckCount": {"type": "integer", "minimum": 0},
+        "completedCheckCount": {"type": "integer", "minimum": 0},
+        "integrationCount": {"type": "integer", "minimum": 0},
+        "incompleteIntegrationCount": {"type": "integer", "minimum": 0},
+        "pointsCovered": {"type": "integer", "minimum": 0},
+        "pointsAvailable": {"type": "integer", "minimum": 0},
+        "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100}
+      }
+    },
+    "scoreDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "weight", "evidence"],
+      "properties": {
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "weight": {"type": "integer", "minimum": 0, "maximum": 100},
+        "evidence": {"type": "string", "minLength": 1}
+      }
+    },
+    "guardCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "detectedSurfaces", "harnesses", "boundary", "coverageUrl", "installUrl"],
+      "properties": {
+        "schemaVersion": {"const": "guard-coverage-bridge.v1"},
+        "detectedSurfaces": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "harnesses": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/guardCoverageHarness"}
+        },
+        "boundary": {"type": "string", "minLength": 1},
+        "coverageUrl": {"type": "string", "format": "uri"},
+        "installUrl": {"type": "string", "format": "uri"}
+      }
+    },
+    "guardCoverageHarness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["harness", "displayName", "coverage", "coverageUrl", "installUrl"],
+      "properties": {
+        "harness": {"type": "string", "minLength": 1},
+        "displayName": {"type": "string", "minLength": 1},
+        "coverage": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/guardCoverageSurface"}
+        },
+        "coverageUrl": {"type": "string", "format": "uri"},
+        "installUrl": {"type": "string", "format": "uri"}
+      }
+    },
+    "guardCoverageSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surface", "status", "claims"],
+      "properties": {
+        "surface": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "enum": ["configured", "observe_only", "unsupported", "unknown"]},
+        "claims": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/guardCoverageClaim"}
+        }
+      }
+    },
+    "guardCoverageClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "mode", "state", "actions"],
+      "properties": {
+        "event": {"type": "string", "minLength": 1},
+        "mode": {"type": "string", "minLength": 1},
+        "state": {"type": "string", "minLength": 1},
+        "actions": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
       }
     }
   }

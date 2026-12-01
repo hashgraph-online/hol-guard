@@ -126,6 +126,83 @@ fn other_substitutions_and_unsafe_uses_are_never_allowed() {
 }
 
 #[test]
+fn a_github_read_filling_a_quoted_gh_api_endpoint_is_judged_as_the_read() {
+    let (root, _cleanup) = workspace("gh-endpoint");
+    let controls = git_github_controls("default", "default");
+    // The lookup reads, and its value only picks which endpoint the read
+    // asks for, so the whole command plans as the read it is.
+    for command in [
+        "gh api \"repos/example-org/example-repo/activity?ref=refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)&per_page=8\" --jq '.[].activity_type'",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_eq!(result.minimum_action, "allow", "{command}: {}", result.reason);
+    }
+    // A method written after the endpoint, a value outside quotes, an inner
+    // command that writes, and a value with no literal segment ahead of it
+    // are each still more than a read.
+    for command in [
+        "gh api \"repos/example-org/example-repo/git/refs/heads/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)\" -X DELETE",
+        "gh api \"repos/example-org/example-repo/issues/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments\" -f body=done",
+        "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr merge 12 --repo example-org/example-repo --squash)/comments\"",
+        "gh api \"$(gh pr view 12 --repo example-org/example-repo --json url --jq .url)\"",
+        "gh api \"repos/example-org/example-repo/pulls/$(cat ~/.ssh/id_rsa)/comments\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}: {}", result.reason);
+    }
+}
+
+#[test]
+fn a_listed_id_handed_to_a_gh_verb_is_judged_like_the_typed_id() {
+    let (root, _cleanup) = workspace("gh-id");
+    let controls = git_github_controls("default", "default");
+    // The lookup prints one run, pull request or issue id, so the command
+    // decides exactly as it does with an id typed out.
+    for (command, typed) in [
+        (
+            "gh run view $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId') --log-failed",
+            "gh run view 987654321 --log-failed",
+        ),
+        (
+            "gh pr view \"$(gh pr list --author app/example-bot --json number --jq '.[0].number')\" --json state",
+            "gh pr view \"987654321\" --json state",
+        ),
+        (
+            "gh pr merge $(gh pr list --json number --jq '.[0].number') --squash",
+            "gh pr merge 987654321 --squash",
+        ),
+    ] {
+        let typed = evaluate(&root, &controls, typed);
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{command}");
+        assert_eq!(
+            result.minimum_action, typed.minimum_action,
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // An id in an option, a lookup whose output is not one id, and a value
+    // read from a file still leave arguments the owner of `gh` cannot read.
+    // They take the extension's floor, a review card, rather than the typed
+    // id's decision.
+    for command in [
+        "gh run view --job $(gh run list --json databaseId --jq '.[0].databaseId')",
+        "gh pr view $(gh pr list --json title --jq '.[0].title')",
+        "gh pr merge $(cat pr-number.txt) --squash",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+        assert_eq!(
+            result.reason_code, "native_command_review_required",
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
 fn lockdown_keeps_substitutions_closed() {
     let (root, _cleanup) = workspace("lockdown");
     let controls = lockdown_controls();
@@ -134,6 +211,96 @@ fn lockdown_keeps_substitutions_closed() {
         "cd \"$(mktemp -d)\" && ls",
         "export TODO_FILE=$(mktemp -d)/t.json; ls",
         "node --version\nexport TODO_FILE=$(mktemp -d)/t.json\nls",
+        "gh api \"repos/example-org/example-repo/pulls/$(gh pr view 12 --json number --jq .number)/comments\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
+fn heredoc_bodies_inside_substitutions_are_data_unless_a_shell_reads_them() {
+    let (root, _cleanup) = workspace("heredoc");
+    let controls = git_github_controls("default", "default");
+    // Claude Code writes commit messages this way. A quoted heredoc body is
+    // data the shell never expands, so the command plans exactly as the
+    // commit that passes the same message directly.
+    let literal = evaluate(&root, &controls, "git commit -m \"Add notes\"");
+    for command in [
+        "git commit -m \"$(cat <<'EOF'\nAdd notes\n\nSecond paragraph.\nEOF\n)\"",
+        "git commit -m \"$(cat <<'EOF'\nAdd notes\nEOF\n)\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{command}");
+        assert_eq!(
+            result.minimum_action, literal.minimum_action,
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // An unquoted heredoc body is one the shell expands before `cat` ever
+    // sees it, so it keeps whatever an unevaluated substitution earns.
+    let plain = evaluate(&root, &controls, "git commit -m \"$(echo 'Add notes')\"");
+    let command = "git commit -m \"$(cat <<EOF\nAdd notes\nEOF\n)\"";
+    let result = evaluate(&root, &controls, command);
+    assert_ne!(result.reason_code, EVALUATION_FAILED, "{command}");
+    assert_eq!(
+        result.minimum_action, plain.minimum_action,
+        "{command}: {}",
+        result.reason
+    );
+    // A body a shell reads is still a script, and nested substitutions in a
+    // data body still run.
+    for command in [
+        "git commit -m \"$(bash <<'EOF'\nrm -rf /\nEOF\n)\"",
+        "git commit -m \"$(sh <<'EOF'\nrm -rf /\nEOF\n)\"",
+        "git commit -m \"$(cat <<'EOF' | bash\nrm -rf /\nEOF\n)\"",
+        "git commit -m \"$(timeout 5 bash <<'EOF'\nrm -rf /\nEOF\n)\"",
+        "git commit -m \"$(cat <<EOF\n$(cat ~/.ssh/id_rsa)\nEOF\n)\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason
+        );
+    }
+}
+
+#[test]
+fn a_literal_printf_commit_message_plans_as_the_message_itself() {
+    let (root, _cleanup) = workspace("printf");
+    let controls = git_github_controls("default", "default");
+    // Agents also hand a multi-line message to `git commit -m` through a
+    // single-quoted `printf` format. With no arguments and only `\n` in it,
+    // the format is the message, so the command plans as the commit that
+    // passes the same message directly.
+    let literal = evaluate(&root, &controls, "git commit -q -m \"Add notes\"");
+    for command in [
+        "git commit -q -m \"$(printf 'Add notes\\n\\nCo-Authored-By: A Model <noreply@example.com>')\"",
+        "git commit -q -m \"$(printf 'Add notes')\"",
+    ] {
+        let result = evaluate(&root, &controls, command);
+        assert_ne!(result.reason_code, EVALUATION_FAILED, "{command}");
+        assert_eq!(
+            result.minimum_action, literal.minimum_action,
+            "{command}: {}",
+            result.reason
+        );
+    }
+    // A format `printf` has to compute, one the shell expands, or a `printf`
+    // that names the program to run is still not a literal.
+    for command in [
+        "$(printf rm) -rf build",
+        "$(printf 'rm') -rf /",
+        "git commit -m \"$(printf '%s' \"$(cat ~/.ssh/id_rsa)\")\"",
+        "git commit -m \"$(printf \"$(cat ~/.ssh/id_rsa)\")\"",
+        "git commit -m \"$(printf 'x'; rm -rf /)\"",
+        "git commit -m \"$(printf \n'./payload')\"",
     ] {
         let result = evaluate(&root, &controls, command);
         assert_ne!(

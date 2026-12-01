@@ -24,6 +24,12 @@ class StoreApprovalsMixin:
     def settle_native_review_reuse(self, **identity: object) -> object:
         return self._native_store_call("settle_native_review_reuse", identity)
 
+    def record_native_admitted_call(self, *, harness: str, payload: object, now: str) -> object:
+        # The resident derives the call's witness key; see native_admitted_call.rs.
+        return self._native_store_call(
+            "record_native_admitted_call", {"harness": harness, "payload": payload, "now": now}
+        )
+
     def consume_native_review_approval(
         self,
         *,
@@ -70,9 +76,10 @@ class StoreApprovalsMixin:
         now: str,
         *,
         hint: dict[str, object] | None = None,
-        silent: bool = False,
+        silent: bool | None = False,
         claude_key: dict[str, str] | None = None,
         codex_live_wait: dict[str, object] | None = None,
+        codex_live_wait_payload: Mapping[str, object] | None = None,
         respond: dict[str, object] | None = None,
         connector_lookup: dict[str, object] | None = None,
         bound_bash: bool = False,
@@ -84,9 +91,10 @@ class StoreApprovalsMixin:
         same call, and reads the row back in the queue write's own
         transaction. A row it could not read is read separately.
 
-        ``hint`` (``native_review_hint_ask``) bounds the time the resident may
-        spend deciding the review's extension or connector setup hint before
-        the write; ``None`` stores no hint.
+        ``hint`` carries the hook's remaining time in milliseconds, or a null
+        deadline for the resident's default budget. The resident reserves
+        time for the write before deciding the review's extension or connector
+        setup hint. A null ``hint`` skips hint computation.
 
         ``silent`` queues a review the agent never sees: its
         ``approval.created`` event is written in the same transaction, best
@@ -102,6 +110,10 @@ class StoreApprovalsMixin:
         (``not_live``), or a wait the resident could not link or seed, leaves
         the request a manual retry.
 
+        ``codex_live_wait_payload`` is the raw hook payload used by the native
+        fallback to derive those facts. Rust removes it before the store write
+        and applies the same validation as the direct hook lane.
+
         ``respond`` asks for the hook response with the row: ``paused_review``
         or ``silent_review_block`` (the block's ``ask`` and ``home_dir``). The
         resident renders it once the row is stored and the row carries it as
@@ -109,7 +121,7 @@ class StoreApprovalsMixin:
         hook renders it itself.
 
         ``connector_lookup`` is the launch of a review Guard did not recognise
-        (``native_review_connector_lookup``). The resident looks up the
+        (``native_connector_lookup``). The resident looks up the
         connector it waits on, queues the review under that connector's group
         with its setup hint and wording, and keeps the review's context with
         it in the same write. The row carries what it found as
@@ -124,14 +136,17 @@ class StoreApprovalsMixin:
             "review": review,
             "hint": hint,
             "now": now,
-            "silent": silent,
             "claude_notice": claude_key is not None,
         }
+        if silent is not None:
+            args["silent"] = silent
         if claude_key is not None:
             args["integrity_key_b64"] = claude_key["integrity_key_b64"]
             args["integrity_key_id"] = claude_key["integrity_key_id"]
         if codex_live_wait is not None:
             args["codex_live_wait_facts"] = codex_live_wait
+        if codex_live_wait_payload is not None:
+            args["codex_live_wait_payload"] = dict(codex_live_wait_payload)
         if respond is not None:
             args["respond"] = respond
         if connector_lookup is not None:
@@ -160,7 +175,7 @@ class StoreApprovalsMixin:
         row = queued["row"]
         if not isinstance(row, dict):
             return None
-        hinted = _with_approval_hints(row)
+        hinted = _with_approval_hints([row], self.guard_home)[0]
         response = queued.get("response")
         if isinstance(response, dict):
             hinted["hook_response"] = response

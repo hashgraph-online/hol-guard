@@ -19,8 +19,6 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from ..version import __version__
 from .action_lattice import normalize_guard_action_result
-from .adapters import get_adapter
-from .adapters.base import HarnessContext
 from .approval_gate import ApprovalGateGrant, ApprovalGateInput, require_approval_decision
 from .approval_once_eligibility import requires_local_once_approval
 from .approval_resolution import require_resolvable_approval_request
@@ -32,6 +30,7 @@ from .approval_scope_support import (
     resolve_request_workspace_scope,
     scope_payload_for_request,
 )
+from .browser_site_deny import parse_browser_site_deny_selection, record_browser_site_deny
 from .cli.connect_flow import (
     connect_retry_refresh_race_from_state,
     connect_retry_required_from_state,
@@ -41,11 +40,11 @@ from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
 from .continuation_payload import parse_aware_timestamp
 from .continuation_runtime import continuation_offer_facts
-from .daemon.manager import load_guard_daemon_auth_token
 from .desktop_notifications import (
     DesktopApprovalNotification,
     notify_pending_approval_once,
 )
+from .harness_context import HarnessContext
 from .harness_posture import harness_posture_summary
 from .local_dashboard_session import (
     build_approval_browser_url as build_approval_browser_url,
@@ -54,7 +53,6 @@ from .local_dashboard_session import (
     build_local_dashboard_session_token,
 )
 from .local_supply_chain import build_local_supply_chain_posture
-from .managed_install_proof import verify_managed_install_proof
 from .memory_decision_outbox import enqueue_memory_decision_event
 from .models import (
     GuardArtifact,
@@ -68,6 +66,8 @@ from .native_approval_resolution import (
 )
 from .native_approval_scope import UNAVAILABLE as APPROVAL_SCOPE_UNAVAILABLE
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_daemon_manage import load_guard_daemon_auth_token
+from .native_harness_ops import approval_flow
 from .native_package_workspace_scope import NativePackageWorkspaceScopeError
 from .native_protection_health import NativeProtectionHealthError
 from .package_execution_context import package_execution_context_from_scanner_evidence
@@ -81,6 +81,7 @@ from .runtime.protection_health_runtime import build_runtime_protection_health
 from .store import (
     GuardStore,
 )
+from .store_cloud_status_rows import CloudStatusRows
 from .synced_policy import synced_policy_bundle_validation
 from .temporary_mcp_approvals import (
     TemporaryMcpGrantSelection,
@@ -149,7 +150,21 @@ def _serialize_approval_resolution(function: Callable[_P, _R]) -> Callable[_P, _
         digest = hashlib.sha256(request_id.encode("utf-8")).digest()
         lock = _APPROVAL_RESOLUTION_LOCKS[int.from_bytes(digest[:2], "big") % len(_APPROVAL_RESOLUTION_LOCKS)]
         with lock:
-            return function(*args, **kwargs)
+            result = function(*args, **kwargs)
+        # Release the origin stripe before resolving any sibling request, which
+        # can acquire a different stripe through bulk_allow_read_only_once.
+        changed_cli = result.get("changed_cli") if isinstance(result, dict) else None
+        if isinstance(changed_cli, dict) and changed_cli.get("status") == "allowed":
+            from .local_clis.local_cli_reallow import finalize_reallow_siblings
+
+            finalize_reallow_siblings(
+                store=cast(GuardStore, kwargs["store"]),
+                request_id=request_id,
+                changed_cli=changed_cli,
+                approval_gate_input=cast(ApprovalGateInput | None, kwargs.get("approval_gate_input")),
+                now=cast(str, kwargs.get("now") or _now()),
+            )
+        return result
 
     return serialized
 
@@ -214,6 +229,22 @@ def primary_approval_url(
 
 
 first_approval_url = primary_approval_url
+
+
+def primary_approval_browser_url(
+    queued: Sequence[object],
+    *,
+    browser_url: str | None,
+    harness: str | None = None,
+    approval_center_url: str | None = None,
+    request_id: str | None = None,
+) -> str | None:
+    """The link the approval surface opens: the review link, carrying the
+    browser session's token when both point at the same approval center."""
+
+    fields = {"harness": _text(harness), "request_id": _text(request_id), "browser_url": _text(browser_url)}
+    link = _approval_link("primary", queued, approval_center_url=_text(approval_center_url), **fields)
+    return _text(link.get("browser_url", browser_url))
 
 
 def preferred_approval_review_url(payload: Mapping[str, object], *, harness: str) -> str | None:
@@ -348,7 +379,7 @@ class _QueuedNotice:
 def silent_review_center_url(guard_home: Path) -> str:
     """Loopback origin stored on a silent review. Does not start the daemon."""
 
-    from .daemon.manager import guard_daemon_url_for_home
+    from .native_daemon_manage import guard_daemon_url_for_home
 
     return guard_daemon_url_for_home(guard_home)
 
@@ -425,7 +456,16 @@ def apply_approval_resolution(
         raise ValueError("incomplete_temporary_mcp_approval")
     if mcp_grant_target is not None and local_tool_grant_target is not None:
         raise ValueError("mixed_temporary_grant_modes")
-    if mcp_grant_target is not None:
+    site_deny_selection = parse_browser_site_deny_selection(
+        request,
+        target=mcp_grant_target,
+        duration=mcp_grant_duration,
+        action=action,
+        scope=scope,
+        now=resolved_at,
+        guard_home=store.guard_home,
+    )
+    if mcp_grant_target is not None and site_deny_selection is None:
         if action != "allow" or scope != "artifact":
             raise ValueError("temporary_mcp_approval_requires_artifact_allow")
         temporary_mcp_selection = parse_temporary_mcp_grant_selection(
@@ -433,6 +473,7 @@ def apply_approval_resolution(
             target=mcp_grant_target,
             duration=mcp_grant_duration,
             now=resolved_at,
+            guard_home=store.guard_home,
         )
     local_tool_selection: LocalToolGrantSelection | None = None
     if (local_tool_grant_target is None) != (local_tool_grant_duration is None):
@@ -558,6 +599,7 @@ def apply_approval_resolution(
             now=resolved_at,
         )
         store.upsert_policy(decision, resolved_at, approval_gate_grant=resolved_gate_grant)
+        _save_package_decision(store, plan.get("package_decision"), reason, resolved_at, resolved_gate_grant)
     elif persistence == "once":
         once_decision = replace(decision, expires_at=_string_or_none(plan.get("once_expires_at")))
         store.ensure_policy_integrity_ready_for_write(
@@ -585,6 +627,16 @@ def apply_approval_resolution(
             row=local_once_row,
             created_at=resolved_at,
         )
+    site_deny_result: dict[str, object] | None = None
+    if site_deny_selection is not None:
+        site_deny_result = record_browser_site_deny(
+            store,
+            harness=str(request["harness"]),
+            selection=site_deny_selection,
+            reason=reason,
+            resolved_at=resolved_at,
+            approval_gate_grant=resolved_gate_grant,
+        )
 
     temporary_mcp_result: dict[str, object] | None = None
     temporary_mcp_resolved_ids: list[str] = []
@@ -593,8 +645,6 @@ def apply_approval_resolution(
             harness=str(request["harness"]),
             selection=temporary_mcp_selection,
             reason=reason,
-            artifact_id=request_artifact_id or "",
-            artifact_hash=request_artifact_hash or "",
         )
         store.ensure_policy_integrity_ready_for_write(
             harness=temporary_decision.harness,
@@ -628,6 +678,16 @@ def apply_approval_resolution(
             local_tool_decision,
             resolved_at,
             approval_gate_grant=resolved_gate_grant,
+        )
+
+    changed_cli: dict[str, object] | None = None
+    if action == "allow" and persisted_rule:
+        from .local_clis.local_cli_reallow import reallow_changed_cli
+
+        # Always allow on a review held only because an allowed script changed
+        # moves the script's allow to this version, keeping its command choices.
+        changed_cli = reallow_changed_cli(
+            store, request_id=request_id, approval_gate_input=approval_gate_input, now=resolved_at
         )
 
     matching = plan.get("matching")
@@ -674,11 +734,15 @@ def apply_approval_resolution(
             retry_cannot_reuse_approval=RETRY_CANNOT_REUSE_APPROVAL in contract.restrictions,
         )
         issue_github_workflow_capability_for_resolution(store, request_id, resolved_at)
-        result.update(scope_payload_for_request(request, contract))
+        result.update(scope_payload_for_request(request, contract, guard_home=store.guard_home))
         result["requested_scope"] = requested_scope
         result["applied_scope"] = scope
         if selection.warning is not None:
             result["scope_warning"] = selection.warning
+        if changed_cli is not None:
+            result["changed_cli"] = changed_cli
+        if site_deny_result is not None:
+            result["browser_site_deny"] = site_deny_result
         if temporary_mcp_selection is not None:
             result["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
             if temporary_mcp_resolved_ids:
@@ -717,7 +781,7 @@ def apply_approval_resolution(
         retry_cannot_reuse_approval=RETRY_CANNOT_REUSE_APPROVAL in contract.restrictions,
     )
     issue_github_workflow_capability_for_resolution(store, request_id, resolved_at)
-    updated.update(scope_payload_for_request(request, contract))
+    updated.update(scope_payload_for_request(request, contract, guard_home=store.guard_home))
     apply_scope_surfaces(updated)
     updated["requested_scope"] = requested_scope
     updated["applied_scope"] = scope
@@ -727,6 +791,10 @@ def apply_approval_resolution(
         updated["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
     if local_tool_selection is not None:
         updated["local_tool_grant"] = _local_tool_grant_result(local_tool_selection)
+    if changed_cli is not None:
+        updated["changed_cli"] = changed_cli
+    if site_deny_result is not None:
+        updated["browser_site_deny"] = site_deny_result
     return updated
 
 
@@ -735,8 +803,8 @@ def _temporary_mcp_grant_result(selection: TemporaryMcpGrantSelection) -> dict[s
         "target": selection.target,
         "duration": selection.duration,
         "expires_at": selection.expires_at,
-        "server_name": selection.eligibility.server_name,
-        "category": selection.eligibility.category,
+        "server_name": selection.server_name,
+        "category": selection.category,
     }
 
 
@@ -799,33 +867,6 @@ def _notify_pending_approval(*, store: GuardStore, request: _QueuedNotice) -> No
     )
 
 
-def notify_connector_setup(store: object, queued: Mapping[str, object], *, connector_name: str) -> None:
-    """Raise the setup notice for a native review row already queued under a connector group.
-
-    Best effort, as ``_notify_pending_approval`` is: the row is in the Inbox either way. Commands that wait on
-    one connector share a group, and the store answers with its first notified sibling's marker, so only the
-    first command raises a notice.
-    """
-
-    fields = {key: _string_or_none(queued.get(key)) for key in ("request_id", "harness", "approval_url")}
-    group = _string_or_none(queued.get("queue_group_id"))
-    request_id, harness, approval_url = fields["request_id"], fields["harness"], fields["approval_url"]
-    if request_id is None or harness is None or approval_url is None or group is None:
-        return
-    notice = _QueuedNotice(
-        request_id=request_id,
-        harness=harness,
-        workspace=_string_or_none(queued.get("workspace")),
-        approval_url=approval_url,
-        artifact_name=connector_name,
-        risk_headline=connector_name,
-        trigger_summary=None,
-        queue_group_id=group,
-    )
-    with contextlib.suppress(Exception):
-        _notify_pending_approval(store=cast(GuardStore, store), request=notice)
-
-
 def _mark_desktop_notified(store: GuardStore, request_id: str) -> None:
     # This process already remembers the notification; a lost marker only
     # lets another process notify once more.
@@ -852,6 +893,37 @@ def _approval_notification_message(request: _QueuedNotice) -> str:
     if len(message) <= 180:
         return message
     return f"{message[:177].rstrip()}..."
+
+
+def _save_package_decision(
+    store: GuardStore,
+    planned: object,
+    reason: str | None,
+    resolved_at: str,
+    approval_gate_grant: ApprovalGateGrant | None,
+) -> None:
+    """Save a package install review's Always allow under its package key too.
+
+    The resident names the key only for an allow persisted at artifact scope
+    whose review carried one, so the identical install run from another
+    checkout of the repository reuses it.
+    """
+
+    if not isinstance(planned, Mapping):
+        return
+    package = PolicyDecision(
+        harness=str(planned["harness"]),
+        scope="artifact",
+        action="allow",
+        artifact_id=_string_or_none(planned.get("artifact_id")),
+        artifact_hash=_string_or_none(planned.get("artifact_hash")),
+        reason=reason,
+        source="approval-gate",
+    )
+    store.ensure_policy_integrity_ready_for_write(
+        harness=package.harness, approval_gate_grant=approval_gate_grant, now=resolved_at
+    )
+    store.upsert_policy(package, resolved_at, approval_gate_grant=approval_gate_grant)
 
 
 def _string_or_none(value: object) -> str | None:
@@ -1041,61 +1113,60 @@ def _live_hook_verification(
     managed_installs: Sequence[Mapping[str, object]],
     store: GuardStore,
 ) -> dict[str, bool]:
+    """Whether each active install's live hooks still intercept Guard's boundary.
+
+    The runtime decides which proof settles each harness; this only names the
+    installs, and the Codex launch facts when one is active."""
+    from .codex_harness_client import live_hook_fields
+    from .native_harness_client import ask
+
     context = HarnessContext(
         home_dir=Path.home().resolve(),
         workspace_dir=None,
         guard_home=store.guard_home,
     )
-    verified: dict[str, bool] = {}
-    for install in managed_installs:
-        harness = install.get("harness")
-        if not isinstance(harness, str) or install.get("active") is not True:
-            continue
-        try:
-            if harness == "codex":
-                from .codex_hook_health import codex_runtime_hooks_verified
-
-                verified[harness] = codex_runtime_hooks_verified(context)
-                continue
-            if harness == "cursor":
-                from .cursor_hook_health import cursor_runtime_hooks_verified
-
-                proven = cursor_runtime_hooks_verified(context)
-                if proven is None:
-                    continue
-                verified[harness] = proven
-                continue
-            if harness == "grok":
-                from .adapters.grok import grok_runtime_hooks_verified
-
-                verified[harness] = grok_runtime_hooks_verified(context)
-                continue
-            verified[harness] = verify_managed_install_proof(install.get("manifest"), context) is True
-        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
-            continue
-    return verified
+    installs = [
+        {"harness": harness, "active": install.get("active") is True, "manifest": install.get("manifest")}
+        for install in managed_installs
+        if isinstance(harness := install.get("harness"), str)
+    ]
+    fields: dict[str, Any] = {"managed_installs": installs}
+    timeout = 20.0
+    try:
+        if any(install["harness"] == "codex" and install["active"] for install in installs):
+            fields["codex"], codex_timeout = live_hook_fields(context)
+            timeout += codex_timeout
+        answer = ask("live_hook_verification", context, harness=None, timeout_seconds=timeout, **fields)
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+        return {}
+    verified = answer.get("verified")
+    if not isinstance(verified, Mapping):
+        return {}
+    return {harness: proven for harness, proven in verified.items() if isinstance(proven, bool)}
 
 
 def _canonical_managed_installs_for_health(
-    managed_installs: Sequence[Mapping[str, object]],
+    store: GuardStore, *, deadline_monotonic: float | None = None
 ) -> list[dict[str, object]]:
-    canonical: dict[str, tuple[tuple[bool, bool], dict[str, object]]] = {}
-    for install in managed_installs:
-        harness = install.get("harness")
-        if not isinstance(harness, str):
-            continue
-        try:
-            canonical_harness = get_adapter(harness).harness
-        except (ImportError, RuntimeError, TypeError, ValueError):
-            canonical_harness = harness
-        candidate = dict(install)
-        candidate["harness"] = canonical_harness
-        exact = harness == canonical_harness
-        priority = (install.get("active") is True, exact)
-        existing = canonical.get(canonical_harness)
-        if existing is None or priority > existing[0]:
-            canonical[canonical_harness] = (priority, candidate)
-    return [canonical[harness][1] for harness in sorted(canonical)]
+    """The store's install rows, one per canonical harness; the runtime reads and decides."""
+    from .native_harness_client import ask
+
+    context = HarnessContext(
+        home_dir=Path.home().resolve(),
+        workspace_dir=None,
+        guard_home=store.guard_home,
+    )
+    try:
+        installs = ask(
+            "canonical_managed_installs",
+            context,
+            resident_home=store.guard_home,
+            deadline_monotonic=deadline_monotonic,
+            store_home=str(store.guard_home),
+        )["installs"]
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+        raise NativeProtectionHealthError("native_canonical_installs_unavailable") from error
+    return [install for install in installs if isinstance(install, dict)]
 
 
 def build_runtime_snapshot(
@@ -1159,8 +1230,6 @@ def _build_runtime_snapshot(
     proof_status = cloud_context.pop("proof_status")
     trust_status = store.get_cached_policy_trust_status()
     managed_installs = store.list_managed_installs()
-    health_managed_installs = _canonical_managed_installs_for_health(managed_installs)
-    hook_verification = _live_hook_verification(health_managed_installs, store)
     runtime_state = store.get_runtime_state()
     health_runtime_state = dict(runtime_state) if runtime_state is not None else None
     if health_runtime_state is None and serving_runtime is not None:
@@ -1174,6 +1243,8 @@ def _build_runtime_snapshot(
     if health_runtime_state is not None and containment_health is not None:
         health_runtime_state["containment_health"] = containment_health
     try:
+        health_managed_installs = _canonical_managed_installs_for_health(store)
+        hook_verification = _live_hook_verification(health_managed_installs, store)
         protection_health: dict[str, object] | None = build_runtime_protection_health(
             store=store,
             guard_home=store.guard_home,
@@ -1237,7 +1308,7 @@ def approval_prompt_flow(
     managed_install: dict[str, object] | None = None,
 ) -> dict[str, object]:
     try:
-        flow = get_adapter(harness).approval_flow(managed_install=managed_install)
+        flow = approval_flow(harness, managed_install=managed_install)
     except ValueError:
         flow = {}
     return {
@@ -1366,13 +1437,14 @@ def _build_runtime_cloud_context(
     connect_retry_required = connect_retry_required_from_state(latest_connect_state)
     connect_retry_refresh_race = connect_retry_refresh_race_from_state(latest_connect_state)
     sync_url = cloud_profile["sync_url"] if cloud_profile is not None else None
-    sync_summary = store.get_sync_payload("sync_summary") or {}
-    alert_preferences = store.get_sync_payload("alert_preferences") or {}
+    status_rows = store.cloud_status_rows()
+    sync_summary = status_rows.sync_summary
+    alert_preferences = status_rows.alert_preferences
     policy_bundle, cached_policy_bundle_error = synced_policy_bundle_validation(store)
     policy_bundle = policy_bundle or {}
     policy_defaults = policy_bundle.get("policyDefaults")
     remote_policy = policy_defaults if isinstance(policy_defaults, dict) else {}
-    policy_bundle_last_error = _sync_payload_dict(store, "policy_bundle_last_error")
+    policy_bundle_last_error = status_rows.policy_bundle_last_error
     remote_payload_active = any((sync_summary, remote_policy, alert_preferences))
     cloud_state = resolve_guard_cloud_state(
         sync_configured=cloud_profile is not None,
@@ -1384,6 +1456,7 @@ def _build_runtime_cloud_context(
     cloud_status = _runtime_cloud_status(
         store,
         latest_connect_state,
+        status_rows,
         cloud_state=cloud_state,
         sync_configured=cloud_profile is not None,
         oauth_repair_required=oauth_repair_required,
@@ -1430,7 +1503,6 @@ def _build_runtime_cloud_context(
         "cloud_policy_sync_error": cached_policy_bundle_error
         or _optional_string(policy_bundle_last_error.get("reason")),
         "cloud_policy_last_ack_at": cloud_status["cloud_policy_last_ack_at"],
-        "team_policy_active": False,
         "proof_status": cloud_status["proof_status"],
     }
 
@@ -1438,6 +1510,7 @@ def _build_runtime_cloud_context(
 def _runtime_cloud_status(
     store: GuardStore,
     latest_connect_state: dict[str, object] | None,
+    status_rows: CloudStatusRows,
     *,
     cloud_state: str,
     sync_configured: bool,
@@ -1456,7 +1529,7 @@ def _runtime_cloud_status(
     from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
     pending_events = store.count_guard_events_v1(uploaded=False)
-    event_summary = _sync_payload_dict(store, "guard_events_v1_summary")
+    event_summary = status_rows.guard_events_v1_summary
     proof = _connect_state_proof(latest_connect_state.get("proof") if latest_connect_state is not None else None)
     reply: object = None
     try:
@@ -1474,8 +1547,8 @@ def _runtime_cloud_status(
                 "event_summary": {key: event_summary[key] for key in _EVENT_SUMMARY_FIELDS if key in event_summary},
                 "synced_at": [
                     event_summary.get("synced_at"),
-                    _sync_payload_dict(store, "sync_summary").get("synced_at"),
-                    _sync_payload_dict(store, "runtime_session_summary").get("synced_at"),
+                    status_rows.sync_summary.get("synced_at"),
+                    status_rows.runtime_session_summary.get("synced_at"),
                 ],
                 "policy_ack": policy_ack,
                 "sync_url": sync_url,
@@ -1698,6 +1771,8 @@ def bulk_allow_read_only_once(
         }
 
     bulk_subject = f"approval-request-batch:{uuid.uuid5(uuid.NAMESPACE_URL, chr(0).join(sorted(eligible_ids))).hex}"
+    if approval_gate_input is not None:
+        approval_gate_input = replace(approval_gate_input, pulse_batch_request_ids=tuple(eligible_ids))
     bulk_gate_grant = require_approval_decision(
         store.guard_home,
         action=bulk_resolution_action,

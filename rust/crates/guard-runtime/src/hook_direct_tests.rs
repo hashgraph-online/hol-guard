@@ -62,6 +62,7 @@ fn open_lane(label: &str, extra: Value, allow_policy: bool) -> Lane {
     bound["harness_postures"] = json!({});
     bound["local_cli_block_rules"] = json!(false);
     bound["evidence_drain"] = json!(true);
+    bound["review_oauth_source"] = json!("default");
     for (key, value) in extra.as_object().unwrap() {
         bound[key] = value.clone();
     }
@@ -82,6 +83,7 @@ fn run_as(lane: &Lane, harness: &str, home_dir: Option<&str>, payload: Value) ->
         workspace: None,
         deadline_budget_ms: None,
         emergency_safe_only: false,
+        lifecycle_only: false,
         payload,
     };
     serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap()
@@ -128,7 +130,8 @@ fn drain(lane: &Lane, acked: Option<&Value>) -> Value {
         ack_epoch: acked.and_then(|page| page["epoch"].as_str().map(str::to_owned)),
     };
     let page =
-        crate::hook_direct_evidence::drain(&request, lane.fixture.store.direct_evidence()).unwrap();
+        crate::hook_direct_evidence::drain(&request, lane.fixture.store.direct_evidence(), None)
+            .unwrap();
     serde_json::from_slice(&page).unwrap()
 }
 
@@ -174,6 +177,9 @@ mod emergency_lane;
 
 #[path = "hook_direct_lifecycle_tests.rs"]
 mod lifecycle;
+
+#[path = "hook_direct_lifecycle_wake_tests.rs"]
+mod lifecycle_wake;
 
 #[path = "hook_direct_counters_evaluate_tests.rs"]
 mod counters;

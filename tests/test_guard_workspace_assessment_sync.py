@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard.runtime import fleet_posture_runtimes as fleet_r
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.runtime import workspace_assessment_sync as sync
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.receipt_upload_transport import RECEIPT_SYNC_BATCH_SIZE
 from tests.test_runner_sync_payload import _add_receipts, _install_transport, store  # noqa: F401
 from tests.workspace_fix_support import admit_worktree
 
@@ -168,7 +169,9 @@ def test_a_finding_carried_from_an_earlier_run_is_not_sent_as_seen_again(tmp_pat
 
     assert built is not None
     [entry] = built.payload["worktrees"]
-    observed = sync.keyed_digest(sync.load_hash_key(guard_store, NOW), "guard.workspace.finding\0" + f"{1:032x}")
+    observed = fleet_common.keyed_digest(
+        sync.load_hash_key(guard_store, NOW), "guard.workspace.finding\0" + f"{1:032x}"
+    )
     assert [item["findingKey"] for item in entry["findings"]] == [observed]
     assert entry["findingsTruncated"] is False
 
@@ -239,7 +242,7 @@ def test_summary_rides_on_the_first_batch_and_commits_after_delivery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assessed(store)
-    _add_receipts(store, guard_runner_module._RECEIPT_SYNC_BATCH_SIZE + 1)
+    _add_receipts(store, RECEIPT_SYNC_BATCH_SIZE + 1)
     bodies = _install_transport(monkeypatch)
 
     guard_runner_module.sync_receipts(store)
@@ -370,7 +373,7 @@ def test_whole_request_stays_within_budget_when_the_summary_shares_it(
     built = sync.build_workspace_assessment_sync(store, now=NOW)
     assert built is not None
     budget = len(json.dumps(built.payload).encode()) // 2
-    monkeypatch.setattr(guard_runner_module, "_WORKSPACE_ASSESSMENT_REQUEST_BYTES", budget)
+    monkeypatch.setattr(sync, "MAX_REQUEST_BYTES", budget)
 
     guard_runner_module.sync_receipts(store)
 
@@ -406,7 +409,7 @@ def test_summary_waits_for_a_later_batch_when_the_first_cannot_fit_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assessed(store)
-    _add_receipts(store, guard_runner_module._RECEIPT_SYNC_BATCH_SIZE + 1)
+    _add_receipts(store, RECEIPT_SYNC_BATCH_SIZE + 1)
     bodies = _install_transport(monkeypatch)
     real_fit = sync.fit_workspace_assessment_to_request
     calls: list[int] = []
@@ -415,7 +418,7 @@ def test_summary_waits_for_a_later_batch_when_the_first_cannot_fit_it(
         calls.append(max_bytes)
         return None if len(calls) == 1 else real_fit(built, max_bytes)
 
-    monkeypatch.setattr(guard_runner_module, "fit_workspace_assessment_to_request", first_batch_too_full)
+    monkeypatch.setattr(sync, "fit_workspace_assessment_to_request", first_batch_too_full)
 
     guard_runner_module.sync_receipts(store)
 
@@ -440,3 +443,37 @@ def test_worktrees_dropped_from_a_request_are_sent_on_the_next_sync(tmp_path: Pa
     sync.commit_workspace_assessment_sent(guard_store, fitted, now=NOW)
     resent = sync.build_workspace_assessment_sync(guard_store, now="2026-10-24T12:05:00Z")
     assert resent is not None and len(resent.payload["worktrees"]) == 2
+
+
+def test_a_native_fit_failure_never_blocks_receipts(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("native runtime unavailable")
+
+    monkeypatch.setattr(sync, "native_runner_authority", unavailable)
+    built = sync.WorkspaceAssessmentSyncBuild(payload={"worktrees": []}, digest="0" * 64)
+
+    assert sync.fit_workspace_assessment_to_request(built, 1024) is None
+
+
+def test_the_request_carries_a_bounded_share_of_each_runs_findings(tmp_path: Path) -> None:
+    guard_store = GuardStore(tmp_path / "home")
+    # Runtime findings keep their whole path for the location digest; 50 of
+    # them fit the storage bound but not one run's share of the request.
+    large = [
+        {
+            **finding(index),
+            "source_kind": "agent_inventory",
+            "path": f"{ROOT}/{index}/" + "p" * 2000,
+            "package_name": "n" * 300,
+        }
+        for index in range(50)
+    ]
+    assessed(guard_store, findings=large)
+
+    built = sync.build_workspace_assessment_sync(guard_store, now=NOW)
+
+    assert built is not None
+    [entry] = built.payload["worktrees"]
+    assert 0 < len(entry["findings"]) < len(large)
+    assert entry["findingsTruncated"] is True
+    assert all(len(item["packageName"]) == 256 for item in entry["findings"])

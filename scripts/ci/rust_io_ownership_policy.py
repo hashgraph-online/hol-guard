@@ -43,9 +43,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_restricted_pytest.py",
         # Resolves the session directory a launch is bound to; the native
         # runtime decides what the program found from it may reach.
-        "src/codex_plugin_scanner/guard/daemon/hook_native_exact_action.py",
+        "src/codex_plugin_scanner/guard/hook_review/hook_native_exact_action.py",
         # Payload-reference metadata validation; the native edge reads bytes.
-        "src/codex_plugin_scanner/guard/daemon/hook_request_parsing.py",
+        "src/codex_plugin_scanner/guard/native_payload_facts.py",
         # Archive-inspection transport: lease, request binding, and the
         # bounded native worker invocation; all archive semantics are Rust.
         "src/codex_plugin_scanner/guard/native_archive_inspection.py",
@@ -54,6 +54,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         # Request identity and typed portable-policy DTO transport only.
         "src/codex_plugin_scanner/guard/native_policy_document.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        # Child-process environment allow list and Windows CRT search for the
+        # native runtime launch; no decision.
+        "src/codex_plugin_scanner/guard/native_runtime_environment.py",
         # Per-request status reuse. stat() only rechecks the validated binary.
         "src/codex_plugin_scanner/guard/native_runtime_request_scope.py",
         # Process-wide verified status reuse; stat() fingerprints gate every hit.
@@ -69,11 +72,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_resident_client.py",
         "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
         "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
-        "src/codex_plugin_scanner/guard/daemon/discovery.py",
-        "src/codex_plugin_scanner/guard/daemon/manager.py",
-        "src/codex_plugin_scanner/guard/daemon/manager_ephemeral_reap.py",
+        # Thin adapter over `daemon-manage --stdin`: private auth read and lock handles only.
+        "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         # Interpreter bootstrap identity only; no policy or command decisions.
-        "src/codex_plugin_scanner/guard/daemon/pipx_import_paths.py",
         # Resident sensitive-request transport; the observed git path is a fact, never a verdict.
         "src/codex_plugin_scanner/guard/native_sensitive_request.py",
         "src/codex_plugin_scanner/guard/frozen_runtime_commands.py",
@@ -88,7 +89,7 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         # the environment values themselves.
         "src/codex_plugin_scanner/guard/hook_execution_environment.py",
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
-        "src/codex_plugin_scanner/guard/daemon/hook_native_review_approval.py",
+        "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
         # The request digest correlates resident framing; it never owns a
         # semantic approval, policy, or context identity or decision.
         "src/codex_plugin_scanner/guard/native_approval_reuse.py",
@@ -146,9 +147,15 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
         "src/codex_plugin_scanner/guard/native_pretool.py",
         "src/codex_plugin_scanner/guard/native_resident_client.py",
+        # Decodes the bounded resident windows_private_state envelope; the file
+        # op and its owner/DACL checks run in Rust and the answer is returned as is.
+        "src/codex_plugin_scanner/guard/native_policy_snapshot_windows_resident.py",
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
+        # Decodes the Rust-owned fail-closed hook document; envelope semantics
+        # and reason selection remain in the native hook_failure operation.
+        "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
         # Bounded response decoding for native package-authority results.
         "src/codex_plugin_scanner/guard/native_package_authority.py",
         # Bounded decoding of the resident artifact-risk reply (gzip-packed when
@@ -273,7 +280,7 @@ _ASYNC_POLICY_PATHS: Final = frozenset(
     }
 )
 _PERSISTENCE_PATH_PREFIXES: Final = (
-    "src/codex_plugin_scanner/guard/daemon/hook_metrics.py",
+    "src/codex_plugin_scanner/guard/route_metrics.py",
     "src/codex_plugin_scanner/guard/private_file_io.py",
     "src/codex_plugin_scanner/guard/local_dashboard_session.py",
     "src/codex_plugin_scanner/guard/store_base.py",
@@ -285,13 +292,10 @@ _PRESENTATION_PATHS: Final = frozenset(
         # Retained Python: approval presentation, harness adapters, and
         # continuation surfaces. These render or forward decisions; they
         # never compute them.
-        "src/codex_plugin_scanner/guard/adapters/cursor_native_approval.py",
-        "src/codex_plugin_scanner/guard/adapters/zcode_contained_tests.py",
+        "src/codex_plugin_scanner/guard/contained_sink_command.py",
         "src/codex_plugin_scanner/guard/approval_scope_support.py",
         "src/codex_plugin_scanner/guard/approvals.py",
-        "src/codex_plugin_scanner/guard/codex_app_server.py",
         "src/codex_plugin_scanner/guard/continuation_runtime.py",
-        "src/codex_plugin_scanner/guard/daemon/cursor_shell_route.py",
         "src/codex_plugin_scanner/guard/edge_events.py",
         "src/codex_plugin_scanner/guard/local_authority_integrity.py",
         "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
@@ -302,12 +306,7 @@ _SERVICE_PATHS: Final = frozenset(
     {
         # Retained Python: daemon supervision/lifecycle, cloud/OAuth/network
         # services, publication, and install support.
-        "src/codex_plugin_scanner/guard/daemon/discovery.py",
-        "src/codex_plugin_scanner/guard/daemon/lifecycle_journal.py",
-        "src/codex_plugin_scanner/guard/daemon/manager.py",
-        "src/codex_plugin_scanner/guard/daemon/manager_ephemeral_reap.py",
-        "src/codex_plugin_scanner/guard/daemon/runtime_peer.py",
-        "src/codex_plugin_scanner/guard/daemon/start_classification.py",
+        "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         "src/codex_plugin_scanner/guard/frozen_daemon_runtime.py",
         "src/codex_plugin_scanner/guard/runtime/mcp_connection_identity.py",
         "src/codex_plugin_scanner/guard/extension_builder/io.py",

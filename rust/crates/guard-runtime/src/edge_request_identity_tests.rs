@@ -153,7 +153,8 @@ fn execution_intent_same_session_call_id_is_harness_scoped() {
     }
     // Claude Code and Codex stamp `tool_use_id` on every tool-use block, so a
     // retry of the same action carries a new one; Claude Code's `prompt_id`
-    // names the user turn, and the approved retry comes in a later turn.
+    // and Codex's `turn_id` name the user turn, and the approved retry comes
+    // in a later turn.
     // Cursor mints a fresh `generation_id` per attempt beside its
     // `tool_use_id`, and ZCode replaces `tool_use_id`, `toolCallId` and
     // `turnId` together. Every other root key, and every key a harness does
@@ -163,7 +164,9 @@ fn execution_intent_same_session_call_id_is_harness_scoped() {
         ("claude-code", "tool_use_id", true),
         ("claude-code", "prompt_id", true),
         ("codex", "tool_use_id", true),
+        ("codex", "turn_id", true),
         ("codex", "prompt_id", false),
+        ("claude-code", "turn_id", false),
         ("claude-code", "tool_call_id", false),
         ("codex", "tool_call_id", false),
         ("cursor", "tool_use_id", true),
@@ -221,6 +224,71 @@ fn execution_intent_same_session_call_id_is_harness_scoped() {
             );
         }
     }
+}
+
+#[test]
+fn a_claude_bash_retry_with_a_reworded_description_keeps_its_identity() {
+    let first = {
+        let mut value = envelope(
+            "PreToolUse",
+            serde_json::json!({
+                "tool_name": "Bash",
+                "tool_use_id": "first-call",
+                "session_id": "session-one",
+                "tool_input": {"command": "gh run view 42", "description": "Show the run"}
+            }),
+        );
+        value.harness = "claude-code".to_owned();
+        value
+    };
+    let digests = |envelope: &GuardHookEnvelopeV2| {
+        (
+            execution_intent_digest(envelope).unwrap(),
+            request_identity(envelope).unwrap().1,
+            review_anchor_digest(envelope, None).unwrap(),
+        )
+    };
+    let mut retry = first.clone();
+    retry.raw_payload["tool_use_id"] = serde_json::json!("retry-call");
+    retry.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+    assert_eq!(digests(&first), digests(&retry));
+    retry.raw_payload["tool_input"]
+        .as_object_mut()
+        .unwrap()
+        .remove("description");
+    assert_eq!(digests(&first), digests(&retry));
+
+    // Every field that changes what runs, and the label of another tool or
+    // harness, stays committed.
+    for (field, value) in [
+        ("command", serde_json::json!("gh run view 43")),
+        ("timeout", serde_json::json!(5)),
+        ("run_in_background", serde_json::json!(true)),
+        ("dangerouslyDisableSandbox", serde_json::json!(true)),
+        ("description", serde_json::json!({"text": "Show the run"})),
+    ] {
+        let mut changed = first.clone();
+        changed.raw_payload["tool_input"][field] = value;
+        assert_ne!(digests(&first), digests(&changed), "{field}");
+    }
+    for (harness, tool) in [
+        ("claude-code", "Task"),
+        ("codex", "Bash"),
+        ("cursor", "Bash"),
+    ] {
+        let mut before = first.clone();
+        before.harness = harness.to_owned();
+        before.raw_payload["tool_name"] = serde_json::json!(tool);
+        let mut after = before.clone();
+        after.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+        assert_ne!(digests(&before), digests(&after), "{harness} {tool}");
+    }
+    // Without a session the whole payload stays committed, as call ids do.
+    let mut before = first.clone();
+    before.raw_payload["session_id"] = serde_json::json!("");
+    let mut after = before.clone();
+    after.raw_payload["tool_input"]["description"] = serde_json::json!("Check the CI run");
+    assert_ne!(digests(&before), digests(&after), "no session");
 }
 
 #[test]

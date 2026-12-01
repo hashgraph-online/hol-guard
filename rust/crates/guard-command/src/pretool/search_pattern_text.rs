@@ -1,5 +1,6 @@
 //! Every search pattern one command writes: Git's own (`git grep`,
-//! `git log -S`) and a stdin-only pipeline filter's (`… | rg -n password`).
+//! `git log -S`), a stdin-only pipeline filter's (`… | rg -n password`), and
+//! a name pattern (`find -name "*password*"`, `pytest -k password`).
 //! Both kinds make the same claim about a word -- it selects lines of text
 //! the command already produced, and names nothing the command opens -- and a
 //! single command can hold both, so the whole-command screen sets them aside
@@ -19,9 +20,13 @@ pub(super) fn command_without_patterns(model: &CanonicalCommandV1) -> Option<Str
     let parts = model
         .segments
         .iter()
-        .map(|segment| {
+        .enumerate()
+        .map(|(index, segment)| {
             match super::git_search_text::segment_without_patterns(segment)
+                .or_else(|| super::git_message_text::segment_without_messages(segment))
                 .or_else(|| super::filter_pattern_text::segment_without_patterns(segment))
+                .or_else(|| super::name_pattern_text::segment_without_patterns(model, index))
+                .or_else(|| super::literal_text_args::segment_without_text(model, index))
             {
                 Some(text) => {
                     masked = true;
@@ -38,7 +43,11 @@ pub(super) fn command_without_patterns(model: &CanonicalCommandV1) -> Option<Str
 /// patterns are set aside, reading `text` without heredoc data bodies and
 /// without the words that name tracked documents.
 pub(super) fn command_sensitive(model: &CanonicalCommandV1, text: &str, cwd: Option<&str>) -> bool {
+    // A file redirect keeps the parser from modelling the command, so its
+    // printed text is set aside on the command with the redirect projected
+    // out, and the projected-out target still meets the screen.
     let rest = command_without_patterns(model)
+        .or_else(|| super::literal_text_args::redirected_command_rest(text))
         .map(|rest| names::screened(model, rest, names::command_words(model), cwd));
     super::git_search_text::sensitive_beyond_patterns(
         &names::command_screen_text(model, text, cwd),
@@ -89,8 +98,24 @@ mod tests {
             "git grep -n foo -- .env",
             "git log -p -- ~/.aws/credentials | rg -n token",
             "printenv | grep -i token",
+            "printf '%s\\n' 'note' >> .env",
+            "echo 'note' > ~/.ssh/authorized_keys",
+            "echo \"$API_SECRET\" >> scan-log.txt",
         ] {
             assert!(sensitive(command), "{command} lost a signal to the mask");
+        }
+    }
+
+    /// A file redirect keeps the parser from modelling the command. Printed
+    /// text is still set aside on the projected command, while the target
+    /// meets the screen.
+    #[test]
+    fn printed_text_written_to_a_file_is_set_aside() {
+        for command in [
+            "printf '%s\\n' 'update the secret-scan ignore list' >> scan-log.txt",
+            "echo 'rotate the token cache' > notes/todo.txt",
+        ] {
+            assert!(!sensitive(command), "{command} still reads as sensitive");
         }
     }
 }

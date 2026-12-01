@@ -6,18 +6,17 @@ use super::{
     ReadContext, SearchValueRole,
 };
 
-pub(in crate::pretool) fn safe_rg_stdin_arguments(arguments: &[String]) -> bool {
-    safe_rg_arguments_inner(
-        arguments,
-        crate::pretool::PathContext::default(),
-        true,
-        true,
-        true,
-    )
-}
-
-pub(super) fn safe_rg_arguments(arguments: &[String], context: ReadContext<'_>) -> bool {
-    safe_rg_arguments_inner(arguments, context, false, true, true)
+/// `literal_words` are the segment's quoted words, as
+/// `listing_reads::literal_words` reads them.
+pub(in crate::pretool) fn safe_rg_stdin_arguments(
+    arguments: &[String],
+    literal_words: &[String],
+) -> bool {
+    let context = crate::pretool::PathContext {
+        literal_words,
+        ..Default::default()
+    };
+    safe_rg_arguments_inner(arguments, context, true, true, true)
 }
 
 /// An `rg` segment inside its command. A missing operand is proven only
@@ -36,9 +35,14 @@ pub(super) fn safe_rg_segment(
     // `git diff | rg PATTERN` in a repository whose `.gitignore` carries a
     // `!.env.example` rule went to review for a search that never touches
     // the tree.
+    let words = crate::pretool::listing_reads::literal_words(&segment.text);
+    let context = ReadContext {
+        literal_words: &words,
+        ..context
+    };
     if segment.pipeline_index > 0
         && config_cannot_add_arguments(&segment.arguments, context)
-        && safe_rg_stdin_arguments(&segment.arguments)
+        && safe_rg_stdin_arguments(&segment.arguments, &words)
     {
         return true;
     }
@@ -52,7 +56,7 @@ pub(super) fn safe_rg_segment(
             .segments
             .iter()
             .filter(|other| other.span != segment.span)
-            .all(|other| super::grep::creates_nothing(other, true));
+            .all(super::grep::creates_nothing);
     safe_rg_arguments_inner(&segment.arguments, context, false, true, absent)
 }
 
@@ -193,8 +197,19 @@ fn rg_arguments_pass(
     let mut config_disabled = false;
     let mut roots: Vec<&str> = Vec::new();
     let mut unproven_roots: Vec<&str> = Vec::new();
+    // Every `-g`/`--glob` value, and whether any glob was spelled in a form
+    // this pass does not read one by one (`--iglob`, a short cluster).
+    let mut globs: Vec<&str> = Vec::new();
+    let mut globs_unread = false;
     for argument in arguments {
         if let Some(role) = pending_value.take() {
+            if matches!(role, SearchValueRole::RgGlob) {
+                if pending_glob {
+                    globs.push(argument);
+                } else {
+                    globs_unread = true;
+                }
+            }
             if unsafe_search_value(role, argument, context) {
                 if !std::mem::take(&mut pending_glob) || stdin_only {
                     return false;
@@ -216,22 +231,27 @@ fn rg_arguments_pass(
         }
         if options_enabled && argument.starts_with("--") {
             let (name, attached) = argument.split_once('=').unwrap_or((argument.as_str(), ""));
-            if matches!(
-                name,
-                "--hidden"
-                    | "--unrestricted"
-                    | "--no-ignore"
-                    | "--no-ignore-vcs"
-                    | "--no-ignore-global"
-                    | "--no-ignore-parent"
-                    | "--no-ignore-dot"
-                    | "--no-ignore-exclude"
-                    | "--no-ignore-files"
-                    | "--follow"
-                    | "--pre"
-                    | "--pre-glob"
-                    | "--hostname-bin"
-            ) {
+            // rg reads `--glob=` as an empty value, so the next word stays an
+            // operand and must not be read as the value (an exclusion). A
+            // nonempty value may itself end in `=`, as in `--regexp=a=`.
+            if (argument.contains('=') && attached.is_empty())
+                || matches!(
+                    name,
+                    "--hidden"
+                        | "--unrestricted"
+                        | "--no-ignore"
+                        | "--no-ignore-vcs"
+                        | "--no-ignore-global"
+                        | "--no-ignore-parent"
+                        | "--no-ignore-dot"
+                        | "--no-ignore-exclude"
+                        | "--no-ignore-files"
+                        | "--follow"
+                        | "--pre"
+                        | "--pre-glob"
+                        | "--hostname-bin"
+                )
+            {
                 return false;
             }
             // grep's file filters are not rg flags. rg stops at an
@@ -256,6 +276,13 @@ fn rg_arguments_pass(
                     return false;
                 }
                 let glob = name == "--glob";
+                if matches!(role, SearchValueRole::RgGlob) && !attached.is_empty() {
+                    if glob {
+                        globs.push(attached);
+                    } else {
+                        globs_unread = true;
+                    }
+                }
                 if attached.is_empty() {
                     pending_value = Some(role);
                     pending_glob = glob;
@@ -286,6 +313,7 @@ fn rg_arguments_pass(
                 return false;
             }
             if let Some(glob) = argument.strip_prefix("-g").filter(|glob| !glob.is_empty()) {
+                globs.push(glob);
                 if unsafe_search_value(SearchValueRole::RgGlob, glob, context) {
                     if stdin_only {
                         return false;
@@ -294,6 +322,7 @@ fn rg_arguments_pass(
                 }
                 continue;
             }
+            globs_unread |= argument != "-g" && argument[1..].contains('g');
             let parsed = short_search_option(
                 argument,
                 &['u', '.', 'L'],
@@ -329,12 +358,13 @@ fn rg_arguments_pass(
             }
             // A broad search of only parent directories traverses unrelated
             // sibling projects. Named sibling paths still use canonical
-            // provenance checks, but `rg pattern ../` remains at review.
+            // provenance checks; `rg pattern ../` reviews above the repo root.
             let directories: Vec<_> = argument
                 .split('/')
                 .filter(|part| !part.is_empty() && *part != ".")
                 .collect();
-            if !directories.is_empty() && directories.iter().all(|part| *part == "..") {
+            let only_parents = !directories.is_empty() && directories.iter().all(|p| *p == "..");
+            if only_parents && !tree::parent_root_inside_repository(argument, context) {
                 return false;
             }
             roots.push(argument);
@@ -355,18 +385,7 @@ fn rg_arguments_pass(
             // listing proof screens the nearest existing ancestor and every
             // missing name, and `allow_absent` keeps it to commands whose
             // other steps cannot put a file, directory or link there first.
-            if unsafe_search_value(SearchValueRole::Path, argument, context)
-                && !tree::rg_root_inside_cwd(argument, context)
-                && !sibling::rg_sibling_repository_root(argument, context)
-                && !sibling::named_path(argument, context, allow_absent)
-                && !proven_absent_root(argument, context, allow_absent)
-                && !tree::safe_recursive_search_target(argument, context)
-                && !tree::safe_literal_bracket_search_target(argument, context)
-                && (!argument.contains(['*', '?', '['])
-                    || !tree::safe_glob_search_operand(argument, context))
-            {
-                unproven_roots.push(argument);
-            }
+            // Screened once every glob is known, below.
         } else {
             // The first positional is the pattern, screened the way a `-e`
             // pattern is: a word the shell can still expand into a credential
@@ -394,11 +413,59 @@ fn rg_arguments_pass(
             allow_absent,
         );
     }
+    // A glob may follow the roots it narrows, so roots are screened only now.
+    let excluded = if globs_unread {
+        Vec::new()
+    } else {
+        super::rg_exclusions::excluded_names(&globs)
+    };
+    let mut unmatched_globs: Vec<&str> = Vec::new();
+    for &argument in &roots {
+        if unsafe_search_value(SearchValueRole::Path, argument, context)
+            && !tree::rg_root_inside_cwd(argument, context)
+            && !sibling::rg_sibling_repository_root(argument, context, &excluded)
+            && !sibling::named_path(argument, context, allow_absent)
+            && !proven_absent_root(argument, context, allow_absent)
+            && !tree::safe_recursive_search_target(argument, context)
+            && !tree::safe_literal_bracket_search_target(argument, context)
+            && (!argument.contains(['*', '?', '['])
+                || tree::glob_may_name_an_option(argument, context)
+                || !tree::safe_glob_search_operand(argument, context))
+        {
+            // A glob that could name a credential file keeps its review:
+            // `auth.*provider` matches nothing now, but which files it
+            // selects is the question the screen above refused to answer.
+            if allow_absent
+                && !guard_secure_fs::credential_named_path(std::path::Path::new(argument))
+                && super::grep::unmatched_glob(argument, context)
+            {
+                unmatched_globs.push(argument);
+            } else {
+                unproven_roots.push(argument);
+            }
+        }
+    }
+    // A glob that matches nothing reaches `rg` as the literal word under
+    // bash, which names no file, and fails the command under zsh's
+    // `nomatch`: `rg -ln KEY handlers_*.rs` after a `cd` that may not have
+    // happened reads nothing, and no ignore file can re-include anything
+    // below it. The roots `rg` walks are the rest. Under `nullglob` the
+    // word disappears instead, and once every root is gone `rg` walks the
+    // working directory, which an empty list of walked roots proves.
+    let walked_roots: Vec<&str> = roots
+        .iter()
+        .copied()
+        .filter(|root| !unmatched_globs.contains(root))
+        .collect();
     // An inherited RIPGREP_CONFIG_PATH prepends its lines to these
     // arguments, so `--pre`, `--hidden` or `--no-ignore` there would undo
     // every check above. A stdin filter walks no files, so the config's
     // file options have nothing to act on.
-    let scope: &[&str] = if roots.is_empty() { &["."] } else { &roots };
+    let scope: &[&str] = if walked_roots.is_empty() {
+        &["."]
+    } else {
+        &walked_roots
+    };
     // An option that takes a value and gets none (`rg PATTERN src -r`) is a
     // usage error: rg exits before it opens anything. That holds only for the
     // options whose value never names a pattern, path or glob.
@@ -411,7 +478,10 @@ fn rg_arguments_pass(
                 && names_only_globs_proven(arguments, &unproven_roots, context)))
         && (!stdin_only || pattern_supplied)
         && (stdin_only || config_disabled || context.ripgrep_config_absent)
-        && (stdin_only || paths_only || !prove_roots || rg_whitelist::roots_proven(&roots, context))
+        && (stdin_only
+            || paths_only
+            || !prove_roots
+            || rg_whitelist::roots_proven(&walked_roots, &narrowing_globs(arguments), context))
         && (unscreened_globs.is_empty()
             || super::super::search_scope::rg_glob_scope_proven(
                 scope,
@@ -462,15 +532,35 @@ fn proven_absent_root(value: &str, context: ReadContext<'_>, allow_absent: bool)
     allow_absent && super::grep::absent_target(value, context)
 }
 
-/// Every `-g`, `--glob` or `--iglob` value that selects rather than excludes.
+/// The inclusions that may narrow which re-included entries a search can
+/// reach, empty when they cannot be read that way.
 ///
-/// A short cluster ends at its first option that takes a value, which is the
-/// rest of the argument or the next one. Every other long option that takes
-/// a value consumes the next argument too, as `rg` parses it, so a `--`
-/// spelled as that value (`--context-separator --`) never ends the scan
-/// before a later `-g`.
+/// `--iglob` folds case and the scope filter's matcher does not, so a search
+/// carrying one narrows nothing. Exclusions only take files away, so leaving
+/// them out keeps the modeled selection at least as wide as ripgrep's.
+fn narrowing_globs(arguments: &[String]) -> Vec<&str> {
+    // Parse option values using the same rules as the inclusions. A bare
+    // `--` may itself be the value of `--context-separator` rather than
+    // ending the option list; an `--iglob` after it is still case-blind.
+    let (globs, case_blind) = parsed_inclusion_globs(arguments);
+    if case_blind {
+        Vec::new()
+    } else {
+        globs
+    }
+}
+
+/// Every `-g`, `--glob` or `--iglob` value that selects rather than excludes.
 fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
+    parsed_inclusion_globs(arguments).0
+}
+
+/// Share the option/value scan between the inclusion list and the
+/// case-blind guard. A short cluster ends at its first value-taking option;
+/// long options consume a separate value when no `=` value was attached.
+fn parsed_inclusion_globs(arguments: &[String]) -> (Vec<&str>, bool) {
     let mut globs = Vec::new();
+    let mut case_blind = false;
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
         if argument == "--" {
@@ -478,9 +568,17 @@ fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
         }
         let value = if let Some(long) = argument.strip_prefix("--") {
             match long.split_once('=') {
-                Some(("glob" | "iglob", value)) => Some(value),
+                Some(("glob", value)) => Some(value),
+                Some(("iglob", value)) => {
+                    case_blind = true;
+                    Some(value)
+                }
                 Some(_) => None,
-                None if matches!(long, "glob" | "iglob") => arguments.next().map(String::as_str),
+                None if long == "glob" => arguments.next().map(String::as_str),
+                None if long == "iglob" => {
+                    case_blind = true;
+                    arguments.next().map(String::as_str)
+                }
                 None if options::rg_value_role(argument).is_some() => {
                     arguments.next();
                     None
@@ -510,7 +608,7 @@ fn inclusion_globs(arguments: &[String]) -> Vec<&str> {
             globs.push(value);
         }
     }
-    globs
+    (globs, case_blind)
 }
 
 #[cfg(test)]
@@ -546,6 +644,7 @@ mod tests {
             ripgrep_config_absent: true,
             gem_config_absent: true,
             http_config_absent: false,
+            openssl_config_absent: false,
             ..Default::default()
         };
         let r = repo.display();
@@ -626,6 +725,7 @@ mod tests {
                 ripgrep_config_absent: true,
                 gem_config_absent: true,
                 http_config_absent: false,
+                openssl_config_absent: false,
                 shell_home_matches,
                 ..Default::default()
             };
@@ -672,6 +772,7 @@ mod tests {
             ripgrep_config_absent: true,
             gem_config_absent: true,
             http_config_absent: false,
+            openssl_config_absent: false,
             shell_home_matches: true,
             ..Default::default()
         };
@@ -732,6 +833,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn case_blind_globs_after_consumed_option_values_cannot_narrow() {
+        use super::{inclusion_globs, narrowing_globs};
+        let args = arguments("KEY --context-separator -- --iglob *.TS -g src/**");
+        assert_eq!(inclusion_globs(&args), vec!["*.TS", "src/**"]);
+        assert!(narrowing_globs(&args).is_empty());
+
+        for line in ["KEY --iglob=*.TS -g src/**", "KEY --iglob *.TS -g src/**"] {
+            assert!(narrowing_globs(&arguments(line)).is_empty(), "{line}");
+        }
+
+        // An option's operand, or a positional operand after the real
+        // delimiter, is not an actual case-insensitive glob.
+        assert_eq!(
+            narrowing_globs(&arguments("KEY -e --iglob -g src/**")),
+            vec!["src/**"]
+        );
+        assert!(inclusion_globs(&arguments("KEY -- --iglob *.TS -g src/**")).is_empty());
+    }
+
     /// The pattern a piped `rg` matches is text, but the shell expands the
     /// word first: `.env{,.local}` leaves a second operand `rg` would open,
     /// so the stdin proof refuses it while an ordinary pattern keeps it.
@@ -752,10 +873,10 @@ mod tests {
             "token.*expired",
             "-e auth.*header",
         ] {
-            assert!(safe_rg_stdin_arguments(&arguments(line)), "{line}");
+            assert!(safe_rg_stdin_arguments(&arguments(line), &[]), "{line}");
         }
         for line in [".env{,.local}", "-e .env{,.local}", ".env*", ".ssh/*"] {
-            assert!(!safe_rg_stdin_arguments(&arguments(line)), "{line}");
+            assert!(!safe_rg_stdin_arguments(&arguments(line), &[]), "{line}");
         }
     }
 }

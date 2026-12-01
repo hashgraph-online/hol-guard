@@ -5,7 +5,6 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import urllib.parse
 import urllib.request
 from http.client import HTTPResponse
@@ -14,9 +13,7 @@ from typing import Protocol, cast
 
 import pytest
 
-from codex_plugin_scanner.guard.daemon.server import GuardDaemonServer
-from codex_plugin_scanner.guard.store import GuardStore
-from tests.runtime_hook_scheduler_support import set_active_limit
+from ci.guard_daemon_harness import GuardDaemonServer
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -69,77 +66,71 @@ def _pi_hook_request(*, daemon: GuardDaemonServer, guard_home: str, call_id: str
     )
 
 
-@pytest.mark.usefixtures("native_hook_force")
-def test_pi_hook_is_not_queued_behind_unrelated_overlay_free_review(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    first_started = threading.Event()
-    release_first = threading.Event()
-
-    def fake_review(**kwargs: object) -> dict[str, object]:
-        payload = kwargs["payload"]
-        assert isinstance(payload, dict)
-        if payload["tool_call_id"] == "first":
-            first_started.set()
-            assert release_first.wait(timeout=2)
-        return {"decision": "allow"}
-
-    store = GuardStore(tmp_path / "guard-home")
-    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
-    monkeypatch.setattr(_daemon_internals(daemon).hook_worker, "review_http_payload", fake_review)
-    daemon.start()
-    set_active_limit(_daemon_internals(daemon).runtime_hook_scheduler, 2)
-    first_result: list[dict[str, object]] = []
-
-    def run_first() -> None:
-        request = _pi_hook_request(daemon=daemon, guard_home=str(store.guard_home), call_id="first")
-        with cast(HTTPResponse, urllib.request.urlopen(request, timeout=3)) as response:
-            first_result.append(_read_json_object(response))
-
-    first_thread = threading.Thread(target=run_first)
-    first_thread.start()
-    try:
-        assert first_started.wait(timeout=1)
-        request = _pi_hook_request(daemon=daemon, guard_home=str(store.guard_home), call_id="second")
-        with cast(HTTPResponse, urllib.request.urlopen(request, timeout=1)) as response:
-            second_result = _read_json_object(response)
-    finally:
-        release_first.set()
-        first_thread.join(timeout=3)
-        daemon.stop()
-    assert second_result == {"decision": "allow"}
-    assert first_result == [{"decision": "allow"}]
-
-
 def test_pi_hook_deadline_stays_inside_host_timeout() -> None:
     pi_hook_host_timeout_ms = 4_500
 
-    from codex_plugin_scanner.guard.adapters.pi_extension_source import (
-        GUARD_CLI_HOOK_TIMEOUT_MS,
-        GUARD_DAEMON_HOOK_TIMEOUT_MS,
-        GUARD_DAEMON_RECOVERY_TIMEOUT_MS,
-        GUARD_DAEMON_RETRY_TIMEOUT_MS,
-        GUARD_HOOK_DEADLINE_RESERVE_MS,
-        GUARD_HOOK_TIMEOUT_MS,
-    )
+    from tests.pi_extension_template import constant
 
-    assert pi_hook_host_timeout_ms > GUARD_HOOK_TIMEOUT_MS
+    for variant in ("active", "previous"):
+        hook_timeout_ms = constant("GUARD_TIMEOUT_MS", variant=variant)
+        assert pi_hook_host_timeout_ms > hook_timeout_ms
+        assert (
+            constant("GUARD_DAEMON_TIMEOUT_MS", variant=variant)
+            + constant("GUARD_DAEMON_RECOVERY_TIMEOUT_MS", variant=variant)
+            + constant("GUARD_DAEMON_RETRY_TIMEOUT_MS", variant=variant)
+            + constant("GUARD_CLI_TIMEOUT_MS", variant=variant)
+            + constant("GUARD_DEADLINE_RESERVE_MS", variant=variant)
+            < hook_timeout_ms
+        )
+
+
+def test_omp_tool_hook_review_outlasts_a_loaded_host() -> None:
+    """Oh My Pi tool hooks give the daemon more than the 3.1 s a Pi hook has.
+
+    On a loaded host a tool review could take longer than 3.1 s; the daemon
+    call aborted and the extension stopped the run. Oh My Pi waits 30 s for a
+    tool_call handler, so its tool hooks get 8.5 s; plain Pi keeps its budget.
+    """
+    from tests.pi_extension_template import DUMMY_VALUES, constant, render
+
+    omp = render("active", "omp", DUMMY_VALUES)
+    pi = render("active", "pi", DUMMY_VALUES)
+    assert "const GUARD_TOOL_HOOK_TIMEOUT_MS = 8500;" in omp
+    assert "const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS;" in pi
+    tool_hook = "deadlineAt: hookDeadlineAt, daemonTimeoutMs: GUARD_TOOL_HOOK_DAEMON_MS }"
+    assert omp.count(tool_hook) == 2
+    assert "hookDeadlineAt = Date.now() + GUARD_TOOL_HOOK_TIMEOUT_MS - GUARD_DEADLINE_RESERVE_MS" in omp
+    omp_host_timeout_ms = 30_000
+    daemon_ms = 8500 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
+    assert daemon_ms > 2 * constant("GUARD_DAEMON_TIMEOUT_MS")
+    assert 8500 < omp_host_timeout_ms
+
+
+def test_headless_prompt_review_outlasts_a_cold_first_prompt() -> None:
+    """A headless prompt's daemon call is not cut off at the tool hook's 3.1 s.
+
+    On a slow host the first prompt of a session met a cold resident, the
+    daemon call aborted at GUARD_DAEMON_TIMEOUT_MS, and the extension stopped
+    the run. before_agent_start has no host hook timeout, so the prompt review
+    gets a longer deadline and the daemon the same tail as a tool hook.
+    """
+    from tests.pi_extension_template import DUMMY_VALUES, constant, render
+
+    text = render("active", "omp", DUMMY_VALUES)
+    review = "  const HEADLESS_PROMPT_REVIEW_MS = 9000;"
+    assert review in text
     assert (
-        GUARD_DAEMON_HOOK_TIMEOUT_MS
-        + GUARD_DAEMON_RECOVERY_TIMEOUT_MS
-        + GUARD_DAEMON_RETRY_TIMEOUT_MS
-        + GUARD_CLI_HOOK_TIMEOUT_MS
-        + GUARD_HOOK_DEADLINE_RESERVE_MS
-        < GUARD_HOOK_TIMEOUT_MS
+        "  const HEADLESS_PROMPT_DAEMON_MS = HEADLESS_PROMPT_REVIEW_MS - GUARD_TIMEOUT_MS + GUARD_DAEMON_TIMEOUT_MS;"
+        in text
     )
+    assert "daemonTimeoutMs: HEADLESS_PROMPT_DAEMON_MS }" in text
+    daemon_ms = 9000 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
+    assert daemon_ms > 2 * constant("GUARD_DAEMON_TIMEOUT_MS")
 
 
 @pytest.mark.skipif(_bun_executable() is None, reason="Bun is required to execute Pi cleanup helpers")
 def test_pi_cli_cleanup_failure_settles_and_latches(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_cli_runtime_source import (
-        CLI_RUNTIME_HELPERS_SOURCE,
-    )
+    from tests.pi_extension_template import CLI_RUNTIME_HELPERS_SOURCE
 
     bun = _bun_executable()
     assert bun is not None
@@ -191,9 +182,7 @@ console.log(JSON.stringify({
 
 @pytest.mark.skipif(_bun_executable() is None, reason="Bun is required to execute Pi cleanup helpers")
 def test_pi_exited_windows_parent_without_job_proof_latches(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_cli_runtime_source import (
-        CLI_RUNTIME_HELPERS_SOURCE,
-    )
+    from tests.pi_extension_template import CLI_RUNTIME_HELPERS_SOURCE
 
     bun = _bun_executable()
     assert bun is not None
@@ -255,9 +244,7 @@ console.log(JSON.stringify({
     reason="Bun and POSIX process groups are required for fallback termination testing",
 )
 def test_pi_cleanup_kills_descendants_after_direct_parent_exits(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters._modules.pi.pi_extension_cli_runtime_source import (
-        CLI_RUNTIME_HELPERS_SOURCE,
-    )
+    from tests.pi_extension_template import CLI_RUNTIME_HELPERS_SOURCE
 
     bun = _bun_executable()
     assert bun is not None

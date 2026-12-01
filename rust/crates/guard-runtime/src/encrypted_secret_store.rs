@@ -118,12 +118,25 @@ impl EncryptedFileSecretStore {
     }
 
     /// `_path_for` — `/` and `:` → `_`, suffix `.enc`.
-    fn path_for(&self, secret_id: &str) -> PathBuf {
+    pub(crate) fn path_for(&self, secret_id: &str) -> PathBuf {
         let normalized: String = secret_id
             .chars()
             .map(|c| if c == '/' || c == ':' { '_' } else { c })
             .collect();
         self.base_dir.join(format!("{normalized}.enc"))
+    }
+
+    /// Stable per-Guard-home scope used when a credential is mirrored into a
+    /// native OS store. Only the native account receives the digest, so the
+    /// user path never enters a credential label or outward response.
+    #[cfg(not(test))]
+    pub(crate) fn native_scope(&self) -> Vec<u8> {
+        self.base_dir
+            .parent()
+            .unwrap_or(&self.base_dir)
+            .as_os_str()
+            .as_encoded_bytes()
+            .to_vec()
     }
 
     /// `get_secret` — decrypt `fernet-v1`, else legacy keystream → re-encrypt
@@ -404,9 +417,10 @@ pub(crate) fn fernet_decrypt(
     mac.update(&data[..data.len() - 32]);
     mac.verify_slice(tag).map_err(|_| "hmac mismatch")?;
 
-    let mut buf = ciphertext.to_vec();
+    // The buffer ends up holding the plaintext, so it is cleared when it is dropped.
+    let mut buf = zeroize::Zeroizing::new(ciphertext.to_vec());
     let pt = Aes128CbcDec::new(&encryption_key.into(), &iv.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .decrypt_padded_mut::<Pkcs7>(&mut buf[..])
         .map_err(|_| "bad padding")?
         .to_vec();
     Ok(pt)

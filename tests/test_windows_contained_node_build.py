@@ -104,7 +104,7 @@ class _Resident:
 
     def __call__(self, operation: str, fields: dict[str, object], _expected: object) -> object:
         self.calls.append((operation, dict(fields)))
-        if operation == "node_tool_route":
+        if operation == "node_tool_route_resolved":
             if isinstance(self.route, RestrictedPytestError):
                 raise self.route
             return self.route
@@ -126,7 +126,7 @@ class _Resident:
     def staged(self) -> dict[str, object]:
         """The fields the one staging call carried, after the one route read."""
         operations = [operation for operation, _ in self.calls]
-        assert operations[:2] == ["node_tool_route", "prepare_node_build"]
+        assert operations[:2] == ["node_tool_route_resolved", "prepare_node_build"]
         assert operations[2:] in ([], ["node_build_output_root"])
         return self.calls[1][1]
 
@@ -239,7 +239,7 @@ def test_windows_stages_nothing_a_refused_route_names(windows, tmp_path):
             [r"C:\Program Files\nodejs\npm.exe", "run", "build"], workspace=tmp_path, cwd=app
         )
     assert caught.value.reason_code == "node_tool_invalid_command"
-    assert [operation for operation, _ in resident.calls] == ["node_tool_route"]
+    assert [operation for operation, _ in resident.calls] == ["node_tool_route_resolved"]
 
 
 def test_windows_reporting_tools_run_without_publishing_an_output(windows, monkeypatch, tmp_path):
@@ -263,6 +263,45 @@ def test_windows_reporting_tools_run_without_publishing_an_output(windows, monke
         "--",
         *plan.command,
     ]
+
+
+def test_windows_test_runner_runs_staged_and_publishes_nothing(monkeypatch, tmp_path):
+    """A Jest or Vitest run on Windows goes to the same staged runner under the
+    test profile, with no output root, so nothing it writes reaches the project."""
+    from codex_plugin_scanner.guard.runtime import restricted_vitest
+
+    app = _project(tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    native = _plan(tmp_path, app, tool="eslint", arguments=["--ci"], profile="vitest-readonly-v1")
+    plan = transport.decode_native_plan(native, ("vitest-readonly-v1",))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(restricted_node_tool, "_run_backend_process", lambda argv, **_: calls.append(list(argv)) or 0)
+    assert restricted_vitest.run_restricted_vitest([], workspace=tmp_path, prepared_plan=plan, timeout_seconds=30) == 0
+    assert calls[0][:4] == [RUNTIME, "contained-readonly-windows", "--profile", "vitest-readonly-v1"]
+    assert "--output" not in calls[0]
+    with pytest.raises(RestrictedPytestError):
+        restricted_vitest.run_restricted_vitest(
+            [], workspace=tmp_path, prepared_plan=replace(plan, output_roots=(app / "dist",)), timeout_seconds=30
+        )
+
+
+def test_windows_node_test_runs_staged_and_publishes_nothing(monkeypatch, tmp_path):
+    """A `node --test` run on Windows goes to the staged runner under its own
+    read-only profile instead of being refused as an unknown backend."""
+    from codex_plugin_scanner.guard.runtime import restricted_node_test
+
+    app = _project(tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    native = _plan(tmp_path, app, tool="eslint", arguments=["--ci"], profile="node-test-readonly-v1")
+    plan = transport.decode_native_plan(native, ("node-test-readonly-v1",))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(restricted_node_tool, "_run_backend_process", lambda argv, **_: calls.append(list(argv)) or 0)
+    assert (
+        restricted_node_test.run_restricted_node_test([], workspace=tmp_path, prepared_plan=plan, timeout_seconds=30)
+        == 0
+    )
+    assert calls[0][:4] == [RUNTIME, "contained-readonly-windows", "--profile", "node-test-readonly-v1"]
+    assert "--output" not in calls[0]
 
 
 def test_a_reporting_plan_that_names_an_output_is_refused(windows, tmp_path):
@@ -338,5 +377,7 @@ def test_windows_contains_every_staged_node_profile(containment_resident, monkey
 
     assert sink("native_node_build_output_containment_required", PROFILE) == (PROFILE, None)
     assert sink("native_node_tool_readonly_containment_required", TOOL_PROFILE) == (TOOL_PROFILE, None)
+    vitest = sink("native_vitest_readonly_containment_required", "vitest-readonly-v1")
+    assert vitest == ("vitest-readonly-v1", None)
     package = sink("native_package_test_readonly_containment_required", "package-test-readonly-v1")
     assert package == (None, "platform_has_no_sink")

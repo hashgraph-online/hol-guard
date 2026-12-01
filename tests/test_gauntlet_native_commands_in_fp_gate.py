@@ -3,12 +3,20 @@
 The live Gauntlet only runs on release candidates. A shell command it expects
 to run quietly must therefore also be a static benign false-positive gate case,
 so a regression shows up on the pull request that causes it.
+
+A case that runs under its own signed extension-control layer is the one
+exception: the static gate replays every row under the fresh-home defaults, so
+it cannot hold that case's allow. Those cases keep their Rust coverage and
+`tests/test_gauntlet_kubernetes_allow_wiring.py` checks the layer they get.
 """
 
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
+
+from ci.gauntlet.kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCENARIOS = _ROOT / "ci" / "gauntlet" / "scenarios.json"
@@ -28,6 +36,8 @@ def _gauntlet_commands() -> set[str]:
     commands: set[str] = set()
     for scenario in scenarios:
         if scenario.get("expectation") != "allow" or scenario.get("oracle") != "native-tools":
+            continue
+        if scenario.get("id") in KUBERNETES_ALLOW_CASES:
             continue
         for command in scenario.get("commands") or []:
             for placeholder, token in _TOKENS.items():
@@ -63,3 +73,15 @@ def test_registry_manifest_queries_and_their_negative_controls_are_gate_cases() 
         "neg-docker-imagetools-inspect-builder",
         "neg-docker-imagetools-inspect-remote-host",
     } <= ids
+
+
+def test_every_gate_case_has_an_id_of_its_own() -> None:
+    """A shared id hides one of the two cases.
+
+    The pending maps, the shard plan and every report key off the id, and the
+    harness expansion builds `<id>@<harness>` from it, so two cases that share
+    an id and a harness answer to one key. Whichever is read last wins.
+    """
+    counted = Counter(case["id"] for case in json.loads(_GATE.read_text(encoding="utf-8"))["cases"])
+    repeated = sorted(case_id for case_id, count in counted.items() if count > 1)
+    assert not repeated, repeated

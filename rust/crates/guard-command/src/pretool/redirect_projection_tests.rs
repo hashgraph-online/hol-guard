@@ -14,17 +14,23 @@ const CWD: &str = r"C:\home\tester\project";
 
 fn context() -> crate::pretool::PathContext<'static> {
     crate::pretool::PathContext {
+        literal_words: &[],
+        guard_home: None,
         home_dir: Some(HOME),
         cwd: Some(CWD),
         cdpath_unset: false,
         rustup_override_absent: false,
+        go_toolchain_inert: false,
         cargo_config_inert: false,
+        cargo_compiler_inert: false,
         npm_config_inert: false,
         pip_config_inert: false,
+        python_environment_inert: false,
         shell_home_matches: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
+        openssl_config_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     }
@@ -217,17 +223,23 @@ fn file_writes_never_follow_an_existing_symlink() {
     std::os::unix::fs::symlink("/etc/hosts", &file_link).unwrap();
     let cwd = root.to_str().unwrap().to_owned();
     let context = crate::pretool::PathContext {
+        literal_words: &[],
+        guard_home: None,
         home_dir: Some(HOME),
         cwd: Some(&cwd),
         cdpath_unset: false,
         rustup_override_absent: false,
+        go_toolchain_inert: false,
         cargo_config_inert: false,
+        cargo_compiler_inert: false,
         npm_config_inert: false,
         pip_config_inert: false,
+        python_environment_inert: false,
         shell_home_matches: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
+        openssl_config_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };
@@ -321,10 +333,13 @@ fn contained_commands_with_an_output_redirect_keep_protected_execution() {
         "review"
     };
     // The sandbox cannot keep a write outside the workspace: Linux mounts a
-    // private /tmp and macOS refuses it. That redirect stays at review.
+    // private /tmp and macOS refuses it. A scratch log directly in the
+    // temporary directory is written by the sink itself, so it stays
+    // contained; any other file there stays at review.
     for (command, action) in [
         ("pnpm test > out.log", contained),
-        ("pnpm test > /tmp/guard-test.log 2>&1", "review"),
+        ("pnpm test > /tmp/guard-test.log 2>&1", contained),
+        ("pnpm test > /tmp/guard-test.json 2>&1", "review"),
     ] {
         let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
             "zcode",
@@ -434,12 +449,19 @@ fn array_and_json_encoded_command_copies_project_consistently() {
 }
 
 #[test]
-fn a_redirect_inside_shell_control_flow_keeps_the_allow_the_flat_list_earns() {
+fn a_redirect_inside_shell_control_flow_preserves_the_flat_list_safety_floor() {
+    // A shell-name lookup may print an alias or function definition. Redirection
+    // does not make the lookup itself proven metadata-only; neither shell form
+    // may silently regain unconditional Allow through redirect projection.
+    for command in [
+        "command -v rg >/dev/null; echo yes",
+        "if command -v rg >/dev/null; then echo yes; fi",
+    ] {
+        assert_ne!(evaluate(command).minimum_action, "allow", "{command}");
+    }
+
+    // Unrelated bounded, harmless shell-control-flow projections remain Allow.
     for (construct, flat) in [
-        (
-            "if command -v rg >/dev/null; then echo yes; fi",
-            "command -v rg >/dev/null; echo yes",
-        ),
         (
             "if true; then echo yes; fi >/dev/null",
             "true; echo yes >/dev/null",

@@ -590,7 +590,7 @@ fn python_suffix(path: &str) -> String {
 }
 
 /// `shlex.quote`.
-fn shlex_quote(value: &str) -> String {
+pub(crate) fn shlex_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".to_owned();
     }
@@ -648,6 +648,11 @@ fn owned_executables() -> Outcome<&'static HashSet<String>> {
 mod forms;
 
 pub(crate) use forms::launch_arguments;
+
+#[path = "local_cli_identify_recognize.rs"]
+mod recognize;
+
+pub(crate) use recognize::dispatch as recognize_dispatch;
 
 #[cfg(test)]
 #[path = "local_cli_identify_tests.rs"]

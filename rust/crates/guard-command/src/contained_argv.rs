@@ -2,7 +2,10 @@
 #[cfg(test)]
 #[path = "contained_argv_tests.rs"]
 mod tests;
-use crate::contained_node_tool::local_package_entry;
+#[cfg(test)]
+#[path = "contained_argv_tsx_tests.rs"]
+mod tsx_tests;
+use crate::contained_node_tool::{entry_tool, local_bin_entry, local_package_entry};
 use crate::restricted_command::{normalized_command, RestrictedPytestError};
 use crate::sfrs_shlex::{split_with, PLAIN_LEXER, STRICT_LEXER};
 use regex::Regex;
@@ -10,15 +13,44 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::LazyLock;
 
+/// The only caller settings the Windows read-only sink hands to a contained
+/// run; it drops every other name. Presentation and locale only.
+pub const WINDOWS_SINK_ENVIRONMENT: [&str; 22] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "PATHEXT",
+    "COMSPEC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_IDENTIFIER",
+    "OS",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "TZ",
+    "CI",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "COLUMNS",
+    "LINES",
+    "PYTHONUTF8",
+    "PYTHONIOENCODING",
+    "PYTHONUNBUFFERED",
+];
+
 const NODE_INVALID: &str = "node_test_restricted_invalid_command";
 const VITEST_INVALID: &str = "vitest_restricted_invalid_command";
 
 /// Vitest's installed entry points. `vitest.mjs` is the package's declared
-/// `bin` shim and `dist/cli.js` is the module that shim imports, so both
-/// spellings start the project's own installed runner.
-pub(crate) fn local_vitest_entry(argument: &str) -> bool {
+/// `bin` shim, `dist/cli.js` is the module that shim imports, and
+/// `node_modules/.bin/vitest` is the link the installer writes to the first
+/// of them, so every spelling starts the project's own installed runner.
+pub fn local_vitest_entry(argument: &str) -> bool {
     local_package_entry(argument, "vitest/vitest.mjs")
         || local_package_entry(argument, "vitest/dist/cli.js")
+        || local_bin_entry(argument, "vitest")
 }
 
 /// Mocha's installed entry points. `bin/mocha.js` is the package's declared
@@ -26,19 +58,133 @@ pub(crate) fn local_vitest_entry(argument: &str) -> bool {
 /// the extension. Both name the installed package's own entry, and the sink
 /// runs whichever of them this workspace holds, so reading only the newer
 /// spelling would send a working `node node_modules/mocha/bin/mocha` to
-/// review while the `npx mocha` beside it runs.
+/// review while the `npx mocha` beside it runs. The installer's link to that
+/// shim names the same run.
 pub(crate) fn local_mocha_entry(argument: &str) -> bool {
     local_package_entry(argument, "mocha/bin/mocha.js")
         || local_package_entry(argument, "mocha/bin/mocha")
+        || local_bin_entry(argument, "mocha")
+}
+
+/// AVA's installed entry points. AVA 6 declares `entrypoints/cli.js`, AVA 4
+/// and 5 published the same entry as `entrypoints/cli.mjs`, and AVA 3 kept it
+/// at `cli.js`. The sink runs whichever of them this workspace holds, so
+/// reading only the current spelling would send a working
+/// `node node_modules/ava/entrypoints/cli.mjs` to review while the `npx ava`
+/// beside it runs. The installer's link to that entry names the same run.
+pub(crate) fn local_ava_entry(argument: &str) -> bool {
+    local_package_entry(argument, "ava/entrypoints/cli.js")
+        || local_package_entry(argument, "ava/entrypoints/cli.mjs")
+        || local_package_entry(argument, "ava/cli.js")
+        || local_bin_entry(argument, "ava")
+}
+
+/// Jest's installed entry point, and the link its installer writes beside it.
+/// `jest-cli` publishes the executable Jest's own `bin` field points at, and
+/// `node_modules/.bin/jest` is the link to it, so a call that hands either to
+/// a runtime starts this workspace's installed Jest.
+pub(crate) fn local_jest_entry(argument: &str) -> bool {
+    local_package_entry(argument, "jest/bin/jest.js") || local_bin_entry(argument, "jest")
+}
+
+/// Jasmine's installed entry point, and the link its installer writes beside
+/// it. `bin/jasmine.js` is the module `jasmine-npm` has declared as its `bin`
+/// since Jasmine 3, so one spelling answers for every release a workspace is
+/// likely to hold.
+pub(crate) fn local_jasmine_entry(argument: &str) -> bool {
+    local_package_entry(argument, "jasmine/bin/jasmine.js") || local_bin_entry(argument, "jasmine")
+}
+
+/// QUnit's installed entry point, and the link its installer writes beside
+/// it. `bin/qunit.js` is the module QUnit declares as its `bin` from QUnit 2
+/// on, so it names the installed runner at every release that ships a CLI.
+pub(crate) fn local_qunit_entry(argument: &str) -> bool {
+    local_package_entry(argument, "qunit/bin/qunit.js") || local_bin_entry(argument, "qunit")
+}
+
+/// uvu's installed entry point, and the link its installer writes beside it.
+/// uvu declares `bin.js` at the package root rather than under a `bin`
+/// directory, and has published it there since 0.3.
+pub(crate) fn local_uvu_entry(argument: &str) -> bool {
+    local_package_entry(argument, "uvu/bin.js") || local_bin_entry(argument, "uvu")
+}
+
+/// tape's installed entry point, and the link its installer writes beside it.
+/// tape declares `bin/tape` as its `bin`, an extensionless file it has
+/// shipped at that path since 4.0.
+pub(crate) fn local_tape_entry(argument: &str) -> bool {
+    local_package_entry(argument, "tape/bin/tape") || local_bin_entry(argument, "tape")
+}
+
+/// tsd's installed entry point, and the link its installer writes beside it.
+/// tsd compiles its TypeScript CLI to `dist/cli.js` and declares that file as
+/// its `bin`.
+pub(crate) fn local_tsd_entry(argument: &str) -> bool {
+    local_package_entry(argument, "tsd/dist/cli.js") || local_bin_entry(argument, "tsd")
+}
+
+/// tap's installed entry points. tap 21 declares `dist/esm/run.mjs`; tap 16
+/// through 20 published the same entry as `bin/run.js`. The sink runs
+/// whichever of them this workspace holds, so reading only the current
+/// spelling would send a working `node node_modules/tap/bin/run.js` to review
+/// while the `npx tap` beside it runs. The installer's link to that entry
+/// names the same run.
+pub(crate) fn local_tap_entry(argument: &str) -> bool {
+    local_package_entry(argument, "tap/dist/esm/run.mjs")
+        || local_package_entry(argument, "tap/bin/run.js")
+        || local_bin_entry(argument, "tap")
+}
+
+/// borp's installed entry point, and the link its installer writes beside it.
+/// borp declares `borp.js` at the package root rather than under a `bin`
+/// directory, and has published it there since 0.1.
+pub(crate) fn local_borp_entry(argument: &str) -> bool {
+    local_package_entry(argument, "borp/borp.js") || local_bin_entry(argument, "borp")
+}
+
+/// poku's installed entry point, and the link its installer writes beside it.
+/// poku declares `lib/bin/index.js`, the compiled CLI its package ships.
+pub(crate) fn local_poku_entry(argument: &str) -> bool {
+    local_package_entry(argument, "poku/lib/bin/index.js") || local_bin_entry(argument, "poku")
+}
+
+/// lab's installed entry point, and the link its installer writes beside it.
+/// lab is published under a scope, so its entry is spelled with the scope
+/// directory the installer writes it into; the extensionless `bin/lab` is the
+/// module `@hapi/lab` has declared since lab 20.
+pub(crate) fn local_lab_entry(argument: &str) -> bool {
+    local_package_entry(argument, "@hapi/lab/bin/lab") || local_bin_entry(argument, "lab")
+}
+
+/// cucumber-js's installed entry point, and the link its installer writes
+/// beside it. The package is scoped, so the entry it declares lands at
+/// `node_modules/@cucumber/cucumber/bin/cucumber.js`, while the link takes
+/// the executable's own name, `cucumber-js`. That file is a shim that
+/// requires the package's `lib/cli/run.js`, and the package has declared it
+/// at that path since cucumber-js 8.
+pub(crate) fn local_cucumber_entry(argument: &str) -> bool {
+    local_package_entry(argument, "@cucumber/cucumber/bin/cucumber.js")
+        || local_bin_entry(argument, "cucumber-js")
 }
 
 /// Whether a word names one of those installed entry points. A runtime handed
-/// this path starts the workspace's own runner, whichever of the three it is.
+/// this path starts the workspace's own runner, whichever of them it is.
 pub(crate) fn local_runner_entry(argument: &str) -> bool {
     let entry = argument.replace('\\', "/");
     local_vitest_entry(&entry)
-        || local_package_entry(&entry, "jest/bin/jest.js")
+        || local_jest_entry(&entry)
         || local_mocha_entry(&entry)
+        || local_ava_entry(&entry)
+        || local_jasmine_entry(&entry)
+        || local_qunit_entry(&entry)
+        || local_uvu_entry(&entry)
+        || local_tape_entry(&entry)
+        || local_tsd_entry(&entry)
+        || local_tap_entry(&entry)
+        || local_borp_entry(&entry)
+        || local_poku_entry(&entry)
+        || local_lab_entry(&entry)
+        || local_cucumber_entry(&entry)
 }
 
 /// Whether a call hands Bun one of those entry points as the file to run.
@@ -121,7 +267,10 @@ fn windows_plain_script(script: &str, node: bool) -> bool {
         && name.is_match(script.rsplit('/').next().unwrap_or(""))
 }
 
-fn workspace_script_path(script: &str) -> bool {
+/// The path hygiene every workspace-relative operand has to pass: a relative
+/// path with no option spelling, no shell metacharacter and no walk out of the
+/// tree it was admitted for.
+pub(crate) fn workspace_script_path(script: &str) -> bool {
     !script.is_empty()
         && !script.starts_with(['-', '/', '~', '$'])
         && !script.contains(['\\', '$', '`'])
@@ -166,9 +315,20 @@ pub fn node_script_index(command: &[String], start: usize) -> Option<usize> {
         .map(|_| index)
 }
 
-pub fn tsx_test_invocation(
-    command: &[String],
-) -> Result<Option<(String, Vec<String>)>, RestrictedPytestError> {
+/// A tsx test run split at its script.
+struct TsxTestParts<'a> {
+    /// The Node test-runner flags ahead of the script.
+    flags: &'a [String],
+    /// The first path the run names, when it names one. In test-runner mode
+    /// Node discovers its own files from the working directory, so a run that
+    /// names nothing is still a test run.
+    script: Option<&'a String>,
+    /// The arguments the script is passed, or the further paths the test
+    /// runner loads.
+    arguments: &'a [String],
+}
+
+fn tsx_test_parts(command: &[String]) -> Result<Option<TsxTestParts<'_>>, RestrictedPytestError> {
     let name = basename(command);
     let Some(mut args) = command.get(1..) else {
         return Ok(None);
@@ -191,10 +351,80 @@ pub fn tsx_test_invocation(
     } else if name != "tsx" {
         return Ok(None);
     }
-    Ok(args
+    let (flags, rest) = args.split_at(tsx_runner_flag_count(args));
+    if tsx_runner_test_mode(flags) {
+        // Here Node is its own test runner and every remaining word is a path
+        // it loads, a directory it resolves, or nothing at all when it
+        // discovers the files itself. The leaf names a project gives its specs are not
+        // the boundary on that shape -- the workspace is, and the sink
+        // resolves each path inside it before the run starts. `node --test`
+        // takes the same paths today through the sibling read-only profile,
+        // and takes them without resolving them at all, so reading them here
+        // admits nothing that was not already contained.
+        if !rest.iter().all(|value| workspace_script_path(value)) {
+            return Ok(None);
+        }
+        return Ok(Some(TsxTestParts {
+            flags,
+            script: rest.first(),
+            arguments: rest.get(1..).unwrap_or_default(),
+        }));
+    }
+    // Without those flags the first word is a script Node runs and the rest is
+    // its argv, so the leaf still has to name a test file.
+    Ok(rest
         .first()
         .filter(|value| named_test_script(value, true))
-        .map(|script| (script.clone(), args[1..].to_vec())))
+        .map(|script| TsxTestParts {
+            flags,
+            script: Some(script),
+            arguments: &rest[1..],
+        }))
+}
+
+/// The script a tsx run names, if it names one, and that script's own argv.
+pub type TsxTestInvocation = (Option<String>, Vec<String>);
+
+/// The test script a tsx run names, and the arguments the script is passed.
+pub fn tsx_test_invocation(
+    command: &[String],
+) -> Result<Option<TsxTestInvocation>, RestrictedPytestError> {
+    Ok(tsx_test_parts(command)?.map(|parts| (parts.script.cloned(), parts.arguments.to_vec())))
+}
+
+/// The Node test-runner flags a tsx run carries, which the sink re-emits in
+/// front of the script. Node reads them nowhere else: behind the script they
+/// are the script's own arguments, and the run is no longer a test run.
+pub fn tsx_test_runner_flags(command: &[String]) -> Result<Vec<String>, RestrictedPytestError> {
+    Ok(tsx_test_parts(command)?.map_or_else(Vec::new, |parts| parts.flags.to_vec()))
+}
+
+/// A tsx test run read into the words a planner re-emits.
+pub struct TsxTestCall {
+    /// The Node test-runner flags ahead of the script.
+    pub flags: Vec<String>,
+    /// The script, or the first path the test runner loads.
+    pub script: Option<String>,
+    /// The script's own arguments, or the further paths the runner loads.
+    pub arguments: Vec<String>,
+    /// Whether Node is its own test runner here, so every word is a path.
+    pub test_mode: bool,
+}
+
+/// The tsx test run a command spells, if it spells one.
+pub fn tsx_test_call(command: &[String]) -> Result<Option<TsxTestCall>, RestrictedPytestError> {
+    Ok(tsx_test_parts(command)?.map(|parts| TsxTestCall {
+        flags: parts.flags.to_vec(),
+        script: parts.script.cloned(),
+        arguments: parts.arguments.to_vec(),
+        test_mode: tsx_runner_test_mode(parts.flags),
+    }))
+}
+
+/// Whether Bun is handed an installed runner entry as the file to run, the
+/// run a Node launch of the same entry names.
+pub fn bun_runs_runner_entry(command: &[String]) -> bool {
+    bun_runner_entry_launch(command)
 }
 
 pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
@@ -300,9 +530,24 @@ fn bun_runner_invocation(
 
 #[path = "contained_argv_runner_calls.rs"]
 mod runner_calls;
+#[path = "contained_argv_transform.rs"]
+mod transform;
+pub use transform::{transforms_through_esbuild, tsx_package_dir};
+#[path = "contained_argv_single_pass_runners.rs"]
+mod single_pass_runners;
 pub(crate) use runner_calls::{
-    bun_test_runs_once, contained_runner_call, jest_contained_call, jest_runs_once,
-    mocha_contained_call, mocha_runs_once, vitest_runs_once,
+    ava_contained_call, ava_runs_once, bun_test_runs_once, bun_test_script_once,
+    contained_runner_call, jest_contained_call, jest_runs_once, mocha_contained_call,
+    mocha_runs_once, tsx_runner_flag_count, tsx_runner_test_mode, vitest_runs_once,
+    workspace_test_script,
+};
+pub(crate) use single_pass_runners::{
+    borp_contained_call, borp_runs_once, cucumber_contained_call, cucumber_prints_its_report,
+    cucumber_runs_once, jasmine_contained_call, jasmine_runs_once, jasmine_sets_no_environment,
+    lab_contained_call, lab_runs_once, poku_contained_call, poku_runs_once,
+    poku_touches_nothing_else, qunit_contained_call, qunit_runs_once, tap_contained_call,
+    tap_runs_tests_once, tap_sets_no_environment, tape_contained_call, tsd_contained_call,
+    uvu_contained_call,
 };
 
 /// True when a command is Bun's own test runner taking one contained pass.
@@ -317,6 +562,18 @@ pub fn bun_test_invocation(command: &[String]) -> bool {
         && bun_test_runs_once(&command[2..])
 }
 
+/// True when a command is Bun running one of the workspace's own test files.
+///
+/// `bun math.test.ts` runs that file as a script. Bun does not start its test
+/// runner for it, so the pass is not the runner's; it is that `bun test`
+/// already loads this very file, under this very profile, as one of the test
+/// files it discovers. Naming it reaches nothing the discovered run does not.
+/// The Node test profile carries it for the same reason it carries `bun
+/// test`: the runner reaches nothing outside the workspace.
+pub fn bun_test_script_invocation(command: &[String]) -> bool {
+    !command.is_empty() && basename(command) == "bun" && bun_test_script_once(&command[1..])
+}
+
 /// The runner a contained call names, with the arguments the sink hands it.
 fn runner_tail(arguments: &[String]) -> Option<(&'static str, Vec<String>)> {
     let [tool, rest @ ..] = arguments else {
@@ -327,6 +584,17 @@ fn runner_tail(arguments: &[String]) -> Option<(&'static str, Vec<String>)> {
             match tool.as_str() {
                 "jest" => "jest",
                 "mocha" => "mocha",
+                "ava" => "ava",
+                "jasmine" => "jasmine",
+                "qunit" => "qunit",
+                "uvu" => "uvu",
+                "tape" => "tape",
+                "tsd" => "tsd",
+                "tap" => "tap",
+                "borp" => "borp",
+                "poku" => "poku",
+                "lab" => "lab",
+                "cucumber-js" => "cucumber-js",
                 _ => "vitest",
             },
             rest.to_vec(),
@@ -362,6 +630,112 @@ fn runner_tail_or_error(
             Some("mocha") => Err(RestrictedPytestError::new(
                 VITEST_INVALID,
                 "Protected Mocha reads its configuration and modules from this workspace.",
+            )),
+            Some("ava") if !ava_runs_once(&arguments[1..]) => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected AVA requires a run that does not watch.",
+            )),
+            Some("ava") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected AVA reads its configuration and modules from this workspace.",
+            )),
+            Some("jasmine") if !jasmine_runs_once(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected Jasmine runs specs; it does not scaffold a project.",
+                ))
+            }
+            Some("jasmine") if !jasmine_sets_no_environment(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected Jasmine takes its environment from the run, not from its arguments.",
+                ))
+            }
+            Some("jasmine") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected Jasmine reads its configuration and helpers from this workspace.",
+            )),
+            Some("qunit") if !qunit_runs_once(&arguments[1..]) => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected QUnit requires a run that does not watch.",
+            )),
+            Some("qunit") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected QUnit reads its modules from this workspace.",
+            )),
+            Some("uvu") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected uvu reads its modules from this workspace.",
+            )),
+            Some("tape") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected tape reads its modules from this workspace.",
+            )),
+            Some("tsd") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected tsd reads its types from this workspace.",
+            )),
+            Some("tap") if !tap_runs_tests_once(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected tap runs tests; it does not report, build or open a browser.",
+                ))
+            }
+            Some("tap") if !tap_sets_no_environment(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected tap takes its environment from the run, not from its arguments.",
+                ))
+            }
+            Some("tap") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected tap reads its configuration and modules from this workspace.",
+            )),
+            Some("borp") if !borp_runs_once(&arguments[1..]) => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected borp requires a run that does not watch.",
+            )),
+            Some("borp") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected borp reads its modules from this workspace.",
+            )),
+            Some("poku") if !poku_runs_once(&arguments[1..]) => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected poku requires a run that does not watch.",
+            )),
+            Some("poku") if !poku_touches_nothing_else(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected poku runs tests; it does not end processes or load an environment file.",
+                ))
+            }
+            Some("poku") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected poku reads its modules from this workspace.",
+            )),
+            Some("lab") if !lab_runs_once(&arguments[1..]) => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected lab runs tests; it does not start a debugger.",
+            )),
+            Some("lab") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected lab reads its modules from this workspace.",
+            )),
+            Some("cucumber-js") if !cucumber_prints_its_report(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected cucumber-js prints its report here; it does not write it to a file.",
+                ))
+            }
+            Some("cucumber-js") if !cucumber_runs_once(&arguments[1..]) => {
+                Err(RestrictedPytestError::new(
+                    VITEST_INVALID,
+                    "Protected cucumber-js runs its features here; it does not publish the report.",
+                ))
+            }
+            Some("cucumber-js") => Err(RestrictedPytestError::new(
+                VITEST_INVALID,
+                "Protected cucumber-js reads its features and support code from this workspace.",
             )),
             _ => invalid_vitest(),
         },
@@ -501,41 +875,18 @@ pub(crate) fn aliased_test_script_name(manager: &str, word: &str) -> Option<&'st
         .then_some("test")
 }
 
-/// The arguments from the tool on, when `command` is a manager's bare `exec`
-/// spelling of a local-bin run: `npm exec`, `npm x`, `pnpm exec` or
-/// `yarn exec`, each with an optional `--`. The sink runs the project's own
-/// tool, never the manager, so a manager option before the tool (`-c` runs a
-/// shell, `-r`/`--filter` fan out) is not a local-bin run. The options that
-/// only choose how much the manager prints are the exception, peeled by
-/// [`manager_reporting_options_peeled`] before the verb is read.
+/// The arguments from the tool on, when `command` is a manager's spelling of
+/// a local-bin run.
+///
+/// This is the reading the admission takes, not a second one beside it. The
+/// sink plans the run the classifier read, and the classifier reads the kind
+/// out of this answer, so a spelling the admission lets through as a
+/// local-bin run has to reach the sink as that same run. Two readings of one
+/// spelling diverge the moment either is widened: the admission answers with
+/// a runner's reason while the classifier still answers with the manager's
+/// kind, and the sink refuses the mismatch rather than running the command.
 fn manager_exec_tool(command: &[String]) -> Option<&[String]> {
-    let manager = basename(command);
-    let arguments = manager_reporting_options_peeled(manager, command.get(1..)?);
-    let (npm, mut rest) = match (manager, arguments) {
-        ("npm", [verb, rest @ ..]) if verb == "exec" || verb == "x" => (true, rest),
-        ("pnpm" | "yarn", [verb, rest @ ..]) if verb == "exec" => (false, rest),
-        _ => return None,
-    };
-    // `npm exec` answers the install prompt and chooses between the cache and
-    // the registry before the tool, the way `npx` does. None of those options
-    // names a package, so the tool behind them is still the workspace's own
-    // one, and the route that admits the run has to read the same argv the
-    // sink will. The pnpm and yarn options left after the reporting peel
-    // choose which packages the run reaches, so they are not peeled here.
-    if npm {
-        while let [option, tail @ ..] = rest {
-            if !npm_exec_inert_option(option) {
-                break;
-            }
-            rest = tail;
-        }
-    }
-    let rest = match rest {
-        [separator, rest @ ..] if separator == "--" => rest,
-        rest => rest,
-    };
-    rest.first().filter(|tool| !tool.starts_with('-'))?;
-    Some(rest)
+    crate::pretool::manager_local_bin_arguments(basename(command), command.get(1..)?)
 }
 
 /// Whether an `npm exec` option names no package. The answer is read from the
@@ -552,6 +903,53 @@ pub(crate) fn npm_exec_inert_option(option: &str) -> bool {
 /// `exec` spellings, as the runner and the arguments the sink hands it.
 fn manager_exec_runner(command: &[String]) -> Option<(&'static str, Vec<String>)> {
     manager_exec_tool(command).and_then(runner_tail)
+}
+
+/// Where each contained runner is installed: a file every release of the
+/// package ships, then the entry points those releases run, in the order they
+/// introduced them. Both platform planners and the Windows admission read this
+/// one table, so a runner the sink can stage is the runner admission checked.
+///
+/// Mocha ships `bin/mocha.js` from 10 on and an extensionless `bin/mocha` in 8
+/// and 9. AVA and tap each moved their entry without renaming the package, so
+/// the manifest is the marker and every entry is listed.
+pub fn runner_package_entries(tool: &str) -> (&'static str, &'static [&'static str]) {
+    match tool {
+        "jest" => ("jest/bin/jest.js", &["jest/bin/jest.js"]),
+        "mocha" => (
+            "mocha/package.json",
+            &["mocha/bin/mocha.js", "mocha/bin/mocha"],
+        ),
+        "ava" => (
+            "ava/package.json",
+            &[
+                "ava/entrypoints/cli.js",
+                "ava/entrypoints/cli.mjs",
+                "ava/cli.js",
+            ],
+        ),
+        "jasmine" => ("jasmine/package.json", &["jasmine/bin/jasmine.js"]),
+        "qunit" => ("qunit/package.json", &["qunit/bin/qunit.js"]),
+        "uvu" => ("uvu/package.json", &["uvu/bin.js"]),
+        "tape" => ("tape/package.json", &["tape/bin/tape"]),
+        "tsd" => ("tsd/package.json", &["tsd/dist/cli.js"]),
+        "tap" => (
+            "tap/package.json",
+            &["tap/dist/esm/run.mjs", "tap/bin/run.js"],
+        ),
+        // The tsx launcher itself. Only the Windows planner starts it, as the
+        // entry a `tsx --test` call names; the Unix planner starts Node with
+        // tsx's loader instead.
+        "tsx" => ("tsx/package.json", &["tsx/dist/cli.mjs"]),
+        "borp" => ("borp/package.json", &["borp/borp.js"]),
+        "poku" => ("poku/package.json", &["poku/lib/bin/index.js"]),
+        "lab" => ("@hapi/lab/package.json", &["@hapi/lab/bin/lab"]),
+        "cucumber-js" => (
+            "@cucumber/cucumber/package.json",
+            &["@cucumber/cucumber/bin/cucumber.js"],
+        ),
+        _ => ("vitest/vitest.mjs", &["vitest/vitest.mjs"]),
+    }
 }
 
 pub fn vitest_arguments(command: &[String]) -> Result<Vec<String>, RestrictedPytestError> {
@@ -579,7 +977,23 @@ pub fn contained_runner_invocation(
             args.to_vec()
         } else if let Some(args) = manager_exec_tool(&argv) {
             args.to_vec()
-        } else if matches!(name, "vitest" | "jest" | "mocha") {
+        } else if matches!(
+            name,
+            "vitest"
+                | "jest"
+                | "mocha"
+                | "ava"
+                | "jasmine"
+                | "qunit"
+                | "uvu"
+                | "tape"
+                | "tsd"
+                | "tap"
+                | "borp"
+                | "poku"
+                | "lab"
+                | "cucumber-js"
+        ) {
             let mut call = vec![name.to_owned()];
             call.extend_from_slice(&argv[1..]);
             call
@@ -591,10 +1005,32 @@ pub fn contained_runner_invocation(
                 .unwrap_or_default();
             let tool = if local_vitest_entry(&entry) {
                 "vitest"
-            } else if local_package_entry(&entry, "jest/bin/jest.js") {
+            } else if local_jest_entry(&entry) {
                 "jest"
             } else if local_mocha_entry(&entry) {
                 "mocha"
+            } else if local_ava_entry(&entry) {
+                "ava"
+            } else if local_jasmine_entry(&entry) {
+                "jasmine"
+            } else if local_qunit_entry(&entry) {
+                "qunit"
+            } else if local_uvu_entry(&entry) {
+                "uvu"
+            } else if local_tape_entry(&entry) {
+                "tape"
+            } else if local_tsd_entry(&entry) {
+                "tsd"
+            } else if local_tap_entry(&entry) {
+                "tap"
+            } else if local_borp_entry(&entry) {
+                "borp"
+            } else if local_poku_entry(&entry) {
+                "poku"
+            } else if local_lab_entry(&entry) {
+                "lab"
+            } else if local_cucumber_entry(&entry) {
+                "cucumber-js"
             } else {
                 return invalid_vitest();
             };
@@ -628,6 +1064,11 @@ fn invalid_vitest<T>() -> Result<T, RestrictedPytestError> {
 /// own answer: a trailing group's command list, an activation's target, or
 /// both. A sink that plans the call again has to plan the text the pre-tool
 /// pass answered for, or it refuses the work that answer already admitted.
+///
+/// A bounded inline shell whose script is one command, such as
+/// `bash -ec 'pytest -q'`, is read as that command, because it is what the
+/// review read. The caller re-authorizes the projected text on its own, so a
+/// command the review would not contain still gets refused there.
 fn contained_target(input: &Value) -> Value {
     let text = input
         .get("text")
@@ -638,7 +1079,9 @@ fn contained_target(input: &Value) -> Value {
         cwd: input.get("cwd").and_then(Value::as_str),
         ..Default::default()
     };
-    crate::pretool::generic::contained_target(text, context).map_or(Value::Null, Value::String)
+    crate::pretool::generic::contained_target(text, context)
+        .or_else(|| crate::contained_inline_target::inline_shell_target(text))
+        .map_or(Value::Null, Value::String)
 }
 
 /// The words a manifest script spells, read with the lexer that reads it in
@@ -740,6 +1183,12 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             Err(error) => crate::restricted_command::error_reply(error),
         });
     }
+    if operation == "contained_expectation" {
+        return Some(match crate::contained_expectation::expectation(input) {
+            Ok(value) => json!({ "value": value }),
+            Err(error) => crate::restricted_command::error_reply(error),
+        });
+    }
     if operation == "script_words" {
         return Some(match script_words(input) {
             Ok(words) => json!({ "value": words }),
@@ -760,6 +1209,8 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             | "node_tool_route"
             | "pytest_command"
             | "package_test_resolve"
+            | "planned_route_argv"
+            | "transform_image_required"
     ) {
         return None;
     }
@@ -782,6 +1233,8 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
         "contained_kind" => contained_kind(&command),
         "node_tool_route" => crate::contained_node_tool::route_request(input, &command),
         "pytest_command" => Ok(json!(crate::pytest_argv::command_targets_pytest(&command))),
+        "planned_route_argv" => Ok(json!(planned_route_argv(&command))),
+        "transform_image_required" => Ok(json!(transforms_through_esbuild(&command))),
         "package_test_resolve" => crate::contained_package_test::resolve(
             &command,
             input.get("scripts").and_then(Value::as_object),
@@ -816,6 +1269,38 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
     })
 }
 
+/// The argv a contained sink re-authorizes for a planned command. Only Unix
+/// plans contained runs; elsewhere a plan never rewrites the caller's argv.
+#[cfg(unix)]
+fn planned_route_argv(command: &[String]) -> Vec<String> {
+    crate::restricted_pytest::planned_route_argv(command)
+}
+
+#[cfg(not(unix))]
+fn planned_route_argv(command: &[String]) -> Vec<String> {
+    command.to_vec()
+}
+
+/// The word a `bunx` or `npx` call names its tool with, read behind the
+/// runner's own options: `--no-install`, and Bun's `--cwd <dir>` or
+/// `--cwd=<dir>`. The route and the sink peel the same options before they
+/// read the tool, so `bunx --cwd app tsc --noEmit` is the `tsc` run they admit
+/// and plan, and the kind has to name that tool too. The directory itself is
+/// not judged here; the tool planner reads it against the run's own directory
+/// and refuses one it does not accept.
+fn runner_tool_word<'a>(runner: &str, arguments: &'a [String]) -> Option<&'a str> {
+    let mut rest = arguments;
+    loop {
+        rest = match rest {
+            [flag, tail @ ..] if flag == "--no-install" => tail,
+            [flag, _, tail @ ..] if runner == "bunx" && flag == "--cwd" => tail,
+            [flag, tail @ ..] if runner == "bunx" && flag.starts_with("--cwd=") => tail,
+            [tool, ..] => return Some(tool),
+            [] => return None,
+        };
+    }
+}
+
 fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
     let inline = inline_eval(command)?;
     let name = basename(command);
@@ -828,11 +1313,28 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
     let node_test_argv =
         command.get(index).is_some_and(|v| v == "--test") && matches!(name, "node" | "nodejs");
     let bun = bun_vitest_invocation(command);
-    let bun_test = bun_test_invocation(command);
+    let bun_test = bun_test_invocation(command) || bun_test_script_invocation(command);
     let entries = command.iter().skip(1).take(2);
     let vitest = !command.is_empty()
-        && (matches!(name, "bunx" | "npx" | "vitest" | "jest" | "mocha")
-            || manager_exec_runner(command).is_some()
+        && (matches!(
+            name,
+            "bunx"
+                | "npx"
+                | "vitest"
+                | "jest"
+                | "mocha"
+                | "ava"
+                | "jasmine"
+                | "qunit"
+                | "uvu"
+                | "tape"
+                | "tsd"
+                | "tap"
+                | "borp"
+                | "poku"
+                | "lab"
+                | "cucumber-js"
+        ) || manager_exec_runner(command).is_some()
             || bun.is_some()
             || bun_runner_entry_launch(command)
             || tsx_test_invocation(command)?.is_some()
@@ -840,8 +1342,19 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
                 && entries.clone().any(|v| {
                     let entry = v.replace('\\', "/");
                     local_vitest_entry(&entry)
-                        || local_package_entry(&entry, "jest/bin/jest.js")
+                        || local_jest_entry(&entry)
                         || local_mocha_entry(&entry)
+                        || local_ava_entry(&entry)
+                        || local_jasmine_entry(&entry)
+                        || local_qunit_entry(&entry)
+                        || local_uvu_entry(&entry)
+                        || local_tape_entry(&entry)
+                        || local_tsd_entry(&entry)
+                        || local_tap_entry(&entry)
+                        || local_borp_entry(&entry)
+                        || local_poku_entry(&entry)
+                        || local_lab_entry(&entry)
+                        || local_cucumber_entry(&entry)
                 })));
     let node_tool = bun.is_none()
         && !bun_test
@@ -852,21 +1365,18 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
             name,
             "eslint" | "tsc" | "vite" | "prettier" | "bun" | "npm" | "pnpm" | "yarn"
         ) || (matches!(name, "bunx" | "npx")
-            && entries
+            && (entries
                 .clone()
-                .any(|v| matches!(v.as_str(), "eslint" | "tsc" | "vite" | "prettier")))
+                .any(|v| matches!(v.as_str(), "eslint" | "tsc" | "vite" | "prettier"))
+                || runner_tool_word(name, &command[1..])
+                    .is_some_and(|v| matches!(v, "eslint" | "tsc" | "vite" | "prettier"))))
+            // The entry a `node` command names is read back to its tool
+            // through the same table the route and the sink read, so a
+            // spelling one of them admits cannot be a kind the others miss.
             || (matches!(name, "node" | "nodejs")
-                && entries.clone().any(|v| {
-                    [
-                        "eslint/bin/eslint.js",
-                        "typescript/bin/tsc",
-                        "vite/bin/vite.js",
-                        "prettier/bin/prettier.cjs",
-                        "prettier/bin-prettier.js",
-                    ]
-                    .iter()
-                    .any(|entry| local_package_entry(v, entry))
-                })));
+                && entries
+                    .clone()
+                    .any(|v| !entry_tool(&v.replace('\\', "/")).is_empty())));
     // The package-test alias travels with the other kinds so the sink reads
     // every route a command can take in one answer, and an ordinary contained
     // run never pays for a second reading to learn it is not an alias.

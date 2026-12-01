@@ -202,7 +202,13 @@ fn bounded(
     signals: &process::Signals,
     run: impl FnOnce() -> Outcome<i32>,
 ) -> Outcome<i32> {
-    let capture = output.is_some_and(|output| output.kind != "all");
+    // A scratch log is opened first, as the shell opens it, and takes the
+    // output the core prints in place of the terminal.
+    let log = match output.and_then(|output| output.file.as_deref()) {
+        Some(path) => Some(output::open_log(path).ok_or_else(Failure::unauthorized)?),
+        None => None,
+    };
+    let capture = output.is_some_and(|output| output.kind != "all") || log.is_some();
     let merge = output.is_some_and(|output| output.merge_stderr);
     // A core wrapped again is peeled only by Guard's own sink.
     if !signals.output.enter(merge, capture) {
@@ -210,20 +216,62 @@ fn bounded(
     }
     let result = run();
     let (captured, cut) = signals.output.leave();
-    let chain = match output {
-        Some(output) if capture => filters::emit(output, (&captured, cut), &signals.output)?,
+    let mut saved = true;
+    let chain = match (output, log) {
+        (_, Some(file)) => {
+            if let Err(error) = output::write_log(file, &captured, cut) {
+                // The log holds only part of the output, so the output goes to
+                // the terminal instead, and the run counts as failed, as a
+                // program that cannot write its output fails under the shell.
+                // The finished core is never run again.
+                saved = false;
+                signals.output.err(
+                    format!("hol-guard: the output could not be saved to the log: {error}\n")
+                        .as_bytes(),
+                );
+                signals.output.show_err(&captured, cut);
+            }
+            None
+        }
+        (Some(output), None) if capture => {
+            filters::emit(output, (&captured, cut), &signals.output)?
+        }
         _ => None,
     };
-    let exit_code = result?;
-    let Some((label, kind)) =
-        output.and_then(|output| Some((output.status_label.as_ref()?, output.kind)))
-    else {
+    let exit_code = match result? {
+        0 if !saved => 1,
+        code => code,
+    };
+    let Some(output) = output else {
         return Ok(exit_code);
     };
-    signals
-        .output
-        .out(format!("{label}{}\n", status(kind, exit_code, chain)).as_bytes());
-    // The shell's status is the echo's own.
+    let ended = status(output.kind, exit_code, chain);
+    if let Some(label) = output.status_label.as_ref() {
+        // `${PIPESTATUS[0]}` asks for the first stage of the pipeline, which
+        // is the core, rather than for the status the filters behind it left.
+        let ended = if output.status_from_core {
+            exit_code
+        } else {
+            ended
+        };
+        signals.output.out(format!("{label}{ended}\n").as_bytes());
+        // The shell's status is the echo's own.
+        return Ok(0);
+    }
+    // A report with arms prints the one the shell would have reached, and the
+    // status is that echo's.
+    let arm = if ended == 0 {
+        output.success_label.as_ref()
+    } else {
+        output.failure_label.as_ref()
+    };
+    let Some(label) = arm else {
+        // The shell reached no echo, so the status is the one the run itself
+        // ended on: after a bounded filter the filter's, after a chain its
+        // last stage's, and otherwise the core's.
+        return Ok(ended);
+    };
+    signals.output.out(format!("{label}\n").as_bytes());
     Ok(0)
 }
 

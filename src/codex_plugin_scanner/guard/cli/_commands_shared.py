@@ -30,8 +30,6 @@ from typing import Protocol, TextIO
 from ...argparse_utils import FriendlyArgumentParser
 from ...models import ScanOptions
 from ..action_lattice import guard_action_severity
-from ..adapters import get_adapter
-from ..adapters.base import HarnessContext
 from ..aibom_cli import (
     AibomCliOptions,
     build_aibom_export_payload,
@@ -96,20 +94,13 @@ from ..consumer import (
     record_policy,
     run_consumer_scan,
 )
-from ..daemon.manager import (
-    _guard_daemon_pid_is_running,
-    _guard_daemon_pid_matches_command,
-    clear_guard_daemon_wake_reservation,
-    load_guard_daemon_auth_token,
-    load_guard_daemon_url,
-    schedule_guard_daemon_ensure,
-)
 from ..desktop_notifications import (
     desktop_notification_setup_payload,
     desktop_notification_setup_supported,
     ensure_desktop_notification_setup,
     macos_notification_guidance,
 )
+from ..harness_context import HarnessContext
 from ..local_dashboard_session import build_local_dashboard_session_token
 from ..local_supply_chain import (
     _resolve_guard_sync_auth_context,
@@ -133,6 +124,17 @@ from ..native_cisco_preflight import (
     policy_action_for_cisco_signals,
     scan_action_for_cisco_evidence,
 )
+from ..native_daemon_manage import (
+    _guard_daemon_pid_is_running,
+    _guard_daemon_pid_matches_command,
+    clear_guard_daemon_wake_reservation,
+    load_guard_daemon_auth_token,
+    load_guard_daemon_url,
+    schedule_guard_daemon_ensure,
+)
+from ..native_harness_client import canonical_harness as resolve_harness
+from ..native_harness_ops import detect as harness_detect
+from ..native_harness_ops import diagnostics as harness_diagnostics
 from ..native_hook_artifact_compose import NativeHookComposeError
 from ..native_prompt import extract_prompt_requests
 from ..package_firewall_entitlement import (
@@ -256,17 +258,11 @@ def _load_lazy_export(module_name: str, attribute_name: str):
     return getattr(importlib.import_module(module_name, __package__), attribute_name)
 
 
-GuardDaemonServer = _load_lazy_export("..daemon", "GuardDaemonServer")
-ensure_guard_daemon = _load_lazy_export("..daemon", "ensure_guard_daemon")
-load_guard_surface_daemon_client = _load_lazy_export("..daemon", "load_guard_surface_daemon_client")
-repair_approval_center_locator = _load_lazy_export("..daemon", "repair_approval_center_locator")
-repair_guard_daemon_runtime = _load_lazy_export("..daemon", "repair_guard_daemon_runtime")
-CodexMcpGuardProxy = _load_lazy_export("..proxy", "CodexMcpGuardProxy")
-CopilotMcpGuardProxy = _load_lazy_export("..proxy", "CopilotMcpGuardProxy")
-CursorMcpGuardProxy = _load_lazy_export("..proxy", "CursorMcpGuardProxy")
-OpenCodeMcpGuardProxy = _load_lazy_export("..proxy", "OpenCodeMcpGuardProxy")
+ensure_guard_daemon = _load_lazy_export("..native_daemon_manage", "ensure_guard_daemon")
+load_guard_surface_daemon_client = _load_lazy_export("..native_daemon_client", "load_guard_surface_daemon_client")
+repair_approval_center_locator = _load_lazy_export("..native_daemon_manage", "repair_approval_center_locator")
+repair_guard_daemon_runtime = _load_lazy_export("..runtime_health.runtime_repair", "repair_guard_daemon_runtime")
 RemoteGuardProxy = _load_lazy_export("..proxy", "RemoteGuardProxy")
-ElicitationMcpGuardProxy = _load_lazy_export("..proxy", "ElicitationMcpGuardProxy")
 add_approval_parser = _load_lazy_export(".approval_commands", "add_approval_parser")
 run_approval_command = _load_lazy_export(".approval_commands", "run_approval_command")
 run_approval_open_command = _load_lazy_export(".approval_commands", "run_approval_open_command")

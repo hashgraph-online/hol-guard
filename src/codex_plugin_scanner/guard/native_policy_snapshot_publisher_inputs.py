@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_effective_native_policies
+from .native_policy_effective import compose_native_publication
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -41,6 +41,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
     _workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
     _pending_workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
     _deferred_workspace_paths: set[Path]  # pyright: ignore[reportUninitializedInstanceVariable]
+    _deferred_workspace_readiness: dict[Path, object]  # pyright: ignore[reportUninitializedInstanceVariable]
     _published_policy_fingerprint: tuple[str, str, str] | None  # pyright: ignore[reportUninitializedInstanceVariable]
     _observed_policy_fingerprint: tuple[str, str, str] | None  # pyright: ignore[reportUninitializedInstanceVariable]
     # The blocked-request mode every config of the last compile agreed on.
@@ -49,6 +50,9 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
     _compiled_structured_output_view: dict[str, object] | None = None
     # The MCP relay harness views every config of the last compile agreed on.
     _compiled_mcp_relay_harnesses: dict[str, object] | None = None
+    # Watch revert deadlines across home and selected workspaces;
+    # ``None`` when they could not be resolved.
+    _compiled_watch_ends: tuple[int | None, dict[str, int]] | None = None
 
     def _current_policy_input_stats(
         self,
@@ -264,7 +268,11 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
 
     def _pending_workspace_policy_paths(self) -> set[str]:
         with self._condition:
-            return {str(path) for path in self._overlay_paths(tuple(self._pending_workspace_paths))}
+            # A deferred workspace queues no publish of its own, so its
+            # overlay files stay effective inputs: one written there must
+            # trigger the publish that compiles it.
+            undeferred = self._pending_workspace_paths - self._deferred_workspace_paths
+            return {str(path) for path in self._overlay_paths(tuple(undeferred))}
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
@@ -277,8 +285,8 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         """
 
         from .config import load_guard_config
-        from .native_policy_snapshot_direct_lane_mcp_relay import uniform_harness_views
-        from .native_policy_snapshot_direct_lane_review import uniform_blocked_request_mode
+        from .config_file_io import ConfigFileTrustError
+        from .harness_posture import compose_watch_revert_deadlines
         from .native_policy_snapshot_direct_lane_structured import uniform_structured_output_view
 
         with self._condition:
@@ -289,6 +297,7 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         # A compile that fails before the view is read binds none.
         self._compiled_structured_output_view = None
         self._compiled_mcp_relay_harnesses = None
+        self._compiled_watch_ends = None
         configs = [load_guard_config(self.guard_home)]
         configs.extend(load_guard_config(self.guard_home, workspace=workspace) for workspace in selected_workspaces)
         # The composer lays the operator's MCP choices over the configured
@@ -305,11 +314,39 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             provider_hash = provider_authority_reader()
             if provider_hash is not None:
                 observed["mcp_provider_catalog_hash"] = provider_hash
-        policy = compose_effective_native_policies(tuple(configs), observed=observed)
-        self._compiled_blocked_request_mode = uniform_blocked_request_mode(configs)
+        # Rust derives the blocked-request mode and the MCP relay harness views
+        # from the same request that composes the policy.
+        policy, blocked_request_mode, harnesses = compose_native_publication(tuple(configs), observed=observed)
+        self._compiled_blocked_request_mode = blocked_request_mode
         self._compiled_structured_output_view = uniform_structured_output_view(configs)
-        self._compiled_mcp_relay_harnesses = uniform_harness_views(configs)
+        self._compiled_mcp_relay_harnesses = harnesses
+        # The sidecar signs these beside the postures compiled here, so a
+        # bridge whose daemon is down ends Watch when the daemon would have.
+        try:
+            self._compiled_watch_ends = compose_watch_revert_deadlines(configs)
+        except (ConfigFileTrustError, OSError, RuntimeError, ValueError):
+            self._compiled_watch_ends = None
         return policy
+
+    def warm_first_publication(self) -> None:
+        """Run the first publication's policy compiles before it is allowed to publish.
+
+        Each compile is a native call remembered by its exact request, so the
+        publication that follows reuses an answer only for identical inputs;
+        an input that changes in between is compiled again. Nothing is
+        published or written, and a failure is left for the publication to meet.
+        """
+
+        from .native_policy_effective import effective_native_policy_v3
+
+        with self._condition:
+            if getattr(self, "_started", False):
+                return
+            workspaces = frozenset(self._workspace_paths)
+        try:
+            effective_native_policy_v3(self._compiled_effective_policy(workspaces=workspaces))
+        except Exception:
+            return
 
     def _compiled_command_extensions(self) -> dict[str, object]:
         try:

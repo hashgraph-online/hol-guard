@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
+from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import native_policy_bundle as bridge
 from codex_plugin_scanner.guard import policy_bundle_parser as parser
 from codex_plugin_scanner.guard import policy_bundle_trusted_keys as trusted_keys
-from codex_plugin_scanner.guard.daemon import GuardDaemonServer
 from codex_plugin_scanner.guard.native_policy_bundle import (
     NATIVE_UNAVAILABLE_REJECTION,
     PolicyBundleNativeError,
@@ -26,7 +26,6 @@ from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.synced_policy import cached_policy_bundle_validation
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
-from tests.daemon_control_patching import patch_daemon_global
 from tests.policy_bundle_parser_support import computed_policy_bundle_hash, policy_bundle_paged_text
 from tests.policy_bundle_signing_helpers import (
     policy_bundle_test_keyring,
@@ -75,6 +74,37 @@ def test_request_ids_are_unique_across_threads() -> None:
 
     assert len(seen) == 4000
     assert len(set(seen)) == 4000
+
+
+def test_policy_bundle_retries_one_transient_native_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def flaky(*_args: object, **_kwargs: object) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PolicyBundleNativeUnavailableError(bridge.UNAVAILABLE)
+        return {"error": "invalid_receipt_redaction_level"}
+
+    monkeypatch.setattr(bridge, "_native_policy_bundle_once", flaky)
+    assert bridge.native_policy_bundle("validate_v1", {}) == {
+        "error": "invalid_receipt_redaction_level"
+    }
+    assert calls == 2
+
+
+def test_policy_bundle_does_not_retry_overload_or_framed_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def overloaded(*_args: object, **_kwargs: object) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        raise PolicyBundleNativeUnavailableError("native_overloaded")
+
+    monkeypatch.setattr(bridge, "_native_policy_bundle_once", overloaded)
+    with pytest.raises(PolicyBundleNativeUnavailableError, match="native_overloaded"):
+        bridge.native_policy_bundle("validate_v1", {})
+    assert calls == 1
 
 
 def test_self_referential_input_is_rejected_not_followed() -> None:
@@ -290,13 +320,14 @@ def test_runner_downgrade_check_raises_on_an_unavailable_transition(monkeypatch:
         "bundleVersion": 3,
         "bundleHash": "sha256:" + "a" * 64,
     }
-    monkeypatch.setattr(
-        guard_runner_module,
-        "validate_policy_bundle_v2_transition",
-        lambda *_args, **_kwargs: NATIVE_UNAVAILABLE_REJECTION,
-    )
-    with pytest.raises(PolicyBundleNativeUnavailableError):
+    with _resident_outage(monkeypatch), pytest.raises(PolicyBundleNativeUnavailableError):
         guard_runner_module._policy_bundle_is_version_downgrade(None, v2)
+
+
+def test_candidate_admission_raises_on_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    candidate: dict[str, object] = {"contractVersion": "guard-policy-bundle.v2", "bundleVersion": 3}
+    with _resident_outage(monkeypatch), pytest.raises(PolicyBundleNativeUnavailableError):
+        parser.policy_bundle_admission_rejection(candidate, None)
 
 
 def _signed_policy_bundle(store: GuardStore) -> dict[str, object]:
@@ -337,7 +368,9 @@ def test_daemon_policy_sync_reports_a_native_rejection_as_a_400_verdict(
     def _rejected(*_args: object, **_kwargs: object) -> object:
         raise PolicyBundleNativeError("limit_bytes")
 
-    patch_daemon_global(monkeypatch, "activate_with_reason", _rejected)
+    from codex_plugin_scanner.guard import policy_bundle_activation
+
+    monkeypatch.setattr(policy_bundle_activation, "activate_with_reason", _rejected)
     store = GuardStore(tmp_path / "guard-home")
     status, payload = _post_policy_sync(store, _signed_policy_bundle(store))
 

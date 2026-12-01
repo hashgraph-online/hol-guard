@@ -31,12 +31,31 @@ pub(crate) const NON_RECOGNITION_REASON_CODES: [&str; 2] = [
 /// a review due only to non-recognition, including the one the workspace
 /// sandbox leaves when the program lives outside its executable roots. The
 /// grant names that program, so it answers the only question either review
-/// asks; every other review keeps its risk signal. The CLI hook names no
+/// asks. A known-vulnerable runtime review over nothing else lifts too: the
+/// user allowed the script under every runtime that runs it. Every other
+/// review keeps its risk signal. The CLI hook names no
 /// reason: it settles the grant against the native floor afterwards, so its
 /// review keeps lifting as before.
 pub(crate) fn grant_lifts(reason_code: Option<&str>) -> bool {
-    reason_code.is_none_or(|code| NON_RECOGNITION_REASON_CODES.contains(&code))
+    reason_code.is_none_or(grant_answers)
 }
+
+/// Whether an allowed grant answers a review with `reason_code`: one due to
+/// non-recognition, or a known-vulnerable runtime held over nothing else
+/// ([`crate::runtime_known_vulnerable::grant_answers`]).
+pub(crate) fn grant_answers_review(reason_code: Option<&str>) -> bool {
+    reason_code.is_some_and(grant_answers)
+}
+
+fn grant_answers(code: &str) -> bool {
+    NON_RECOGNITION_REASON_CODES.contains(&code)
+        || crate::runtime_known_vulnerable::grant_answers(code)
+}
+
+/// The connector field set, only to `true`, when the user allowed an earlier
+/// version of the file: the agent is told the file changed, not that the CLI
+/// was never set up.
+pub(crate) const ALLOWED_EARLIER_VERSION: &str = "allowed_earlier_version";
 
 /// Hex digits of the action digest in a connector group id.
 const ACTION_DIGEST_HEX: usize = 16;
@@ -65,19 +84,34 @@ pub(crate) fn for_launch(request: &LocalCliHookRequestV1, launch: &Launch) -> Op
         &request.guard_home,
         &launch.cli_id,
         &launch.identity_hash,
+        &launch.source,
     )
     .ok()
-    .filter(|unset| *unset)
-    .map(|_| {
-        payload(
+    .flatten()
+    .map(|undecided| {
+        let mut connector = payload(
             &launch.cli_id,
             &launch.identity_hash,
             &launch.name,
             &launch.source,
             &request.cwd,
             &request.command,
-        )
+        );
+        if undecided == crate::local_cli_grant_op::Undecided::AllowedEarlierVersion {
+            connector[ALLOWED_EARLIER_VERSION] = Value::Bool(true);
+        }
+        connector
     })
+}
+
+/// The connector payload only when the user allowed an earlier version of
+/// `launch`; a CLI this device never decided names none.
+pub(crate) fn for_changed_launch(
+    request: &LocalCliHookRequestV1,
+    launch: &Launch,
+) -> Option<Value> {
+    for_launch(request, launch)
+        .filter(|connector| connector.get(ALLOWED_EARLIER_VERSION) == Some(&Value::Bool(true)))
 }
 
 /// Whether `group` is a bare `connector:<identity_hash>` marker, which the
@@ -140,8 +174,8 @@ mod tests {
         assert_eq!(first.len(), "connector:".len() + 64 + 1 + ACTION_DIGEST_HEX);
     }
 
-    /// The Python migration regroups old reviews with its own copy of
-    /// `queue_group_id`; these vectors pin both to the same ids.
+    /// Pins `queue_group_id` to the shared vectors, so stored connector
+    /// groups keep their ids across releases.
     #[test]
     fn group_ids_match_the_shared_vectors() {
         let vectors: Value = serde_json::from_str(include_str!(
@@ -193,13 +227,23 @@ mod tests {
             "native_workspace_containment_executable_outside_roots"
         )));
         assert!(grant_lifts(None));
+        // A known-vulnerable runtime over nothing else: the user allowed the
+        // script under every runtime that runs it.
+        assert!(grant_lifts(Some("native_runtime_known_vulnerable")));
+        assert!(grant_answers_review(Some(
+            "native_runtime_known_vulnerable"
+        )));
+        assert!(!grant_answers_review(None));
         for code in [
             "native_workspace_containment_required",
             "native_network_review",
             "native_sensitive_access_review",
+            "native_runtime_known_vulnerable_with_review",
+            "native_runtime_known_vulnerable_observed",
             "",
         ] {
             assert!(!grant_lifts(Some(code)), "{code}");
+            assert!(!grant_answers_review(Some(code)), "{code}");
         }
     }
 

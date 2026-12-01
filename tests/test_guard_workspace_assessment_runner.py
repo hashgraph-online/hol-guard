@@ -14,7 +14,7 @@ from codex_plugin_scanner.guard import workspace_assessment_runner as runner
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard import workspace_assessment_worker as worker
 from codex_plugin_scanner.guard import workspace_runtime_findings as runtimes
-from codex_plugin_scanner.guard.daemon import workspace_assessment_api as api
+from codex_plugin_scanner.guard.routes import workspace_assessment_api as api
 from codex_plugin_scanner.guard.native_package_audit_projection import SupplyChainProjection
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.workspace_fix_support import admit_worktree, get_run
@@ -429,6 +429,19 @@ def test_oversized_result_is_recorded_as_failure(tmp_path: Path, monkeypatch) ->
     assert runner.run_next(store, None, owner="test", clock=lambda: T0 + 1)
     run = get_run(store, claimed.run_id)
     assert run is not None and (run["state"], run["error_code"]) == ("failed", "assessment_result_too_large")
+
+
+def test_an_unanswered_runtime_detector_fails_the_claimed_run(tmp_path: Path, monkeypatch) -> None:
+    store, claimed = queued_run(tmp_path)
+
+    def unanswered(store, config, run, **_):
+        raise runtimes.WorkspaceRuntimeFindingsError("Guard could not project the runtime findings.")
+
+    monkeypatch.setattr(assessments, "claim_next", lambda store, owner, now_ms, **_: claimed)
+    monkeypatch.setattr(runner, "execute", unanswered)
+    assert runner.run_next(store, None, owner="test", clock=lambda: T0 + 1)
+    run = get_run(store, claimed.run_id)
+    assert run is not None and (run["state"], run["error_code"]) == ("failed", "runtime_detector_failed")
 
 
 def test_feed_digest_follows_cached_bundles(tmp_path: Path) -> None:

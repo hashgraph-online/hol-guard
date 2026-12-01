@@ -25,13 +25,64 @@ use crate::CanonicalCommandV1;
 /// `printf '...' > run.js && node run.js` writes the program it then runs, so
 /// the launch runs text this scan never saw and keeps the failure.
 pub(super) fn redirected_launch(command: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
-    let text = command.normalized_text.as_str();
-    let bare = without_redirections(text);
     command.uncertainty_reason.as_deref() == Some("command_redirect_not_yet_supported")
         && command.wrapper_chain.is_empty()
         && !command.path_overridden
-        && !unquoted_literal(text).contains('<')
-        && literal_redirects_only(text)
+        && launch_models_exactly(&command.normalized_text, context)
+}
+
+/// Whether every substitution in the command only prints arguments for a
+/// program the text names, and the same text with each one read as the word
+/// it prints is a launch this scan models, alone or behind a redirect into a
+/// literal path.
+///
+/// `bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)` hands
+/// the script one argument, exactly as `bash scripts/show-revision.sh 0123abcd`
+/// does. The substitution reason left the launch with no segments, so the
+/// script read as a file nobody opened and the command blocked outright with
+/// no approval left to give it, while the typed-out argument reached review.
+/// The substitution reader refuses any output that could become the script
+/// path, an interpreter option or inline code, so the program that runs is
+/// still the one the text names.
+pub(super) fn substituted_launch(command: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    command.wrapper_chain.is_empty()
+        && !command.path_overridden
+        // A substitution runs before the script is read by the shell, so
+        // one that writes could replace the script this scan read.
+        && super::substituted_producers::substitutions_only_read(&command.normalized_text)
+        && super::substitution::bounded_substitutions(&command.normalized_text).is_some_and(
+            |bounded| {
+                bounded.text != command.normalized_text
+                    && launch_models_exactly(&bounded.text, context)
+            },
+        )
+}
+
+/// The program text of the script a substituted launch runs, read from the
+/// same launch with each substitution standing as the word it prints, so the
+/// programs that script names count toward the owners exactly as they do for
+/// the launch with its argument typed out. `None` when that launch is not one
+/// this scan reads.
+pub(super) fn substituted_launch_sources(
+    command: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<String>> {
+    let bounded = super::substitution::bounded_substitutions(&command.normalized_text)?;
+    let launch = without_redirections(&bounded.text);
+    let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
+    let model = crate::parse_command(&request).ok()?;
+    crate::pretool::sole_launch_sources(&model, context).or_else(|| {
+        crate::pretool::sole_shell_script_source(&model, context).map(|text| vec![text])
+    })
+}
+
+fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
+    let bare = without_redirections(text);
+    let literal = unquoted_literal(text);
+    // The redirect projection reports nothing for a launch with no redirect,
+    // and such a launch moves no data.
+    !literal.contains('<')
+        && (!super::moves_data(&literal) || literal_redirects_only(text))
         && !background_pipeline(&bare)
         && !writes_a_named_file(text, &bare)
         && crate::pretool::models_exactly(&bare, context)
@@ -95,19 +146,44 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
         .into_iter()
         .filter(|word| !word.is_empty())
         .collect();
-    if targets
-        .iter()
-        .chain(&spelled)
-        .any(|word| could_expand(word))
+    // A target the text does not spell exactly could be any file.
+    if targets.iter().any(|word| could_expand(word)) {
+        return true;
+    }
+    // `echo "exit $?" >> run.log` records the status of the run before it.
+    // The status is a number, so a word holding it can name the written file
+    // only when that file's path holds a digit, as `0.js` or `0/index.js`
+    // would: `node $?` loads `0/index.js` and `lib$?` names `lib0/`.
+    let mut numbered = false;
+    for word in &spelled {
+        let found = expansion(word);
+        if found.any {
+            return true;
+        }
+        numbered |= found.number;
+    }
+    if numbered
+        && targets.iter().any(|target| {
+            unquoted_word(target)
+                .bytes()
+                .any(|byte| byte.is_ascii_digit())
+        })
     {
         return true;
     }
-    let names: Vec<String> = spelled.iter().map(|word| file_name(word)).collect();
+    // Only a word an interpreter could load names the written file: reading
+    // the output back, or passing it to a script as data, runs nothing new.
+    let loadable = loadable::loadable_words(bare).unwrap_or_else(|| spelled.clone());
+    let names: Vec<String> = loadable
+        .iter()
+        .filter(|word| !word.is_empty())
+        .map(|word| file_name(word))
+        .collect();
     let dotted = names.iter().any(|name| matches!(name.as_str(), "." | ".."));
     targets.iter().any(|target| {
         let target = unquoted_word(target);
         let written = target.rsplit('/').next().unwrap_or(&target);
-        if inert_output(written) {
+        if loadable::inert_output(written) {
             return names.iter().any(|name| name == written);
         }
         dotted
@@ -118,20 +194,8 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
                     names
                         .iter()
                         .filter(|name| !name.is_empty())
-                        .any(|name| name == part || stem(name) == stem(part))
+                        .any(|name| name == part || loadable::stem(name) == loadable::stem(part))
                 })
-    })
-}
-
-/// Whether the written file is plain output, such as a log, that no
-/// interpreter resolves as a module when it is named without its extension.
-fn inert_output(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty()
-            && matches!(
-                extension,
-                "log" | "txt" | "out" | "err" | "csv" | "tsv" | "md"
-            )
     })
 }
 
@@ -140,14 +204,6 @@ fn unquoted_word(word: &str) -> String {
     word.chars()
         .filter(|character| !matches!(character, '\'' | '"' | '\\'))
         .collect()
-}
-
-/// A file name before its first `.`, or the whole name when that is empty.
-fn stem(name: &str) -> &str {
-    match name.split('.').next() {
-        Some(stem) if !stem.is_empty() => stem,
-        _ => name,
-    }
 }
 
 /// The text after each redirect operator in one word, up to the next one: a
@@ -195,13 +251,28 @@ fn file_name(word: &str) -> String {
     }
 }
 
-/// Whether the shell could expand the word into a name it does not spell: a
-/// glob or a brace outside quotes, or a parameter outside single quotes other
-/// than `$!`, the last job's process ID.
-fn could_expand(word: &str) -> bool {
+/// What the shell could expand a word into beyond the text it spells.
+#[derive(Default)]
+struct Expansion {
+    /// A glob or a brace outside quotes, or a parameter outside single quotes
+    /// other than `$!` (the last job's process ID), `$?` or `$#`.
+    any: bool,
+    /// A `$?` exit status or a `$#` argument count outside single quotes.
+    /// Each expands to a decimal number and nothing else.
+    number: bool,
+}
+
+/// Whether the shell could expand the word into a name it does not spell.
+/// `$?` and `$#` expand to digits only; [`Expansion::number`] reports them so
+/// the caller can check whether digits could complete the name.
+fn expansion(word: &str) -> Expansion {
     let chars: Vec<char> = word.chars().collect();
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for (index, &character) in chars.iter().enumerate() {
+    let mut found = Expansion::default();
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        index += 1;
         if single {
             single = character != '\'';
         } else if escaped {
@@ -212,13 +283,27 @@ fn could_expand(word: &str) -> bool {
             single = true;
         } else if character == '"' {
             double = !double;
-        } else if (character == '$' && chars.get(index + 1) != Some(&'!'))
-            || (!double && matches!(character, '*' | '?' | '[' | '{'))
-        {
-            return true;
+        } else if character == '$' {
+            match chars.get(index) {
+                Some('!') => {}
+                // The `?` or `#` is the parameter's name, not a glob or a
+                // comment, so it is consumed with the `$`.
+                Some('?' | '#') => {
+                    found.number = true;
+                    index += 1;
+                }
+                _ => found.any = true,
+            }
+        } else if !double && matches!(character, '*' | '?' | '[' | '{') {
+            found.any = true;
         }
     }
-    false
+    found
+}
+
+fn could_expand(word: &str) -> bool {
+    let found = expansion(word);
+    found.any || found.number
 }
 
 /// The inline program of every interpreter launch in a list or a loop, read
@@ -348,15 +433,20 @@ fn sets_a_variable(word: &str) -> bool {
 }
 
 /// Whether every `$` in the text opens a parameter, inside double quotes,
-/// that roots a path: `"$HOME/Downloads/x"` or `"${ROOT}/src"`.
+/// that stands as a segment of a path: `"$HOME/Downloads/x"`,
+/// `"${ROOT}/src"` or `"$HOME/Downloads/$name"`.
 ///
 /// `find "$HOME/Downloads/widgets" -type f -exec basename {} \;` searches a
 /// directory under the home the shell already knows. The quotes keep the
-/// value one word and the `/` after it keeps that word a path, so nothing the
-/// value holds can become a find action, an operator or a program. Refusing
-/// every `$` left that listing blocked outright, while the same search under
-/// a relative root reached review.
-pub(super) fn parameters_only_root_paths(text: &str) -> bool {
+/// value one word and the slashes around it keep that word a path, so nothing
+/// the value holds can become a find action, an operator or a program.
+/// Refusing every `$` left that listing blocked outright, while the same
+/// search under a relative root reached review. Requiring a `/` only after
+/// the parameter refused the leaf of a path the loop variable names, so
+/// `artifact_path="$HOME/Downloads/w/$file"` inside a `for` body blocked with
+/// no approval left to give, while the same path with a literal last segment
+/// reviewed.
+pub(crate) fn parameters_only_root_paths(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut index = 0;
@@ -375,9 +465,7 @@ pub(super) fn parameters_only_root_paths(text: &str) -> bool {
             '\'' if !double => single = true,
             '"' => double = !double,
             '$' => {
-                let Some(after) = double
-                    .then(|| rooted_parameter_end(&chars, index))
-                    .flatten()
+                let Some(after) = double.then(|| path_parameter_end(&chars, index)).flatten()
                 else {
                     return false;
                 };
@@ -389,8 +477,9 @@ pub(super) fn parameters_only_root_paths(text: &str) -> bool {
     !single && !double
 }
 
-/// The index past `NAME` or `{NAME}` at `start`, when a `/` follows it.
-fn rooted_parameter_end(chars: &[char], start: usize) -> Option<usize> {
+/// The index past `NAME` or `{NAME}` at `start`, when the parameter stands
+/// as a segment of a path: a `/` follows it, or one precedes its `$`.
+fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
     let braced = chars.get(start) == Some(&'{');
     let name = start + usize::from(braced);
     let length = chars[name.min(chars.len())..]
@@ -405,7 +494,11 @@ fn rooted_parameter_end(chars: &[char], start: usize) -> Option<usize> {
         (chars.get(end) == Some(&'}')).then_some(())?;
         end += 1;
     }
-    (chars.get(end) == Some(&'/')).then_some(end)
+    let rooted = chars.get(end) == Some(&'/');
+    // `start` stands one past the `$`, so the character before the parameter
+    // is two back from it.
+    let segment = start >= 2 && chars[start - 2] == '/';
+    (rooted || segment).then_some(end)
 }
 
 /// `nodepath="$HOME/.nvm/..."`: a plain shell variable the text sets for its
@@ -426,6 +519,29 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     })
 }
 
+/// `D=/tmp/run;`: an uppercase scratch name set as a statement of its own
+/// before a loop that reads it.
+///
+/// The caller asks only for an assignment that stands alone. A prefix such as
+/// `FOO=1 sort` puts the name in the environment of the program it precedes,
+/// and programs read uppercase names from there, so a prefix still moves data.
+/// A standalone assignment is not exported: only the text's own later words
+/// see it. `ordinary_name` refuses the uppercase names a shell, Git, a package
+/// manager, a cloud CLI or a credential reads, and the value may expand
+/// nothing, so the literal is all the variable can hold and no secret or
+/// parameter reaches it. `ROOT="$HOME/x"` still moves data. Refusing the
+/// literal form made `D=/tmp/x; for t in a b; do cat "$D/$t.log"; done` an
+/// evaluation failure with no approval to give, while the same chain without
+/// the loop reached review.
+pub(super) fn binds_a_scratch_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| {
+        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
+    })
+}
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_compound_tests.rs"]
 mod tests;
+
+#[path = "native_command_unmodeled_loadable.rs"]
+mod loadable;

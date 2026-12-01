@@ -12,6 +12,9 @@ use super::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
 
+#[path = "workspace_contained_sibling_list.rs"]
+mod list;
+
 /// The sibling repository root that confines the run, and the commands to
 /// check there: the rest after a `cd <root>` list, or `None` when the whole
 /// text runs from the root as issued, `cd` included.
@@ -37,11 +40,11 @@ fn sibling_list(
     let target = super::super::segment_proof::verified_cwd_list_context(model, context, true)?;
     let workspace = std::fs::canonicalize(context.cwd?).ok()?;
     let target = PathBuf::from(target);
-    // The sink joins only an `&&` list after a sibling root; any pipe but a
-    // command's own output bound would leave the `cd` to run under the
-    // session workspace's profile.
+    // The sink rejoins an `&&` list after a sibling root and runs it there.
+    // A shape it would not rejoin must not be admitted here, or the `cd`
+    // would run under the session workspace's profile instead.
     if target.starts_with(&workspace)
-        || !joined_filters(model)
+        || !joined_filters(model, context)
         || super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)
             .as_deref()
             != Some(target.as_path())
@@ -53,22 +56,40 @@ fn sibling_list(
     Some((target, rest))
 }
 
-/// Whether every pipe in the list is one `| head -N` or `| tail -N` on the
-/// command before it, optionally after `2>&1`: the only filter the sink keeps
-/// when it joins two or more commands, leaving it in the text the root runs.
-/// One command after the `cd` takes no pipe here; `sibling_cd_root` reads
-/// that shape, as the sink peels its filter itself.
-fn joined_filters(model: &CanonicalCommandV1) -> bool {
+/// Whether the sink rejoins this list whole rather than peeling a filter out
+/// of it.
+///
+/// Two or more commands after the `cd` may each end in up to `MAX_FILTERS`
+/// stages of plain words -- `| head -N`, `| grep -E <pattern>`,
+/// `| sort | tail -2` -- optionally after `2>&1`. The sink screens each stage
+/// and writes it back into the text the root runs exactly as it was issued,
+/// so the root's shell applies the chain to the command before it and to
+/// nothing else, which is what the issued text said.
+///
+/// One command after the `cd` may pipe through any number of such stages,
+/// because the whole text is then one pipeline the root's shell runs as it
+/// stands. That shape is admitted only where the sink's own peel refuses the
+/// pipeline, because `sibling_cd_root` reads the shapes the peel does and
+/// keeps their narrower sink.
+fn joined_filters(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     let commands = model
         .segments
         .iter()
         .filter(|segment| segment.pipeline_index == 0)
         .count();
     if commands < 3 {
+        if !model
+            .segments
+            .iter()
+            .any(|segment| segment.pipeline_index > 0)
+        {
+            return true;
+        }
         return model
             .segments
             .iter()
-            .all(|segment| segment.pipeline_index == 0);
+            .all(|segment| segment.pipeline_index == 0 || plain_stage(model, segment))
+            && super::super::contained_wrapper::contained_core(model, context).is_none();
     }
     model
         .segments
@@ -82,21 +103,34 @@ fn joined_filters(model: &CanonicalCommandV1) -> bool {
                         .get(index + 1)
                         .is_some_and(|next| next.pipeline_index == 1)
             }
-            1 => {
-                matches!(segment.executable.as_deref(), Some("head" | "tail"))
-                    && segment.environment_names.is_empty()
-                    && segment.wrapper_chain.is_empty()
-                    && !segment.path_overridden
-                    && super::super::contained_wrapper::output_filters::head_tail_arguments(
-                        &segment.arguments,
-                    )
+            stage if stage <= super::super::contained_wrapper::output_filters::MAX_FILTERS => {
+                plain_stage(model, segment)
             }
             _ => false,
         })
 }
 
+/// One pipeline stage the sink rejoins as the words the text spelled: a plain
+/// program, with no wrapper, environment prefix or `PATH` override, and no
+/// character the root's shell would read as anything but a word.
+fn plain_stage(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
+    segment.executable.as_deref().is_some_and(|program| {
+        super::super::contained_wrapper::output_filters::rejoined_stage(program, &segment.arguments)
+            && super::super::contained_wrapper::output_filters::rejoined_words(
+                program,
+                &segment.arguments,
+            )
+    }) && segment.environment_names.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && !segment.path_overridden
+        && super::super::contained_wrapper::segment_source(model, segment).is_some_and(|source| {
+            super::super::contained_wrapper::output_filters::plain_source(&source)
+        })
+}
+
 /// The repository root for `cd <absolute dir in a sibling repository> &&
-/// <one command>`, optionally ending in `2>&1` and `| tail -N`: a directory
+/// <one command>`, optionally ending in `2>&1` and `| tail -N`, or for a list
+/// of such commands joined by `&&` (`joined_core`): a directory
 /// below the root, such as a worktree package, or the root itself with an
 /// output filter. The sink peels the same shape and, holding a workspace
 /// receipt, runs the text as issued from that root, so the `cd` stays below
@@ -115,7 +149,8 @@ fn sibling_cd_root(model: &CanonicalCommandV1, context: PathContext<'_>) -> Opti
     }
     let sequenced =
         super::super::segment_proof::verified_cwd_compound_context(model, context).is_none();
-    let target = super::super::segment_proof::verified_cwd_list_context(model, context, true)?;
+    let target = super::super::segment_proof::verified_cwd_list_context(model, context, true)
+        .or_else(|| super::super::segment_proof::sequenced_list_cwd_context(model, context))?;
     let target = PathBuf::from(target);
     let workspace = std::fs::canonicalize(context.cwd?).ok()?;
     if target.starts_with(&workspace) {
@@ -123,9 +158,15 @@ fn sibling_cd_root(model: &CanonicalCommandV1, context: PathContext<'_>) -> Opti
     }
     let root = super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)?;
     let core = if sequenced {
-        sequenced_core(model)?
+        match sequenced_core(model) {
+            Some(core) => core,
+            None => sequenced_list_core(model, context)?,
+        }
     } else {
-        super::super::contained_wrapper::contained_core(model, context)?
+        match super::super::contained_wrapper::contained_core(model, context) {
+            Some(core) => core,
+            None => list::joined_core(model, context)?,
+        }
     };
     let trees = readable_trees(&root);
     core.segments
@@ -135,6 +176,55 @@ fn sibling_cd_root(model: &CanonicalCommandV1, context: PathContext<'_>) -> Opti
                 && (!sequenced || names_readable(segment, &root, &trees))
         })
         .then_some(root)
+}
+
+/// The list of runs after a `cd <dir>` whose steps are separated by `;` as
+/// well as `&&`.
+///
+/// `sequenced_core` reads the single command a `cd <dir>;` runs. An agent
+/// that steps into a checkout beside its own and then reads two things from
+/// it writes the second step after a `;`, so it runs whatever the first one
+/// reported -- `grep -rln <name> tests | head; grep -rn <name> tests/x.ts`.
+/// That list had no core and went to review, while the same two steps joined
+/// by `&&` ran contained.
+///
+/// The sandbox runs the issued text with the root as its directory, so the
+/// step after the `;` runs there whether or not the `cd` arrived, which is
+/// the fallback `sibling_cd_root` already reads every named path against.
+/// The grammar is the one `joined_core` reads for an `&&` list, so the shape
+/// is one the sink already knows how to put back together.
+fn sequenced_list_core(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<CanonicalCommandV1> {
+    if !sequenced_separators(model) {
+        return None;
+    }
+    list::joined_core(model, context)
+}
+
+/// Whether every separator between the steps after the `cd` is one the
+/// sandbox runs as issued: `;`, `&&` or a pipe. A `||` keeps its review,
+/// because the step it guards runs exactly when the one before it failed,
+/// which is not the list the root was proved for.
+fn sequenced_separators(model: &CanonicalCommandV1) -> bool {
+    model.segments.windows(2).enumerate().all(|(index, pair)| {
+        let Some(length) = pair[1].span.start.checked_sub(pair[0].span.end) else {
+            return false;
+        };
+        let separator: String = model
+            .normalized_text
+            .chars()
+            .skip(pair[0].span.end)
+            .take(length)
+            .collect();
+        let separator = separator.trim();
+        if index == 0 {
+            matches!(separator, "&&" | ";")
+        } else {
+            matches!(separator, "&&" | ";" | "|")
+        }
+    })
 }
 
 /// The one plain command after `cd <dir>;`, with no other list, pipe or
@@ -433,10 +523,19 @@ fn word_path(word: &str) -> &str {
 
 /// Whether every word of `segment` that names an existing path from
 /// `directory` resolves below one of `trees`.
+///
+/// An absolute program word is the launch itself, not a file the run reads.
+/// `launch::outside` holds it to the session `PATH`'s executable roots with
+/// the sibling root as the workspace, exactly as it holds a program launched
+/// from the session's own repository, so a `~/<dir>/<program>` launcher the
+/// home projection already expanded is not refused here for living outside
+/// the sibling's trees. A relative program word still has to resolve inside
+/// them.
 fn names_readable(segment: &CommandSegmentV1, directory: &Path, trees: &[PathBuf]) -> bool {
     segment
         .executable
         .iter()
+        .filter(|program| !Path::new(program.as_str()).is_absolute())
         .chain(&segment.arguments)
         .all(|word| {
             let value = word_path(word);
@@ -453,47 +552,5 @@ fn names_readable(segment: &CommandSegmentV1, directory: &Path, trees: &[PathBuf
 mod cargo_tests;
 
 #[cfg(test)]
-mod heap_size_tests {
-    #[test]
-    fn only_a_bounded_numeric_heap_size_is_peeled() {
-        for word in ["--max-old-space-size=16", "--max-old-space-size=4096"] {
-            assert!(super::node_heap_size(word), "{word}");
-        }
-        for word in [
-            "--max-old-space-size=",
-            "--max-old-space-size=8",
-            "--max-old-space-size=999999",
-            "--max-old-space-size=4096k",
-            "--max-old-space-size=+4096",
-            "--require=./hook.js",
-            "-r",
-        ] {
-            assert!(!super::node_heap_size(word), "{word}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod operator_tests {
-    #[test]
-    fn only_operators_outside_quotes_keep_the_review() {
-        for text in [
-            "sed -i '' 's|1.0.0|1.1.0|' /tmp/wt/catalog.json",
-            "perl -pi -e \"s/a|b/c/\" /tmp/wt/notes.md",
-            "sed -i 's/a\\|b/c/' notes.md",
-            "printf 'a;b&c<d>e'",
-        ] {
-            assert!(!super::unquoted_operator(text), "{text}");
-        }
-        for text in [
-            "sed -i '' 's/a/b/' notes.md > out",
-            "perl -pi -e 's/a/b/' notes.md 2>/dev/null",
-            "echo \"`id`\"",
-            "echo 'open",
-            "printf 'a\\' > out '",
-            "cat notes.md | sh",
-        ] {
-            assert!(super::unquoted_operator(text), "{text}");
-        }
-    }
-}
+#[path = "workspace_contained_sibling_unit_tests.rs"]
+mod unit_tests;

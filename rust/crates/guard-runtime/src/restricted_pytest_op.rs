@@ -64,6 +64,7 @@ pub(crate) fn evaluate(
     let result = if let Some(result) = guard_command::contained_argv::evaluate(operation, input)
         .or_else(|| guard_command::vite_output::evaluate(operation, input))
         .or_else(|| guard_command::node_build_output::evaluate(operation, input))
+        .or_else(|| guard_command::windows_script_ops::evaluate(operation, input))
     {
         result
     } else if operation == "prepare_git" {
@@ -82,6 +83,24 @@ pub(crate) fn evaluate(
     } else if cfg!(windows) && operation == "prepare" {
         #[cfg(windows)]
         let result = crate::windows_pytest::prepare(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_vitest" {
+        #[cfg(windows)]
+        let result = crate::windows_node_test::prepare_vitest(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_node" {
+        #[cfg(windows)]
+        let result = crate::windows_node_test::prepare_node(input);
+        #[cfg(not(windows))]
+        let result = Value::Null;
+        result
+    } else if cfg!(windows) && operation == "prepare_workspace_contained" {
+        #[cfg(windows)]
+        let result = crate::windows_workspace::prepare(input);
         #[cfg(not(windows))]
         let result = Value::Null;
         result

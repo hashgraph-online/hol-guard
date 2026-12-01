@@ -10,14 +10,14 @@ from pathlib import Path
 from packaging.version import InvalidVersion, Version
 
 from ...version import __version__
-from ..adapters.base import HarnessContext
-from ..daemon.runtime_peer import (
+from ..harness_context import HarnessContext
+from ..mdm.contracts import ManagedNetworkPolicy
+from ..native_daemon_manage import GuardDaemonStillStartingError
+from ..native_daemon_peer import (
     daemon_refresh_outcome_succeeded,
     retained_desktop_owner_note,
     retained_desktop_owner_payload,
 )
-from ..daemon.start_classification import GuardDaemonStillStartingError
-from ..mdm.contracts import ManagedNetworkPolicy
 from ..store import GuardStore
 from .update_desktop_core import (
     DesktopCoreUpdateError,
@@ -85,12 +85,14 @@ def refine_desktop_version_check(
     source = str(version_check.get("source") or "")
     if status == "unavailable" or source not in {"pypi", "desktop_core"}:
         return version_check
-    if include_alpha and alpha_is_live is not None:
-        candidates = live_release_candidates(candidates, alpha_is_live=alpha_is_live)
     known = [item.strip() for item in candidates if item.strip()]
     latest = version_check.get("latest_version")
     if isinstance(latest, str) and latest.strip() and latest.strip() not in known:
         known.append(latest.strip())
+    # The index check's own latest version joins the candidates before the
+    # liveness filter, so a retracted alpha it reported is withheld too.
+    if include_alpha and alpha_is_live is not None:
+        known = live_release_candidates(known, alpha_is_live=alpha_is_live)
     current = current_version.strip()
     if current and current not in known:
         known.append(current)
@@ -243,7 +245,7 @@ def refresh_desktop_core_daemon(
     executable: Path,
     minimum_version: str | None = None,
 ) -> tuple[dict[str, object] | None, str | None]:
-    from ..daemon.manager import (
+    from ..native_daemon_manage import (
         ensure_guard_daemon_after_update,
         guard_daemon_retirement_is_complete,
         retire_all_guard_daemons_for_home,

@@ -17,18 +17,34 @@
 //! blocks its non-source files.
 use super::ReadContext;
 use crate::pretool::search_pattern_clearance::PatternClearance;
-use glob_expand::expand_glob_matches;
-use std::path::{Path, PathBuf};
+use glob_expand::GlobSearch;
+use std::path::PathBuf;
 #[path = "glob_expand.rs"]
 mod glob_expand;
+#[path = "glob_search_cleared.rs"]
+mod glob_search_cleared;
 
+#[path = "committed_hidden.rs"]
+mod committed_hidden;
+#[path = "descendant.rs"]
+mod descendant;
 #[path = "literal_bracket.rs"]
 mod literal_bracket;
+#[path = "operand.rs"]
+mod operand;
 
-use literal_bracket::inert_bracket_class;
-pub(in crate::pretool) use literal_bracket::{
-    safe_literal_bracket_read_target, safe_literal_bracket_search_target, safe_literal_bracket_tree,
+pub(super) use descendant::{descendant_allowed, hidden_allowed};
+pub(in crate::pretool) use descendant::{key_file_name, SECRET_EXTENSIONS};
+pub(in crate::pretool) use glob_search_cleared::{
+    glob_may_name_an_option, glob_surely_matches, safe_glob_search_cleared,
 };
+pub(in crate::pretool) use literal_bracket::{
+    inert_bracket_class, listable_spelling, safe_literal_bracket_listing_target,
+    safe_literal_bracket_read_target, safe_literal_bracket_search_target,
+    safe_literal_bracket_tree,
+};
+use operand::checked_directory;
+pub(super) use operand::{expanded_operand, home_relative, real_allowed_directory, HAZARDS};
 
 /// An ordinary repository is already past ten thousand entries — this one
 /// counts 11,217 below its own root — so a lower bound decided every search
@@ -41,35 +57,6 @@ const MAX_WALK_ENTRIES: usize = 100_000;
 const MAX_WALK_DEPTH: usize = 64;
 const MAX_GLOB_MATCHES: usize = 256;
 const MAX_GLOB_ENTRIES: usize = 20_000;
-
-/// Hidden names that carry no credentials and are common in source trees.
-/// Hidden names that hold project metadata, never credentials. Descendants of
-/// the listed directories still clear every per-entry screen.
-const BENIGN_HIDDEN_NAMES: &[&str] = &[
-    ".ds_store",
-    ".well-known",
-    ".gitignore",
-    ".gitkeep",
-    ".keep",
-    ".gitattributes",
-    ".nvmrc",
-    ".node-version",
-    ".python-version",
-    ".editorconfig",
-    ".prettierrc",
-    ".prettierignore",
-    ".eslintignore",
-    ".dockerignore",
-    ".github",
-    ".vscode",
-    ".husky",
-    ".changeset",
-];
-
-/// Key and certificate containers whose names carry no credential word.
-pub(in crate::pretool) const SECRET_EXTENSIONS: &[&str] = &[
-    "pem", "p12", "pfx", "jks", "keystore", "asc", "gpg", "kdbx", "ppk",
-];
 
 /// Names-only recursive listing (`ls -R`). `lists_hidden` is the `-a`/`-A`
 /// flag. Without it the lister prints no hidden name and descends into no
@@ -176,9 +163,27 @@ pub(super) fn safe_recursive_target_cleared(
         )
 }
 
+pub(in crate::pretool) use super::roots::parent_root_inside_repository;
 pub(in crate::pretool) use super::roots::{listing_root_below_home, rg_root_inside_cwd};
 
+#[cfg(test)]
+thread_local! {
+    /// Paths [`inside_agent_state`] resolved on this thread.
+    pub(super) static AGENT_STATE_RESOLVED: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once after a glob proof resolves the directory of its named
+    /// entries, so a test can replace that directory mid-proof.
+    pub(super) static AFTER_ENTRIES_DIRECTORY_RESOLVED: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub(super) fn inside_agent_state(path: &std::path::Path, context: ReadContext<'_>) -> bool {
+    #[cfg(test)]
+    AGENT_STATE_RESOLVED.with(|resolved| resolved.set(resolved.get() + 1));
     std::fs::canonicalize(path).is_ok_and(|canonical| {
         super::super::read_paths::inside_agent_state_tree(&canonical, context.home_dir)
     })
@@ -217,16 +222,13 @@ fn safe_walk_target(
     let Some(root) = expanded_operand(value, context) else {
         return false;
     };
-    // A clearance depends on the pattern, so its walk is never memoized.
     match (clearance, skip_hidden) {
-        (Some(clearance), _) => walk_uncached(
+        (Some(clearance), _) => super::walk_memo::cleared(
             root,
             excluded_files,
             excluded_directories,
-            git_metadata,
-            follow_links,
-            Some(clearance),
-            skip_hidden,
+            (git_metadata, follow_links, skip_hidden),
+            clearance,
         ),
         (None, true) => walk_skipping_hidden(
             root,
@@ -253,7 +255,7 @@ pub(in crate::pretool) fn safe_glob_operand(
     context: ReadContext<'_>,
     recursive: bool,
 ) -> bool {
-    let Some(matches) = expand_glob(value, context) else {
+    let Some(matches) = expand_listing_glob(value, context) else {
         return false;
     };
     // With globstar a final `**` also expands to every nested entry, so the
@@ -271,6 +273,22 @@ pub(in crate::pretool) fn safe_glob_operand(
     })
 }
 
+/// Whether a glob operand with no directory part expands to a name that
+/// starts with `-`. The shell hands such a match over as a bare word, so a
+/// file called `--files0-from=x` would reach the command as an option.
+pub(in crate::pretool) fn glob_matches_option_word(value: &str, context: ReadContext<'_>) -> bool {
+    if value.contains('/') {
+        return false;
+    }
+    expand_listing_glob(value, context).is_none_or(|matches| {
+        matches.iter().any(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_none_or(|name| name.starts_with('-'))
+        })
+    })
+}
+
 /// An unquoted bracket operand that matches nothing. Bash passes such a word
 /// through literally, so `ls app/[slug]` lists the Next.js route directory
 /// named `[slug]`; zsh's `nomatch` fails the command instead. The literal
@@ -282,24 +300,63 @@ pub(in crate::pretool) fn safe_glob_operand(
 /// A `*` or `?` operand qualifies when the strict expansion proves that it
 /// matches nothing under any shell option: the program then receives either
 /// the literal word, which names no file, or no operand under `nullglob`. So
-/// `ls ~/code/app/vite.config.*` probes for an optional file.
+/// `ls ~/code/app/vite.config.*` probes for an optional file, and
+/// `grep -rn KEY ../../*/src/*install*` looks for a file in sibling crates.
 pub(in crate::pretool) fn safe_unmatched_glob_operand(
     value: &str,
     context: ReadContext<'_>,
     recursive: bool,
 ) -> bool {
+    unmatched_glob_operand(
+        value,
+        context,
+        recursive,
+        glob_expand::expand_glob_matches_strict,
+    )
+}
+
+/// [`safe_unmatched_glob_operand`] for a listing that prints names and never
+/// contents, such as `ls` or `echo`. A pattern led by a literal `.` there
+/// stands for hidden names `ls -a` already prints, so `ls eslint.config.*
+/// .eslintrc*`, which asks which config file a project keeps, qualifies when
+/// nothing matches the hidden spelling. A hidden directory before the pattern
+/// is still refused, and a recursive listing keeps the content screen.
+pub(in crate::pretool) fn safe_unmatched_listing_glob_operand(
+    value: &str,
+    context: ReadContext<'_>,
+    recursive: bool,
+) -> bool {
+    if recursive {
+        return safe_unmatched_glob_operand(value, context, true);
+    }
+    unmatched_glob_operand(
+        value,
+        context,
+        false,
+        glob_expand::expand_glob_matches_strict_listing,
+    )
+}
+
+fn unmatched_glob_operand(
+    value: &str,
+    context: ReadContext<'_>,
+    recursive: bool,
+    expand: fn(&str, ReadContext<'_>) -> Option<Vec<PathBuf>>,
+) -> bool {
     if !value.contains('[') {
-        // Only the last component may be a pattern, inside a real directory.
-        let directory = value
+        // The literal directory before the first pattern component must be a
+        // real directory, so the expansion below walked it rather than
+        // nothing. A pattern component above the last is fine: the expansion
+        // refuses a link or a hidden name it would descend through.
+        let first_pattern = value.find(['*', '?']).unwrap_or(value.len());
+        let directory = value[..first_pattern]
             .rsplit_once('/')
             .map_or(".", |(directory, _)| directory);
         let directory = if directory.is_empty() { "/" } else { directory };
-        return !directory.contains(['*', '?'])
-            && expanded_operand(directory, context)
-                .and_then(|path| std::fs::symlink_metadata(path).ok())
-                .is_some_and(|metadata| metadata.is_dir())
-            && glob_expand::expand_glob_matches_strict(value, context)
-                .is_some_and(|matches| matches.is_empty());
+        return expanded_operand(directory, context)
+            .and_then(|path| std::fs::symlink_metadata(path).ok())
+            .is_some_and(|metadata| metadata.is_dir())
+            && expand(value, context).is_some_and(|matches| matches.is_empty());
     }
     inert_bracket_class(value, context) && safe_literal_bracket_tree(value, context, recursive)
 }
@@ -313,143 +370,81 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
 
 /// Content-search glob operand: every match is walked, and matches inside an
 /// Oh My Pi agent-state tree are refused as for a literal search root.
+///
+/// A glob whose expansion stops only at its cap, such as `src/*.ts` in a
+/// directory with more files than it lists, is proven by walking the literal
+/// directory it expands below, provided no link sits there: the search then
+/// reads no more than a recursive search of that directory, which the same
+/// walk admits. A pattern only in the last component proves just the
+/// entries it names: `tests/*.py` never opens `tests/fixtures/.env`.
+///
+/// Each reading of the submission asks the same operand under the same
+/// context, so the expansion and its screens run once per evaluation: a
+/// glob over a test tree, expanded again for every floor, ran a plain
+/// `grep` past the hook's decision budget. Nothing here reads a clock.
+///
+/// Of the segment's quoted words, the proof asks only whether the operand
+/// itself is one, and it never asks whether the command creates nothing. It
+/// runs under a context that keeps just those answers, the second as the
+/// stricter `false`, and is remembered under every field of that context.
 pub(in crate::pretool) fn safe_glob_search_operand(value: &str, context: ReadContext<'_>) -> bool {
-    expand_glob(value, context).is_some_and(|matches| {
-        matches
-            .into_iter()
-            .all(|path| !inside_agent_state(&path, context) && walk(path, &[], &[], false, false))
+    let own_word = [value.to_owned()];
+    let quoted = context.literal_words.iter().any(|word| word == value);
+    let context = ReadContext {
+        literal_words: if quoted { &own_word } else { &[] },
+        creates_nothing: false,
+        ..context
+    };
+    let key = format!("glob-search-operand\0{value}\0{context:?}");
+    super::walk_memo::memoized_keyed(key, || {
+        #[cfg(test)]
+        super::walk_memo::count_walk("glob-search-operand", std::path::Path::new(value));
+        glob_search_operand_uncached(value, context)
     })
 }
 
-pub(super) fn home_relative(value: &str, home: Option<&str>) -> Option<PathBuf> {
-    if value == "~" || value.starts_with("~/") {
-        Some(Path::new(home?).join(value.strip_prefix("~/").unwrap_or("")))
-    } else {
-        Some(PathBuf::from(value))
-    }
-}
-
-pub(super) fn expanded_operand(value: &str, context: ReadContext<'_>) -> Option<PathBuf> {
-    let expanded = if value == "~" || value.starts_with("~/") {
-        home_relative(value, context.home_dir)?
-    } else if Path::new(value).is_absolute() {
-        PathBuf::from(value)
-    } else {
-        home_relative(context.cwd?, context.home_dir)?.join(value)
-    };
-    // Remove trailing separators so symlink_metadata cannot follow a directory link.
-    Some(expanded.components().collect())
-}
-
-/// Characters that make a word mean more than one literal path.
-pub(super) const HAZARDS: [char; 11] = ['$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '\\'];
-
-/// A relative, quoted operand naming an existing real directory.
-fn checked_directory(value: &str, context: ReadContext<'_>) -> Option<PathBuf> {
-    if value.is_empty()
-        || value.len() > 4096
-        || value.contains(HAZARDS)
-        || value.contains(['{', '}', '*', '?'])
-        || value.starts_with(['/', '~', '-'])
-        || value.split('/').any(|part| part == "..")
-        || !super::super::safe_reads::verified_path_context(context.home_dir, context.cwd)
-    {
-        return None;
-    }
-    let path = expanded_operand(value, context)?;
-    real_allowed_directory(&path, context)
-}
-
-fn real_allowed_directory(path: &Path, context: ReadContext<'_>) -> Option<PathBuf> {
-    if !std::fs::symlink_metadata(path).ok()?.is_dir() {
-        return None;
-    }
-    let canonical = std::fs::canonicalize(path).ok()?;
-    super::super::read_paths::resolved_path_allowed(&canonical, context.home_dir, context.cwd)
-        .then(|| path.to_path_buf())
-}
-
-pub(super) fn hidden_allowed(name: &str) -> bool {
-    BENIGN_HIDDEN_NAMES.contains(&name.to_ascii_lowercase().as_str())
-}
-
-/// `node_modules/.bin` holds a package manager's executable shims. The name is
-/// hidden, but the directory is part of every install, and what it holds is
-/// links into packages this walk screens entry by entry. Refusing it on the
-/// name alone sends every recursive search of an installed checkout to review.
-fn package_store_bin(path: &Path, name: &str) -> bool {
-    name == ".bin"
-        && path
-            .parent()
-            .and_then(|parent| parent.file_name())
-            .and_then(|parent| parent.to_str())
-            .is_some_and(|parent| parent == "node_modules")
-}
-
-pub(super) fn descendant_allowed(path: &Path, root: &Path, is_file: bool) -> bool {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
-    if (name.starts_with('.') && !hidden_allowed(name) && !package_store_bin(path, name))
-        || guard_secure_fs::sensitive_path_family(path).is_some()
-    {
+fn glob_search_operand_uncached(value: &str, context: ReadContext<'_>) -> bool {
+    if !literal_bracket::literal_spelling_searchable(value, context) {
         return false;
     }
-    if !is_file {
-        return true;
-    }
-    let relative = path.strip_prefix(root).unwrap_or(path);
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    !SECRET_EXTENSIONS.contains(&extension.as_str())
-        && (!guard_secure_fs::credential_named_path(relative)
-            || synthetic_fixture(root, relative)
-            || crate::pretool::search_scope_tracked::names::committed_document(path))
-}
-
-/// Directories that hold a project's test data.
-const FIXTURE_DIRECTORIES: &[&str] = &[
-    "testdata",
-    "test-data",
-    "test_data",
-    "fixtures",
-    "fixture",
-    "__fixtures__",
-    "tests",
-    "test",
-    "__tests__",
-];
-
-/// Test trees name their vectors for what they exercise
-/// (`testdata/secrets_cli/vectors.json`, `tests/fixtures/tokens.json`), so a
-/// credential name at or below a test-data directory inside the walk marks
-/// data a test reads, not a store. A test directory inside a credential
-/// directory (`secrets/tests/prod.json`), or a walk rooted in one, is still a
-/// store. Key containers, hidden names and the sensitive families (`.env`,
-/// `*.key`, `.npmrc`) are refused before this is asked.
-fn synthetic_fixture(root: &Path, relative: &Path) -> bool {
-    let Some(parent) = relative.parent() else {
-        return false;
-    };
-    let mut above = root.to_path_buf();
-    for part in parent.components() {
-        let std::path::Component::Normal(name) = part else {
-            return false;
-        };
-        if name
-            .to_str()
-            .is_some_and(|name| FIXTURE_DIRECTORIES.contains(&name.to_ascii_lowercase().as_str()))
-        {
-            // Every directory above the test directory is checked as a
-            // directory, below a neutral entry name.
-            return !guard_secure_fs::credential_named_path(&above.join("entry"));
+    let searched =
+        |path: PathBuf| !inside_agent_state(&path, context) && walk(path, &[], &[], false, false);
+    match glob_expand::expand_glob_search(value, context) {
+        GlobSearch::Matches(matches) => !matches.is_empty() && matches.into_iter().all(searched),
+        GlobSearch::Capped(directory) => searched(directory),
+        // Each named file meets the screen the directory walk gives it.
+        GlobSearch::Entries(directory, entries) => {
+            // Every entry is a regular file directly in `directory`, so its
+            // canonical path is the directory's with its name joined. A
+            // directory of thousands of matches resolves once, not once per
+            // match.
+            let base = std::fs::canonicalize(&directory).ok();
+            #[cfg(test)]
+            if let Some(hook) =
+                AFTER_ENTRIES_DIRECTORY_RESOLVED.with(|hook| hook.borrow_mut().take())
+            {
+                hook();
+            }
+            let screened = entries.into_iter().all(|entry| {
+                let agent_state = match (&base, entry.file_name()) {
+                    (Some(base), Some(name)) => super::super::read_paths::inside_agent_state_tree(
+                        &base.join(name),
+                        context.home_dir,
+                    ),
+                    _ => inside_agent_state(&entry, context),
+                };
+                descendant_allowed(&entry, &directory, true)
+                    && !agent_state
+                    && walk(entry, &[], &[], false, false)
+            });
+            // The names were screened under the path the directory had at
+            // the start. A directory replaced since then, for example by a
+            // link into agent state, resolves elsewhere now and proves
+            // nothing.
+            screened && std::fs::canonicalize(&directory).ok() == base
         }
-        above.push(name);
+        GlobSearch::Refused => false,
     }
-    false
 }
 
 pub(super) fn walk(
@@ -521,6 +516,10 @@ pub(super) fn walk_uncached(
     clearance: Option<&PatternClearance>,
     skip_hidden: bool,
 ) -> bool {
+    #[cfg(test)]
+    if clearance.is_some() {
+        super::walk_memo::count_walk("cleared", &root);
+    }
     // The third field marks an entry below a directory that only the clearance
     // admitted: its files have ordinary names, so nothing but their content
     // says the pattern cannot match them. The fourth carries the kind the
@@ -624,9 +623,9 @@ pub(super) fn walk_uncached(
     true
 }
 
-/// [`glob_expand::expand_glob_matches`] with at least one match.
-fn expand_glob(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
-    expand_glob_matches(value, context).filter(|matches| !matches.is_empty())
+/// [`glob_expand::expand_glob_matches_listing`] with at least one match.
+fn expand_listing_glob(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
+    glob_expand::expand_glob_matches_listing(value, context).filter(|matches| !matches.is_empty())
 }
 
 pub(super) fn parent_component(value: &str) -> bool {

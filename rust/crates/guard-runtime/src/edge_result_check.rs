@@ -33,11 +33,12 @@ const RESULT_FIELDS: [&str; 10] = [
 ];
 /// Fields a result may carry beyond the required ones. The repair pair is
 /// what `command_policy_repair` adds to a block the user can repair.
-const RESULT_OPTIONAL_FIELDS: [&str; 4] = [
+const RESULT_OPTIONAL_FIELDS: [&str; 5] = [
     "command_extensions",
     "prompt_risk_classes",
     "repair_url",
     "repair_status",
+    "observe_mode",
 ];
 const ACTION_FIELDS: [&str; 8] = [
     "schema",
@@ -118,7 +119,14 @@ fn checked(edge: &GuardHookEdgeResultV2) -> Option<bool> {
         "PostToolUse" => matches!(kind, "inline" | "source_file_ref" | "encrypted_payload_ref"),
         _ => false,
     };
-    Some(shaped && receipt_agrees(edge, kind, result, &receipt))
+    Some(
+        shaped
+            && edge.requires_approval == requires_approval(event, result)
+            && (!edge.recording_only_response
+                || recording_only_response("PreToolUse", true, result))
+            && edge.local_cli_rule_blocked == edge.local_cli_rule.as_ref().map(|rule| rule.blocked)
+            && receipt_agrees(edge, kind, result, &receipt),
+    )
 }
 
 fn bounded_text(value: &Value) -> bool {
@@ -141,6 +149,12 @@ pub(super) fn pre_tool_result(result: &Map<String, Value>, harness: &str, event:
     {
         return false;
     }
+    if result
+        .get("observe_mode")
+        .is_some_and(|value| !value.is_boolean())
+    {
+        return false;
+    }
     if let Some(classes) = result.get("prompt_risk_classes") {
         if event != "UserPromptSubmit"
             || !from_json(classes)
@@ -157,10 +171,19 @@ pub(super) fn pre_tool_result(result: &Map<String, Value>, harness: &str, event:
         return false;
     };
     if let Some(extensions) = result.get("command_extensions") {
-        // The floor for an uncertain match is the evaluator's to choose; a
-        // structurally valid receipt only has to keep a failed evaluation blocked.
+        // A failed evaluation never reaches the allow path, and only one kind
+        // of failure may settle at a review: a check that ran out of time,
+        // which the command layer always names in the reason code. That
+        // review gives the agent a card with Allow once and Always allow
+        // rather than a block no approval can clear. Every other failure, and
+        // anything stronger than a review, still stops the command here.
+        let failed_evaluation_is_reviewable = minimum == "review"
+            && field("reason_code").as_str()
+                == Some("native_command_extension_evaluation_timed_out");
         if validate_native_command_observations(extensions).is_none()
-            || (!extensions["evaluation_error"].is_null() && minimum != "block")
+            || (!extensions["evaluation_error"].is_null()
+                && matches!(minimum, "allow" | "warn" | "review")
+                && !failed_evaluation_is_reviewable)
         {
             return false;
         }
@@ -185,6 +208,30 @@ pub(super) fn pre_tool_result(result: &Map<String, Value>, harness: &str, event:
             } else {
                 "deny"
             }
+}
+
+/// Whether a checked native result needs the hook adapter to pause for an
+/// approval. This is the only action classification the adapter needs after
+/// Rust has validated the result.
+pub(super) fn requires_approval(event: &str, result: &Map<String, Value>) -> bool {
+    event == "PreToolUse"
+        && result
+            .get("minimum_action")
+            .and_then(Value::as_str)
+            .is_some_and(|action| matches!(action, "review" | "require-reapproval"))
+}
+
+/// Whether a checked edge answer is the Watch response the adapter returns
+/// without running approval, saved-block or containment control.
+pub(super) fn recording_only_response(
+    event: &str,
+    recording_only: bool,
+    result: &Map<String, Value>,
+) -> bool {
+    (recording_only || result.get("observe_mode") == Some(&Value::Bool(true)))
+        && event == "PreToolUse"
+        && !(result.get("minimum_action").and_then(Value::as_str) == Some("allow")
+            && result.get("decision").and_then(Value::as_str) == Some("allow"))
 }
 
 fn pre_tool_action(action: &Value, harness: &str, event: &str) -> bool {

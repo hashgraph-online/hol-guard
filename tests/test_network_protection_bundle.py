@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
+import threading
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -138,7 +143,7 @@ def test_stale_indicators_are_no_longer_applied() -> None:
     assert network_protection_status(saved, now=stale)["indicators_applied"] is False
 
 
-def _connected_store(tmp_path, monkeypatch: pytest.MonkeyPatch) -> GuardStore:
+def _connected_store(tmp_path, monkeypatch: pytest.MonkeyPatch, sync_url: str) -> GuardStore:
     store = GuardStore(tmp_path / "guard-home")
     dpop = generate_dpop_key_pair()
     store.set_oauth_local_credentials(
@@ -157,7 +162,7 @@ def _connected_store(tmp_path, monkeypatch: pytest.MonkeyPatch) -> GuardStore:
         guard_runner,
         "_test_sync_auth_context_override",
         {
-            "sync_url": "https://hol.org/api/guard/receipts/sync",
+            "sync_url": sync_url,
             "access_token": "demo-token",
             "dpop_key_material": None,
         },
@@ -166,74 +171,81 @@ def _connected_store(tmp_path, monkeypatch: pytest.MonkeyPatch) -> GuardStore:
     return store
 
 
+class _NetworkBundleHandler(BaseHTTPRequestHandler):
+    """Guard Cloud's network bundle route on loopback."""
+
+    status: ClassVar[int] = 200
+    response: ClassVar[object] = None
+    paths: ClassVar[list[str]] = []
+
+    def do_GET(self) -> None:
+        type(self).paths.append(self.path)
+        body = json.dumps(type(self).response).encode("utf-8")
+        self.send_response(type(self).status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, message_format: str, *args: object) -> None:
+        del message_format, args
+
+
+@contextlib.contextmanager
+def _network_cloud(response: object, *, status: int = 200) -> Iterator[str]:
+    _NetworkBundleHandler.status = status
+    _NetworkBundleHandler.response = response
+    _NetworkBundleHandler.paths = []
+    server = HTTPServer(("127.0.0.1", 0), _NetworkBundleHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/api/guard/receipts/sync"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
+def _trust(store: GuardStore, key: RSAPrivateKey) -> None:
+    store.set_sync_payload(
+        "supply_chain_bundle_keyring",
+        {"workspace_id": WORKSPACE_ID, "keys": [_verification_key(key)]},
+        "2026-10-21T00:00:00Z",
+    )
+
+
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
 def test_sync_fetches_the_derived_route_and_saves_the_verified_bundle(
     tmp_path, monkeypatch: pytest.MonkeyPatch, signing_key: RSAPrivateKey
 ) -> None:
-    store = _connected_store(tmp_path, monkeypatch)
-    store.set_sync_payload(
-        "supply_chain_bundle_keyring",
-        {"workspace_id": WORKSPACE_ID, "keys": [_verification_key(signing_key)]},
-        "2026-10-21T00:00:00Z",
-    )
     response = _response(signing_key, generated_at=datetime.now(timezone.utc) - timedelta(minutes=1))
-    requested: list[str] = []
+    with _network_cloud(response) as sync_url:
+        store = _connected_store(tmp_path, monkeypatch, sync_url)
+        _trust(store, signing_key)
+        summary = guard_runner.sync_network_protection_bundle(store)
 
-    def fake_fetch(request: object) -> dict[str, object]:
-        requested.append(getattr(request, "full_url", ""))
-        return response
-
-    monkeypatch.setattr(guard_runner, "_fetch_supply_chain_bundle_payload", fake_fetch)
-    summary = guard_runner.sync_network_protection_bundle(store)
-    assert requested == ["https://hol.org/api/guard/network/bundle?workspaceId=workspace-alpha"]
     assert summary["status"] == "synced"
+    assert summary["configured"] is True
+    assert _NetworkBundleHandler.paths == [f"/api/guard/network/bundle?workspaceId={WORKSPACE_ID}"]
     saved = store.get_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY)
-    # The verifier names the bundle by its own hash instead of sending the
-    # object back, so the saved form is only complete once the bundle this
-    # sync fetched is put back under it.
-    assert saved["bundle"] == response["bundle"]
     assert saved["payloadHash"] == response["payloadHash"]
-    assert saved["keyId"] == response["bundle"]["keyId"]
-    assert isinstance(saved["expiresAtEpoch"], int)
-
-
-@pytest.mark.usefixtures("native_approval_reuse_runtime")
-def test_sync_refuses_a_saved_keyring_it_cannot_read(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, signing_key: RSAPrivateKey
-) -> None:
-    # A damaged keyring row is not a device that has saved no keyring: reading
-    # it as empty would put the pinned production fingerprint back in charge of
-    # what this workspace trusts.
-    store = _connected_store(tmp_path, monkeypatch)
-    store.set_sync_payload(
-        "supply_chain_bundle_keyring",
-        {"workspace_id": WORKSPACE_ID},
-        "2026-10-21T00:00:00Z",
-    )
-    response = _response(signing_key, generated_at=datetime.now(timezone.utc) - timedelta(minutes=1))
-    monkeypatch.setattr(guard_runner, "_fetch_supply_chain_bundle_payload", lambda request: response)
-
-    failed = guard_runner.sync_network_protection_bundle_best_effort(store)
-
-    assert failed is not None
-    assert failed["status"] == "failed"
-    assert "Saved network protection keyring is malformed" in str(failed["error"])
-    assert store.get_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY) is None
 
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
 def test_failed_sync_keeps_the_saved_bundle(
     tmp_path, monkeypatch: pytest.MonkeyPatch, signing_key: RSAPrivateKey
 ) -> None:
-    store = _connected_store(tmp_path, monkeypatch)
-    kept = {"bundle": {"kept": True, "workspaceId": WORKSPACE_ID}}
-    store.set_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY, kept, "2026-10-21T00:00:00Z")
     forged = _response(signing_key, generated_at=datetime.now(timezone.utc))
     forged["signature"] = base64.b64encode(b"x" * 256).decode("ascii")
-    monkeypatch.setattr(guard_runner, "_fetch_supply_chain_bundle_payload", lambda request: forged)
-    with pytest.raises(RuntimeError, match="network protection bundle sync failed"):
-        guard_runner.sync_network_protection_bundle(store)
-    failed = guard_runner.sync_network_protection_bundle_best_effort(store)
+    with _network_cloud(forged) as sync_url:
+        store = _connected_store(tmp_path, monkeypatch, sync_url)
+        _trust(store, signing_key)
+        kept = {"bundle": {"kept": True, "workspaceId": WORKSPACE_ID}}
+        store.set_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY, kept, "2026-10-21T00:00:00Z")
+        with pytest.raises(RuntimeError, match="network protection bundle sync failed"):
+            guard_runner.sync_network_protection_bundle(store)
+        failed = guard_runner.sync_network_protection_bundle_best_effort(store)
+
     assert failed is not None
     assert failed["status"] == "failed"
     assert "network protection bundle sync failed" in str(failed["error"])
@@ -241,31 +253,17 @@ def test_failed_sync_keeps_the_saved_bundle(
 
 
 @pytest.mark.usefixtures("native_approval_reuse_runtime")
-def test_sync_drops_another_workspaces_bundle(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, signing_key: RSAPrivateKey
-) -> None:
-    store = _connected_store(tmp_path, monkeypatch)
-    other = {"bundle": {"workspaceId": "other-workspace", "bundleVersion": "network-9999999999999-0123456789abcdef"}}
-    store.set_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY, other, "2026-10-21T00:00:00Z")
+def test_sync_drops_another_workspaces_bundle(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _network_cloud({"error": "unavailable"}, status=500) as sync_url:
+        store = _connected_store(tmp_path, monkeypatch, sync_url)
+        version = "network-9999999999999-0123456789abcdef"
+        other = {"bundle": {"workspaceId": "other-workspace", "bundleVersion": version}}
+        store.set_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY, other, "2026-10-21T00:00:00Z")
+        failed = guard_runner.sync_network_protection_bundle_best_effort(store)
 
-    def unreachable(request: object) -> object:
-        raise RuntimeError("bundle endpoint unreachable")
-
-    monkeypatch.setattr(guard_runner, "_fetch_supply_chain_bundle_payload", unreachable)
-    assert guard_runner.sync_network_protection_bundle_best_effort(store) == {
-        "status": "failed",
-        "error": "bundle endpoint unreachable",
-    }
+    assert failed is not None
+    assert failed["status"] == "failed"
     assert store.get_sync_payload(NETWORK_PROTECTION_SYNC_STATE_KEY) is None
-
-    store.set_sync_payload(
-        "supply_chain_bundle_keyring",
-        {"workspace_id": WORKSPACE_ID, "keys": [_verification_key(signing_key)]},
-        "2026-10-21T00:00:00Z",
-    )
-    response = _response(signing_key, generated_at=datetime.now(timezone.utc) - timedelta(minutes=1))
-    monkeypatch.setattr(guard_runner, "_fetch_supply_chain_bundle_payload", lambda request: response)
-    assert guard_runner.sync_network_protection_bundle(store)["status"] == "synced"
 
 
 def test_cloud_reconnect_clears_the_network_bundle() -> None:

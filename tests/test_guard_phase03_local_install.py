@@ -8,23 +8,19 @@ import io
 import json
 import os
 import subprocess
-import urllib.request
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters import get_adapter
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.cli import update_artifact as update_artifact_module
 from codex_plugin_scanner.guard.cli import update_commands
 from codex_plugin_scanner.guard.cli.approval_commands import run_approval_open_command
 from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install
-from codex_plugin_scanner.guard.daemon import update_refresh_program
-from codex_plugin_scanner.guard.mdm.contracts import ManagedNetworkPolicy
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.runtime.command_extensions import CommandSafetyExtensionRegistry
 from codex_plugin_scanner.guard.runtime.extension_control_authority import (
@@ -33,6 +29,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_authority import (
 )
 from codex_plugin_scanner.guard.shims import _trusted_import_root, _trusted_python_flags
 from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.updates import update_refresh_program
 from tests.update_context_test_support import (
     build_legacy_status_distribution,
     build_legacy_update_context,
@@ -252,298 +249,6 @@ def test_daemon_refresh_after_update_skips_when_daemon_is_not_running(tmp_path: 
     assert note is None
 
 
-def test_daemon_refresh_retains_verified_newer_desktop_runtime(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from codex_plugin_scanner.guard.daemon import live_identity
-
-    context = _context(tmp_path)
-    context.guard_home.mkdir(parents=True)
-    (context.guard_home / "daemon-state.json").write_text("signed", encoding="utf-8")
-    state: dict[str, object] = {
-        "guard_home": str(context.guard_home.resolve()),
-        "host": "127.0.0.1",
-        "port": 5245,
-        "pid": 4242,
-        "compatibility_version": 2,
-        "package_version": "3.0.0a253",
-        "runtime_fingerprint": "desktop-core-fingerprint",
-    }
-    monkeypatch.setattr(live_identity, "load_authenticated_daemon_state", lambda _home: state)
-    monkeypatch.setattr(live_identity, "load_guard_daemon_auth_token", lambda _home: "daemon-token")
-    monkeypatch.setattr(update_commands.package_version, "__version__", "2.2.123")
-
-    class Response:
-        status = 200
-
-        def __enter__(self) -> Response:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def read(self, limit: int) -> bytes:
-            assert limit == 65_537
-            return json.dumps({**state, "ok": True}).encode("utf-8")
-
-    def urlopen(request: urllib.request.Request, *, timeout: float, policy: ManagedNetworkPolicy) -> Response:
-        assert request.full_url == "http://127.0.0.1:5245/v1/healthz/details"
-        assert request.headers["X-guard-token"] == "daemon-token"
-        assert timeout == 1.0
-        assert policy.proxy_mode == "none"
-        assert policy.proxy_url is None
-        return Response()
-
-    monkeypatch.setattr(
-        live_identity,
-        "_proxy_disabled_health_details",
-        lambda _url, _token, **_kwargs: {**state, "ok": True},
-    )
-
-    payload, note = update_commands.refresh_guard_daemon_after_update(
-        context,
-    )
-
-    assert payload == {
-        "status": "retained_newer_runtime",
-        "daemon_url": "http://127.0.0.1:5245",
-        "daemon_version": "3.0.0a253",
-        "cli_version": "2.2.123",
-        "runtime_verified": True,
-    }
-    assert note == "Kept the newer HOL Guard runtime active while updating the shell CLI."
-
-
-def test_daemon_refresh_restarts_runtime_older_than_installed_target(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from codex_plugin_scanner.guard.daemon import live_identity
-
-    context = _context(tmp_path)
-    context.guard_home.mkdir(parents=True)
-    (context.guard_home / "daemon-state.json").write_text("signed", encoding="utf-8")
-    state: dict[str, object] = {
-        "guard_home": str(context.guard_home.resolve()),
-        "host": "127.0.0.1",
-        "port": 5245,
-        "pid": 4242,
-        "compatibility_version": 2,
-        "package_version": "2.2.123",
-        "runtime_fingerprint": "old-runtime-fingerprint",
-    }
-    monkeypatch.setattr(live_identity, "load_authenticated_daemon_state", lambda _home: state)
-    monkeypatch.setattr(live_identity, "load_guard_daemon_auth_token", lambda _home: "daemon-token")
-    monkeypatch.setattr(update_commands.package_version, "__version__", "2.2.122")
-
-    class Response:
-        status = 200
-
-        def __enter__(self) -> Response:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def read(self, limit: int) -> bytes:
-            assert limit == 65_537
-            return json.dumps({**state, "ok": True}).encode("utf-8")
-
-    monkeypatch.setattr(
-        live_identity,
-        "_proxy_disabled_health_details",
-        lambda _url, _token, **_kwargs: {**state, "ok": True},
-    )
-    restart = SimpleNamespace(
-        returncode=0,
-        stdout='{"status":"restarted","runtime_verified":true}',
-        stderr="",
-        output_limited=False,
-    )
-
-    class RestartContext:
-        def python_command(self, script: str, *_args: str) -> list[str]:
-            return ["/trusted/python", "-c", script]
-
-        def run(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
-            return restart
-
-    monkeypatch.setattr(update_commands, "_standalone_update_context", lambda _context: RestartContext())
-    payload, note = update_commands.refresh_guard_daemon_after_update(
-        context,
-        minimum_version="2.2.124",
-    )
-
-    assert payload == {"status": "restarted", "runtime_verified": True}
-    assert note == "Restarted the Guard daemon to load the updated package."
-
-
-def test_daemon_refresh_does_not_trust_newer_state_when_live_identity_differs(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from codex_plugin_scanner.guard.daemon import live_identity
-
-    context = _context(tmp_path)
-    context.guard_home.mkdir(parents=True)
-    (context.guard_home / "daemon-state.json").write_text("signed", encoding="utf-8")
-    state: dict[str, object] = {
-        "guard_home": str(context.guard_home.resolve()),
-        "host": "127.0.0.1",
-        "port": 5245,
-        "pid": 4242,
-        "compatibility_version": 2,
-        "package_version": "3.0.0a253",
-        "runtime_fingerprint": "signed-state-fingerprint",
-    }
-    monkeypatch.setattr(live_identity, "load_authenticated_daemon_state", lambda _home: state)
-    monkeypatch.setattr(live_identity, "load_guard_daemon_auth_token", lambda _home: "daemon-token")
-    monkeypatch.setattr(update_commands.package_version, "__version__", "2.2.123")
-
-    class Response:
-        status = 200
-
-        def __enter__(self) -> Response:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def read(self, limit: int) -> bytes:
-            assert limit == 65_537
-            return json.dumps({**state, "ok": True, "runtime_fingerprint": "different-live-fingerprint"}).encode()
-
-    monkeypatch.setattr(
-        live_identity,
-        "_proxy_disabled_health_details",
-        lambda _url, _token, **_kwargs: {**state, "ok": True, "runtime_fingerprint": "different-live-fingerprint"},
-    )
-    restart = SimpleNamespace(
-        returncode=0,
-        stdout='{"status":"restarted","runtime_verified":true}',
-        stderr="",
-        output_limited=False,
-    )
-
-    class RestartContext:
-        def python_command(self, script: str, *_args: str) -> list[str]:
-            return ["/trusted/python", "-c", script]
-
-        def run(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
-            return restart
-
-    monkeypatch.setattr(update_commands, "_standalone_update_context", lambda _context: RestartContext())
-    payload, note = update_commands.refresh_guard_daemon_after_update(
-        context,
-    )
-
-    assert payload == {"status": "restarted", "runtime_verified": True}
-    assert note == "Restarted the Guard daemon to load the updated package."
-
-
-def test_daemon_refresh_falls_back_when_authenticated_host_is_malformed(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from codex_plugin_scanner.guard.daemon import live_identity
-
-    context = _context(tmp_path)
-    context.guard_home.mkdir(parents=True)
-    (context.guard_home / "daemon-state.json").write_text("signed", encoding="utf-8")
-    state: dict[str, object] = {
-        "guard_home": str(context.guard_home.resolve()),
-        "host": ["127.0.0.1"],
-        "port": 5245,
-        "pid": 4242,
-        "compatibility_version": 2,
-        "package_version": "3.0.0a253",
-        "runtime_fingerprint": "desktop-core-fingerprint",
-    }
-    monkeypatch.setattr(live_identity, "load_authenticated_daemon_state", lambda _home: state)
-    monkeypatch.setattr(live_identity, "load_guard_daemon_auth_token", lambda _home: "daemon-token")
-    health_probe = MagicMock()
-    monkeypatch.setattr(live_identity, "_proxy_disabled_health_details", health_probe)
-    restart = SimpleNamespace(
-        returncode=0,
-        stdout='{"status":"restarted","runtime_verified":true}',
-        stderr="",
-        output_limited=False,
-    )
-
-    class RestartContext:
-        def python_command(self, script: str, *_args: str) -> list[str]:
-            return ["/trusted/python", "-c", script]
-
-        def run(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
-            return restart
-
-    monkeypatch.setattr(update_commands, "_standalone_update_context", lambda _context: RestartContext())
-    payload, note = update_commands.refresh_guard_daemon_after_update(context)
-
-    assert payload == {"status": "restarted", "runtime_verified": True}
-    assert note == "Restarted the Guard daemon to load the updated package."
-    health_probe.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("compatibility_version", 3),
-        ("runtime_fingerprint", None),
-        ("pid", None),
-    ],
-)
-def test_daemon_refresh_falls_back_for_incomplete_or_incompatible_identity(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-    value: object,
-) -> None:
-    from codex_plugin_scanner.guard.daemon import live_identity
-
-    context = _context(tmp_path)
-    context.guard_home.mkdir(parents=True)
-    (context.guard_home / "daemon-state.json").write_text("signed", encoding="utf-8")
-    state: dict[str, object] = {
-        "guard_home": str(context.guard_home.resolve()),
-        "host": "127.0.0.1",
-        "port": 5245,
-        "pid": 4242,
-        "compatibility_version": 2,
-        "package_version": "3.0.0a253",
-        "runtime_fingerprint": "desktop-core-fingerprint",
-    }
-    if value is None:
-        state.pop(field)
-    else:
-        state[field] = value
-    monkeypatch.setattr(live_identity, "load_authenticated_daemon_state", lambda _home: state)
-    monkeypatch.setattr(live_identity, "load_guard_daemon_auth_token", lambda _home: "daemon-token")
-    health_probe = MagicMock()
-    monkeypatch.setattr(live_identity, "_proxy_disabled_health_details", health_probe)
-    restart = SimpleNamespace(
-        returncode=0,
-        stdout='{"status":"restarted","runtime_verified":true}',
-        stderr="",
-        output_limited=False,
-    )
-
-    class RestartContext:
-        def python_command(self, script: str, *_args: str) -> list[str]:
-            return ["/trusted/python", "-c", script]
-
-        def run(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
-            return restart
-
-    monkeypatch.setattr(update_commands, "_standalone_update_context", lambda _context: RestartContext())
-    payload, note = update_commands.refresh_guard_daemon_after_update(context)
-
-    assert payload == {"status": "restarted", "runtime_verified": True}
-    assert note == "Restarted the Guard daemon to load the updated package."
-    health_probe.assert_not_called()
-
-
 def test_daemon_refresh_authorizes_breakaway_only_for_restart_child(tmp_path: Path) -> None:
     context = _context(tmp_path)
     context.guard_home.mkdir(parents=True)
@@ -626,7 +331,8 @@ def test_daemon_refresh_script_retries_a_retirement_timeout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from codex_plugin_scanner.guard.daemon import manager, runtime_peer
+    from codex_plugin_scanner.guard import native_daemon_manage as manager
+    from codex_plugin_scanner.guard import native_daemon_peer as runtime_peer
 
     context = _context(tmp_path)
     context.home_dir.mkdir(parents=True)
@@ -2921,9 +2627,8 @@ def test_install_aliases_resolve_to_native_contracts() -> None:
     }
 
     for alias, canonical in aliases.items():
-        adapter = get_adapter(alias)
-        contract = adapter.setup_contract()
-        assert adapter.harness == canonical
+        contract = harness_ops.setup_contract(alias)
+        assert harness_ops.canonical_harness(alias) == canonical
         assert alias in contract.install_aliases
         assert contract.coverage.browser_fallback is True
         assert contract.coverage.native_hooks == (canonical in {"claude-code", "codex", "copilot"})
@@ -3040,3 +2745,34 @@ def test_approval_open_preserves_malformed_url(tmp_path: Path, monkeypatch: pyte
     assert exit_code == 0
     assert payload["approval_url"] == "http://[::1:4000/approvals/request-bad-url"
     assert payload["repaired"] is False
+
+
+def test_user_supplied_wheel_install_forgets_the_native_wheel_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    guard_home.mkdir()
+    marker = guard_home / "alpha-native-wheel.json"
+    marker.write_text(json.dumps({"schema_version": 1, "version": "2.2.1", "wheel_sha256": "a" * 64}))
+    wheel = tmp_path / "hol_guard-2.2.3-py3-none-any.whl"
+    wheel.write_bytes(b"wheel")
+    monkeypatch.setattr(update_commands, "_current_version", lambda: "2.2.1")
+    monkeypatch.setattr(update_commands, "_current_version_from_subprocess", lambda *_args, **_kwargs: "2.2.3")
+    monkeypatch.setattr(update_commands, "_latest_version_from_pypi", lambda: "2.2.3")
+    monkeypatch.setattr(update_commands, "_direct_url_payload", lambda: None)
+    monkeypatch.setattr(update_commands, "_installer_kind", lambda: "pip")
+    monkeypatch.setattr(update_commands.sys, "executable", "/opt/guard/bin/python")
+    monkeypatch.setattr(update_commands, "_refresh_package_shims_after_update", lambda **_: (None, None))
+    monkeypatch.setattr(update_commands, "_repair_supported_harnesses", lambda **_: ([], []))
+    monkeypatch.setattr(
+        update_commands.subprocess,
+        "run",
+        lambda command, **_: subprocess.CompletedProcess(command, 0, "installed local wheel", ""),
+    )
+
+    payload, exit_code = update_commands.run_guard_update(dry_run=False, wheel=str(wheel))
+
+    assert exit_code == 0, json.dumps(payload, sort_keys=True)
+    assert payload["status"] == "updated"
+    assert not marker.exists()

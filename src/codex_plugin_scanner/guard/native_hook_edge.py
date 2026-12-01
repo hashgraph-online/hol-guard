@@ -28,12 +28,14 @@ _RESPONSE_FEATURE = "hook-harness-response-v1"
 # Python no longer re-checks the edge result or receipt; only a resident that
 # checks its own answer may be trusted with it.
 _SELF_CHECK_FEATURE = "edge-self-check-v1"
-# The edge answers the Oh My Pi / Pi structured-output mediation itself when
-# the envelope carries the daemon's managed-policy view.
+# The edge answers the Oh My Pi / Pi structured-output mediation itself from
+# the resident-authenticated direct-lane binding.
 STRUCTURED_OUTPUT_FEATURE = "edge-structured-output-v1"
+STRUCTURED_OUTPUT_BINDING_FEATURE = "edge-structured-output-binding-v1"
 _UNSUPPORTED_EVENT_CODE = "native_hook_event_unsupported"
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _LOCAL_CLI_RULE_FEATURE = "edge-local-cli-rule-v1"
+_LOCAL_CLI_RULE_STAMP_FEATURE = "edge-local-cli-rule-stamp-v1"
 # The custom extension rule is read after the review, and identifying a
 # launch can take seconds. It once had its own request with this timeout;
 # the edge keeps that allowance rather than spending the review's budget.
@@ -50,6 +52,31 @@ _CONTAINMENT_REWRITES = frozenset({"routed", "kept"})
 # The resident echoes the envelope's request id verbatim and stamps the same
 # id on the receipt, so an id minted here names one request and no other.
 _REQUEST_BINDING_FEATURE = "edge-request-binding-v1"
+_RUST_REQUEST_ID_PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
+
+
+def _rust_owns_request_identity(payload: Mapping[str, object]) -> bool:
+    """Leave transition-probe identity derivation to the Rust edge.
+
+    The probe is diagnostic input. The Python adapter must not parse or mint a
+    competing request identity when the Rust edge can validate the probe and
+    stamp the receipt from it.
+    """
+
+    probe = payload.get("guard_transition_probe")
+    return isinstance(probe, Mapping) and probe.get("schema") == _RUST_REQUEST_ID_PROBE_SCHEMA
+
+
+def _rust_probe_request_id(payload: Mapping[str, object]) -> str | None:
+    """Return the safe response identity named by a Rust-owned probe."""
+
+    probe = payload.get("guard_transition_probe")
+    if not isinstance(probe, Mapping) or probe.get("schema") != _RUST_REQUEST_ID_PROBE_SCHEMA:
+        return None
+    request_id = probe.get("request_id")
+    return (
+        request_id if isinstance(request_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,255}", request_id) else ""
+    )
 
 
 def _capture_deadline(deadline: float | None) -> tuple[float, int]:
@@ -62,6 +89,26 @@ def _capture_deadline(deadline: float | None) -> tuple[float, int]:
 def _native_error_code(payload: object) -> str | None:
     """Accept only the resident's finite error envelope for local diagnostics."""
     return resident_refusal_code(payload)
+
+
+def review_evidence_parts(
+    evidence: Mapping[str, object] | None,
+) -> tuple[bool, str | None, str | None, str | None] | None:
+    """Decode the policy binding, retry binding and identity checked by the edge."""
+
+    if evidence is None or set(evidence) != _REVIEW_EVIDENCE_KEYS:
+        return None
+    valid = evidence["policy_binding_valid"]
+    binding, token, reason = evidence["binding"], evidence["token"], evidence["once_only_reason"]
+    if (
+        not isinstance(valid, bool)
+        or not isinstance(binding, str | None)
+        or not isinstance(token, str | None)
+        or not isinstance(reason, str | None)
+        or (token is None) == (reason is None)
+    ):
+        return None
+    return valid, binding, token, reason
 
 
 def _decode_edge(payload: object) -> dict[str, Any] | None:
@@ -77,12 +124,16 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
     allowed = required | {
         "request_id",
         "harness_response",
+        "requires_approval",
+        "recording_only_response",
+        "local_cli_rule_blocked",
         "containment_route",
         "containment_rewrite",
         "local_cli_rule",
         "review_evidence",
         "receipt_recorded",
         "activity_recorded",
+        "transition_hook_observation",
         "exact_command_block",
     }
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - allowed:
@@ -101,6 +152,12 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         or len(payload["harness"]) > 64
         or not isinstance(payload.get("result"), dict)
         or not isinstance(payload.get("harness_response"), dict)
+        or not isinstance(payload.get("requires_approval"), bool)
+        or not isinstance(payload.get("recording_only_response"), bool)
+        or (
+            payload.get("local_cli_rule_blocked") is not None
+            and not isinstance(payload.get("local_cli_rule_blocked"), bool)
+        )
         or not isinstance(payload.get("receipt_recorded", False), bool)
         or not isinstance(payload.get("activity_recorded", False), bool)
         or not isinstance(payload.get("exact_command_block", False), bool)
@@ -128,16 +185,17 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         or not isinstance(rule["harness_response"], dict)
     ):
         return None
+    blocked_stamp = payload.get("local_cli_rule_blocked")
+    if rule is None:
+        if blocked_stamp is not None:
+            return None
+    elif blocked_stamp != rule["blocked"]:
+        return None
     evidence = payload.get("review_evidence")
-    if evidence is not None and (
-        not isinstance(evidence, dict)
-        or set(evidence) != _REVIEW_EVIDENCE_KEYS
-        or not isinstance(evidence["policy_binding_valid"], bool)
-        or any(
-            evidence[key] is not None and not isinstance(evidence[key], str)
-            for key in _REVIEW_EVIDENCE_KEYS - {"policy_binding_valid"}
-        )
-    ):
+    if evidence is not None and (not isinstance(evidence, dict) or review_evidence_parts(evidence) is None):
+        return None
+    observation = payload.get("transition_hook_observation")
+    if observation is not None and not isinstance(observation, dict):
         return None
     return payload
 
@@ -159,6 +217,8 @@ def _encode_hook_envelope(
     local_cli_rules: Mapping[str, object] | None = None,
     observe_local_cli: bool = False,
     record_receipt: bool = False,
+    record_pre_tool_activity: bool = False,
+    record_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
     native_sink: bool = False,
@@ -202,7 +262,10 @@ def _encode_hook_envelope(
         # edge says it queued.
         envelope["record_receipt"] = True
         envelope["record_activity"] = True
+    if record_receipt or record_pre_tool_activity:
         envelope["record_pre_tool_activity"] = True
+    if record_activity:
+        envelope["record_activity"] = True
     if structured_output_config is not None:
         envelope["structured_output_config"] = dict(structured_output_config)
     if containment_sink is not None:
@@ -247,6 +310,8 @@ def review_raw_hook_native(
     local_cli_rules: Mapping[str, object] | None = None,
     observe_local_cli: bool = False,
     record_receipt: bool = False,
+    record_activity: bool = False,
+    record_pre_tool_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: bool = False,
 ) -> dict[str, Any] | None:
@@ -259,9 +324,23 @@ def review_raw_hook_native(
     status = runtime_status if runtime_status is not None else native_runtime_status()
     event_key = event.strip().lower().replace("_", "").replace("-", "")
     required_features = {_EDGE_FEATURE, _CLIENT_FEATURE, _RESPONSE_FEATURE, _SELF_CHECK_FEATURE}
-    if structured_output_config is not None:
-        # A resident that cannot mediate would ignore the view and answer an
-        # allow the policy never covered, so it is refused rather than trusted.
+    normalized_harness = harness.strip().lower().replace("_", "-")
+    if event_key in {
+        "posttool",
+        "posttooluse",
+        "posttoolcall",
+        "aftershellexecution",
+        "afterreadfile",
+        "afterwritefile",
+        "aftermcpexecution",
+    } and normalized_harness in {"pi", "pi-agent", "pi-coding-agent", "omp", "oh-my-pi"}:
+        # The resident resolves the managed structured-output view from its
+        # authenticated direct-lane binding. Older residents without that
+        # binding capability cannot be trusted with this hook path.
+        required_features.add(STRUCTURED_OUTPUT_BINDING_FEATURE)
+    elif structured_output_config is not None:
+        # Compatibility callers that still carry the view use the original
+        # envelope capability until their caller is migrated.
         required_features.add(STRUCTURED_OUTPUT_FEATURE)
     if event_key in {
         "pretool",
@@ -279,6 +358,7 @@ def review_raw_hook_native(
             required_features.add("git-execution-context-v1")
             if local_cli_rules is not None:
                 required_features.add(_LOCAL_CLI_RULE_FEATURE)
+                required_features.add(_LOCAL_CLI_RULE_STAMP_FEATURE)
                 if local_cli_rules.get("exact_action_control_digest") is not None:
                     required_features.add(_REVIEW_EVIDENCE_FEATURE)
     tool_call = "git-execution-context-v1" in required_features
@@ -293,13 +373,27 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return record_native_hook_result("native_fail_safe", None)
+    rust_probe_request_id = _rust_probe_request_id(payload)
+    if rust_probe_request_id == "":
+        return record_native_hook_result("native_fail_safe", None)
+    # Older residents have the envelope field but cannot queue daemon activity
+    # from the edge. Leave the request unasked so Python keeps its compatibility
+    # fallback instead of sending an unsupported capability.
+    record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    record_pre_tool_activity = (
+        record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
+    )
     # Bind this call's answer to this call. Without an id of its own a review
     # can only trust the stream it borrowed to have carried one request at a
     # time; with one, an answer naming a different request -- or naming none --
     # is a desynchronised stream rather than this review's verdict. The id is
     # transport identity: nothing here reads or recomputes the verdict.
     bound_request_id = request_id
-    if bound_request_id is None and _REQUEST_BINDING_FEATURE in status.capabilities.features:
+    if (
+        bound_request_id is None
+        and _REQUEST_BINDING_FEATURE in status.capabilities.features
+        and not _rust_owns_request_identity(payload)
+    ):
         bound_request_id = uuid.uuid4().hex
     deadline_monotonic, deadline_budget_ms = _capture_deadline(deadline)
     if policy_snapshot is None:
@@ -311,7 +405,7 @@ def review_raw_hook_native(
     sink_command: tuple[str, ...] | None = None
     if containment_sink and tool_call and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
-        from .adapters.zcode_contained_tests import contained_sink_command_prefix
+        from .contained_sink_command import contained_sink_command_prefix
 
         sink_command = contained_sink_command_prefix()
     encoded = _encode_hook_envelope(
@@ -330,6 +424,8 @@ def review_raw_hook_native(
         local_cli_rules=local_cli_rules,
         observe_local_cli=observe_local_cli,
         record_receipt=record_receipt,
+        record_activity=record_activity,
+        record_pre_tool_activity=record_pre_tool_activity,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         # Cursor's route probe may name the runtime's own sink, which this
@@ -366,9 +462,12 @@ def review_raw_hook_native(
         decoded = _decode_edge(response_payload)
     except (UnicodeDecodeError, json.JSONDecodeError):
         decoded = None
+    expected_request_id = bound_request_id if bound_request_id is not None else rust_probe_request_id
     if decoded is None or (
-        bound_request_id is not None
-        and (decoded.get("request_id") != bound_request_id or decoded["receipt"]["request_id"] != bound_request_id)
+        expected_request_id is not None
+        and (
+            decoded.get("request_id") != expected_request_id or decoded["receipt"]["request_id"] != expected_request_id
+        )
     ):
         native_record_resident_failure(
             status.identity.sha256,

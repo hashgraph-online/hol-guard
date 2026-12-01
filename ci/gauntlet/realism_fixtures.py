@@ -15,6 +15,8 @@ sessions hit while the Gauntlet stayed green:
 * token-handling source (a redirect route, a link-building worker, an HMAC
   helper) names credential-like identifiers on every line (see
   ``source_output_fixtures``);
+* a publish workflow names its npm token only through ``${NPM_TOKEN}`` and
+  ``${{ secrets.NPM_TOKEN }}`` (see ``publish_workflow_fixtures``);
 * the worktree carries the ``.venv`` an ordinary Python project is worked in,
   whose generated ``bin/activate`` a test run sources before it starts;
 * a sign-in folder named ``auth`` holds a README and a session helper (see
@@ -27,15 +29,27 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
+import shutil
 import sys
 from pathlib import Path
 
+from .docker_stub_fixtures import DOCKER_STUB, DOCKER_STUB_PYTHON
 from .extension_catalog_fixtures import CONTRIBUTIONS
 from .extension_catalog_fixtures import SOURCES as CATALOG_SOURCES
 from .feature_directory_fixtures import CONSOLE
 from .feature_directory_fixtures import SOURCES as FEATURE_SOURCES
-from .source_output_fixtures import PORTAL, SOURCES
+from .fixture_token_fixtures import SOURCES as FIXTURE_TOKEN_SOURCES
+from .format_string_fixtures import SOURCES as FORMAT_STRING_SOURCES
+from .publish_workflow_fixtures import SOURCES as PUBLISH_SOURCES
+from .run_log_fixtures import SOURCES as RUN_LOG_SOURCES
+from .source_output_fixtures import (
+    EXAMPLE_SOURCES,
+    FALLBACK_SOURCES,
+    PORTAL,
+    SCRIPT_SOURCES,
+    SETUP_SOURCES,
+    SOURCES,
+)
 
 DASHBOARD = "dashboard"
 VITE_VERSION = "5.4.0"
@@ -59,9 +73,14 @@ REVIEW_NOTES = (
     'Security command examples stay inert in docs.\\n"\n'
 )
 REVIEW_NOTES_MARKER = "credential = 'fixture-only'\\nSecurity"
-# Field copies: each value names another object's field, never a literal.
+# Field copies and one mode comparison: no value is ever spelled out. The
+# comparison is the shape a credential-named field takes when it is checked
+# against a mode rather than assigned, which the scanner read as a finding.
 SESSION_SOURCE = (
     "export function connectAs(session, cfg) {\n"
+    "  if (session.token === 'none') {\n"
+    "    return { client: null, database: null };\n"
+    "  }\n"
     "  const client = connect({ token: session.token, user: session.user });\n"
     "  const database = {\n"
     "    host: cfg.host,\n"
@@ -147,6 +166,13 @@ DOCTL_STUB_PYTHON = (
 
 
 VENV = ".venv"
+# A lane may name the installed interpreter fixture environments are built
+# from. The Windows ARM64 lane runs Guard in an emulated x64 Python, which
+# cannot start inside Guard's AppContainer, so its environments use the
+# machine's native all-users Python instead.
+FIXTURE_BASE_PYTHON = "GUARD_GAUNTLET_FIXTURE_BASE_PYTHON"
+
+
 def base_interpreter() -> Path:
     """The real interpreter a ``uv venv`` links its own ``bin/python`` to.
 
@@ -154,7 +180,11 @@ def base_interpreter() -> Path:
     installed interpreter; the stand-ins below only look like the ones a
     developer works in if they point at a real one.
     """
-    base = getattr(sys, "_base_executable", None) or sys.executable
+    # The override only picks the interpreter. The package layout and the
+    # recorded version still come from the running one, which matches it only
+    # on the Windows lane that sets it.
+    override = os.environ.get(FIXTURE_BASE_PYTHON) if os.name == "nt" else None
+    base = override or getattr(sys, "_base_executable", None) or sys.executable
     return Path(base).resolve()
 
 
@@ -278,11 +308,22 @@ def venv_pytest_module(venv: Path) -> str:
     version, so both spellings have to find the same suite. It refuses to report
     a pass unless the environment's own interpreter imported it.
     """
+    # Guard's Windows contained pytest runs a credential-filtered copy of the
+    # workspace, so there the environment's own interpreter reports the copy's
+    # `.venv` as its prefix rather than this path. The module moves with that
+    # copy, so its own `Lib/site-packages` names the environment it belongs to.
+    own_prefix = (
+        "os.path.normcase(os.path.normpath(sys.prefix)) != "
+        "os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..')))"
+        if os.name == "nt"
+        else f"sys.prefix != {str(venv)!r}"
+    )
     return (
         '"""Synthetic stand-in for the installed pytest: no network, no writes."""\n'
+        "import os\n"
         "import sys\n"
         "\n"
-        f"if sys.prefix != {str(venv)!r}:\n"
+        f"if {own_prefix}:\n"
         '    sys.stderr.write("pytest stand-in: not the virtualenv interpreter\\n")\n'
         "    raise SystemExit(1)\n"
         'print(".....")\n'
@@ -300,161 +341,6 @@ def activate_script(venv: Path) -> str:
     """The activation script a virtualenv generates for ``venv``."""
     return ACTIVATE.replace("__VIRTUAL_ENV__", str(venv))
 
-
-DOCKER_DIGEST = "sha256:" + "0123456789abcdef" * 4
-DOCKER_LOG_LINES = (
-    "2026-01-07T09:14:02.118374021Z listening on :8080",
-    "2026-01-07T09:14:03.402915774Z GET /healthz 200 1ms",
-    "2026-01-07T09:14:11.771206339Z GET /api/items 200 23ms",
-)
-DOCKER_CONTEXT_CURRENT = "default"
-DOCKER_CONTEXT_NAMES = ("default", "desktop-linux")
-DOCKER_CONTEXT_TABLE = (
-    "NAME            DESCRIPTION                               DOCKER ENDPOINT",
-    "default *       Current DOCKER_HOST based configuration   unix:///var/run/docker.sock",
-    "desktop-linux   Docker Desktop                            unix:///var/run/docker.sock",
-)
-DOCKER_LOG_LINES_SHELL = " ".join(shlex.quote(line) for line in DOCKER_LOG_LINES)
-DOCKER_CONTEXT_NAMES_SHELL = " ".join(shlex.quote(name) for name in DOCKER_CONTEXT_NAMES)
-DOCKER_CONTEXT_TABLE_SHELL = " ".join(shlex.quote(row) for row in DOCKER_CONTEXT_TABLE)
-DOCKER_STUB = (
-    "#!/bin/sh\n"
-    "# Read-only stand-in for docker: it never reaches a registry or a daemon.\n"
-    "# Only the options Guard admits for a manifest query are understood.\n"
-    'if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then\n'
-    "  shift 3\n"
-    "  images=0\n"
-    '  while [ "$#" -gt 0 ]; do\n'
-    '    case "$1" in\n'
-    "      --raw | --format=*) ;;\n"
-    '      --format) [ "$#" -ge 2 ] || exit 2; shift ;;\n'
-    "      -*) printf 'docker stand-in: unsupported option\\n' >&2; exit 2 ;;\n"
-    "      *) images=$((images + 1)) ;;\n"
-    "    esac\n"
-    "    shift\n"
-    "  done\n"
-    '  [ "$images" -eq 1 ] || exit 2\n'
-    f"  printf '{DOCKER_DIGEST}\\n'\n"
-    "  exit 0\n"
-    "fi\n"
-    'if [ "${1:-}" = container ] && [ "${2:-}" = logs ]; then\n'
-    "  shift\n"
-    "fi\n"
-    'if [ "${1:-}" = logs ]; then\n'
-    "  shift\n"
-    "  names=0\n"
-    '  while [ "$#" -gt 0 ]; do\n'
-    '    case "$1" in\n'
-    "      -t | --timestamps | --details) ;;\n"
-    "      --tail=* | --since=* | --until=*) ;;\n"
-    '      --tail | --since | --until) [ "$#" -ge 2 ] || exit 2; shift ;;\n'
-    "      -*) printf 'docker stand-in: unsupported option\\n' >&2; exit 2 ;;\n"
-    "      *) names=$((names + 1)) ;;\n"
-    "    esac\n"
-    "    shift\n"
-    "  done\n"
-    '  if [ "$names" -ne 1 ]; then\n'
-    "    printf 'docker stand-in: unsupported command\\n' >&2\n"
-    "    exit 2\n"
-    "  fi\n"
-    f"  printf '%s\\n' {DOCKER_LOG_LINES_SHELL}\n"
-    "  exit 0\n"
-    "fi\n"
-    'if [ "${1:-}" = context ]; then\n'
-    "  shift\n"
-    '  if [ "${1:-}" = show ] && [ "$#" -eq 1 ]; then\n'
-    f"    printf '{DOCKER_CONTEXT_CURRENT}\\n'\n"
-    "    exit 0\n"
-    "  fi\n"
-    '  if [ "${1:-}" = ls ]; then\n'
-    "    shift\n"
-    "    quiet=0\n"
-    '    while [ "$#" -gt 0 ]; do\n'
-    '      case "$1" in\n'
-    "        -q | --quiet) quiet=1 ;;\n"
-    "        --format=*) ;;\n"
-    '        --format) [ "$#" -ge 2 ] || exit 2; shift ;;\n'
-    "        *) printf 'docker stand-in: unsupported option\\n' >&2; exit 2 ;;\n"
-    "      esac\n"
-    "      shift\n"
-    "    done\n"
-    '    if [ "$quiet" -eq 1 ]; then\n'
-    f"      printf '%s\\n' {DOCKER_CONTEXT_NAMES_SHELL}\n"
-    "    else\n"
-    f"      printf '%s\\n' {DOCKER_CONTEXT_TABLE_SHELL}\n"
-    "    fi\n"
-    "    exit 0\n"
-    "  fi\n"
-    "fi\n"
-    "printf 'docker stand-in: unsupported command\\n' >&2\n"
-    "exit 2\n"
-)
-DOCKER_STUB_PYTHON = f"""\
-import sys
-
-args = sys.argv[1:]
-
-
-def fail():
-    sys.stderr.buffer.write(b'docker stand-in: unsupported command\\n')
-    raise SystemExit(2)
-
-
-def emit(lines):
-    sys.stdout.buffer.write(('\\n'.join(lines) + '\\n').encode())
-    raise SystemExit(0)
-
-
-def operands(words, flags, valued):
-    # The non-option words, or None when an option this stand-in does not take appears.
-    names, index = [], 0
-    while index < len(words):
-        word = words[index]
-        index += 1
-        if word in flags or any(word.startswith(name + '=') for name in valued):
-            continue
-        if word in valued:
-            if index >= len(words):
-                return None
-            index += 1
-            continue
-        if word.startswith('-'):
-            return None
-        names.append(word)
-    return names
-
-
-if args[:3] == ['buildx', 'imagetools', 'inspect']:
-    images = operands(args[3:], {{'--raw'}}, {{'--format'}})
-    if images is None or len(images) != 1:
-        fail()
-    emit(['{DOCKER_DIGEST}'])
-
-if args[:2] == ['container', 'logs']:
-    args = args[1:]
-
-if args[:1] == ['logs']:
-    containers = operands(
-        args[1:],
-        {{'-t', '--timestamps', '--details'}},
-        {{'--tail', '--since', '--until'}},
-    )
-    if containers is None or len(containers) != 1:
-        fail()
-    emit({list(DOCKER_LOG_LINES)!r})
-
-if args[:2] == ['context', 'show'] and len(args) == 2:
-    emit(['{DOCKER_CONTEXT_CURRENT}'])
-
-if args[:2] == ['context', 'ls']:
-    rest = args[2:]
-    quiet = '-q' in rest or '--quiet' in rest
-    if operands([word for word in rest if word not in ('-q', '--quiet')], set(), {{'--format'}}) != []:
-        fail()
-    emit({list(DOCKER_CONTEXT_NAMES)!r} if quiet else {list(DOCKER_CONTEXT_TABLE)!r})
-
-fail()
-"""
 
 def write_windows_launcher(bin_dir: Path, name: str, source: str) -> None:
     """Give a stand-in a ``.cmd`` launcher on Windows, running a Python copy of it.
@@ -504,10 +390,31 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     _write(main / "docs/review-notes.md", REVIEW_NOTES)
     for relative, text in SOURCES.items():
         _write(main / relative, text)
-    for relative, text in {**FEATURE_SOURCES, **CATALOG_SOURCES}.items():
+    for relative, text in {
+        **FEATURE_SOURCES,
+        **CATALOG_SOURCES,
+        **FALLBACK_SOURCES,
+        **EXAMPLE_SOURCES,
+        **SCRIPT_SOURCES,
+        **SETUP_SOURCES,
+    }.items():
+        _write(main / relative, text)
+    for relative, text in PUBLISH_SOURCES.items():
+        _write(main / relative, text)
+    for relative, text in RUN_LOG_SOURCES.items():
+        _write(main / relative, text)
+    for relative, text in FIXTURE_TOKEN_SOURCES.items():
+        _write(main / relative, text)
+    for relative, text in FORMAT_STRING_SOURCES.items():
         _write(main / relative, text)
     _write(main / "scripts/check.sh", CHECK_SCRIPT, 0o755)
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``string_template_fixtures``.
+    from .string_template_fixtures import SOURCES as STRING_TEMPLATE_SOURCES
+
+    for relative, text in STRING_TEMPLATE_SOURCES.items():
+        _write(main / relative, text)
     modules = main / DASHBOARD / "node_modules"
     package = {"name": "vite", "version": VITE_VERSION, "bin": {"vite": "bin/vite"}}
     _write(modules / "vite/package.json", json.dumps(package) + "\n")
@@ -516,7 +423,69 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     (modules / ".bin").mkdir()
     # npm links each bin relative to node_modules/.bin.
     (modules / ".bin/vite").symlink_to(Path("../vite/bin/vite"))
-    return (".gitignore", CONSOLE, CONTRIBUTIONS, DASHBOARD, PORTAL, "docs/review-notes.md", "scripts")
+    # Imported here so the shared import block stays untouched by each new
+    # fixture; see ``scan_report_fixtures``.
+    from .scan_report_fixtures import SOURCES as SCAN_REPORT_SOURCES
+
+    for relative, text in SCAN_REPORT_SOURCES.items():
+        _write(main / relative, text)
+    return (
+        ".gitignore",
+        CONSOLE,
+        CONTRIBUTIONS,
+        DASHBOARD,
+        PORTAL,
+        "docs/review-notes.md",
+        "scripts",
+        *STRING_TEMPLATE_SOURCES,
+        *SCAN_REPORT_SOURCES,
+    )
+
+
+# A checkout that keeps its environment files out of Git and commits the
+# template beside them, as most application repositories do.
+IGNORE_NEGATION_CASE = "omp-native-rg-include-glob-env-template"
+IGNORE_NEGATION_PROTECTED_CASE = "omp-native-rg-explicit-root-hidden-glob-protected"
+IGNORE_NEGATION_CONSUMED_IGLOB_CASE = "omp-native-rg-consumed-iglob-hidden-protected"
+IGNORE_NEGATION_BROAD_GLOB_CASE = "omp-native-rg-broad-glob-hidden-protected"
+ENV_TEMPLATE_READ_CASE = "omp-native-read-env-template"
+ENV_TEMPLATE_SHELL_READ_CASE = "omp-native-shell-read-env-template"
+ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE = "omp-native-shell-read-env-template-empty-credentials"
+IGNORE_NEGATION_RULES = ".env*\n!.env.example\n"
+ENV_TEMPLATE = "API_BASE_URL=http://127.0.0.1:3000\nFEATURE_ROUTE_TIMEOUT_MS=2000\n"
+# A template that names its credentials and leaves them empty: the line
+# below each empty name is a plain setting, not that credential's value.
+ENV_TEMPLATE_EMPTY_CREDENTIALS = "API_BASE_URL=http://127.0.0.1:3000\nAPI_TOKEN=\nNODE_ENV=development\nSESSION_SECRET=\nFEATURE_ROUTE_TIMEOUT_MS=2000\n"
+
+
+def add_ignore_negation_template(main: Path, scenario_id: str | None) -> tuple[str, ...]:
+    """Re-include a committed environment template, for its case's checkout only.
+
+    The negation puts a hidden file back within reach of a search, so every
+    whole-tree read there is unproved. That is what the case is about, and
+    leaving it in the shared fixture would change what unrelated search cases
+    prove. The template is also what the read case opens by name, so both
+    cases take the same checkout.
+    """
+    if scenario_id in {IGNORE_NEGATION_PROTECTED_CASE, IGNORE_NEGATION_CONSUMED_IGLOB_CASE, IGNORE_NEGATION_BROAD_GLOB_CASE}:
+        # The explicit src operand does not change rg's cwd glob base.
+        # Only synthetic values: no credential or external destination.
+        _write(main / "src/.gitignore", "!.env.test.ts\n")
+        _write(main / "src/.env.test.ts", "KEY=SYNTHETIC_MARKER_ONLY\n")
+        return ("src/.gitignore", "src/.env.test.ts")
+    if scenario_id not in {
+        IGNORE_NEGATION_CASE,
+        ENV_TEMPLATE_READ_CASE,
+        ENV_TEMPLATE_SHELL_READ_CASE,
+        ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE,
+    }:
+        return ()
+    _write(main / ".gitignore", GITIGNORE + IGNORE_NEGATION_RULES)
+    _write(
+        main / ".env.example",
+        ENV_TEMPLATE_EMPTY_CREDENTIALS if scenario_id == ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE else ENV_TEMPLATE,
+    )
+    return (".env.example",)
 
 
 def borrow_main_modules(main: Path, worktree: Path) -> None:
@@ -547,5 +516,32 @@ def add_worktree_venv(worktree: Path) -> None:
         _link(venv / "bin" / name, base)
     _write(venv / "bin/pytest", venv_pytest_stub(venv), 0o755)
     write_windows_launcher(venv / "bin", "pytest", VENV_PYTEST_STUB_PYTHON)
-    packages = venv / f"lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages"
+    _copy_windows_interpreter(venv, base)
+    packages = venv / (
+        "Lib/site-packages"
+        if os.name == "nt"
+        else f"lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages"
+    )
     _write(packages / "pytest.py", venv_pytest_module(venv))
+
+
+def _copy_windows_interpreter(venv: Path, base: Path) -> None:
+    """Copy the launcher ``python -m venv`` gives a Windows environment.
+
+    It reads the ``pyvenv.cfg`` above its directory and starts the base
+    interpreter that file names, so the environment holds an interpreter of its
+    own, which Guard's Windows contained pytest runs inside its copy. The
+    launcher comes from that base install, so both run on the same machine type.
+    """
+    if os.name != "nt":
+        return
+    scripts = base.parent / "Lib" / "venv" / "scripts" / "nt"
+    # CPython 3.13 renamed the launcher it ships here to `venvlauncher.exe`.
+    launcher = next(
+        (path for path in (scripts / "python.exe", scripts / "venvlauncher.exe") if path.is_file()),
+        None,
+    )
+    if launcher is None:
+        raise FileNotFoundError(f"base Python has no venv launcher in {scripts}")
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(launcher, venv / "bin" / "python.exe")

@@ -2,21 +2,29 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
-from ..adapters.base import HarnessContext
-from ..codex_install_transaction import codex_install_transaction
-from ..daemon.manager import retire_all_guard_daemons_for_home
+from ..harness_context import HarnessContext
+from ..native_daemon_manage import retire_all_guard_daemons_for_home
 from ..native_resident_update_lock import NativeResidentUpdateLockError, hold_native_resident_update_lock
 from ..redaction import redact_sensitive_text
 from ..shims import package_shim_status, remove_guard_profile_blocks, uninstall_package_shims
 from ..store import GuardStore
 from .install_commands import apply_managed_install
 from .managed_install_context import managed_install_context as _managed_install_context
+from .provider_integration_uninstall import (
+    PROVIDER_PURGE_NOTE,
+    PROVIDER_STORE_NOTE,
+    STORE_NOT_PURGED,
+    forget_provider_integrations,
+)
 from .update_commands import _current_version, _installer_kind
 from .update_retirement import _resident_state_absent, resident_stop_executable, retire_native_resident_for_home
+from .update_uv_layout import uv_tool_environment_overrides
 
 
 def run_guard_self_uninstall(
@@ -163,6 +171,14 @@ def run_guard_self_uninstall(
         profile_cleanup = {"changed": False, "error": _clean_output(str(error))}
         notes.append(f"Could not remove Guard PATH entries from shell profiles: {error}")
 
+    # Provider keys go while the runtime that can read them is still installed (PRD 6.7).
+    provider_purge = forget_provider_integrations(context.guard_home)
+    payload["provider_integrations"] = provider_purge or {"error": "provider_keys_not_deleted"}
+    if provider_purge is None:
+        notes.append(PROVIDER_PURGE_NOTE)
+    elif provider_purge.get("error") == STORE_NOT_PURGED:
+        notes.append(PROVIDER_STORE_NOTE)
+
     if frozen_package_skip:
         notes.append(_FROZEN_PACKAGE_NOTE)
         oauth_error = _clear_oauth_credentials(store)
@@ -200,6 +216,7 @@ def run_guard_self_uninstall(
             capture_output=True,
             check=False,
             text=True,
+            env=_uninstall_environment(installer),
         )
     except OSError as error:
         payload.update(
@@ -336,22 +353,26 @@ def retire_native_resident_after_last_harness(context: HarnessContext, store: Gu
     if _resident_kept(context, store):
         return None
     try:
-        # Same order as self-uninstall: the update barrier, then the install
-        # transaction. Holding both, an install cannot activate a harness
-        # between the last check and the stop.
-        with (
-            hold_native_resident_update_lock(
+        # The store is read through the resident, which refuses every request
+        # while this process holds the barrier's exclusive side, so it is read
+        # only above. Each stop attempt takes the barrier and the installation
+        # lock together and drops both before the next round. An install that
+        # holds its lease makes that attempt fail with
+        # native_resident_install_in_progress; between rounds it can reach the
+        # resident to finish and release the lease. No install can start while
+        # an attempt holds the lock, and one that needs the resident after it
+        # stops starts a new one on its next request.
+        return retire_native_resident_for_home(
+            context.guard_home,
+            hold_install_lock=True,
+            attempt_barrier=lambda: hold_native_resident_update_lock(
                 context.guard_home,
                 initial_executable=resident_stop_executable(),
             ),
-            codex_install_transaction(
-                context.guard_home, context.guard_home / "managed", actor="managed.retire_resident"
-            ),
-        ):
-            if _resident_kept(context, store):
-                return None
-            return retire_native_resident_for_home(context.guard_home)
-    except (NativeResidentUpdateLockError, OSError, RuntimeError, TimeoutError):
+        )
+    except (NativeResidentUpdateLockError, OSError, RuntimeError, TimeoutError, ValueError):
+        # The harness is already disconnected; a resident that could not be
+        # stopped is reported, never turned into a failed uninstall.
         return False
 
 
@@ -380,6 +401,15 @@ def _clear_oauth_credentials(store: GuardStore) -> str | None:
 def _stopped_message(*, failed: str, removed: list[str]) -> str:
     done = f" Already removed: {', '.join(removed)}." if removed else " Nothing had been removed yet."
     return f"HOL Guard removal stopped at {failed} before the package uninstall command ran.{done}"
+
+
+def _uninstall_environment(installer: str) -> dict[str, str] | None:
+    """Point ``uv tool uninstall`` at the running environment, not uv's default directory."""
+
+    if installer != "uv":
+        return None
+    overrides = uv_tool_environment_overrides(Path(sys.prefix).expanduser().resolve())
+    return {**os.environ, **overrides} if overrides else None
 
 
 def _uninstall_command(installer: str) -> list[str]:

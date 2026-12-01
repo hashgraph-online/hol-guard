@@ -13,10 +13,17 @@ fn classify(harness: &str, command: &str) -> guard_contracts::PreToolResultV1 {
     )
 }
 
+/// Whether this host runs Guard's own contained sink. macOS always does; a
+/// Linux host only where the bubblewrap probe answers, so a host with no
+/// usable sandbox keeps the review each profile had before.
+fn contained_host() -> bool {
+    guard_command::pretool::workspace_sandbox_available()
+}
+
 #[test]
 fn isolated_python_inline_code_requires_containment_not_unrestricted_allow() {
     for flags in ["-I", "-S", "-I -S", "-S -I", "-IS", "-SI"] {
-        let command = format!("python3 {flags} -c 'print(1)'");
+        let command = format!("python3 {flags} -c 'import os; print(os.getpid())'");
         let result = classify("omp", &command);
         assert_eq!(result.decision, "deny", "{command}");
         if cfg!(target_os = "macos") {
@@ -30,12 +37,12 @@ fn isolated_python_inline_code_requires_containment_not_unrestricted_allow() {
     for command in [
         "python3 -I -m arbitrary",
         "python3 -S file.py",
-        "python3 -W ignore -c 'print(1)'",
-        "python3 -I -I -c 'print(1)'",
-        "python3 -IS -S -c 'print(1)'",
-        "python3 -I -S -c 'print(1)' extra",
-        "PYTHONPATH=/tmp python3 -I -S -c 'print(1)'",
-        "python3 -I -S -c 'print(1)' && rm -rf /",
+        "python3 -W ignore -c 'import os; print(os.getpid())'",
+        "python3 -I -I -c 'import os; print(os.getpid())'",
+        "python3 -IS -S -c 'import os; print(os.getpid())'",
+        "python3 -I -S -c 'import os; print(os.getpid())' extra",
+        "PYTHONPATH=/tmp python3 -I -S -c 'import os; print(os.getpid())'",
+        "python3 -I -S -c 'import os; print(os.getpid())' && rm -rf /",
     ] {
         let result = classify("omp", command);
         assert_ne!(result.decision, "allow", "{command}");
@@ -207,7 +214,7 @@ fn direct_pytest_requires_real_containment_never_direct_allow() {
     ] {
         for harness in ["omp", "claude-code", "codex"] {
             let result = classify(harness, command);
-            let contained = cfg!(target_os = "macos") || cfg!(windows);
+            let contained = contained_host() || cfg!(windows);
             let (expected, reason) = if contained {
                 (
                     "sandbox-required",
@@ -326,7 +333,8 @@ fn direct_node_tests_require_containment_without_weakening_other_execution() {
     ] {
         let result = classify("omp", command);
         assert_eq!(result.decision, "deny", "{command}");
-        let expected = if cfg!(target_os = "macos") {
+        // Windows runs a direct Node test in its staged read-only sink.
+        let expected = if contained_host() || cfg!(windows) {
             "native_node_test_readonly_containment_required"
         } else {
             "native_command_review_required"
@@ -366,9 +374,9 @@ fn bun_test_runs_contained_without_admitting_its_loading_options() {
     ] {
         let result = classify("omp", command);
         assert_eq!(result.decision, "deny", "{command}");
-        // Off macOS the command keeps the package-manager review `bun`
-        // invocations already take, the same way the vitest cases above do.
-        let expected = if cfg!(target_os = "macos") {
+        // Without a sandbox the command keeps the package-manager review
+        // `bun` invocations already take, as the vitest cases above do.
+        let expected = if contained_host() {
             "native_node_test_readonly_containment_required"
         } else {
             "native_package_review"
@@ -443,7 +451,7 @@ fn vitest_wrapper_and_resolved_script_require_the_same_protected_profile() {
         ] {
             let result = classify(harness, command);
             assert_eq!(result.decision, "deny", "{command}");
-            let expected = if cfg!(target_os = "macos") {
+            let expected = if contained_host() {
                 "native_vitest_readonly_containment_required"
             } else if command.starts_with("bun ") || command.starts_with("pnpm ") {
                 "native_package_review"
@@ -508,7 +516,7 @@ fn jest_runs_share_the_read_only_node_test_profile() {
         ] {
             let result = classify(harness, command);
             assert_eq!(result.decision, "deny", "{harness} {command}");
-            let expected = if cfg!(target_os = "macos") {
+            let expected = if contained_host() {
                 "native_vitest_readonly_containment_required"
             } else if command.starts_with("bun ") || command.starts_with("pnpm ") {
                 "native_package_review"
@@ -582,7 +590,7 @@ fn git_inspections_require_protected_execution_not_helper_consent() {
         assert_eq!(result.decision, "deny");
         assert_eq!(
             result.reason_code,
-            if cfg!(target_os = "macos") {
+            if contained_host() {
                 "native_git_readonly_containment_required"
             } else {
                 "native_git_helper_context_review"
@@ -869,17 +877,23 @@ fn windows_contains_direct_vite_builds_of_a_flat_install() {
             None,
             None,
             guard_command::pretool::PathContext {
+                literal_words: &[],
+                guard_home: None,
                 home_dir: Some(r"C:\Users\tester"),
                 cwd: Some(cwd),
                 cdpath_unset: true,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
+                python_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
+                openssl_config_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ..native_restricted_pytest import decode_native_plan, native_launch_plan, restricted_native
-from .package_evidence_common import read_json_with_integrity
-from .restricted_node_test import nearest_project_root
 from .restricted_pytest_model import (
     NODE_BUILD_OUTPUT_PROFILE_VERSION,
+    NODE_TEST_READ_ONLY_PROFILE_VERSION,
     NODE_TOOL_READ_ONLY_PROFILE_VERSION,
     PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+    VITEST_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
     RestrictedPytestPlan,
 )
@@ -164,12 +164,6 @@ def _prepare_windows_tool(
     return replace(plan, output_roots=(_vite_output(args, workspace=plan.workspace, cwd=plan.cwd),))
 
 
-class _ScriptRoute(NamedTuple):
-    """A manager run that names one of the project's own scripts."""
-
-    task: str
-
-
 class _ToolRoute(NamedTuple):
     """A supported tool run, with the arguments and mode native authority read."""
 
@@ -183,10 +177,10 @@ class _ToolRoute(NamedTuple):
 
 def _native_route(
     command: Sequence[str],
-    script_body: Sequence[str] | None,
     *,
+    workspace: Path,
     cwd: Path,
-) -> _ScriptRoute | _ToolRoute:
+) -> _ToolRoute:
     """The route the classifier already read out of this command.
 
     The spelling, the tool it names and the mode gate are one reading in the
@@ -196,21 +190,16 @@ def _native_route(
 
     The run directory travels with the request: a `tsc` run reads its no-emit
     mode from the project it names, so the route has to see the same project
-    the run will, exactly as the admission that let it through did.
+    the run will, exactly as the admission that let it through did. A named
+    package script is read from the nearest manifest by the same native
+    answer, so the words it runs are the ones the classifier gates.
     """
     reply = restricted_native(
-        "node_tool_route",
-        {
-            "command": list(command),
-            "script_body": None if script_body is None else list(script_body),
-            "windows": sys.platform == "win32",
-            "cwd": str(cwd),
-        },
+        "node_tool_route_resolved",
+        {"command": list(command), "workspace": str(workspace), "cwd": str(cwd)},
         dict,
     )
-    kind, task = reply.get("kind"), reply.get("task")
-    if kind == "script" and isinstance(task, str) and task:
-        return _ScriptRoute(task)
+    kind = reply.get("kind")
     name, mode, entry = reply.get("name"), reply.get("mode"), reply.get("expected_entry")
     entries, arguments, runtime = reply.get("entries"), reply.get("arguments"), reply.get("runtime_arguments")
     if (
@@ -229,24 +218,6 @@ def _native_route(
         PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
         "Native restricted execution preparation is unavailable (node_tool_route); execution was not started.",
     )
-
-
-def _script_body(task: str, *, workspace: Path, cwd: Path | None) -> tuple[str, ...]:
-    """The words of the named script, read from the nearest project's manifest."""
-    package = nearest_project_root(cwd or workspace, workspace, "package.json")
-    manifest, _digest = read_json_with_integrity(package / "package.json")
-    scripts = manifest.get("scripts") if isinstance(manifest, dict) else None
-    if isinstance(scripts, dict) and any(scripts.get(phase + task) for phase in ("pre", "post")):
-        raise RestrictedPytestError(
-            "node_tool_invalid_command", "This script has lifecycle actions that need separate evaluation."
-        )
-    script = scripts.get(task) if isinstance(scripts, dict) else None
-    if not isinstance(script, str):
-        raise RestrictedPytestError("node_tool_invalid_command", "The requested local script is unavailable.")
-    # Reading a script into the words a run will execute is a reading of a
-    # command, so the sink asks native authority for it rather than splitting
-    # the text a second way.
-    return tuple(restricted_native("script_words", {"script": script}, list))
 
 
 def prepare_restricted_node_tool(
@@ -271,13 +242,7 @@ def prepare_restricted_node_tool(
 
 def _prepare_windows_route(command: Sequence[str], *, workspace: Path, cwd: Path) -> RestrictedPytestPlan:
     argv = _normalized_command(command)
-    route = _native_route(argv, None, cwd=cwd)
-    if isinstance(route, _ScriptRoute):
-        # Only the manifest read is this side's work: the script's own words go
-        # back to the classifier, which gates them as the run they spell.
-        route = _native_route(argv, _script_body(route.task, workspace=workspace, cwd=cwd), cwd=cwd)
-    if isinstance(route, _ScriptRoute):
-        raise RestrictedPytestError("node_tool_invalid_command", "Only a single named package script is supported.")
+    route = _native_route(argv, workspace=workspace, cwd=cwd)
     expected_entry = None if route.expected_entry is None else Path(route.expected_entry)
     return _prepare_windows_tool(
         route.name,
@@ -311,16 +276,26 @@ def run_restricted_node_tool(
     )
 
 
+_WINDOWS_NODE_PROFILES = frozenset(
+    {
+        NODE_BUILD_OUTPUT_PROFILE_VERSION,
+        NODE_TEST_READ_ONLY_PROFILE_VERSION,
+        NODE_TOOL_READ_ONLY_PROFILE_VERSION,
+        VITEST_READ_ONLY_PROFILE_VERSION,
+    }
+)
+
+
 def _run_windows_node_tool(plan: RestrictedPytestPlan, *, timeout_seconds: int, merge_stderr: bool) -> int:
     """The native runner stages the run and publishes only the output roots.
 
-    A build names those roots; a reporting run names none, so its staged copy
-    leaves no trace in the workspace at all.
+    A build names those roots; a reporting or test run names none, so its
+    staged copy leaves no trace in the workspace at all.
     """
     build = plan.profile_version == NODE_BUILD_OUTPUT_PROFILE_VERSION
     if (
         sys.platform != "win32"
-        or plan.profile_version not in {NODE_BUILD_OUTPUT_PROFILE_VERSION, NODE_TOOL_READ_ONLY_PROFILE_VERSION}
+        or plan.profile_version not in _WINDOWS_NODE_PROFILES
         or bool(plan.output_roots) != build
         or not 0 < timeout_seconds <= 86400
     ):

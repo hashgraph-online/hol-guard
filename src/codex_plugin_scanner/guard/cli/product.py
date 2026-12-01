@@ -12,12 +12,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from ..adapters import get_adapter
-from ..adapters.base import HarnessContext, _artifact_uses_guard
 from ..config import GuardConfig
 from ..consumer import detect_all
-from ..daemon.runtime_peer import load_guard_daemon_endpoint_url
+from ..diagnostics_bridge import artifacts_use_guard
+from ..harness_context import HarnessContext
 from ..models import HarnessDetection
+from ..native_daemon_peer import load_guard_daemon_endpoint_url
+from ..native_harness_client import canonical_harness
+from ..native_harness_ops import approval_flow as harness_approval_flow
 from ..redaction import redact_local_path
 from ..runtime.connector_setup_items import connector_setup_status
 from ..store import GuardStore
@@ -234,10 +236,17 @@ def _summarize_harness(
     home_dir: Path,
 ) -> dict[str, object]:
     managed_install = store.get_managed_install(detection.harness)
-    approval_flow = get_adapter(detection.harness).approval_flow(managed_install=managed_install)
+    approval_flow = harness_approval_flow(detection.harness, managed_install=managed_install)
     review_count = count_review_artifacts(store, detection.artifacts, detection.harness)
     managed = bool(managed_install and managed_install.get("active"))
-    guard_registered = any(_artifact_uses_guard(artifact) for artifact in detection.artifacts)
+    from ..native_runner_authority import NativeRunnerAuthorityError
+
+    try:
+        guard_registered = artifacts_use_guard(detection.artifacts)
+    except NativeRunnerAuthorityError as error:
+        # Display-only: the product copy falls back to its unavailable status too.
+        _LOGGER.debug("guard registration check unavailable: %s", error)
+        guard_registered = False
     shim_path = None
     if managed_install is not None:
         manifest = managed_install.get("manifest")
@@ -273,13 +282,13 @@ def _summarize_managed_install(install: dict[str, object], home_dir: Path) -> di
     if not harness:
         return None
     try:
-        adapter = get_adapter(harness)
+        canonical_harness(harness)
     except ValueError:
         return None
     managed = bool(install.get("active"))
     manifest = install.get("manifest")
     shim_path = manifest.get("shim_path") if isinstance(manifest, dict) else None
-    approval_flow = adapter.approval_flow(managed_install=install)
+    approval_flow = harness_approval_flow(harness, managed_install=install)
     warning_count = _managed_install_warning_count(
         managed=managed,
         manifest=manifest if isinstance(manifest, dict) else None,
@@ -336,21 +345,15 @@ def _build_cloud_context(store: GuardStore) -> tuple[dict[str, Any], dict[str, o
     )
     sync_url = cloud_profile["sync_url"] if cloud_profile is not None else None
     advisories = store.list_cached_advisories(limit=3)
-    alert_preferences = _coerce_payload_dict(store.get_sync_payload("alert_preferences"))
+    status_rows = store.cloud_status_rows()
+    alert_preferences = status_rows.alert_preferences
     policy_bundle, cached_policy_bundle_error = synced_policy_bundle_validation(store)
     policy_bundle = policy_bundle or {}
     policy_defaults = policy_bundle.get("policyDefaults")
     remote_policy = _coerce_payload_dict(policy_defaults if isinstance(policy_defaults, dict) else None)
-    policy_bundle_last_error = _coerce_payload_dict(store.get_sync_payload("policy_bundle_last_error"))
-    headless_sync_summary = _coerce_payload_dict(store.get_sync_payload("headless_app_sync_summary"))
-    cloud_review_sync_state = _coerce_payload_dict(store.get_sync_payload("guard_cloud_review_sync_state"))
-    cloud_auth_expired = (
-        policy_bundle_last_error.get("reason") == "auth_expired"
-        or headless_sync_summary.get("status") == "auth_expired"
-        or cloud_review_sync_state.get("state") == "auth_expired"
-    )
-    oauth_repair_required = oauth_repair_required or cloud_auth_expired
-    sync_summary = _coerce_payload_dict(store.get_sync_payload("sync_summary"))
+    policy_bundle_last_error = status_rows.policy_bundle_last_error
+    oauth_repair_required = oauth_repair_required or status_rows.cloud_auth_expired
+    sync_summary = status_rows.sync_summary
     last_sync_at = _optional_string(sync_summary.get("synced_at"))
     effective_connect_state = store.get_effective_guard_connect_state(now=_now())
     latest_connect_state = normalize_connect_state_for_missing_oauth(
@@ -397,9 +400,6 @@ def _build_cloud_context(store: GuardStore) -> tuple[dict[str, Any], dict[str, o
         "alert_preferences_active": bool(alert_preferences),
         "watchlist_enabled": bool(alert_preferences.get("watchlistEnabled")),
         "team_alerts_enabled": bool(alert_preferences.get("teamAlertsEnabled")),
-        "team_policy_active": False,
-        "team_policy_name": None,
-        "team_policy_updated_at": None,
     }
     return facts, context
 

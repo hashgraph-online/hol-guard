@@ -62,14 +62,29 @@ fn a_chain_cuts_lines_and_bytes_in_turn() {
 #[test]
 fn a_stage_the_chain_does_not_name_is_refused() {
     for refused in [
-        stage(&["sort"]),
+        stage(&["awk"]),
         stage(&["head"]),
         stage(&["head", "-n", "3"]),
         stage(&["tail", "x"]),
         Vec::new(),
     ] {
-        assert!(apply(b"a\n", &[refused.clone()]).is_err(), "{refused:?}");
+        assert!(
+            apply(b"a\n", std::slice::from_ref(&refused)).is_err(),
+            "{refused:?}"
+        );
     }
+}
+
+#[test]
+fn a_system_sort_stage_reshapes_the_captured_text() {
+    if trusted_system("sort").is_none() {
+        return;
+    }
+    let (kept, diagnostics, status) = apply(b"b\na\n", &[stage(&["sort"])])
+        .expect("sort is a supported stdin-only system filter");
+    assert_eq!(kept, b"a\nb\n");
+    assert!(diagnostics.is_empty());
+    assert_eq!(status, 0);
 }
 
 #[test]
@@ -91,6 +106,25 @@ fn a_matcher_reads_the_captured_text() {
     let (kept, _, status) =
         apply(b"ab\n", &[stage(&["egrep", "a|z"]), stage(&["tail", "1"])]).unwrap();
     assert_eq!((kept.as_slice(), status), (&b"ab\n"[..], 0));
+}
+
+#[test]
+fn a_cut_stage_reshapes_the_captured_text() {
+    if trusted_system("cut").is_none() {
+        return;
+    }
+    let (kept, diagnostics, status) =
+        apply(b"a:1\nb:2\n", &[stage(&["cut", "-d", ":", "-f1"])]).unwrap();
+    assert_eq!(
+        (kept.as_slice(), diagnostics.is_empty(), status),
+        (&b"a\nb\n"[..], true, 0)
+    );
+    let (kept, _, status) = apply(
+        b"error TS2345: long\nerror TS1005: short\n",
+        &[stage(&["cut", "-c1-5"]), stage(&["head", "1"])],
+    )
+    .unwrap();
+    assert_eq!((kept.as_slice(), status), (&b"error\n"[..], 0));
 }
 
 #[test]
@@ -141,7 +175,7 @@ fn a_grep_root_does_not_own_is_refused() {
     std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let missing = directory.path().join("missing");
     assert_eq!(
-        trusted_grep_in(&[planted.as_path(), missing.as_path()]),
+        trusted_system_binary(&[planted.as_path(), missing.as_path()]),
         None
     );
 }

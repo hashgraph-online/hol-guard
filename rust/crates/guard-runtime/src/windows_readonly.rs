@@ -43,31 +43,10 @@ const WITHHELD_DIRECTORIES: [&str; 3] = [".git", "node_modules", "__pycache__"];
 /// Withheld unless it is the environment the run was launched from, which
 /// `keep` names. A `.venv` nested inside that one is still withheld.
 const ENVIRONMENT_DIRECTORIES: [&str; 1] = [".venv"];
-/// Presentation and locale only; nothing here selects code to load.
-const INHERITED_ENVIRONMENT: [&str; 22] = [
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "PATHEXT",
-    "COMSPEC",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "PROCESSOR_IDENTIFIER",
-    "OS",
-    "LANG",
-    "LANGUAGE",
-    "LC_ALL",
-    "TZ",
-    "CI",
-    "NO_COLOR",
-    "FORCE_COLOR",
-    "TERM",
-    "COLUMNS",
-    "LINES",
-    "PYTHONUTF8",
-    "PYTHONIOENCODING",
-    "PYTHONUNBUFFERED",
-];
+/// Presentation and locale only; nothing here selects code to load. The list
+/// lives beside the hook's environment-prefix screen, which has to read the
+/// same names as the ones a contained run keeps.
+const INHERITED_ENVIRONMENT: [&str; 22] = guard_command::contained_argv::WINDOWS_SINK_ENVIRONMENT;
 
 fn error(reason_code: &str, message: &str) -> RestrictedPytestError {
     RestrictedPytestError {
@@ -317,6 +296,9 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A workspace-contained launch: every change the run made in the private
+    /// copy is published back to the workspace afterwards.
+    workspace_writes: bool,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -357,12 +339,22 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // writable private snapshot. Only the build profile publishes anything
     // back from it, so only the build profile declares an output; a tool that
     // reports declares none and leaves the live workspace untouched.
+    let workspace_writes = profile == Some(crate::windows_workspace::PROFILE);
     let (build, node, publishes, pytest) = match profile {
         None => (false, false, false, false),
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),
-        Some(profile) if profile == crate::windows_node_build::TOOL_PROFILE => {
+        // A workspace-contained run stages like a build and declares no output:
+        // the whole copy is compared with the workspace when the run ends.
+        Some(crate::windows_workspace::PROFILE) => (true, true, false, false),
+        // A test run stages the same way a reporting tool does and publishes
+        // nothing: snapshots, coverage and caches stay in the private copy.
+        Some(profile)
+            if profile == crate::windows_node_build::TOOL_PROFILE
+                || profile == crate::windows_node_test::PROFILE
+                || profile == crate::windows_node_test::NODE_TEST_PROFILE =>
+        {
             (true, true, false, false)
         }
         Some(_) => return Err(invalid()),
@@ -400,6 +392,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: Some(environment),
             environment_binaries: Some(binaries),
+            workspace_writes: false,
         });
     }
     if node && !build {
@@ -420,6 +413,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            workspace_writes: false,
         });
     }
     if !build {
@@ -436,6 +430,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            workspace_writes: false,
         });
     }
     let executable = crate::windows_node_build::node_executable(Path::new(executable))?;
@@ -480,6 +475,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }),
         environment: None,
         environment_binaries: None,
+        workspace_writes,
     })
 }
 
@@ -610,6 +606,12 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            workspace_writes: launch.workspace_writes.then_some(
+                guard_contained_process::WorkspaceWrites {
+                    max_entries: MAX_ENTRIES,
+                    max_bytes: MAX_BYTES,
+                },
+            ),
         });
     let output = guard_contained_process::run_readonly_snapshot(
         guard_contained_process::ReadonlySnapshotRun {
@@ -642,13 +644,15 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {
-        eprintln!("\n[HOL Guard truncated protected evaluation output]");
+        crate::runtime_output::stderr_line(format_args!(
+            "\n[HOL Guard truncated protected evaluation output]"
+        ));
     }
     if output.timed_out {
-        eprintln!(
+        crate::runtime_output::stderr_line(format_args!(
             "HOL Guard stopped protected evaluation after its {}-second deadline.",
             launch.timeout.as_secs()
-        );
+        ));
         return Ok(124);
     }
     Ok(output.exit_code.unwrap_or(1))
@@ -659,7 +663,10 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
     match launch(arguments) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("{}: {}", error.reason_code, error.message);
+            crate::runtime_output::stderr_line(format_args!(
+                "{}: {}",
+                error.reason_code, error.message
+            ));
             2
         }
     }

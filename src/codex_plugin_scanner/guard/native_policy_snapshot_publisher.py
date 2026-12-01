@@ -25,9 +25,6 @@ from .native_policy_snapshot_harness_postures import binding_with_harness_postur
 from .native_policy_snapshot_publication import NativePolicySnapshotPublicationMixin
 from .native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublisherInputs
 from .native_policy_snapshot_publisher_transport import (
-    _decode_ack_v3 as _decode_ack_v3,
-)
-from .native_policy_snapshot_publisher_transport import (
     _publish_snapshot_v3 as _publish_snapshot_v3,
 )
 from .native_policy_snapshot_resident_recovery import NativePolicySnapshotResidentRecoveryMixin
@@ -138,13 +135,17 @@ class NativePolicySnapshotPublisher(
         self._monotonic_clock = monotonic_clock or time.monotonic
         self._condition = threading.Condition()
         self._publish_event = threading.Event()
-        self._closed = False
+        # Set once on close; also cancels the publisher thread's native helpers.
+        self._close_event = threading.Event()
         self._started = False
         self._thread: threading.Thread | None = None
         self._snapshot: dict[str, object] | None = None
         self._last_runtime_status: Any | None = None
         self._resident_startup_required = True
         self._acked = False
+        # A crashed daemon's ACK stops the resident trusting it right away;
+        # a live peer's, such as the daemon's beside a request process, stays.
+        self._withdraw_abandoned_direct_lane_ack()
         self._harness_postures: dict[str, str] = {}
         self._epoch = 0
         self._last_error: str | None = None
@@ -163,6 +164,8 @@ class NativePolicySnapshotPublisher(
         # Pending workspaces the current ACK already covers. They compile with
         # the next publish but never queue one of their own.
         self._deferred_workspace_paths: set[Path] = set()
+        # The overlay answer that deferred each of them, for a probe that gets none.
+        self._deferred_workspace_readiness: dict[Path, object] = {}
         self._command_control_runtime = None
         self._reconcile_due_monotonic = self._monotonic_clock() + 1.0
         self._input_fingerprint: (
@@ -213,7 +216,7 @@ class NativePolicySnapshotPublisher(
 
         # Retire before waiting for a contended condition. A failed bounded
         # close must not permit another publication or a new start.
-        self._closed = True
+        self._close_event.set()
         self._publish_event.set()
         if not self._condition.acquire(timeout=remaining()):
             return False

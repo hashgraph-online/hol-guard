@@ -60,6 +60,10 @@ fn present_pathspec_operands_do_not_raise_the_index_owner() {
         "git diff --cached .",
         "git diff --cached --stat web/package.json",
         "git diff --cached ':!web/package.json'",
+        // A search filter only chooses which staged files are reported.
+        "git diff --cached -G'status|note' --stat",
+        "git diff --cached -S 'release note' --name-only web/package.json",
+        "git diff --cached -Gnote --pickaxe-all --stat -- docs",
     ] {
         assert!(!owns_index(command), "{command}");
     }
@@ -71,6 +75,9 @@ fn present_pathspec_operands_do_not_raise_the_index_owner() {
         "git diff --cached missing/report.json",
         "git diff --cached --output=/tmp/staged.diff web/package.json",
         "git diff --cached web/package.json --ext-diff",
+        "git diff --cached --stat -G",
+        "git diff --cached -Gnote origin/main",
+        "git diff --cached -Snote --output=/tmp/staged.diff",
     ] {
         assert!(owns_index(command), "{command}");
     }
@@ -392,6 +399,28 @@ fn read_plumbing_answers_to_the_porcelain_owner_it_belongs_to() {
     }
 }
 
+/// `git whatchanged` is `git log` with each commit's raw diff attached, and
+/// `git range-diff` prints the comparison `git diff` owns across two ranges
+/// of commits that are already recorded. Neither had an owner of its own, so
+/// each fell to the blanket attribution every unnamed subcommand reaches,
+/// which reports all forty-three git rules as uncertain and sends an everyday
+/// read to review. Each now answers to the read permission it belongs to, so
+/// the permission a user disables works on the spelling they disabled it for.
+#[test]
+fn the_change_listings_answer_to_the_read_owner_they_belong_to() {
+    for (command, rule_id) in [
+        ("git whatchanged -3", "command.git.log"),
+        ("git whatchanged --oneline -5", "command.git.log"),
+        ("git range-diff main...HEAD", "command.git.diff"),
+        ("git range-diff HEAD~1...HEAD", "command.git.diff"),
+    ] {
+        let matches = observations(command).rule_matches;
+        assert_eq!(matches.len(), 1, "{command}");
+        assert_eq!(matches[0].rule_id, rule_id, "{command}");
+        assert!(!matches[0].uncertainty, "{command}");
+    }
+}
+
 /// `git annotate` is `git blame` printed in another format: the same walk,
 /// the same options and the same `blame.*` settings. Without an owner it fell
 /// to the blanket attribution every unnamed subcommand reaches, which reports
@@ -649,4 +678,156 @@ fn the_unstaged_index_comparison_reads_what_diff_owns() {
     ] {
         assert_eq!(rules(command), ["command.git.diff"], "{command}");
     }
+}
+
+/// `-C $HOME/proj` is proved in its `~` spelling, which the shell neither
+/// splits nor matches against the filesystem. The expansion is both, so a
+/// home Git would not receive as one word has to keep its review: with home
+/// named `guard home -c core.pager=x`, the shell hands Git options the tilde
+/// spelling never named.
+#[test]
+fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
+    let root = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let route = |home: &str| {
+        let home = root.join(home);
+        let project = home.join("proj");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        let model = crate::parse_command(
+            &serde_json::from_value(
+                serde_json::json!({"command": "git -C $HOME/proj status --short"}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let home = home.to_string_lossy().into_owned();
+        let cwd = project.to_string_lossy().into_owned();
+        routed_arguments(
+            &model.segments[0].arguments,
+            crate::pretool::PathContext {
+                home_dir: Some(home.as_str()),
+                cwd: Some(cwd.as_str()),
+                ..crate::pretool::PathContext::default()
+            },
+        )
+        .map(<[String]>::to_vec)
+    };
+    assert_eq!(
+        route("guardhome"),
+        Some(vec!["status".to_owned(), "--short".to_owned()])
+    );
+    assert_eq!(route("guard home"), None);
+    assert_eq!(route("guard*home"), None);
+}
+
+/// `git-stage(1)` is documented as a synonym of `git-add(1)`. The rule owner
+/// lookup read the subcommand word, so `stage` matched no porcelain owner and
+/// every Git rule was attributed as uncertain. A full Git Allow settled all of
+/// them and the shipped default permissions did not, so a user with the Git
+/// extension enabled had `git add -A` run and `git stage -A` ask.
+#[test]
+fn the_staging_synonym_owns_the_same_rules_as_adding() {
+    let owners = |command: &str| {
+        let mut ids: Vec<(&str, bool)> = observations(command)
+            .rule_matches
+            .iter()
+            .map(|item| (item.rule_id, item.uncertainty))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    for (adding, staging) in [
+        ("git add -A", "git stage -A"),
+        ("git add --all", "git stage --all"),
+        ("git add -u", "git stage -u"),
+        ("git add -- src/index.ts", "git stage -- src/index.ts"),
+    ] {
+        assert_eq!(owners(adding), owners(staging), "{staging} vs {adding}");
+    }
+    // `add` is a fixed built-in with a declarative owner, so it attributes
+    // nothing. The comparison above is only meaningful because a word this
+    // lookup does not recognise raises every Git rule instead, which is what
+    // `stage` used to do.
+    assert!(
+        owners("git frobnicate -A").len() > 1,
+        "an unrecognised subcommand must still raise the Git rules"
+    );
+}
+
+fn status_uncertain(command: &str) -> bool {
+    let model = crate::parse_command(
+        &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+    )
+    .unwrap();
+    // A context the layer refuses outright is stricter than uncertainty.
+    let Ok(observations) = crate::command_compatibility::compatibility_observations(&model, None)
+    else {
+        return true;
+    };
+    observations
+        .rule_matches
+        .iter()
+        .find(|item| item.rule_id == "command.git.status")
+        .unwrap_or_else(|| panic!("{command}: no status match"))
+        .uncertainty
+}
+
+/// Agents name a folder once and reuse it: `out_dir=/tmp/report; git status`.
+/// A lowercase shell variable is not one Git or a program it starts reads, so
+/// the later Git read is not steered by it, nor by a capitalised name no
+/// program reads to choose what it runs. Git's own settings, curl's proxy
+/// names and the names a shell ties to its state still steer it, and any
+/// non-Git program after the assignment stays steered.
+#[test]
+fn a_plain_shell_variable_does_not_steer_a_later_git_read() {
+    for command in [
+        "out_dir=/tmp/report; git status --short",
+        "work_dir=\"$HOME/projects\"; git status --short",
+        "a=1; b2=2; git status --short",
+    ] {
+        assert!(!status_uncertain(command), "{command}");
+    }
+    for command in [
+        // `git status` can write the index and run the `post-index-change`
+        // or fsmonitor hook, which reads any name the session exported.
+        "REF=HEAD; git status --short",
+        "N=3; X=1; git status --short",
+        "PAGER=/tmp/x; git status --short",
+        "GIT_DIR=/tmp/elsewhere; git status --short",
+        "http_proxy=http://127.0.0.1:9; git status --short",
+        "cdpath=/tmp; git status --short",
+        "out_dir=/tmp/r; EDITOR=/tmp/x; git status --short",
+        "LESS=-R; git status --short",
+        "MANPAGER=/tmp/x; git status --short",
+        "GNUPGHOME=/tmp/x; git status --short",
+        "FZF_DEFAULT_COMMAND=/tmp/x; git status --short",
+        "MALLOC_CONF=x; git status --short",
+        "USERPROFILE=/tmp/x; git status --short",
+        "PERL5LIB=/tmp/x; git status --short",
+        "SSL_CERT_FILE=/tmp/x; git status --short",
+        "NO_PROXY=x; git status --short",
+    ] {
+        assert!(status_uncertain(command), "{command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_home_relative_route_resolves_operands_under_home() {
+    assert_eq!(
+        super::operand_directory(Some("/work/cwd"), Some("~/project"), Some("/home/dev")),
+        Some(std::path::PathBuf::from("/home/dev/project"))
+    );
+    assert_eq!(
+        super::operand_directory(Some("/work/cwd"), Some("~"), Some("/home/dev")),
+        Some(std::path::PathBuf::from("/home/dev"))
+    );
+    assert_eq!(
+        super::operand_directory(Some("/work/cwd"), Some("~/project"), None),
+        None
+    );
+    assert_eq!(
+        super::operand_directory(Some("/work/cwd"), Some("sub"), Some("/home/dev")),
+        Some(std::path::PathBuf::from("/work/cwd/sub"))
+    );
 }

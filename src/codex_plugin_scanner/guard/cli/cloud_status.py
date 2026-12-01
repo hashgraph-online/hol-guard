@@ -22,13 +22,7 @@ _SELF_TIMEOUT_SECONDS = 8
 
 
 def _last_sync_at(store: GuardStore) -> str | None:
-    summary = store.get_sync_payload("sync_summary")
-    if isinstance(summary, dict) and isinstance(summary.get("synced_at"), str):
-        return str(summary["synced_at"])
-    cursor = store.get_sync_payload("receipt_sync_cursor")
-    if isinstance(cursor, dict) and isinstance(cursor.get("synced_at"), str):
-        return str(cursor["synced_at"])
-    return None
+    return store.cloud_status_rows().last_sync_at
 
 
 def _section(parent: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -69,7 +63,7 @@ def fetch_cloud_machine_view(store: GuardStore) -> dict[str, object]:
     status the caller prints as a plain message.
     """
 
-    from ..runtime import runner
+    from ..runtime import cloud_bundle_sync, runner
 
     try:
         auth_context = runner._resolve_guard_sync_auth_context(store)
@@ -81,9 +75,10 @@ def fetch_cloud_machine_view(store: GuardStore) -> dict[str, object]:
             "detail": type(error).__name__,
         }
     try:
-        request = runner._guard_sync_request(auth_context, request_url=request_url, method="GET")
-        machine = runner._urlopen_json_with_timeout_retry(
-            request=request,
+        machine = cloud_bundle_sync.cloud_json_request(
+            auth_context,
+            url=request_url,
+            body=None,
             timeout_seconds=_SELF_TIMEOUT_SECONDS,
             retry_timeout_seconds=_SELF_TIMEOUT_SECONDS,
         )

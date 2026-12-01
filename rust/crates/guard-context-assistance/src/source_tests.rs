@@ -110,3 +110,48 @@ fn link_and_directory_replacement_do_not_reuse_admitted_roots() {
     ));
     fs::remove_dir_all(old).unwrap();
 }
+
+/// Workspaces arrive as ordinary drive paths, while the read decision names
+/// the file by its `\\?\` canonical spelling.
+#[cfg(windows)]
+#[test]
+fn ordinary_drive_spelling_of_the_root_reads_its_files() {
+    let fixture = Fixture::new();
+    fs::write(fixture.0.join("README.md"), "Plain spelling\n").unwrap();
+    let text = fixture.0.to_str().unwrap();
+    let plain = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text));
+    assert!(!plain.to_str().unwrap().starts_with(r"\\?\"));
+    let root = SourceRoot::inspect(&plain).unwrap();
+    assert_eq!(root.read("README.md").unwrap().documents.len(), 1);
+}
+
+/// Documents start where a section starts, so an excerpt of a price list or a
+/// FAQ opens at its heading, not mid-paragraph; small sections share one.
+#[test]
+fn documents_are_cut_where_sections_start() {
+    let section = |name: &str| format!("## {name}\n{}", "Plain words about it.\n".repeat(80));
+    let text = format!(
+        "# FAQ\n{}{}{}",
+        section("Returns"),
+        section("Shipping"),
+        section("Gifts")
+    );
+    let documents = split("source:abc", "site/faq.md", &text).unwrap();
+    assert_eq!(
+        documents
+            .iter()
+            .map(|d| d.text.as_str())
+            .collect::<String>(),
+        text
+    );
+    for doc in &documents {
+        assert!(doc.text.len() <= CHUNK_BYTES);
+        assert!(
+            doc.text.starts_with('#'),
+            "{}",
+            doc.text.lines().next().unwrap()
+        );
+    }
+    let rows = format!("name,price\n{}", "Plan,1\n".repeat(20));
+    assert_eq!(split("source:abc", "plans.csv", &rows).unwrap().len(), 1);
+}

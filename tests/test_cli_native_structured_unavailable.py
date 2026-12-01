@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
-from codex_plugin_scanner.guard.daemon.hook_worker_native import HookWorkerNativeMixin
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.store import GuardStore
+
+from .native_exit_code_support import native_exit_code_is
 
 STRUCTURED_OUTPUT_SETTING_PATH = "data_control.structured_output"
 
@@ -91,7 +93,7 @@ def _emit_unavailable(
     event_name: str,
     config: _Config,
 ) -> tuple[dict[str, object], int]:
-    monkeypatch.setattr(authority, "NativeHookEvidenceWriter", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
     monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: _OverlayWorker(config))
     context = HarnessContext(
         home_dir=tmp_path / "home",
@@ -141,16 +143,29 @@ def test_cli_native_unavailable_withholds_managed_posttool_destination(
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
-def test_cli_worker_construction_failure_withholds_posttool_destination(
+@pytest.mark.parametrize(
+    ("failure", "reason_code"),
+    [
+        ("worker_construction", "native_hook_worker_exception"),
+        ("admission_unavailable", "native_hook_worker_unavailable"),
+        ("admission_expired", "native_hook_worker_unavailable"),
+    ],
+)
+def test_cli_without_a_worker_withholds_posttool_destination(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     harness: str,
+    failure: str,
+    reason_code: str,
 ) -> None:
     def broken_worker(**_kwargs: object) -> None:
         raise RuntimeError("injected worker construction failure")
 
-    monkeypatch.setattr(authority, "NativeHookEvidenceWriter", lambda **_kwargs: None)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
     monkeypatch.setattr(authority, "HookWorker", broken_worker)
+    if failure != "worker_construction":
+        event = "PostToolUse" if failure == "admission_expired" else None
+        monkeypatch.setattr(authority, "native_cli_hook_admission", lambda _payload, *, started_at: (event, started_at))
     context = HarnessContext(
         home_dir=tmp_path / "home",
         workspace_dir=tmp_path / "workspace",
@@ -168,7 +183,7 @@ def test_cli_worker_construction_failure_withholds_posttool_destination(
     response = json.loads(output.getvalue())
 
     assert rc == 0
-    assert response["reason_code"] == "native_hook_worker_exception"
+    assert response["reason_code"] == reason_code
     assert response["structured_content_mediation"] == {
         "schema": "guard-structured-content-mediation.v1",
         "action": "withhold",
@@ -201,6 +216,7 @@ def test_cli_native_unavailable_blocks_the_prompt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    native_exit_code_is(monkeypatch, 0)
     response, rc = _emit_unavailable(
         monkeypatch,
         tmp_path,

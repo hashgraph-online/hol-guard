@@ -32,18 +32,98 @@ const READ_BYTES_BUDGET: usize = EVENT_BYTES_LIMIT;
 
 /// `add_event`: append one entry to the local event log. The caller sends the
 /// payload already encoded, so the stored text is exactly what `json.dumps`
-/// wrote.
+/// wrote. With `once`, an entry the log already holds is not added again, so
+/// the hook evidence writer can replay its journal after a crash.
 pub(crate) fn add_event(connection: &rusqlite::Connection, args: &Args<'_>) -> StoreResult<Value> {
-    exec(
+    let once = args.flag("once")?;
+    append_event(
         connection,
-        "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)",
-        &[
-            Value::from(args.str("event_name")?),
-            Value::from(args.str("payload_json")?),
-            Value::from(args.str("occurred_at")?),
-        ],
+        args.str("event_name")?,
+        args.str("payload_json")?,
+        args.str("occurred_at")?,
+        once,
     )?;
     Ok(Value::Null)
+}
+
+pub(crate) fn append_event(
+    connection: &rusqlite::Connection,
+    event_name: &str,
+    payload_json: &str,
+    occurred_at: &str,
+    once: bool,
+) -> StoreResult<()> {
+    let sql = if once {
+        "insert into guard_events (event_name, payload_json, occurred_at) \
+         select ?1, ?2, ?3 where not exists (select 1 from guard_events \
+         where event_name = ?1 and payload_json = ?2 and occurred_at = ?3)"
+    } else {
+        "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)"
+    };
+    exec(
+        connection,
+        sql,
+        &[
+            Value::from(event_name),
+            Value::from(payload_json),
+            Value::from(occurred_at),
+        ],
+    )?;
+    Ok(())
+}
+
+#[path = "guard_store_event_log_pages.rs"]
+mod event_log_pages;
+
+/// The local event log reads: `list_events` pages newest first and
+/// `list_events_after` reads oldest first past an event id.
+pub(crate) fn list_log(
+    connection: &rusqlite::Connection,
+    method: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    if method == "list_events" {
+        return event_log_pages::list_events(connection, args);
+    }
+    list_after(connection, args)
+}
+
+/// `list_events_after`: the local event log past `event_id`, oldest first,
+/// limited to `event_names` when the caller names any. A stored payload that
+/// is not a mapping reads as an empty one, and one that is not JSON at all
+/// fails the read as `json.loads` does.
+fn list_after(connection: &rusqlite::Connection, args: &Args<'_>) -> StoreResult<Value> {
+    let mut sql = String::from(
+        "select event_id, event_name, payload_json, occurred_at from guard_events where event_id > ?",
+    );
+    let mut params = vec![Value::from(args.int("event_id")?)];
+    if let Some(names) = args
+        .strings("event_names")?
+        .filter(|names| !names.is_empty())
+    {
+        sql.push_str(" and event_name in (");
+        sql.push_str(&vec!["?"; names.len()].join(", "));
+        sql.push(')');
+        params.extend(names.into_iter().map(Value::from));
+    }
+    sql.push_str(" order by event_id asc limit ?");
+    params.push(Value::from(args.int("limit")?));
+    let rows = query_all(connection, &sql, &params)?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let payload = match serde_json::from_str::<Value>(text(row, "payload_json")) {
+            Ok(Value::Object(payload)) => payload,
+            Ok(_) => Map::new(),
+            Err(_) => return Err(PAYLOAD_INVALID),
+        };
+        items.push(json!({
+            "event_id": row.get("event_id").cloned().unwrap_or(Value::Null),
+            "event_name": text(row, "event_name"),
+            "occurred_at": text(row, "occurred_at"),
+            "payload": payload,
+        }));
+    }
+    Ok(Value::Array(items))
 }
 
 /// `add_guard_event_v1`: queue one event, or record that the queue is full.

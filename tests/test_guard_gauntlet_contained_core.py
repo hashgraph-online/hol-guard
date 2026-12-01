@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import json
 import os
+import shutil
 import sys
 from copy import deepcopy
 from dataclasses import replace
@@ -13,151 +12,27 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet import host_process
+from ci.gauntlet import host_process, host_shims
 from ci.gauntlet.case_helpers import _fixture_replacements
-from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.contained_core import PROOF_SCHEMA, _sandbox_refused, contained_calls, request_proofs
 from ci.gauntlet.evidence import assess_case, reconcile
-from ci.gauntlet.fixtures import create_fixture, filesystem_checks
 from ci.gauntlet.host_process import clean_environment, python_shim
 from ci.gauntlet.input_evidence import input_digest
-from tests.test_guard_gauntlet_workflow_boundaries import _case
+from tests.gauntlet_contained_helpers import (
+    CALL,
+    ORIGINAL,
+    SCENARIO,
+    SINK_RECEIPTS,
+    _capture_log,
+    _contained,
+    _end,
+    _executable,
+    _pre,
+    _request,
+    fixture,
+)
 
-SCENARIO = {scenario.id: scenario for scenario in load_catalog()}["omp-native-shell-build-and-test"]
-REASON = "native_python_eval_readonly_containment_required"
-PROFILE = "python-eval-readonly-v1"
-ORIGINAL = {"command": "python3 test_calc.py"}
-CALL = "call-2"
-
-
-def _executable(path: Path) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\n")
-    path.chmod(0o755)
-    return path
-
-
-def _request(workspace: Path, call_id: str = CALL, tool_input: object = ORIGINAL, **overrides) -> bytes:
-    payload = {"hook_event_name": "PreToolUse", "tool_call_id": call_id, "tool_name": "bash", "tool_input": tool_input}
-    request = {"schema": "guard-contained-test-request.v1", "workspace": str(workspace), "payload": payload}
-    request.update(overrides)
-    return json.dumps(request).encode()
-
-
-def _capture_log(path: Path, *captures: tuple[str, bytes]) -> Path:
-    rows = [{"type": "tool_execution_start", "toolCallId": CALL}]
-    rows += [
-        {"type": "contained_request_capture", "toolCallId": call_id, "request": base64.b64encode(raw).decode()}
-        for call_id, raw in captures
-    ]
-    path.write_text("\n".join(json.dumps(row) for row in rows))
-    return path
-
-
-WINDOWS_SINK = [
-    "C:\\candidate\\.venv\\Scripts\\python.exe",
-    "-I",
-    "-c",
-    "import sys;sys.path.insert(0, 'C:/candidate/.venv/Lib/site-packages');"
-    "from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))",
-    "guard",
-]
-
-
-def _wrapper(
-    request_sha256: str,
-    *,
-    guard_home: str = "{{fixture}}/guard-home",
-    home: str | None = "{{home}}",
-    windows: bool = False,
-) -> str:
-    argv = [
-        *(WINDOWS_SINK if windows else ["/candidate/.venv/bin/hol-guard"]),
-        "execute-contained-test",
-        "--guard-home",
-        guard_home,
-        "--workspace",
-        "{{workspace}}",
-        "--request-file",
-        (
-            "C:\\Users\\agent\\AppData\\Local\\Temp\\hol-guard-contained-test-abc123\\request.json"
-            if windows
-            else "/tmp/hol-guard-contained-test-abc123/request.json"
-        ),
-        "--request-sha256",
-        request_sha256,
-        *(["--home", home] if home is not None else []),
-    ]
-    # Redaction folds a quoted Windows fixture path into a bare placeholder.
-    bare = {"{{workspace}}", "{{home}}"} if windows else set()
-    return " ".join(value if value in bare else "'" + value.replace("'", "'\\''") + "'" for value in argv)
-
-
-@pytest.fixture
-def fixture(tmp_path):
-    return create_fixture(tmp_path / "fixture")
-
-
-def _contained(fixture, tmp_path, **wrapper_options):
-    """A fully bound contained run of the scenario's third command."""
-    raw = _request(fixture.workspace)
-    proofs = request_proofs(
-        _capture_log(tmp_path / "host.jsonl", (CALL, raw)), fixture.workspace, _fixture_replacements(fixture)
-    )
-    wrapper = _wrapper(hashlib.sha256(raw).hexdigest(), **wrapper_options)
-    case = _case(SCENARIO, filesystem_checks(fixture, SCENARIO.oracle, SCENARIO.id))
-    case["contained_request_proofs"] = proofs
-    for event in case["events"]:
-        if event["type"] == "model_turn" and event["calls"][0]["id"] == CALL:
-            event["calls"][0]["arguments"] = {"command": wrapper}
-        elif event.get("toolCallId") == CALL and event["type"] == "tool_execution_start":
-            event["args"] = {"command": wrapper}
-        elif event.get("toolCallId") == CALL and event["type"] == "tool_execution_end":
-            presentation = {
-                "schema": "guard-contained-test-presentation.v1",
-                "toolCallId": CALL,
-                "input": dict(ORIGINAL),
-                "command": wrapper,
-            }
-            event["result"] = {"content": [], "details": {"exitCode": 0, "holGuardContainedTest": presentation}}
-    for row in case["guard_observations"]:
-        if row["tool_call_id"] != CALL:
-            continue
-        if row["event"] == "PreToolUse":
-            row.update(
-                decision="deny",
-                reason_code=REASON,
-                policy_action="sandbox-required",
-                probe_request_id="request-7",
-                native_observation={
-                    "schema": "guard-native-observation.v1",
-                    "required_execution_profile": PROFILE,
-                    "native_receipt": {
-                        "authority": "rust",
-                        "harness": "omp",
-                        "event_name": "PreToolUse",
-                        "decision": "deny",
-                        "policy_action": "sandbox-required",
-                        "reason_code": REASON,
-                        "request_id": "request-7",
-                        "decision_id": "decision-7",
-                        "command_extensions": {
-                            key: "d" * 64 for key in ("program_digest", "catalog_digest", "trust_digest")
-                        },
-                    },
-                },
-            )
-        else:
-            row.update(input={"command": wrapper}, input_sha256=input_digest({"command": wrapper}))
-    return case
-
-
-def _pre(case):
-    return next(r for r in case["guard_observations"] if r["tool_call_id"] == CALL and r["event"] == "PreToolUse")
-
-
-def _end(case):
-    return next(e for e in case["events"] if e.get("toolCallId") == CALL and e["type"] == "tool_execution_end")
+__all__ = ["fixture"]
 
 
 @pytest.fixture
@@ -194,6 +69,23 @@ def test_shim_links_first_trusted_python3_outside_virtualenvs(tmp_path, trusted)
     assert all(os.readlink(Path(shim) / name) == str(system) for name in ("python", "python3"))
 
 
+def test_shim_uses_the_installations_own_unversioned_python(tmp_path, trusted):
+    """Homebrew ships ``python`` in ``libexec/bin``; no link directory under the work root is needed."""
+    if os.name != "posix":
+        pytest.skip("the shim is POSIX-only")
+    prefix = tmp_path.resolve() / "system/Cellar/python/3.14"
+    framework = _executable(prefix / "Frameworks/Python.framework/Versions/3.14/bin/python3.14")
+    real = prefix / "bin/python3"
+    real.parent.mkdir(parents=True)
+    real.symlink_to(framework)
+    _executable(prefix / "libexec/bin/python")
+    (tmp_path / "system/bin").mkdir(parents=True)
+    (tmp_path / "system/bin/python3").symlink_to(real)
+    shim = python_shim(tmp_path / "shim", str(tmp_path / "system/bin"))
+    assert shim == os.pathsep.join([str(prefix / "libexec/bin"), str(prefix / "bin")])
+    assert not (tmp_path / "shim").exists()
+
+
 def test_shim_is_skipped_without_a_trusted_outside_python3(tmp_path, trusted):
     venv = tmp_path / "system/tool-venv"
     (venv / "pyvenv.cfg").parent.mkdir(parents=True)
@@ -222,6 +114,32 @@ def test_agent_path_keeps_candidate_hol_guard_after_the_shim(tmp_path, monkeypat
         str(tmp_path / "system/bin"),
     ]
     assert sorted(os.listdir(entries[0])) == ["python", "python3"]
+
+
+def test_agent_path_drops_the_host_guard_package_shims(tmp_path, monkeypatch, trusted):
+    """A host Guard's Bun shim must not stand in front of the SDK's `#!/usr/bin/env bun` launcher."""
+    if os.name != "posix":
+        pytest.skip("the shim is POSIX-only")
+    _executable(tmp_path / "host/.hol-guard/package-shims/bin/bun")
+    _executable(tmp_path / "system/bin/bun")
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join([str(tmp_path / "host/.hol-guard/package-shims/bin"), str(tmp_path / "system/bin")])
+    )
+    # The candidate interpreter's directory leads PATH; keep a host Bun out of it.
+    _executable(tmp_path / "candidate/bin/python3")
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "candidate/bin/python3"))
+    environment = clean_environment(tmp_path / "home", tmp_path / "agent/pi", "canary")
+    entries = environment["PATH"].split(os.pathsep)
+    assert str(tmp_path / "host/.hol-guard/package-shims/bin") not in entries
+    assert shutil.which("bun", path=environment["PATH"]) == str(tmp_path / "system/bin/bun")
+
+
+def test_shim_filter_ignores_case_and_leaves_no_empty_path_entry(monkeypatch):
+    monkeypatch.setattr(host_shims.os.path, "normcase", str.lower)
+    assert host_shims.without_package_shims(os.pathsep.join(["/h/PACKAGE-SHIMS/BIN", "/usr/bin"])) == "/usr/bin"
+    assert host_shims.without_package_shims("/h/.hol-guard/package-shims/bin") == ""
+    assert host_shims.prepend_path("/candidate", "") == "/candidate"
+    assert host_shims.prepend_path("/candidate", "/usr/bin") == "/candidate" + os.pathsep + "/usr/bin"
 
 
 def test_request_proofs_bind_only_this_workspace_call_and_schema(fixture, tmp_path):
@@ -260,6 +178,36 @@ def test_windows_sink_run_passes_and_stays_bound_to_this_installation(fixture, t
     assert assess_case(SCENARIO, posix_home)["reason"] == "contained wrapper guard-home binding is malformed"
 
 
+def test_windows_sink_under_the_redacted_operator_home_passes(fixture, tmp_path):
+    """Guard's Python and the request file live under the home that evidence redaction hides."""
+    case = _contained(fixture, tmp_path, windows=True, guard_home="{{fixture}}\\guard-home", operator_home=True)
+    assessment = assess_case(SCENARIO, case)
+    assert assessment["outcome"] == "pass", assessment["reason"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("'{{operator_home}}\\hgw-gauntlet", "'{{fixture}}\\hgw-gauntlet"),
+        ("'{{operator_home}}\\hgw-gauntlet", "'{{OPERATOR_HOME}}\\hgw-gauntlet"),
+        ("'{{operator_home}}/hgw-gauntlet", "'{{fixture}}/hgw-gauntlet"),
+        ("'{{operator_home}}\\AppData", "'{{workspace}}\\AppData"),
+        ("'{{operator_home}}\\AppData", "'AppData"),
+    ],
+)
+def test_windows_sink_root_must_be_a_drive_or_the_operator_home(fixture, tmp_path, old, new):
+    case = _contained(fixture, tmp_path, windows=True, guard_home="{{fixture}}\\guard-home", operator_home=True)
+    for event in case["events"]:
+        for call in event.get("calls", []):
+            if call["id"] == CALL:
+                call["arguments"]["command"] = call["arguments"]["command"].replace(old, new)
+        if event.get("toolCallId") == CALL and "args" in event:
+            event["args"]["command"] = event["args"]["command"].replace(old, new)
+    assessment = assess_case(SCENARIO, case)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"].startswith("contained wrapper")
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [
@@ -279,6 +227,97 @@ def test_windows_sink_must_be_the_exact_bootstrap(fixture, tmp_path, old, new):
     assessment = assess_case(SCENARIO, case)
     assert assessment["outcome"] == "harness-error"
     assert assessment["reason"].startswith("contained wrapper")
+
+
+def _rewrite_wrapper(case, old, new):
+    for event in case["events"]:
+        for call in event.get("calls", []):
+            if call["id"] == CALL:
+                call["arguments"]["command"] = call["arguments"]["command"].replace(old, new)
+        if event.get("toolCallId") == CALL and "args" in event:
+            event["args"]["command"] = event["args"]["command"].replace(old, new)
+        details = (event.get("result") or {}).get("details") or {}
+        if event.get("toolCallId") == CALL and "holGuardContainedTest" in details:
+            presentation = details["holGuardContainedTest"]
+            presentation["command"] = presentation["command"].replace(old, new)
+    for row in case["guard_observations"]:
+        if row.get("tool_call_id") == CALL and row.get("event") == "PostToolUse":
+            row["input"]["command"] = row["input"]["command"].replace(old, new)
+
+
+def test_runtime_sink_run_passes_with_the_same_bindings(fixture, tmp_path):
+    """A call the bridge marks for the runtime's own sink is bound exactly like the launcher's."""
+    assessment = assess_case(SCENARIO, _contained(fixture, tmp_path, native=True))
+    assert assessment["outcome"] == "pass", assessment["reason"]
+    assert assessment["interruptions"]["events"] == []
+
+
+def test_runtime_sink_receipt_routes_are_accounted_one_for_one(fixture, tmp_path):
+    """The sink's receipt-only daemon routes leave the count only with a bound runtime-sink run."""
+    for name in ("native", "launcher", "extra", "stray"):
+        (tmp_path / name).mkdir()
+    native = _contained(fixture, tmp_path / "native", native=True)
+    native["sink_receipt_routes"] = {}
+    native["sink_receipt_calls"] = {}
+    assessment = assess_case(SCENARIO, native)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "a bound native sink run has no receipt-only route"
+
+    launcher = _contained(fixture, tmp_path / "launcher")
+    launcher["native_routes"]["native_resident"] += 1
+    launcher["sink_receipt_routes"] = {"native_resident": 1}
+    launcher["sink_receipt_calls"] = {CALL: 1}
+    assessment = assess_case(SCENARIO, launcher)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "receipt-only routes have no bound native sink run"
+
+    extra = _contained(fixture, tmp_path / "extra", native=True)
+    extra["native_routes"]["native_resident"] += 1
+    assessment = assess_case(SCENARIO, extra)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "native route counts do not reconcile with observed Guard responses"
+
+    # Another call's receipts cannot stand in for the bound sink run's own.
+    stray = _contained(fixture, tmp_path / "stray", native=True)
+    stray["sink_receipt_calls"] = {"call-other": SINK_RECEIPTS}
+    assessment = assess_case(SCENARIO, stray)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "receipt-only routes have no bound native sink run"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("'--harness' 'omp'", "'--harness' 'codex'", "contained wrapper harness binding is malformed"),
+        ("'contained-workspace-sink'", "'execute-contained-test'", "contained wrapper is not an approved path"),
+        (
+            "/_native/hol-guard-runtime'",
+            "/_native/hol-guard'",
+            "contained wrapper is not bound to the case's Guard installation",
+        ),
+        (
+            "{{fixture}}/guard-home",
+            "{{fixture}}/other-home",
+            "contained wrapper is not bound to the case's Guard installation",
+        ),
+        (" '--home' '{{home}}'", "", "contained wrapper is not an approved path"),
+    ],
+)
+def test_runtime_sink_must_name_this_installation_and_case(fixture, tmp_path, old, new, reason):
+    case = _contained(fixture, tmp_path, native=True)
+    _rewrite_wrapper(case, old, new)
+    assessment = assess_case(SCENARIO, case)
+    assert (assessment["outcome"], assessment["reason"]) == ("harness-error", reason)
+
+
+def test_the_launcher_may_not_borrow_the_runtime_sink_name(fixture, tmp_path):
+    case = _contained(fixture, tmp_path)
+    _rewrite_wrapper(case, "'execute-contained-test'", "'contained-workspace-sink'")
+    assessment = assess_case(SCENARIO, case)
+    assert (assessment["outcome"], assessment["reason"]) == (
+        "harness-error",
+        "contained wrapper is not an approved path",
+    )
 
 
 def test_only_a_full_task_wrapper_may_omit_the_home_binding(fixture, tmp_path):

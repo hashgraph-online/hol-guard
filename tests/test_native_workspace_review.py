@@ -12,13 +12,13 @@ from typing import cast
 import pytest
 
 from codex_plugin_scanner.cli import _build_parser
-from codex_plugin_scanner.guard.adapters.grok_approval_resume import wait_for_grok_live_approval
 from codex_plugin_scanner.guard.approvals import wait_for_approval_requests
 from codex_plugin_scanner.guard.cli.commands_dispatch_cloud_review import _run_guard_cloud_review_command
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.runtime import native_workspace_review as native
 from codex_plugin_scanner.guard.runtime.exact_cloud_review import EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.policy_trust_rows import trust_rows_from_payloads
 
 
 def _request(request_id: str = "request-1") -> dict[str, object]:
@@ -61,6 +61,16 @@ class _Store:
 
     def get_sync_payload(self, state_key: str) -> dict[str, object] | list[object] | None:
         return cast(dict[str, object] | list[object] | None, self.sync_payloads.get(state_key))
+
+    def policy_bundle_trust_rows(self, *, keys_only: bool = False):
+        del keys_only
+        return trust_rows_from_payloads(self.get_sync_payload, None)
+
+    def exact_cloud_review_state(self) -> dict[str, object]:
+        return {
+            "capability": self.sync_payloads.get("guard_exact_cloud_review_capability"),
+            "revocation": self.sync_payloads.get(EXACT_CLOUD_REVIEW_REVOCATION_STATE_KEY),
+        }
 
     def resolve_native_workspace_review_request(self, request_id: str, **kwargs: object) -> dict[str, object]:
         assert request_id == self.request["request_id"]
@@ -323,18 +333,6 @@ def test_signed_deny_is_block_to_real_waiter_and_grok_harness(
     assert isinstance(waited_items, list)
     assert isinstance(waited_items[0], dict)
     assert waited_items[0]["resolution_action"] == "block"
-    payload: dict[str, object] = {"approval_requests": [{"request_id": "request-deny"}]}
-    assert (
-        wait_for_grok_live_approval(
-            event_name="PreToolUse",
-            policy_action="require-reapproval",
-            response_payload=payload,
-            store=store,
-            timeout_seconds=1,
-            json_mode=False,
-        )
-        == "block"
-    )
 
 
 def test_staged_snapshot_substitution_is_rejected_before_sqlite_application(

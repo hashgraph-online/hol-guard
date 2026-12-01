@@ -20,6 +20,13 @@ fn bounded_byte_inspection_preserves_secret_and_pipeline_floors() {
         "wc -c src/lib.rs && od -c src/lib.rs | tail -2",
         "cat src/lib.rs | od -An -tx1",
         "cat src/lib.rs | od -c -",
+        "od -An -tx1 -N 4 src/lib.rs",
+        "od -A x -t x1z -N 16 -j 0x10 src/lib.rs",
+        "wc -c src/lib.rs; od -An -tx1 -N4 src/lib.rs",
+        "od -t u2 -w8 src/lib.rs",
+        "cat src/lib.rs | od -An -t d4 -N 8",
+        "od -N 010 -j 0 src/lib.rs",
+        "od -t fF -t fD -t dL -t cz src/lib.rs",
     ] {
         let decision =
             evaluate_pre_tool_with_context(&request(command), Some(root), Some(root)).unwrap();
@@ -36,6 +43,17 @@ fn bounded_byte_inspection_preserves_secret_and_pipeline_floors() {
         "od -c",
         "od --unknown src/lib.rs",
         "od -c $(echo src/lib.rs)",
+        "od -An -tx1 -N 4 .env",
+        "od -N src/lib.rs src/lib.rs",
+        "od -An -tx1 -N",
+        "od -A src/lib.rs",
+        "od -t x1 -j 4k src/lib.rs",
+        "od --read-bytes=4 src/lib.rs",
+        "od -N 08 src/lib.rs",
+        "od -j 0x src/lib.rs",
+        "od -t z src/lib.rs",
+        "od -t q src/lib.rs",
+        "od -t x123 src/lib.rs",
     ] {
         let decision = evaluate_pre_tool_with_context(&request(command), Some(root), Some(root));
         assert!(
@@ -198,17 +216,23 @@ fn read_only_github_predecessor_counts_as_benign_for_git_context() {
         benign_command_segments(
             &model,
             PathContext {
+                literal_words: &[],
+                guard_home: None,
                 home_dir: Some("/tmp"),
                 cwd: Some("/tmp"),
                 cdpath_unset: false,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
+                python_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
+                openssl_config_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },
@@ -573,7 +597,7 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "gh auth status --show-token",
         "cat .env",
         "head -f README.md",
-        "tail -f README.md",
+        "tail -f .env",
         "cat -",
         "cat /etc/passwd",
         "cat .aws/credentials",
@@ -581,7 +605,7 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "cat //etc/passwd",
         "cat /proc//self/environ",
         "cat /var/../etc/passwd",
-        "head -n 10 README.md Cargo.toml",
+        "head -n 10 README.md .env",
         "ls /",
         "cat /root/secret",
         "cat /home/user/notes",
@@ -752,6 +776,107 @@ fn magic_pathspecs_are_screened_by_the_path_they_name() {
     }
 }
 
+/// An exclusion pathspec after `--` only drops paths from what a git read
+/// selects, so a glob inside it selects no file and the fixed floor leaves it
+/// alone. The same text before `--`, under `--no-index`, or beside a pathspec
+/// that does select a credential keeps the floor.
+#[test]
+fn an_exclusion_pathspec_selects_nothing_for_the_secret_floor() {
+    let model = |command: &str| {
+        crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap()
+    };
+    for command in [
+        "git grep -n needle -- src ':!*.md'",
+        "git grep -n needle -- src ':^*.json'",
+        "git grep -n needle -- src ':(exclude)*.md'",
+        "git log -p -1 -- src ':!*.lock'",
+    ] {
+        assert!(!fixed_command_floor(&model(command)), "{command}");
+    }
+    for command in [
+        "git grep -n needle -- '.en*' ':!*.md'",
+        "git grep -n needle -- src ':!*.md' .en?",
+        "git log -p -1 -- ':(top).en*' ':!*.md'",
+        "git diff --no-index ':!*.md' .en?",
+        "git diff --no-index .en? ':!*.md'",
+    ] {
+        assert!(fixed_command_floor(&model(command)), "{command}");
+    }
+}
+
+/// A `git config --get-regexp` operand is matched against the keys in the
+/// configuration file, so the fixed floor asks of it only what a search
+/// pattern is asked: does the glob's own text name a private file? The wider
+/// questions a path operand faces -- could some longer string this glob
+/// matches hold a credential marker? -- refuse every pattern carrying a `.*`,
+/// and `remote.*url` is the spelling a read of the configured remotes uses.
+#[test]
+fn a_configuration_pattern_is_screened_as_a_pattern_not_a_path() {
+    let model = |command: &str| {
+        crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap()
+    };
+    for command in [
+        "git config --get-regexp remote.*url",
+        "git config --get-regexp '^remote\\..*\\.url$'",
+        "git config --get-regexp 'remote.*url' github",
+        "git config get --regexp remote.*url",
+        "git --no-pager config --get-regexp 'branch.*remote'",
+        "git config --get-regexp 'cookie.*name'",
+        // A bracket class writes its members down, so a class that cannot
+        // produce a leading dash is read as the pattern it spells.
+        "git config --get-regexp '[r]emote.*url'",
+        "git config --get-regexp '[Rr]emote.*url'",
+        "git config --get-regexp '[a-z]emote.*url'",
+        "git config --get-regexp '[^-]emote.*url'",
+        // An unterminated class is literal, so the word opens with `[`.
+        "git config --get-regexp '[remote.*url'",
+    ] {
+        assert!(!fixed_command_floor(&model(command)), "{command}");
+    }
+    for command in [
+        // The pattern's own text still names a private file.
+        "git config --get-regexp '.en*'",
+        "git config --get-regexp '.ssh/*'",
+        // Only a `--get-regexp` operand is a pattern. The shell expands
+        // every other argument before Git sees it.
+        "git config --get-all 'remote.*url'",
+        "git config --get 'remote.*url'",
+        "git config *",
+        // An operand opening with a glob is a pattern here and whatever the
+        // shell expands it to by the time Git reads it, so it keeps the path
+        // screen that refuses a file of the caller's choosing.
+        "git config --get-regexp '[-]-file=*' x",
+        "git config --get-regexp '[+--]-file=*' x",
+        "git config --get-regexp '[^a]-file=*' x",
+        "git config --get-regexp '[[:punct:]]-file=*' x",
+        "git config --get-regexp '[\\-]-file=*' x",
+        // The shell runs an expansion before the class is a class, so these
+        // members are not the ones that run: bash turns the first into
+        // `[!a]-file=*`, which matches a `--file=secret` in the checkout, and
+        // the parameter and substitution forms carry whatever they expand to.
+        "git config --get-regexp '[!{a,-}]-file=*' x",
+        "git config --get-regexp '[{a}]-file=*' x",
+        "git config --get-regexp '[$x]-file=*' x",
+        "git config --get-regexp '[!$x]-file=*' x",
+        "git config --get-regexp '[${x}]-file=*' x",
+        "git config --get-regexp '[$(printf -)]-file=*' x",
+        "git config --get-regexp '[`printf -`]-file=*' x",
+        // Only an ASCII alphanumeric span holds the characters between its
+        // ends whatever the shell's collation. glibc's table puts `-` inside
+        // `[_-z]`, so such a range keeps the path screen.
+        "git config --get-regexp '[_-z]-file=*' x",
+        "git config --get-regexp '[!_-z]-file=*' x",
+    ] {
+        assert!(fixed_command_floor(&model(command)), "{command}");
+    }
+}
+
 #[test]
 fn secret_selecting_globs_are_a_fixed_floor() {
     let model = |command: &str| {
@@ -783,6 +908,13 @@ fn secret_selecting_globs_are_a_fixed_floor() {
         "dd if={x\\\"y,.env} of=copy",
         // An unterminated quote leaves no proven segment to screen.
         "dd if='{x,.env} of=copy",
+        // An option's value is screened the way a bare operand is.
+        "grep -rn needle src --include=.env* -l",
+        "grep -rn needle src --include=*.env -l",
+        "rg needle src --glob=.env*",
+        // `*.log` is not a code extension, so the value still reaches a
+        // credential name the way a bare operand would.
+        "grep -rn needle src --exclude=*.log -l",
         // A `/` makes the word a path, whatever its first component holds.
         "git log -p -1 -- 'x=y/../.en*'",
         "git diff --no-index a=b/{.env,x} README.md",
@@ -802,6 +934,11 @@ fn secret_selecting_globs_are_a_fixed_floor() {
         "gh api repos/o/r/issues -f 'labels[]=bug'",
         "dd if=out/*.ts of=copy",
         "git log -p -1 -- '[[:digit:]].ts'",
+        // An option's name is not a path, so the glob after it is read as the
+        // file filter it is instead of as one long name that could expand
+        // onto a credential.
+        "grep -rn needle src --include=*.tsx -l",
+        "rg needle src --glob=*.rs",
     ] {
         assert!(!fixed_command_floor(&model(command)), "{command}");
     }

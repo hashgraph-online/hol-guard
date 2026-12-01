@@ -90,23 +90,74 @@ pub(super) fn trusted_library_search_path(value: &str, home: &Path, cwd: &Path) 
             .all(|entry| trusted_loader_entry(Path::new(entry), home, cwd))
 }
 
-/// The Windows loader resolves DLLs through its own search order and never
-/// reads the Unix loader search paths, and only a Git from the system install
-/// roots is trusted, so on Windows a search path cannot load a library into
-/// Git. Injection variables such as `LD_PRELOAD` stay refused everywhere.
-pub(super) fn inert_loader_search_path(name: &str, windows: bool) -> bool {
-    windows
-        && guard_contracts::LIBRARY_SEARCH_PATH_NAMES
+/// Loader search paths the running platform's loader never reads, so they
+/// cannot load a library into Git. `os` is a [`std::env::consts::OS`] value.
+///
+/// - Windows resolves DLLs through its own search order and reads none of
+///   the Unix search paths; only a Git from the system install roots is
+///   trusted there.
+/// - macOS dyld reads the `DYLD_*` paths and never `LD_LIBRARY_PATH`, so on
+///   macOS only that one is inert. The `DYLD_*` paths are still checked
+///   entry by entry.
+///
+/// Injection variables such as `LD_PRELOAD` stay refused everywhere.
+pub(super) fn inert_loader_search_path(name: &str, os: &str) -> bool {
+    match os {
+        "windows" => guard_contracts::LIBRARY_SEARCH_PATH_NAMES
             .iter()
-            .any(|known| known.eq_ignore_ascii_case(name))
+            .any(|known| known.eq_ignore_ascii_case(name)),
+        "macos" => name == "LD_LIBRARY_PATH",
+        _ => false,
+    }
 }
 
 /// A launcher directory an installed program owns: one that sits outside the
 /// agent's reach by the same rules a loader search path has to meet, whether
 /// the installation lives below home or above it.
+///
+/// Above home, a prefix the home owner installed into (Homebrew's
+/// `/opt/homebrew/bin`, `/usr/local/bin` on Intel Macs) also counts when no
+/// other user can write it. The agent can write such a prefix, but so it can
+/// write `~/.local/bin`, which already counts: the bare name runs the same file
+/// from `PATH` without review, so the path spelling adds no reach. Loader
+/// search paths keep the stricter rule.
 pub(super) fn trusted_program_directory(directory: &Path, home: &Path, cwd: &Path) -> bool {
     home_loader_directory(directory, home, cwd)
+        || owner_installed_prefix(directory, home, cwd)
         || (trusted_location(directory, home, cwd) && !agent_writable_loader_tree(directory, home))
+}
+
+/// A canonical directory above home, outside the working directory and, unless
+/// home is one too, the temporary directories, whose every ancestor is owned by
+/// root or the home owner and writable by no other user. The directory itself
+/// may not be world-writable even with the sticky bit, which still lets any
+/// user add a program name it does not hold yet.
+#[cfg(unix)]
+fn owner_installed_prefix(directory: &Path, home: &Path, cwd: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if !fs::metadata(directory).is_ok_and(|metadata| metadata.mode() & 0o002 == 0) {
+        return false;
+    }
+    let Ok(home) = fs::canonicalize(home) else {
+        return false;
+    };
+    let Ok(home_metadata) = fs::metadata(&home) else {
+        return false;
+    };
+    let canonical_cwd = fs::canonicalize(cwd).ok();
+    fs::canonicalize(directory).ok().as_deref() == Some(directory)
+        && !directory.starts_with(&home)
+        && !directory.starts_with(cwd)
+        && !canonical_cwd
+            .as_deref()
+            .is_some_and(|cwd| directory.starts_with(cwd))
+        && (!temporary_location(directory) || temporary_location(&home))
+        && owner_only_ancestors(directory, &home, &home_metadata)
+}
+
+#[cfg(not(unix))]
+fn owner_installed_prefix(_directory: &Path, _home: &Path, _cwd: &Path) -> bool {
+    false
 }
 
 fn trusted_loader_entry(entry: &Path, home: &Path, cwd: &Path) -> bool {
@@ -132,7 +183,6 @@ fn trusted_loader_entry(entry: &Path, home: &Path, cwd: &Path) -> bool {
 /// users cannot rename entries they do not own.
 #[cfg(unix)]
 fn home_loader_directory(directory: &Path, home: &Path, cwd: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
     let Ok(home) = fs::canonicalize(home) else {
         return false;
     };
@@ -150,11 +200,22 @@ fn home_loader_directory(directory: &Path, home: &Path, cwd: &Path) -> bool {
     {
         return false;
     }
+    owner_only_ancestors(directory, &home, &home_metadata)
+}
+
+/// Every ancestor is owned by root or the home owner, and no other user can
+/// write it: group write counts as another user's at or below home, and above
+/// home when the group is not the home owner's. A sticky world-writable
+/// ancestor above home such as `/tmp` is accepted because other users cannot
+/// rename entries they do not own.
+#[cfg(unix)]
+fn owner_only_ancestors(directory: &Path, home: &Path, home_metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
     let owner = home_metadata.uid();
     directory.ancestors().all(|ancestor| {
         fs::metadata(ancestor).is_ok_and(|metadata| {
             let mode = metadata.mode();
-            let at_or_below_home = ancestor.starts_with(&home);
+            let at_or_below_home = ancestor.starts_with(home);
             let sticky_above_home = !at_or_below_home && mode & 0o1000 != 0;
             // Below home, the group-write bit is enough. Owning the directory
             // does not stop another member of its group from planting a library.
@@ -210,11 +271,26 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn search_paths_are_inert_only_on_windows() {
+    fn search_paths_are_inert_only_where_the_loader_ignores_them() {
         for name in guard_contracts::LIBRARY_SEARCH_PATH_NAMES {
-            assert!(inert_loader_search_path(name, true));
-            assert!(inert_loader_search_path(&name.to_ascii_lowercase(), true));
-            assert!(!inert_loader_search_path(name, false));
+            assert!(inert_loader_search_path(name, "windows"));
+            assert!(inert_loader_search_path(
+                &name.to_ascii_lowercase(),
+                "windows"
+            ));
+            assert!(!inert_loader_search_path(name, "linux"));
+            assert!(!inert_loader_search_path(name, "freebsd"));
+        }
+        // dyld reads only the DYLD_* paths.
+        assert!(inert_loader_search_path("LD_LIBRARY_PATH", "macos"));
+        assert!(!inert_loader_search_path("ld_library_path", "macos"));
+        for name in [
+            "DYLD_LIBRARY_PATH",
+            "DYLD_FALLBACK_LIBRARY_PATH",
+            "DYLD_FRAMEWORK_PATH",
+            "DYLD_FALLBACK_FRAMEWORK_PATH",
+        ] {
+            assert!(!inert_loader_search_path(name, "macos"));
         }
         for name in [
             "LD_PRELOAD",
@@ -222,8 +298,9 @@ mod tests {
             "LD_AUDIT",
             "GIT_EXEC_PATH",
         ] {
-            assert!(!inert_loader_search_path(name, true));
-            assert!(!inert_loader_search_path(name, false));
+            for os in ["windows", "macos", "linux"] {
+                assert!(!inert_loader_search_path(name, os));
+            }
         }
     }
 

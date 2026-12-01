@@ -14,6 +14,22 @@ generated descriptor. Contributions remain **External, opt-in, and off until
 enabled**. Names, help descriptions, and MCP annotations do not establish
 safety.
 
+## Install the CLI
+
+The `hol-guard extensions` commands below ship in the released package, so generating and
+validating a kit needs no Rust toolchain:
+
+```sh
+pipx install hol-guard
+hol-guard --version
+```
+
+Connect the agent you author with, for example `hol-guard install claude-code`, so you can compare
+the current catalog with `hol-guard command explain` before you start and exercise the extension
+in that agent after it ships. See
+[Test with an installed Guard](../extensions/contributing.md#test-with-an-installed-guard).
+Repository checks that use `uv run --no-sync` still run from a source checkout.
+
 ## Canonical files
 
 For a command contribution, edit or review these files:
@@ -68,7 +84,7 @@ dependencies and build the compiler with the pinned Rust toolchain:
 
 ```sh
 uv sync --frozen --extra dev
-cargo +1.88.0 build --locked --release --manifest-path rust/Cargo.toml -p guard-command --bin guard-command-source
+cargo +1.89.0 build --locked --release --manifest-path rust/Cargo.toml -p guard-command --bin guard-command-source
 ```
 
 The shell examples below use Bash and `jq`. On Windows, use Git Bash and add
@@ -88,10 +104,13 @@ separately reviewed trust map, and the compiler's packaged baseline:
 
 ```sh
 rust/target/release/guard-command-source export-trust > contracts/extensions/build-trust-class-map.v1.json
+rust/target/release/guard-command-source export-built > packaged-build.json
 jq -n \
   --slurpfile source rust/crates/guard-command/tests/fixtures/command-source-example.v1.json \
   --slurpfile trust contracts/extensions/build-trust-class-map.v1.json \
-  '{schema:"guard.command-extension-build.v1",sources:$source,mcp_sources:[],trust:$trust[0],base:"packaged"}' \
+  --slurpfile built packaged-build.json \
+  '{schema:"guard.command-extension-build.v1",sources:$source,mcp_sources:[],trust:$trust[0],base:"packaged",
+    validation_base:{catalog:$built[0].catalog,programs:[]}}' \
   > source-build.json
 
 rust/target/release/guard-command-source schema > source-schema.json
@@ -123,7 +142,7 @@ For the Extension Builder CLI in an editable checkout, explicitly select a
 fresh compiler after generating the program:
 
 ```sh
-cargo +1.88.0 build --locked --release --manifest-path rust/Cargo.toml -p guard-command --bin guard-command-source
+cargo +1.89.0 build --locked --release --manifest-path rust/Cargo.toml -p guard-command --bin guard-command-source
 export HOL_GUARD_NATIVE_SOURCE_COMPILER="$PWD/rust/target/release/guard-command-source"
 ```
 
@@ -133,6 +152,14 @@ there is no packaged compiler manifest; add `.exe` to its value on Windows.
 A native wheel supplies its own platform compiler and manifest. The installed
 builder verifies package, source, binary, and embedded-program identities and
 does not discover Cargo or fall back to Python matcher semantics.
+
+## Bind a hosted action
+
+A command source or MCP server contribution stays local-only unless a sibling
+`guard.cloud-action-binding-contribution.v1` document names hosted actions it
+covers. Most contributions need none. [Bind a hosted action](HOSTED-ACTIONS.md)
+explains when to add a binding, how to validate and compile it offline, what
+reviewers check and what a merged binding changes today.
 
 ## Run portable fixtures
 
@@ -163,7 +190,7 @@ temporary envelope; they are not part of the fixture contract.
 The focused Rust integration test exercises the checked-in source and fixture:
 
 ```sh
-cargo +1.88.0 test --locked --manifest-path rust/Cargo.toml -p guard-command --test native_command_source_cli
+cargo +1.89.0 test --locked --manifest-path rust/Cargo.toml -p guard-command --test native_command_source_cli
 ```
 
 ## Generate a review kit from exported metadata
@@ -244,6 +271,62 @@ an object whose only field is `pages`. Each page has `requestCursor` and
 match the previous response's `nextCursor`, and the final response has no
 `nextCursor`. Missing, repeated, or out-of-order pages are rejected. Tool
 schemas are validated locally; external schema references are rejected.
+
+## Draft a browser driver profile
+
+A browser automation MCP server needs a browser driver profile under
+`contributions/browser-drivers/` as well as its MCP profile. The profile maps
+each tool to one of Guard's closed browser verbs. Draft one from the server's
+`tools/list` result:
+
+```sh
+hol-guard extensions generate --browser \
+  --from mcp \
+  --input example-pilot-tools.json \
+  --slug example-pilot \
+  --server example-pilot \
+  --name 'Example Pilot' \
+  --publisher-name 'Example Maintainer' \
+  --output browser.example-pilot.json
+
+hol-guard extensions validate --browser browser.example-pilot.json \
+  --gate-rows browser.example-pilot.gate-rows.json
+```
+
+The input may be a `tools/list` result, a JSON-RPC response that contains one,
+or a bare array of tools. The native runtime proposes a verb from each tool
+name and reads argument pointers (`url`, `element`, `text`, `script`, `file`)
+from known input schema property names. The draft is strict:
+
+- A tool whose name says nothing about what it does gets the `Other` verb, which
+  Guard reviews as privileged. The summary lists these tools.
+- `profileMode.default` is `unknown`. Set it, and add `profileMode.flags`, only
+  when you know how the driver launches its browser.
+- `publisher.verified` is `false`. Only maintainers mark a publisher verified.
+- Tool names that are not lowercase slugs are skipped with a note.
+
+The command also writes draft benign gate rows next to the profile
+(`<stem>.gate-rows.json`, or `--gate-output`). Every tool gets a protect row,
+whose id starts `neg-`, and its benign pair, an `allow` row for the same server
+and tool:
+
+- A routine tool (`Navigate`, `Read`, `Screenshot`, `Scroll`, `Click`, `Type`,
+  `Key`, `Select`) is paused with no grant and allowed under a `site-grant`.
+- Any other tool stays paused under a `site-grant`, and its benign pair is an
+  exact saved approval (`saved-exact`).
+
+The arguments are synthetic placeholders. Replace them with a realistic call on
+a synthetic page before the rows go into
+`tests/fixtures/benign_false_positive_gate.json`.
+
+`validate --browser` compiles the file with the same rules Guard applies to a
+contributed profile at runtime and reports the verb counts, the `Other` tools
+and any shipped first-party profile that already matches the same server.
+It also needs `--gate-rows`: a row array or the whole gate fixture. Validation
+fails when a tool of the profile has no row, when a row names a tool the profile
+does not map, or when a protect row has no benign pair. A
+shipped profile wins over a contributed one for the same identity. A profile
+cannot claim generic names such as `browser`, `chrome` or `playwright`.
 
 ## Review and recompile
 
@@ -335,7 +418,7 @@ satisfy a test:
 ```sh
 uv run --no-sync python scripts/build_native_command_program.py
 uv run --no-sync python scripts/build_native_command_program.py --check
-cargo +1.88.0 test --locked --manifest-path rust/Cargo.toml -p guard-command --test native_command_source_cli
+cargo +1.89.0 test --locked --manifest-path rust/Cargo.toml -p guard-command --test native_command_source_cli
 uv run --no-sync python scripts/release/stage_guard_cloud_review_artifacts.py
 uv run --no-sync python scripts/export_extension_directory.py
 uv run --no-sync python scripts/render_command_extension_directory.py

@@ -29,8 +29,9 @@
 //! resident call of its own: a connector this device never set up queues
 //! the row under the connector's group with its setup hint, keeps the
 //! review's context with the connector in the queue write's own transaction,
-//! and answers the agent with the setup text. The reply names it under
-//! `connector_setup` for the notice the daemon raises.
+//! and answers the agent with the setup text. The store hands off the desktop
+//! notice after committing the request, and the reply names the connector
+//! under `connector_setup` for callers rendering a hook response.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -49,7 +50,9 @@ use crate::guard_store_args::Args;
 use crate::guard_store_connector_context::{record_context, scrub_context_text, MAX_SUMMARY_CHARS};
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::hook_adapter_op::review_request::{self, pre_tool_command};
-use crate::hook_decision_review_response::{paused_review, silent_review_block};
+use crate::hook_decision_review_response::{
+    paused_review, silent_review_block, silent_review_links,
+};
 use crate::hook_direct::saved_decision::review_hint::op::queued_hint;
 use crate::hook_direct::saved_decision::review_queue::connector::{first_blocked_cause, Connector};
 use crate::native_bash_reply_validation::queued_bound_bash;
@@ -80,13 +83,7 @@ const REPLY_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
 const MIN_HINT_BUDGET_MS: u64 = 150;
 /// The `local_cli_hook` action the lookup refines.
 const REVIEW_ACTION: &str = "review";
-
-/// The hint a call asks for: how long the daemon can wait for it.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HintAsk {
-    budget_ms: u32,
-}
+const ASK_MODE: &str = "ask";
 
 /// The launch a non-recognition review paused, as the daemon's
 /// `local_cli_setup_connector` named it to the resident.
@@ -132,6 +129,8 @@ impl LookupAsk {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RespondAsk {
+    /// Let the bound resident review facts choose paused or silent rendering.
+    NativeReview(NativeAsk),
     /// A prompted review.
     PausedReview(PausedAsk),
     /// A review the agent never sees.
@@ -143,6 +142,9 @@ enum RespondAsk {
 /// the connector up itself, so any field is ignored.
 #[derive(Deserialize)]
 struct PausedAsk {}
+
+#[derive(Deserialize)]
+struct NativeAsk {}
 
 /// The silent block's facts that do not come from the review or its row.
 /// The daemon also names the setup and binding facts an older resident
@@ -158,6 +160,7 @@ struct SilentAsk {
 struct Respond {
     ask: RespondAsk,
     harness: String,
+    approval_center_url: String,
     result: Map<String, Value>,
     /// The connector's setup text in place of the review's.
     setup_reason: Option<String>,
@@ -212,8 +215,44 @@ pub(crate) fn delegate(
     let ask: Option<HintAsk> = take_ask(&mut delegated, "hint")?;
     let respond: Option<RespondAsk> = take_ask(&mut delegated, "respond")?;
     let lookup: Option<LookupAsk> = take_ask(&mut delegated, "connector_lookup")?;
-    let silent = take_flag(&mut delegated, "silent")?;
-    let claude_notice = take_flag(&mut delegated, "claude_notice")?;
+    let fallback_mode = delegated
+        .remove("blocked_request_mode")
+        .and_then(|value| value.as_str().map(str::to_owned));
+    let mut silent = take_flag(&mut delegated, "silent")?;
+    let mut claude_notice = take_flag(&mut delegated, "claude_notice")?;
+    let respond = match respond {
+        Some(RespondAsk::NativeReview(NativeAsk {})) => {
+            let mode = owner
+                .and_then(|owner| {
+                    owner.effective_blocked_request_mode(query.envelope.workspace.as_deref())
+                })
+                .or_else(|| {
+                    crate::guard_config_load::blocked_request_mode(
+                        Path::new(&query.guard_home),
+                        query.envelope.workspace.as_deref().map(Path::new),
+                    )
+                    .ok()
+                    .flatten()
+                })
+                .or(fallback_mode)
+                .unwrap_or_else(|| crate::blocked_request_mode::SAFE_ALTERNATIVE_MODE.to_owned());
+            let ask = mode == ASK_MODE;
+            let unbound = query.review_binding.is_none() && query.exact_token.is_none();
+            if ask && !unbound {
+                Some(RespondAsk::PausedReview(PausedAsk {}))
+            } else {
+                silent = true;
+                claude_notice = false;
+                delegated.remove("integrity_key_b64");
+                delegated.remove("integrity_key_id");
+                Some(RespondAsk::SilentReviewBlock(SilentAsk {
+                    ask,
+                    home_dir: query.envelope.home_dir.clone().unwrap_or_default(),
+                }))
+            }
+        }
+        other => other,
+    };
     let silent_response = matches!(respond, Some(RespondAsk::SilentReviewBlock(_)));
     if (silent && claude_notice) || (respond.is_some() && silent_response != silent) {
         return Err(INVALID);
@@ -241,9 +280,7 @@ pub(crate) fn delegate(
     let connector_value = connector.as_ref().map(Connector::to_value);
     let hint = ask.and_then(|ask| {
         let spent = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let budget_ms = u64::from(ask.budget_ms)
-            .min(call_budget_ms.saturating_sub(WRITE_RESERVE_MS))
-            .saturating_sub(spent);
+        let budget_ms = ask.budget_ms(call_budget_ms, spent);
         let least = if connector.is_some() {
             1
         } else {
@@ -309,16 +346,32 @@ pub(crate) fn delegate(
     let setup_reason = |ask: bool| connector.as_ref().and_then(|c| c.reason(ask, bound, exact));
     let respond = respond.map(|ask| Respond {
         setup_reason: setup_reason(match &ask {
+            RespondAsk::NativeReview(_) => false,
             RespondAsk::PausedReview(_) => true,
             RespondAsk::SilentReviewBlock(silent) => silent.ask,
         }),
         ask,
         harness: query.envelope.harness.clone(),
+        approval_center_url: query.approval_center_url.clone(),
         result: paused.clone(),
         retry_reuses_approval: bound,
         exact_action_allowable: exact,
         connector_is_local: connector.as_ref().is_some_and(Connector::is_local),
     });
+    // A wait no bridge holds is never linked (see `silent_review_links`).
+    let silent_links = respond.as_ref().is_some_and(|respond| match &respond.ask {
+        RespondAsk::SilentReviewBlock(ask) => silent_review_links(
+            bound || exact,
+            ask.ask,
+            respond.setup_reason.is_some(),
+            respond.connector_is_local,
+        ),
+        RespondAsk::NativeReview(_) => false,
+        RespondAsk::PausedReview(_) => false,
+    });
+    if silent && !silent_links {
+        delegated.remove(crate::codex_live_wait_build::FACTS_KEY);
+    }
     let connector_setup = connector.as_ref().map(|connector| {
         json!({
             "name": connector.display_name(),
@@ -336,6 +389,15 @@ pub(crate) fn delegate(
 }
 
 impl Delegated {
+    /// Name the committed request even when the reply omits its row.
+    pub(crate) fn connector_notice<'a>(&'a self, reply: &'a Value) -> Option<(&'a str, &'a str)> {
+        let request_id = reply
+            .as_str()
+            .or_else(|| reply.get("request_id")?.as_str())?;
+        let name = self.connector_setup.as_ref()?.get("name")?.as_str()?;
+        (!request_id.is_empty() && !name.is_empty()).then_some((request_id, name))
+    }
+
     /// Keep the queued review's context with the connector it waits on, on the
     /// queue write's own connection. Best effort, as the daemon's separate
     /// call was: the review is queued whether or not this keeps anything. The
@@ -379,29 +441,44 @@ impl Delegated {
         let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
         let (request_id, approval_url) = (text("request_id"), text("approval_url"));
         let response = match &respond.ask {
+            RespondAsk::NativeReview(_) => return reply,
             RespondAsk::PausedReview(PausedAsk {}) => {
                 let mut verdict = respond.result.clone();
                 if let Some(reason) = &respond.setup_reason {
                     verdict.insert("reason".to_owned(), Value::String(reason.clone()));
                 }
+                crate::browser_hold_text::note_paused(row, &mut verdict);
                 // The renderer reads only the link and the request id.
-                let approval = [("approval_url", approval_url), ("request_id", request_id)]
-                    .into_iter()
-                    .filter_map(|(key, value)| Some((key.to_owned(), Value::String(value?))))
-                    .collect();
-                paused_review(&PausedReviewInputsV1 {
+                let approval = [
+                    ("approval_url", approval_url),
+                    ("request_id", request_id),
+                    (
+                        "approval_center_url",
+                        Some(respond.approval_center_url.clone()),
+                    ),
+                ]
+                .into_iter()
+                .filter_map(|(key, value)| Some((key.to_owned(), Value::String(value?))))
+                .collect();
+                let mut response = paused_review(&PausedReviewInputsV1 {
                     harness: respond.harness.clone(),
                     verdict,
                     approval: Some(approval),
                     guard_home: guard_home.to_owned(),
                 })
-                .response
+                .response;
+                response.insert("prompted".to_owned(), json!(true));
+                response
             }
             RespondAsk::SilentReviewBlock(ask) => {
+                let (mut result, mut setup_reason) =
+                    (respond.result.clone(), respond.setup_reason.clone());
+                let unblock = respond.retry_reuses_approval || respond.exact_action_allowable;
+                crate::browser_hold_text::note_silent(row, unblock, &mut result, &mut setup_reason);
                 let inputs = SilentReviewBlockInputsV1 {
                     harness: respond.harness.clone(),
-                    result: respond.result.clone(),
-                    setup_reason: respond.setup_reason.clone(),
+                    result,
+                    setup_reason,
                     queued: true,
                     request_id,
                     approval_url,
@@ -433,39 +510,6 @@ fn encoded_len(value: &Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
 
-/// `text` unless it repeats an argument of `command` (`_without_operands`).
-/// Arguments split as Python's `str.split()` does.
-fn without_operands<'a>(text: Option<&'a str>, command: Option<&str>) -> Option<&'a str> {
-    let text = text.filter(|text| !text.trim().is_empty())?;
-    let separator = |c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c);
-    let mut operands = command.into_iter().flat_map(|command| {
-        command
-            .split(separator)
-            .filter(|part| !part.is_empty())
-            .skip(1)
-    });
-    (!operands.any(|operand| text.contains(operand))).then_some(text)
-}
-
-/// The ask a call names under `key`, or `None` when it names none.
-fn take_ask<T: serde::de::DeserializeOwned>(
-    args: &mut Map<String, Value>,
-    key: &str,
-) -> StoreResult<Option<T>> {
-    match args.remove(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(ask) => serde_json::from_value(ask).map(Some).map_err(|_| INVALID),
-    }
-}
-
-fn take_flag(args: &mut Map<String, Value>, key: &str) -> StoreResult<bool> {
-    match args.remove(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(flag)) => Ok(flag),
-        Some(_) => Err(INVALID),
-    }
-}
-
 /// The `claude_review` facts `add_claude_approval_request` signs a notice
 /// from. The hook payload carries only what the notice reads, so the command
 /// is not copied in full a second time.
@@ -491,6 +535,10 @@ fn notice_review(
     })
 }
 
+#[path = "guard_store_native_review_queue_args.rs"]
+mod args;
+use args::{take_ask, take_flag, without_operands, HintAsk};
+
 #[cfg(test)]
 #[path = "guard_store_native_review_queue_tests.rs"]
 mod tests;
@@ -498,3 +546,7 @@ mod tests;
 #[cfg(test)]
 #[path = "guard_store_native_review_queue_context_tests.rs"]
 mod context_tests;
+
+#[cfg(test)]
+#[path = "guard_store_native_review_queue_browser_tests.rs"]
+mod browser_tests;

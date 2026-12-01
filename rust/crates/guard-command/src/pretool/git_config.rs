@@ -33,6 +33,30 @@ pub(super) fn execution_free(
     )
 }
 
+/// What one configuration proof found, before an unanswered probe is
+/// collapsed into a refusal. The two refusals are different questions: a
+/// helper the probe read out of the configuration is a program Guard cannot
+/// see, while a probe that never read the configuration leaves the read
+/// unproven without having found anything against it. A probe that read the
+/// configuration and only then could not finish belongs with the first of
+/// those: whatever it already found stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Raw {
+    /// Not a read this probe models. Another floor decides it.
+    NotModelled,
+    /// The probe read the configuration. `true` where the read starts no
+    /// configured pager, diff driver, textconv or filter helper.
+    Answered(bool),
+    /// The probe never read the configuration, so nothing is proven either
+    /// way and nothing was found against the read.
+    Unanswered,
+    /// The probe read the configuration and then could not finish proving
+    /// the read inert. A helper may already be configured, so this refusal
+    /// stands on what the probe found rather than on a question it never
+    /// asked.
+    Unproven,
+}
+
 /// [`execution_free`] while paging is proved under `pager_operation` instead
 /// of the command's own name. A `stash show` diff is still a diff, but it
 /// pages under `pager.stash`.
@@ -45,10 +69,80 @@ pub(super) fn execution_free_paging(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     stdout_piped: bool,
 ) -> Option<bool> {
-    let remaining = crate::command_compatibility::git_inspection_arguments(arguments, context)?;
-    let operation = remaining.first()?.as_str();
+    match raw_paging(
+        executable,
+        arguments,
+        pager_operation,
+        context,
+        deadline,
+        execution_environment,
+        stdout_piped,
+    ) {
+        Raw::NotModelled => None,
+        Raw::Answered(proven) => Some(proven),
+        // An unanswered probe proves nothing, and an unproven read is refused.
+        Raw::Unanswered | Raw::Unproven => Some(false),
+    }
+}
+
+/// Whether this read's refusal came from a probe that never read the
+/// configuration, rather than from what the probe found once it had it. Only
+/// meaningful where [`execution_free`] answered `Some(false)`. Both go
+/// through one probe memo, so asking this after that call starts no second
+/// Git process.
+///
+/// A probe that read the configuration and only then could not finish -- an
+/// attribute query that failed while a filter is configured, a repository
+/// inspection cut short -- is not an unanswered probe. A helper may already
+/// be configured there, so that refusal is not an open question an explicit
+/// allow can settle.
+///
+/// Two doors let an explicit allow settle such a read: the helper-context
+/// review in `git_helper_context`, and the read floor's `allowable_review`,
+/// whose answer `generic::git_read_settled_by_allow` turns into a plain
+/// allow rather than read-only containment. Both ask this one predicate, so
+/// a configuration the probe did read cannot ride an allow through either.
+pub(super) fn probe_unanswered(
+    executable: &str,
+    arguments: &[String],
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    stdout_piped: bool,
+) -> bool {
+    raw_paging(
+        executable,
+        arguments,
+        None,
+        context,
+        deadline,
+        execution_environment,
+        stdout_piped,
+    ) == Raw::Unanswered
+}
+
+fn raw_paging(
+    executable: &str,
+    arguments: &[String],
+    pager_operation: Option<&str>,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    stdout_piped: bool,
+) -> Raw {
+    let Some(remaining) =
+        crate::command_compatibility::git_inspection_arguments(arguments, context)
+    else {
+        return Raw::NotModelled;
+    };
+    let Some(operation) = remaining.first().map(String::as_str) else {
+        return Raw::NotModelled;
+    };
     if operation == "stash" && pager_operation.is_none() {
-        return stash_execution_free(
+        // The stash proof runs two reads under two pager keys; it reports one
+        // refusal for both, so an unanswered probe inside it is not told
+        // apart and the whole form keeps its review.
+        return match stash_execution_free(
             executable,
             arguments,
             remaining,
@@ -56,7 +150,10 @@ pub(super) fn execution_free_paging(
             deadline,
             execution_environment,
             stdout_piped,
-        );
+        ) {
+            Some(proven) => Raw::Answered(proven),
+            None => Raw::NotModelled,
+        };
     }
     // `git notes show` hands the note to `git show`, which pages under
     // `pager.show` where `pager.notes` left the choice open, so the proof runs
@@ -66,7 +163,7 @@ pub(super) fn execution_free_paging(
         && super::git_side_record_reads::shows_a_note(&remaining[1..])
     {
         let prove = |pager: &str| {
-            execution_free_paging(
+            raw_paging(
                 executable,
                 arguments,
                 Some(pager),
@@ -76,7 +173,17 @@ pub(super) fn execution_free_paging(
                 stdout_piped,
             )
         };
-        return Some(prove("notes")? && prove("show")?);
+        // A note that already pages under `pager.notes` needs no second
+        // proof, exactly as the short-circuit of the two answers behaved.
+        let pages = match prove("notes") {
+            Raw::Answered(pages) => pages,
+            other => return other,
+        };
+        return if pages {
+            prove("show")
+        } else {
+            Raw::Answered(false)
+        };
     }
     if !matches!(
         operation,
@@ -87,6 +194,8 @@ pub(super) fn execution_free_paging(
             | "diff-index"
             | "diff-tree"
             | "log"
+            | "whatchanged"
+            | "range-diff"
             | "show"
             | "blame"
             | "annotate"
@@ -108,10 +217,12 @@ pub(super) fn execution_free_paging(
             | "check-ignore"
             | "count-objects"
             | "check-attr"
+            | "fsck"
             | "sparse-checkout"
             | "rev-parse"
             | "ls-files"
             | "apply"
+            | "merge-file"
             | "bisect"
             | "notes"
             | "replace"
@@ -126,26 +237,26 @@ pub(super) fn execution_free_paging(
             | "check-mailmap"
             | "interpret-trailers"
     ) {
-        return None;
+        return Raw::NotModelled;
     }
     // Other object-read forms can run drivers; their own review floors decide.
     if matches!(operation, "ls-tree" | "cat-file")
         && !super::git_object_reads::read_form(operation, &remaining[1..])
     {
-        return None;
+        return Raw::NotModelled;
     }
     if matches!(operation, "show-ref" | "for-each-ref")
         && !super::git_ref_listings::read_form(operation, &remaining[1..])
     {
-        return None;
+        return Raw::NotModelled;
     }
     if operation == "rev-list" && !super::git_rev_list::read_form(&remaining[1..]) {
-        return None;
+        return Raw::NotModelled;
     }
     if matches!(operation, "blame" | "annotate" | "describe" | "reflog")
         && !super::git_history_reads::read_form(operation, &remaining[1..])
     {
-        return None;
+        return Raw::NotModelled;
     }
     if matches!(
         operation,
@@ -153,33 +264,39 @@ pub(super) fn execution_free_paging(
             | "check-ignore"
             | "count-objects"
             | "check-attr"
+            | "fsck"
             | "sparse-checkout"
             | "rev-parse"
             | "ls-files"
     ) && !super::git_listing_reads::read_form(operation, &remaining[1..])
     {
-        return None;
+        return Raw::NotModelled;
     }
     if matches!(operation, "bisect" | "notes" | "replace")
         && !super::git_side_record_reads::read_form(operation, &remaining[1..])
     {
-        return None;
+        return Raw::NotModelled;
     }
     // Only the status form prints; every other submodule verb moves work,
     // and the recursive walk reads configuration this probe never saw.
     if operation == "submodule" && !super::git_submodule_reads::read_form(&remaining[1..]) {
-        return None;
+        return Raw::NotModelled;
     }
     // Only the patch check reads; every other apply writes, and its own
     // review decides it.
     if operation == "apply" && !super::git_apply_check::is_check_only(&remaining[1..]) {
-        return None;
+        return Raw::NotModelled;
+    }
+    // Only the printing merge reads; without `-p` it writes the first file,
+    // and its own review decides it.
+    if operation == "merge-file" && !super::git_merge_file_read::is_read_only(&remaining[1..]) {
+        return Raw::NotModelled;
     }
     // A plain configuration write is no read; its own proof decides it.
     if operation == "config"
         && super::git_config_reads::writes::plain_write(&remaining[1..]).is_some()
     {
-        return None;
+        return Raw::NotModelled;
     }
     let pager_operation = pager_operation.unwrap_or(operation).to_owned();
     // The memo key has no field of its own for which pager this proof uses,
@@ -199,7 +316,18 @@ pub(super) fn execution_free_paging(
     // into a refusal for those two would withdraw a proof they already hold,
     // so it leaves that proof standing and settles nothing instead.
     let keeps_its_own_proof = matches!(operation, "rev-parse" | "ls-files");
-    super::git_probe::memoized(key, || {
+    // Whether the probe got an answer out of the configuration, which is what
+    // tells its two refusals apart. A real executable has no NUL, so this key
+    // cannot collide with the probe's own.
+    let configuration_key = (
+        format!("{executable}\0{pager_operation}\0configuration"),
+        arguments.to_vec(),
+        context.home_dir.map(str::to_owned),
+        context.cwd.map(str::to_owned),
+        stdout_piped,
+    );
+    let read_configuration = std::cell::Cell::new(false);
+    let answer = super::git_probe::memoized(key, || {
         let answer = probe(
             executable,
             arguments,
@@ -207,17 +335,25 @@ pub(super) fn execution_free_paging(
             Paging {
                 operation: &pager_operation,
                 stdout_piped,
+                read_configuration: &read_configuration,
             },
             context,
             deadline,
             execution_environment,
         );
-        match answer {
-            Some(proven) => Some(proven),
-            None if keeps_its_own_proof => None,
-            None => Some(false),
-        }
-    })
+        // Recorded beside the probe's own answer so a later proof served from
+        // the memo still knows which of the two refusals this was.
+        super::git_probe::memoized(configuration_key.clone(), || Some(read_configuration.get()));
+        answer
+    });
+    let read_configuration =
+        read_configuration.get() || super::git_probe::proven(&configuration_key);
+    match answer {
+        Some(proven) => Raw::Answered(proven),
+        None if keeps_its_own_proof => Raw::NotModelled,
+        None if read_configuration => Raw::Unproven,
+        None => Raw::Unanswered,
+    }
 }
 
 /// A printing `git stash` form, proved as the read Git runs for it. `list`
@@ -271,10 +407,13 @@ fn stash_execution_free(
 
 /// How the read would page: the configuration key the pager is proved under,
 /// and whether the caller already sends stdout down a pipe, which leaves Git
-/// no terminal to page to.
+/// no terminal to page to. `read_configuration` carries the proof's answer
+/// back out: the probe sets it once the effective configuration is in hand,
+/// which is what tells its two refusals apart.
 struct Paging<'a> {
     operation: &'a str,
     stdout_piped: bool,
+    read_configuration: &'a std::cell::Cell<bool>,
 }
 
 fn probe(
@@ -289,6 +428,7 @@ fn probe(
     let Paging {
         operation: pager_operation,
         stdout_piped,
+        read_configuration,
     } = paging;
     let operation = remaining.first()?.as_str();
     // `git notes show` execs `git show <note>`. A note is a blob when Git
@@ -303,10 +443,7 @@ fn probe(
         };
     // Configuration plus root, path and attribute inspection share this budget.
     // The caller's overall deadline remains the upper bound.
-    let inspection_deadline = Instant::now() + super::git_probe::PROBE_BUDGET;
-    let deadline = deadline
-        .unwrap_or(inspection_deadline)
-        .min(inspection_deadline);
+    let deadline = super::git_probe::probe_deadline(deadline);
     if Instant::now() >= deadline {
         return None;
     }
@@ -369,33 +506,79 @@ fn probe(
         .env("HOME", git_home)
         .env("USERPROFILE", git_home);
     let mut query = super::git_probe::copy_command(&command)?;
-    let (status, output) = super::git_probe::output(
+    let bounded = super::git_probe::output_bounded(
         query
         .args([
             "--no-pager",
             "config",
             "--null",
             "--get-regexp",
-            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$",
+            "^(core\\.fsmonitor|core\\.excludesfile|core\\.attributesfile|core\\.pager|pager\\..*|diff\\.external|diff\\..*\\.(command|textconv)|filter\\..*\\.(process|clean|smudge)|fsck\\.skiplist|log\\.showsignature|gpg\\.program|gpg\\..*\\.program|format\\.pretty|pretty\\..*|grep\\.fallbacktonoindex|extensions\\.partialclone|remote\\..*\\.promisor)$",
         ])
 ,
         deadline, CONFIG_LIMIT,
-    )?;
+    );
+    let (status, output) = match bounded {
+        super::git_probe::Bounded::Completed(status, output) => (status, output),
+        // Git read the configuration without trouble and simply wrote more
+        // than this probe reads. That is not an unasked question: a helper
+        // can be set beside enough padding to push the reply over the bound,
+        // so the refusal has to stand on what the configuration holds rather
+        // than become one an explicit allow settles.
+        super::git_probe::Bounded::Overflow => {
+            read_configuration.set(true);
+            return None;
+        }
+        super::git_probe::Bounded::Failed => return None,
+    };
     if !(status.success() || status.code() == Some(1) && output.is_empty()) {
         return None;
     }
-    let output = std::str::from_utf8(&output).ok()?;
+    // The configuration is in hand from here. Every refusal below rests on
+    // what the probe read or on a check it could not finish against what it
+    // read, not on a question it never asked.
+    read_configuration.set(true);
+    // Git spells configuration keys in ASCII, so a value whose bytes are not
+    // text never hides the key it belongs to. Reading the reply lossily keeps
+    // every helper key in view: a helper whose value did not decode is read
+    // as a helper that was found, not as a question the probe never asked.
+    // Refusing the whole reply here instead would turn one undecodable value
+    // anywhere in the configuration into an unanswered probe, which an
+    // explicit allow settles -- and a monitor or pager beside it would run.
+    //
+    // A key is different. Two subsection names that differ only in bytes that
+    // do not decode read as one key once the reply is decoded, so an empty
+    // value under the second would hide a helper set under the first. Git's
+    // own key match leaves such a key out of the reply under a UTF-8 locale,
+    // so this stands for the hosts whose locale lets it through. A key
+    // written with no value carries Git's implicit true, which the reply
+    // spells by leaving the value off the record. Neither is a question the
+    // probe never asked, so both are read as a helper that was found.
+    let records = output.split(|byte| *byte == 0);
+    for record in records.filter(|record| !record.is_empty()) {
+        let Some(separator) = record.iter().position(|byte| *byte == b'\n') else {
+            return Some(false);
+        };
+        if std::str::from_utf8(&record[..separator]).is_err() {
+            return Some(false);
+        }
+    }
+    let output = String::from_utf8_lossy(&output);
+    let output: &str = &output;
     let options = remaining
         .iter()
         .skip(1)
         .take_while(|value| value.as_str() != "--");
-    // Deliberately conservative: an explicit signature request always needs
-    // review, even if a later --no-show-signature would disable it. We do not
-    // claim to prove the complete signature-format/helper option grammar.
+    // Deliberately conservative: an explicit signature request is read as
+    // one even if a later --no-show-signature would disable it. It starts the
+    // configured verification program, so it is cleared only below, once the
+    // program is shown to be one the user chose.
+    let verifies = super::git_history_reads::verifies_signatures(rendering);
+    let mut signature_requested = options
+        .clone()
+        .any(|value| value.as_str() == "--show-signature" || (verifies && value.contains("%G")));
     if options.clone().any(|value| {
-        value.as_str() == "--show-signature"
-            || (super::git_history_reads::verifies_signatures(rendering) && value.contains("%G"))
-            || value.starts_with("--remerge-diff")
+        value.starts_with("--remerge-diff")
             || value == "--diff-merges=remerge"
             || value == "--submodule=diff"
     }) {
@@ -424,17 +607,41 @@ fn probe(
         .map(String::as_str)
         .filter(|value| value.starts_with('-'))
         .collect::<Vec<_>>();
-    let textconv_runs = !no_textconv && textconv::may_run(rendering, &option_flags);
+    // `range-diff` reads each range through an inner `git log -p` it builds
+    // itself and passes neither of its own switches down to that child, so a
+    // configured `diff.<driver>.textconv` still runs with `--no-textconv` on
+    // the command line. For that one rendering the switch proves nothing and
+    // only `may_run` decides.
+    let textconv_runs =
+        (!no_textconv || rendering == "range-diff") && textconv::may_run(rendering, &option_flags);
     // An external driver renders a diff, so only a read that renders one can
     // start it. A tag listing, a clean preview, a ref listing or an ignore
     // check prints names, and a configured driver leaves all of them alone.
     let renders_diff = matches!(
         rendering,
-        "diff" | "diff-files" | "diff-index" | "diff-tree" | "log" | "show" | "reflog" | "stash"
+        "diff"
+            | "diff-files"
+            | "diff-index"
+            | "diff-tree"
+            | "log"
+            | "whatchanged"
+            | "range-diff"
+            | "show"
+            | "reflog"
+            | "stash"
     );
     let mut effective = std::collections::BTreeMap::new();
     for record in output.split('\0').filter(|record| !record.is_empty()) {
         let (key, value) = record.split_once('\n')?;
+        // Git reads the skip list named by every file it loads, so a later
+        // empty value does not take back the file an earlier one named: the
+        // check still opens it and can quote a line of it back. Every other
+        // setting here is decided by the last value, the way Git's own
+        // lookup reads it.
+        if key == "fsck.skiplist" && value.is_empty() {
+            effective.entry(key).or_insert(value);
+            continue;
+        }
         effective.insert(key, value);
     }
     let pager_key = format!("pager.{pager_operation}");
@@ -447,11 +654,11 @@ fn probe(
         // plumbing: Git starts no pager for any of them, so only their own
         // `pager.*` key can ask for one.
         "status" | "hash-object" | "merge-base" | "ls-tree" | "cat-file" | "show-ref"
-        | "for-each-ref" | "rev-list" | "describe" | "clean" | "apply" | "count-objects"
-        | "check-attr" | "sparse-checkout" | "submodule" | "rev-parse" | "ls-files"
-        | "diff-index" | "diff-files" | "name-rev" | "show-branch" | "check-ref-format"
-        | "symbolic-ref" | "var" | "patch-id" | "stripspace" | "check-mailmap"
-        | "interpret-trailers" => false,
+        | "for-each-ref" | "rev-list" | "describe" | "clean" | "apply" | "merge-file"
+        | "count-objects" | "check-attr" | "fsck" | "sparse-checkout" | "submodule"
+        | "rev-parse" | "ls-files" | "diff-index" | "diff-files" | "name-rev" | "show-branch"
+        | "check-ref-format" | "symbolic-ref" | "var" | "patch-id" | "stripspace"
+        | "check-mailmap" | "interpret-trailers" => false,
         "config" => super::git_config_reads::pages_by_default(&remaining[1..]),
         _ => true,
     };
@@ -489,8 +696,9 @@ fn probe(
         .then(|| super::git_hash_object::read_operands(&remaining[1..]))
         .flatten()
         .filter(|_| !super::git_hash_object::filters_disabled(&remaining[1..]));
-    let filtered = matches!(operation, "status" | "diff" | "diff-files")
-        || (operation == "diff-index" && compares_working_tree(&remaining[1..]))
+    let filtered = matches!(operation, "status" | "diff-files")
+        || (matches!(operation, "diff" | "diff-index")
+            && filters::reads_working_tree(operation, &remaining[1..]))
         || super::git_history_reads::cleans_working_tree(operation, &remaining[1..])
         || hashed.is_some();
     let has_filters = filtered
@@ -507,7 +715,21 @@ fn probe(
             deadline,
             hashed.as_deref().unwrap_or_default(),
             operation == "status",
+            // Status and the working-tree diffs clean only tracked files.
+            (matches!(operation, "status" | "diff-files" | "diff-index")
+                || (operation == "diff"
+                    && remaining[1..]
+                        .iter()
+                        .take_while(|argument| *argument != "--")
+                        .all(|argument| argument.starts_with('-'))))
+                && !remaining.iter().any(|argument| argument == "--no-index"),
         )?;
+    // A child told to page with no program of its own reads `core.pager`
+    // itself, so the setting is read before the loop takes the map.
+    let core_pager = effective
+        .get("core.pager")
+        .copied()
+        .filter(|pager| !pager.is_empty() && *pager != "cat");
     for (key, value) in effective {
         let disabled = disabled_boolean(value);
         let unsafe_value = match key {
@@ -536,9 +758,11 @@ fn probe(
             // A verbose ignore check prints the rule that matched and the file
             // it came from. The repository's own ignore files are part of the
             // checkout, but a configured excludes file names anything, so the
-            // check keeps its review until someone reads that setting.
+            // check keeps its review unless the setting names the repository's
+            // own exclude file or a per-user ignore list.
             "core.excludesfile" => {
                 !value.is_empty()
+                    && !super::git_excludes_file::names_an_ignore_list(value, git_home)
                     && super::git_listing_reads::prints_rule_source(operation, &remaining[1..])
             }
             // An attribute check prints the attribute names and values of
@@ -557,49 +781,111 @@ fn probe(
                     && value != "cat"
             }
             key if key.starts_with("pager.") => {
-                key == pager_key
+                let own = key == pager_key;
+                // Git runs `commit-graph verify`, `refs verify` and
+                // `multi-pack-index verify` from inside `fsck`, and each child
+                // reads its own `pager.<command>` key. None of them pages by
+                // default, so only one of those keys starts a program there --
+                // but when one does, the program runs from a read that
+                // `pager.fsck` alone proved quiet. A child the key enables
+                // reads the rest of Git's pager chain for itself, `core.pager`
+                // included. Measured on Git 2.53.
+                let fsck_child = operation == "fsck"
+                    && matches!(
+                        key,
+                        "pager.commit-graph" | "pager.refs" | "pager.multi-pack-index"
+                    );
+                (own || fsck_child)
                     && !git_pager_disabled
                     && !disabled
                     && !value.is_empty()
                     && value != "cat"
-                    && if enabled_boolean(value) {
-                        paging
+                    && if own {
+                        if enabled_boolean(value) {
+                            paging
+                        } else {
+                            configured_paging
+                        }
+                    } else if enabled_boolean(value) {
+                        // A child told to page with no program of its own
+                        // reads `core.pager` itself, and only falls back to
+                        // `$PAGER` or Git's default when that setting is
+                        // absent. The parent's own key proved nothing about
+                        // either, so both decide whether a program runs.
+                        !no_pager
+                            && (core_pager.is_some()
+                                || !environment_pager.is_some_and(|disabled| disabled))
                     } else {
-                        configured_paging
+                        // A program named by the key itself overrides the
+                        // environment, exactly as the parent's own key does.
+                        !no_pager
                     }
             }
             "diff.external" => renders_diff && !no_external && !value.is_empty(),
             key if key.starts_with("diff.") && key.ends_with(".command") => {
                 renders_diff && !no_external && !value.is_empty()
             }
+            // Every Git for Windows install sets `diff.astextplain.textconv`
+            // to its own `astextplain` script in the system configuration.
+            // That script converts documents to text and is found on the same
+            // search path as Git itself, which this proof already trusts, so
+            // that exact pair is the installer's and not a program a
+            // repository chose. Any other driver, or another value for this
+            // one, still keeps the review.
             key if key.starts_with("diff.") && key.ends_with(".textconv") => {
-                textconv_runs && !value.is_empty()
+                textconv_runs
+                    && !value.is_empty()
+                    && !(cfg!(windows)
+                        && key == "diff.astextplain.textconv"
+                        && value == "astextplain")
             }
             key if key.starts_with("filter.") => filtered && !value.is_empty() && !filters_unused,
             "format.pretty" => {
-                super::git_history_reads::verifies_signatures(rendering) && value.contains("%G")
+                signature_requested |= verifies && value.contains("%G");
+                false
             }
             key if key.starts_with("pretty.") => {
-                super::git_history_reads::verifies_signatures(rendering) && value.contains("%G")
+                signature_requested |= verifies && value.contains("%G");
+                false
             }
             "log.showsignature" => {
-                super::git_history_reads::verifies_signatures(rendering) && !disabled
+                signature_requested |= verifies && !disabled;
+                false
             }
+            // A configured skip list names a file of object names Git reads
+            // before it checks anything, and a line of that file that is not
+            // an object name is quoted back in the diagnostic Git prints.
+            // A check that reads an arbitrary file and can echo a line of it
+            // keeps its review until someone reads that setting; an absent
+            // one leaves the check where it was.
+            "fsck.skiplist" => operation == "fsck" && !value.is_empty(),
             // Outside a repository grep would search every file under cwd.
             "grep.fallbacktonoindex" => operation == "grep" && !disabled,
             // A configured verification program (a very common developer
-            // setting) runs only when signature verification is requested.
-            // Every such request is rejected above: --show-signature,
-            // log.showSignature, %G placeholders in the command line,
-            // format.pretty or any pretty.* alias, for the reflog walk as
-            // much as for `log` and `show`. A bare gpg.* definition
-            // therefore cannot execute for the remaining reads.
+            // setting) runs only when signature verification is requested:
+            // --show-signature, log.showSignature, %G placeholders in the
+            // command line, format.pretty or any pretty.* alias, for the
+            // reflog walk as much as for `log` and `show`. Each of those
+            // marks the read above, and the read is cleared below only when
+            // every program it could start is one the user chose. A bare
+            // gpg.* definition cannot execute for the remaining reads.
             key if key.starts_with("gpg.") => false,
             _ => return None,
         };
         if unsafe_value {
             return Some(false);
         }
+    }
+    if signature_requested
+        && !super::git_signature_helper::user_chosen(
+            &command,
+            &home,
+            &cwd,
+            execution_environment,
+            deadline,
+        )
+    {
+        return Some(false);
     }
     if operation == "config" {
         return super::git_config_reads::credential_free(&command, &remaining[1..], deadline);
@@ -628,22 +914,6 @@ const PATHSPEC_MAGIC: [&str; 4] = [
     "--noglob-pathspecs",
     "--icase-pathspecs",
 ];
-
-/// Whether the index comparison also reads the files on disk.
-///
-/// `git diff-index HEAD` compares the index against the working tree, so Git
-/// runs a configured clean filter over every file it has to re-examine.
-/// `--cached` compares the index against the named tree alone and never opens
-/// a working-tree file, so that spelling consumes no filter. `diff-files`
-/// always compares the index against the working tree and has no such
-/// spelling, so it is screened without asking here. `diff-tree` compares two
-/// trees and reaches neither the index nor the working tree.
-fn compares_working_tree(rest: &[String]) -> bool {
-    !rest
-        .iter()
-        .take_while(|argument| argument.as_str() != "--")
-        .any(|argument| matches!(argument.as_str(), "--cached" | "--staged"))
-}
 
 /// The probe runs Git without a shell, so a `-C ~/repo` target the shell
 /// would expand must be expanded here or the probe inspects nothing.
@@ -689,3 +959,7 @@ pub(super) fn enabled_boolean(value: &str) -> bool {
 #[cfg(all(test, unix))]
 #[path = "git_config_home_tests.rs"]
 mod home_tests;
+
+#[cfg(all(test, unix))]
+#[path = "git_config_probe_refusal_tests.rs"]
+mod probe_refusal_tests;

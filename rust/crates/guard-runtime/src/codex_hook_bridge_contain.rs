@@ -8,6 +8,9 @@
 //! `updatedInput` (0.131.0 or later). An older or unknown Codex keeps the
 //! denial with an update hint; anything this module cannot reproduce keeps
 //! the denial unchanged. Native authority is rechecked by the sink.
+//! A call that Codex's own macOS or Linux sandbox already confines runs
+//! there behind a kernel check, since the sink cannot start inside that
+//! sandbox (`sandbox`).
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -21,6 +24,7 @@ use super::approval::pending_pretool_approval;
 use super::{BridgeConfig, Prepared, Route, STATE_FILE};
 use crate::codex_hook_bridge_direct::unquote_plus;
 use crate::codex_hook_response::{codex_hook_response, fail_closed, PRE_TOOL_USE};
+use crate::hook_decision_containment_route::{host_platform, host_runs};
 use crate::hook_direct::contained::{unprojected_sink_command, NativeSink};
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::{self, PyVal};
@@ -34,13 +38,6 @@ const REQUEST_SCHEMA: &str = "guard-contained-test-request.v1";
 const MAX_REQUEST_BYTES: usize = 1_048_576;
 const PRE_TOOL_EVENTS: [&str; 2] = ["PreToolUse", "pre_tool_use"];
 const SHELL_TOOLS: [&str; 4] = ["Bash", "bash", "run_terminal_command", "run_command"];
-const WINDOWS_PROFILES: [&str; 5] = [
-    "python-eval-readonly-v1",
-    "node-eval-readonly-v1",
-    "node-build-output-v1",
-    "node-tool-readonly-v1",
-    "pytest-readonly-v2",
-];
 
 /// What `route_codex_containment` made of a sandbox requirement.
 #[derive(Debug, PartialEq)]
@@ -67,7 +64,10 @@ pub(super) fn settle(
     let (settled, unmap) = match contain(config, prepared, &response, deadline) {
         Contained::Unchanged => (response, mapped),
         Contained::Hint => (with_update_hint(response), mapped),
-        Contained::Routed(routed, unmap) => (routed, unmap),
+        Contained::Routed(routed, unmap) => {
+            admit_contained(config, prepared);
+            (routed, unmap)
+        }
     };
     let PyVal::Dict(entries) = &settled else {
         return Route::Respond(fail_closed(&prepared.event_name));
@@ -83,6 +83,30 @@ pub(super) fn settle(
         Some(pending) => Route::AwaitApproval(pending, rendered),
         None => Route::Respond(rendered),
     }
+}
+
+/// Running the call contained is how this answer settles the floor that held
+/// it, so the call's `PostToolUse` must not hold its output for that same
+/// floor again (`native_admitted_call`). Oh My Pi proves the same through its
+/// verified sink delivery; Codex has no such delivery, so the call id stands
+/// in. Secret, network and risk floors on the output still apply.
+fn admit_contained(config: &BridgeConfig, prepared: &Prepared) {
+    let Some(guard_home) = guard_home(&config.state_path) else {
+        return;
+    };
+    // The same parser routing used: a lone surrogate in an unrelated field
+    // must not leave a routed call without its witness. The witness keys on
+    // the call id and tool name only.
+    let Ok(payload) = pyjson::parse_mapping_lone_surrogates(&prepared.data) else {
+        return;
+    };
+    let mut identity = serde_json::Map::new();
+    for field in ["tool_use_id", "tool_name"] {
+        if let Some(value) = text(&payload.value, field) {
+            identity.insert(field.to_owned(), serde_json::Value::from(value));
+        }
+    }
+    crate::native_admitted_call::record_for_hook(&guard_home, "codex", &identity);
 }
 
 fn text<'a>(value: &'a PyVal, name: &str) -> Option<&'a str> {
@@ -138,6 +162,18 @@ fn contain(
     if payload.mapped && payload.collision {
         return Contained::Unchanged;
     }
+    if let Some(original) = routable(response, &payload.value) {
+        let profile = text(response, "required_execution_profile");
+        match sandbox::launching_turn(&payload.value) {
+            sandbox::Turn::Unknown => {}
+            turn => {
+                return match turn.check_profile(profile) {
+                    Some(check) => sandbox::checked(original, &payload, Some(check)),
+                    None => Contained::Unchanged,
+                }
+            }
+        }
+    }
     let target = Target {
         prefix: &config.fallback_command,
         guard_home: &guard_home,
@@ -150,18 +186,18 @@ fn contain(
     }
 }
 
-/// `platform_contains(response)`: macOS runs every contained profile, Linux
-/// the workspace sandbox, Windows installed Python and Node scripts, a
-/// project's own pytest, Vite builds and local lint, typecheck and format
-/// checks in an AppContainer.
+/// `platform_contains(response)`: whether this host's sink runs the profile,
+/// read from the table the resident's `containment_sink` answers from. macOS
+/// runs every contained profile, Linux the workspace sandbox and each
+/// read-only profile under a bubblewrap mount, Windows installed Python and
+/// Node scripts, a project's own pytest, Vite builds and local lint,
+/// typecheck and format checks in an AppContainer.
 fn platform_contains(profile: Option<&str>) -> bool {
-    if cfg!(target_os = "macos") {
-        return true;
-    }
-    if cfg!(target_os = "linux") {
-        return profile == Some("workspace-contained-v1");
-    }
-    cfg!(windows) && profile.is_some_and(|profile| WINDOWS_PROFILES.contains(&profile))
+    contains_on(host_platform(), profile)
+}
+
+fn contains_on(platform: &str, profile: Option<&str>) -> bool {
+    profile.is_some_and(|profile| host_runs(platform, profile))
 }
 
 /// `str(state.parent)` when the state path is an absolute
@@ -268,8 +304,9 @@ fn string(text: &str) -> PyVal {
     PyVal::Str(text.to_owned())
 }
 
-/// The contained-sink rewrite for the Codex harness.
-fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) -> Option<PyVal> {
+/// The shell call's input, when the answer names the contained profile it
+/// requires and the call is a `PreToolUse` shell command.
+fn routable<'a>(response: &PyVal, payload: &'a PyVal) -> Option<&'a PyVal> {
     let profile = text(response, "reason_code")
         .and_then(guard_command::hook_responses::contained_execution_profile)?;
     if response.get("observe_mode") == Some(&PyVal::Bool(true))
@@ -277,7 +314,6 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
     {
         return None;
     }
-    let prefix = sink_prefix(target.prefix)?;
     let event = first(payload, &["hook_event_name", "hookEventName"])?.as_str()?;
     let tool = first(payload, &["tool_name", "toolName"])?.as_str()?;
     if !PRE_TOOL_EVENTS.contains(&event) || !SHELL_TOOLS.contains(&tool) {
@@ -286,6 +322,13 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
     let original = first(payload, &["tool_input", "toolInput"])?;
     original.as_dict()?;
     original.get("command")?.as_str()?;
+    Some(original)
+}
+
+/// The contained-sink rewrite for the Codex harness.
+fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) -> Option<PyVal> {
+    let original = routable(response, payload)?;
+    let prefix = sink_prefix(target.prefix)?;
     let workspace = resolved_workspace(first(payload, &["cwd", "workspace"])?.as_str()?)?;
     let snapshot = PyVal::Dict(vec![
         ("schema".to_owned(), string(REQUEST_SCHEMA)),
@@ -364,7 +407,7 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
         discard(&request);
         return None;
     };
-    Some(routed_response(original, &joined))
+    Some(routed_response(original, &joined, ROUTED_REASON))
 }
 
 /// The sink's argv prefix as the shell will start it.
@@ -393,7 +436,7 @@ pub(crate) fn shell_join(command: &[String]) -> Option<String> {
 
 /// The allow that runs the `joined` command line in place of the original
 /// call.
-fn routed_response(original: &PyVal, joined: &str) -> PyVal {
+fn routed_response(original: &PyVal, joined: &str, reason: &str) -> PyVal {
     let mut updated = match original {
         PyVal::Dict(entries) => entries.clone(),
         _ => Vec::new(),
@@ -405,7 +448,7 @@ fn routed_response(original: &PyVal, joined: &str) -> PyVal {
     }
     PyVal::Dict(vec![
         ("policy_action".to_owned(), string("allow")),
-        ("reason_code".to_owned(), string(ROUTED_REASON)),
+        ("reason_code".to_owned(), string(reason)),
         (
             "hookSpecificOutput".to_owned(),
             PyVal::Dict(vec![
@@ -469,6 +512,11 @@ pub(crate) fn discard(request: &Path) {
 
 #[path = "codex_hook_bridge_contain_codex.rs"]
 mod codex;
+#[cfg(test)]
+#[path = "codex_hook_bridge_contain_host_tests.rs"]
+mod host_tests;
+#[path = "codex_hook_bridge_contain_sandbox.rs"]
+mod sandbox;
 #[cfg(all(test, unix))]
 #[path = "codex_hook_bridge_contain_tests.rs"]
 mod tests;

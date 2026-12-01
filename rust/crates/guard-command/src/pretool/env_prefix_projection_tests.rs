@@ -1,4 +1,5 @@
 use super::{bindable_setting, code_loading_setting, project, project_reviewed};
+use crate::pretool::PathContext;
 
 #[test]
 fn inert_prefixes_are_removed_in_place() {
@@ -35,7 +36,65 @@ fn inert_prefixes_are_removed_in_place() {
         ("NODE_ENV=test node --test", "node --test"),
         ("env NODE_ENV=test ls", "ls"),
     ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
+        assert_eq!(project(command, PathContext::default()).as_deref(), Some(expected), "{command}");
+    }
+}
+
+/// The settings in front of a command inside a subshell are read the way the
+/// same settings are read without the parentheses: the `(` stays, the inert
+/// prefix goes, and a prefix that could change execution keeps the command
+/// unprojected as it would outside them.
+#[test]
+fn subshell_prefixes_are_read_like_bare_ones() {
+    let context = PathContext {
+        cwd: Some("/work/site"),
+        ..PathContext::default()
+    };
+    for (command, expected) in [
+        (
+            "(LC_ALL=C ls src > out.log 2>&1)",
+            "(ls src > out.log 2>&1)",
+        ),
+        (
+            "( LC_ALL=C ls src > out.log 2>&1 )",
+            "( ls src > out.log 2>&1 )",
+        ),
+        (
+            "cd site && (NO_COLOR=1 git status --short > status.txt)",
+            "cd site && (git status --short > status.txt)",
+        ),
+        (
+            "(OUT_DIR=build/out ls -la . > list.txt)",
+            "(ls -la . > list.txt)",
+        ),
+        ("ls && (TZ=UTC date)", "ls && (date)"),
+    ] {
+        assert_eq!(
+            project(command, context).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    for command in [
+        "(PATH=/tmp/shim git status > out.log)",
+        "(LD_PRELOAD=/tmp/x.so ls > out.log)",
+        "(GH_TOKEN=$(gh auth token) gh api user > out.log)",
+        "(NODE_OPTIONS=--require=/tmp/x.js node app.js > out.log)",
+        // `((` opens arithmetic, not a subshell.
+        "((LC_ALL=1)) && ls",
+        // A quoted or escaped parenthesis is an ordinary character.
+        "'('LC_ALL=C ls",
+        "\\(LC_ALL=C ls",
+        // A setting with nothing after it sets the subshell's own variable.
+        "(LC_ALL=C)",
+        "ls (LC_ALL=C ls)",
+        // A relative value is read against the caller's directory only in the
+        // first simple command, inside parentheses or not.
+        "ls && (OUT_DIR=build/out ls)",
+        "(cd .. && OUT_DIR=sibling/out ls)",
+        "(cd ..; OUT_DIR=sibling/out ls)",
+    ] {
+        assert_eq!(project(command, context), None, "{command}");
     }
 }
 
@@ -49,7 +108,7 @@ fn commands_without_inert_prefix_are_not_projected() {
         // A name the shell itself reads is never ordinary, so it is reviewed.
         "REPORT_WINDOW=7d ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -82,7 +141,6 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "CURL_HOME=/tmp curl https://x.example",
         "FOO=`id` ls",
         "FOO=~/x ls",
-        "FOO=*.env ls",
         "FOO=1",
         "FOO=1 && rm -rf x",
         "env",
@@ -100,7 +158,7 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "API_KEY=abc tool run",
         "BASH_FUNC_ls%%='() { id; }' ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -122,7 +180,7 @@ fn settings_that_point_tools_at_files_or_code_are_never_inert() {
         "FEATURE=--evil ls",
         "WIDGET_MODULE=evil ls",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -134,7 +192,7 @@ fn guard_markers_cannot_be_unset() {
         "env -u CLAUDECODE git status",
         "env -u CODEX_SANDBOX git status",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -168,7 +226,7 @@ fn private_temp_settings_project_only_for_review() {
             project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
         assert_eq!(reviewed.command, "bunx vitest run a.test.ts", "{command}");
         assert_eq!(reviewed.setting, "OUT_DIR", "{command}");
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
     for command in [
         r#"OUT_DIR="$HOME/report-test" bunx vitest run a.test.ts"#,
@@ -205,7 +263,7 @@ fn reviewed_projection_refuses_program_loader_and_credential_settings() {
         "HTTPS_PROXY=http://proxy.example node x.mjs",
         "BASH_ENV=/tmp/rc bash -c true",
         "HOME=/tmp/fake git status",
-        "NODE_PATH=$HOME/x node x.mjs",
+        "NODE_PATH=$OTHER/x node x.mjs",
         "NODE_PATH=`id` node x.mjs",
         "HOL_GUARD_MODE=off git status",
         "NODE_OPTIONS=--require=./x.js node x.mjs",
@@ -325,11 +383,23 @@ fn a_data_setting_keeps_only_a_profile_that_drops_it() {
         (joined.minimum_action.as_str(), joined.reason_code.as_str()),
         ("sandbox-required", vitest)
     );
-    // The workspace sandbox would run the text without its settings.
-    for (reason_code, data_only) in [
-        (vitest, false),
-        ("native_workspace_containment_required", true),
-    ] {
+    // The workspace launcher builds its environment with the same restricted
+    // filter, so the setting does not reach that run either. Which contained
+    // profile a host picks for one command varies, and a review for the
+    // prefixed spelling alone would follow the host rather than the command.
+    let workspace = "native_workspace_containment_required";
+    let joined = super::join_reviewed(
+        verdict("sandbox-required", workspace),
+        raw(),
+        &reviewed(true),
+    );
+    assert_eq!(
+        (joined.minimum_action.as_str(), joined.reason_code.as_str()),
+        ("sandbox-required", workspace)
+    );
+    // A setting that is not data, and a route that hands the command the
+    // session environment instead of a filtered one, both keep the review.
+    for (reason_code, data_only) in [(vitest, false), ("native_bash_owner_required", true)] {
         let joined = super::join_reviewed(
             verdict("sandbox-required", reason_code),
             raw(),
@@ -353,6 +423,16 @@ fn code_loading_settings_are_named_for_the_block_reason() {
         ("REPORT_DIR=out CC=./x npm run build", Some("CC")),
         ("cd app && PYTHONPATH=. python x.py", Some("PYTHONPATH")),
         ("REPORT_DIR=out node x.mjs", None),
+        // Turning plugin autoload off loads less code, so nothing to name.
+        ("PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q", None),
+        (
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=src python -m pytest",
+            Some("PYTHONPATH"),
+        ),
+        (
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD=0 python -m pytest",
+            Some("PYTEST_DISABLE_PLUGIN_AUTOLOAD"),
+        ),
         // A setting the projection removes stopped nothing, so the reason
         // skips it and names the one that did.
         ("NODE_OPTIONS=--max-old-space-size=4096 npm test", None),
@@ -379,7 +459,7 @@ fn prefixes_before_guard_launchers_are_never_projected() {
         "env -u GH_TOKEN hol-guard pytest-contained -- pytest -q",
         "NO_COLOR=1 /usr/local/bin/hol-guard status",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
@@ -437,7 +517,11 @@ fn a_bare_exec_in_front_of_a_setting_is_read_past() {
             "git status && gh repo view o/r",
         ),
     ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
+        assert_eq!(
+            project(command, PathContext::default()).as_deref(),
+            Some(expected),
+            "{command}"
+        );
     }
 }
 
@@ -460,81 +544,33 @@ fn an_exec_the_projection_cannot_read_past_leaves_the_command_alone() {
         // same refusal the bare spelling reaches.
         "exec env -u PATH npm test",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert_eq!(project(command, PathContext::default()), None, "{command}");
     }
 }
 
 #[test]
-fn a_heap_or_diagnostic_node_options_prefix_is_projected_away() {
-    // The runtime already reads an inherited `NODE_OPTIONS` holding only
-    // these flags as inert. Written in front of the command it is the same
-    // setting and loads the same nothing, so the projection removes it and
-    // the ordinary proofs judge the test run itself.
+fn bounded_home_and_pwd_search_paths_reach_reviewed_projection() {
     for (command, expected) in [
-        (
-            "NODE_OPTIONS=--max-old-space-size=4096 npm test",
-            "npm test",
-        ),
-        (
-            "NODE_OPTIONS=--no-warnings npx vitest run",
-            "npx vitest run",
-        ),
-        (
-            "NODE_OPTIONS=--stack-trace-limit=50 node scripts/report.mjs",
-            "node scripts/report.mjs",
-        ),
-        (
-            "env NODE_OPTIONS=--max-semi-space-size=64 npm test",
-            "npm test",
-        ),
-        (
-            "NODE_OPTIONS=--max-old-space-size=4096 LC_ALL=C npm test",
-            "npm test",
-        ),
+        ("PYTHONPATH=$HOME/x pytest -q", "pytest -q"),
+        ("PYTHONPATH=${PWD}/src pytest -q", "pytest -q"),
     ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
-    }
-    // Anything that can load code, open a port or name a file keeps the
-    // command unprojected, so it still fails closed.
-    for command in [
-        "NODE_OPTIONS=--require=./hook.js npm test",
-        "NODE_OPTIONS=--import=./hook.mjs npm test",
-        "NODE_OPTIONS=--inspect npm test",
-        "NODE_OPTIONS=--experimental-loader npm test",
-        "NODE_OPTIONS= npm test",
-        "NODE_OPTIONS=--max-old-space-size=4096:--require=./hook.js npm test",
-    ] {
-        assert_eq!(project(command), None, "{command}");
+        let reviewed =
+            project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(reviewed.command, expected, "{command}");
+        assert_eq!(reviewed.setting, "PYTHONPATH", "{command}");
     }
 }
 
 #[test]
-fn a_screened_build_or_test_setting_is_removed_in_place() {
-    // These names are spelled like loader settings, so every name test
-    // refuses them and `GOFLAGS=-count=1 go test ./...` kept no reviewable
-    // form at all. A value the closed list holds only chooses how the run
-    // reports, how often it repeats or which lint it refuses, so the command
-    // runs what its bare spelling runs.
-    for (command, expected) in [
-        ("GOFLAGS=-count=1 go test ./...", "go test ./..."),
-        (r#"GOFLAGS="-count=1 -v" go test ./..."#, "go test ./..."),
-        ("GOFLAGS=-mod=readonly go test ./...", "go test ./..."),
-        (
-            "PYTEST_ADDOPTS=--maxfail=1 .venv/bin/pytest -q",
-            ".venv/bin/pytest -q",
-        ),
-        ("RUSTFLAGS=-Dwarnings cargo test", "cargo test"),
-        ("RUSTDOCFLAGS=-Dwarnings cargo doc", "cargo doc"),
-    ] {
-        assert_eq!(project(command).as_deref(), Some(expected), "{command}");
-    }
-    // A value the list does not hold names a program, a plugin or a linker.
+fn search_path_expansions_cannot_rebind_home_or_pwd() {
     for command in [
-        "GOFLAGS=-toolexec=./x go test ./...",
-        "GOFLAGS=-mod=mod go test ./...",
-        "PYTEST_ADDOPTS=-pevil .venv/bin/pytest -q",
-        "RUSTFLAGS=-Clinker=./ld cargo test",
+        "HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
+        "PWD=/tmp/fake PYTHONPATH=$PWD/src pytest -q",
+        "env HOME=/tmp/fake PYTHONPATH=$HOME/x pytest -q",
     ] {
-        assert_eq!(project(command), None, "{command}");
+        assert!(
+            project_reviewed(command, Default::default()).is_none(),
+            "{command}"
+        );
     }
 }

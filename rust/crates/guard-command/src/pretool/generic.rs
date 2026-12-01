@@ -11,14 +11,28 @@ pub(crate) mod contained_publish;
 #[path = "generic_cursor_compaction_writes.rs"]
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
-mod cursor_project_reads;
+pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
+#[cfg(test)]
+pub(crate) use omp::loopback_browser_program;
+pub use omp::omp_eval_commit_drafts;
+pub(crate) use omp::{
+    tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
+};
+#[path = "generic_browser_mcp.rs"]
+mod browser_mcp;
+#[path = "generic_claude_host_tools.rs"]
+mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
 #[path = "generic_extract.rs"]
 mod extract;
+#[path = "generic_grok_tool_discovery.rs"]
+mod grok_tool_discovery;
 #[path = "inert_tool_settings.rs"]
 pub(crate) mod inert_tool_settings;
 #[path = "generic_omp.rs"]
@@ -45,9 +59,14 @@ pub fn omp_bash_execution_directory(
         }
     }
 }
+#[path = "git_output_redirect.rs"]
+mod git_output_redirect;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
+#[cfg(all(test, windows))]
+#[path = "generic_omp_bash_cwd_windows_tests.rs"]
+mod omp_bash_cwd_windows_tests;
 #[path = "open_quote.rs"]
 mod open_quote;
 #[path = "process_substitution.rs"]
@@ -62,6 +81,8 @@ mod redirect_projection;
 mod redirect_tee;
 #[path = "generic_result.rs"]
 mod result;
+#[path = "redirect_substituted_input.rs"]
+mod substituted_input;
 #[path = "venv_activation_projection.rs"]
 mod venv_activation_projection;
 #[path = "workspace_redirects.rs"]
@@ -75,7 +96,6 @@ use guard_contracts::{
 };
 use serde_json::Value;
 
-use super::evaluate_pre_tool_with_execution_context;
 use extract::extract_generic_signals;
 use result::{generic_action, generic_error_result, generic_result};
 use std::time::Instant;
@@ -198,11 +218,11 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     }
     let input = root
         .iter()
-        .filter(|(key, _)| {
-            !matches!(
-                key.as_str(),
-                "tool_response" | "toolResponse" | "toolResultPreview"
-            )
+        // The result, and Claude Code's `duration_ms` run time in whole milliseconds.
+        .filter(|(key, value)| match key.as_str() {
+            "tool_response" | "toolResponse" | "toolResultPreview" => false,
+            "duration_ms" => !value.is_u64(),
+            _ => true,
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
@@ -210,16 +230,32 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     if harness == "omp" && omp::bounded_delegation_metadata(&input) {
         return true;
     }
-    agent_metadata::bounded_task_list(&input, Some(tool))
+    agent_metadata::bounded_task_list(&input, Some(tool), harness)
 }
+
+/// The output of an admitted Claude app tool: the call proof holds once the
+/// result is removed. The result itself is still scanned.
+pub fn claude_host_tool_output(payload: &serde_json::Value, harness: &str) -> bool {
+    harness == "claude-code" && claude_host_tools::host_tool_output(payload)
+}
+#[path = "generic_content_reviews.rs"]
+mod content_reviews;
 #[path = "generic_github.rs"]
 mod github;
 #[path = "generic_tools.rs"]
 mod tools;
 #[path = "generic_web_fetch.rs"]
 mod web_fetch;
-pub(in crate::pretool) use tools::is_package_tool;
+pub(in crate::pretool) use tools::{executable_is_package_tool, installs_from_registry};
 pub(in crate::pretool) use web_fetch::plain_public_url;
+
+/// Whether a user prompt asks for local secrets, read the same way a
+/// reviewed `UserPromptSubmit` reads it: a secret location, or a credential
+/// word in a clause that asks for its value. Plain words such as "tokens"
+/// in a question about usage are not a request.
+pub fn prompt_asks_for_local_secrets(prompt: &str) -> bool {
+    extract::prompt_asks_for_local_secrets(prompt)
+}
 
 /// Evaluate the complete raw PreToolUse payload in native code. This stays
 /// separate from `evaluate_pre_tool`, the compatibility command-model
@@ -257,17 +293,23 @@ pub fn evaluate_pre_tool_envelope_with_context(
         controls,
         deadline,
         crate::pretool::PathContext {
+            literal_words: &[],
+            guard_home: None,
             home_dir,
             cwd,
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
+            python_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
+            openssl_config_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -284,8 +326,13 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
-    let mut context =
-        super::PathContext::for_session(context.home_dir, context.cwd, execution_environment);
+    let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    // The session is rebuilt from the execution environment; the Guard home
+    // the hook reported is not part of it, so it is carried across.
+    let mut context = super::PathContext {
+        guard_home: context.guard_home,
+        ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
+    };
     let (projected_payload, cline_payload);
     let mut payload = payload;
     let within;
@@ -339,8 +386,12 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                     true,
                 )
             };
-            let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            contained_publish::rejudge(judged, payload, context, evaluate)
+            let judge = |payload: &Value| {
+                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
+                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                windows_host_steps::rejudge(judged, payload, context, evaluate)
+            };
+            substituted_input::rejudge(judge(payload), payload, context, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
@@ -428,8 +479,11 @@ fn evaluate_envelope(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     project_redirects: bool,
 ) -> PreToolResultV1 {
-    let context =
-        super::PathContext::for_session(context.home_dir, context.cwd, execution_environment);
+    let _git_sources = super::removal_git_sources::session_scope(execution_environment);
+    let context = super::PathContext {
+        guard_home: context.guard_home,
+        ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
+    };
     let super::PathContext { home_dir, cwd, .. } = context;
     let yield_payload = (harness == "omp")
         .then(|| omp::yield_signal_payload(payload))
@@ -438,6 +492,21 @@ fn evaluate_envelope(
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
     };
+    // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
+    // The URL is a spelling of a local path, not a wider capability, so it is
+    // reduced to the path it denotes before any screen runs: the sensitive
+    // name, workspace and read rules then all read the same path the plain
+    // spelling would give them. A URL that names no local path -- another
+    // host's authority, a form this resolver cannot reduce -- is left alone
+    // and keeps the review it has today.
+    let resolved_read_url = (harness == "omp"
+        && signals.tool_name.as_deref() == Some("read")
+        && signals.path_values.len() == 1)
+        .then(|| super::omp_file_url::local_file_url_path(&signals.path_values[0]))
+        .flatten();
+    if let Some(resolved) = resolved_read_url {
+        signals.resolve_read_url_path(resolved);
+    }
     signals.mirrored_input_unproven = harness == "grok"
         && !payload
             .as_object()
@@ -446,23 +515,17 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && omp::strict_tool_input(payload)
             .is_some_and(|input| github::read_only_call(input, signals.tool_name.as_deref()));
-    // A search pattern is data, not a command: a proven Claude or Grok `Grep`
-    // scope skips the command authority but still passes the command controls
-    // below.
+    // A search pattern is data, not a command: a proven search scope skips the
+    // command authority but still passes the command controls below.
     let search_scope_proven = event == "PreToolUse"
         && signals.url_values.is_empty()
-        && match (harness, signals.tool_name.as_deref()) {
-            ("claude-code", Some("Grep")) => {
-                super::search_scope::claude_grep_directory_scope_proven(payload, home_dir, cwd)
-            }
-            ("claude-code", Some("Glob")) => {
-                super::search_scope::claude_glob_scope_proven(payload, home_dir, cwd)
-            }
-            ("grok", Some("Grep")) => {
-                super::search_scope::grok_grep_directory_scope_proven(payload, home_dir, cwd)
-            }
-            _ => false,
-        };
+        && super::search_scope::harness_search_scope_proven(
+            harness,
+            signals.tool_name.as_deref(),
+            payload,
+            home_dir,
+            cwd,
+        );
     // Codex sends an edit as `apply_patch` with the patch body in `command`.
     // That body is an edit description, not shell, so it has its own proof.
     let apply_patch_proven = event == "PreToolUse"
@@ -581,13 +644,36 @@ fn evaluate_envelope(
             }
         }
     }
+    // A chain of plain reads of a committed dotenv template is judged as the
+    // same reads of a plain file; only an allow replaces the verdict.
+    if let Some(projected) = signals
+        .command
+        .as_deref()
+        .and_then(|command| crate::shell_template_reads::project(command, context.cwd))
+    {
+        let command = signals.command.as_deref().unwrap_or_default();
+        let projected_payload = payload_with_command(payload, command, &projected);
+        let projected = evaluate_envelope(
+            harness,
+            event,
+            &projected_payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+            project_redirects,
+        );
+        if projected.minimum_action == "allow" {
+            return projected;
+        }
+    }
     // An inert environment prefix cannot change how the rest of the command
     // runs, so the command without it carries the whole verdict.
     if let Some(projected) = signals
         .command
         .as_deref()
         .filter(|_| !search_scope_proven && !apply_patch_proven)
-        .and_then(env_prefix_projection::project)
+        .and_then(|command| env_prefix_projection::project(command, context))
     {
         let projected_payload = payload_with_command(
             payload,
@@ -734,11 +820,16 @@ fn evaluate_envelope(
     // on the existing path keeps that evaluation. The question is asked only
     // of a command the rewrite actually read a stage out of, because
     // answering it walks every active extension's rules.
+    // `git diff --output=PATH` is the same redirect spelled as a Git option,
+    // so it joins the rewrite and gets the same target checks.
     if let Some(rewritten) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(redirect_tee::as_redirects)
+        .and_then(|command| {
+            let git = git_output_redirect::as_redirects(command);
+            redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
+        })
         .filter(|_| !controls.is_some_and(|controls| controls.watches_executable("tee")))
     {
         let rewritten_payload = payload_with_command(
@@ -767,12 +858,15 @@ fn evaluate_envelope(
         }
     }
 
-    if let Some(projection) = signals
+    if let Some(mut projection) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
         .and_then(|command| redirect_projection::project(command, context))
     {
+        projection.sink_log = signals.command.as_deref().is_some_and(|command| {
+            crate::pretool::sink_peel::scratch_log::sink_writes(command, context)
+        });
         let projected_payload = payload_with_command(
             payload,
             signals.command.as_deref().unwrap_or_default(),
@@ -813,11 +907,13 @@ fn evaluate_envelope(
         }
     }
     let task_metadata = event == "PreToolUse"
-        && agent_metadata::bounded_task_list(payload, signals.tool_name.as_deref())
+        && agent_metadata::bounded_task_list(payload, signals.tool_name.as_deref(), harness)
         && signals.command.is_none()
         && !signals.package_present
         && signals.path_values.is_empty()
         && signals.url_values.is_empty();
+    let subagent_brief =
+        content_reviews::admitted_subagent_brief(payload, harness, event, &signals);
     let omp_context = omp::OmpContext {
         yield_report_verified: yield_payload.is_some(),
         harness,
@@ -833,7 +929,7 @@ fn evaluate_envelope(
         .as_deref()
         .filter(|_| !search_scope_proven && !apply_patch_proven)
         .map(|command| {
-            evaluate_pre_tool_with_execution_context(
+            super::evaluate_pre_tool_with_reported_guard_home(
                 &CommandModelRequestV1 {
                     command: command.to_owned(),
                     dialect: tools::command_dialect(signals.tool_name.as_deref()).to_owned(),
@@ -844,6 +940,7 @@ fn evaluate_envelope(
                 cwd,
                 deadline,
                 execution_environment,
+                context.guard_home,
             )
         });
     // Parsed benign commands may contain credential words as search patterns.
@@ -934,6 +1031,9 @@ fn evaluate_envelope(
         )
     } else if let Some(omp_result) = omp_result {
         omp_result
+    } else if let Some(discovery) = grok_tool_discovery::evaluate(harness, event, payload, &signals)
+    {
+        discovery
     } else if let Some(pure_result) = pure_eval::evaluate(harness, event, payload, &signals) {
         pure_result
     } else if let Some(cursor_read) =
@@ -944,11 +1044,22 @@ fn evaluate_envelope(
         cursor_compaction_writes::evaluate(harness, event, payload, &signals, home_dir, cwd)
     {
         cursor_note
+    } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
+        host_tool
+    } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
+        browser
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,
                 if signals.tool_name.as_deref() == Some("TaskOutput") { PreToolOperationV1::Read } else { PreToolOperationV1::Set }, true, false),
             "allow", "native_agent_task_metadata", "The Rust authority verified bounded host task metadata with no new execution or filesystem effects.",
+        )
+    } else if subagent_brief {
+        generic_result(
+            generic_action(harness, event, PreToolActionTypeV1::Harness, PreToolOperationV1::Start, true, false),
+            "allow",
+            "native_agent_subagent_brief",
+            "The Rust authority found no instruction override, exfiltration, destructive or sensitive-data request in this subagent brief; every tool the subagent runs is checked on its own.",
         )
     } else {
         evaluate_signals(
@@ -971,6 +1082,67 @@ fn evaluate_envelope(
     {
         let (reason_code, reason) = result::review_reason(PreToolActionTypeV1::FileWrite);
         result = generic_result(result.action.clone(), "review", reason_code, reason);
+    }
+    // A CI workflow step runs on the forge with the repository's secrets,
+    // beyond any later Guard review, so planting a credential upload there is
+    // reviewed now rather than treated as an ordinary workspace edit.
+    if result.reason_code == "native_exact_safe_file_write"
+        && super::ci_workflow_writes::plants_credential_upload(&signals.path_values, payload)
+    {
+        let (reason_code, _) = result::review_reason(PreToolActionTypeV1::FileWrite);
+        result = generic_result(
+            result.action.clone(),
+            "review",
+            reason_code,
+            "This write adds a CI workflow step that uploads a local credential file to a network host. The workflow runs on the forge with the repository's secrets, where Guard cannot review it.",
+        );
+    }
+    result = content_reviews::review_written_content(result, payload);
+    if harness == "omp"
+        && signals.tool_name.as_deref() == Some("edit")
+        && result.reason_code == "native_file_write_review"
+    {
+        let input = omp::strict_tool_input(payload).and_then(|input| input.get("input")?.as_str());
+        if let Some(reason) = input.and_then(super::omp_hashline_writes::unreadable_header_reason) {
+            result.reason = reason;
+        }
+    }
+    if result.reason_code == "native_pre_tool_unknown_review"
+        && matches!(harness, "omp" | "pi")
+        && signals.tool_name.as_deref() == Some("eval")
+    {
+        // Same review; the reason names the one-cell draft form Guard checks.
+        if let Some(reason) = omp::earlier_cell_draft_reason(payload) {
+            result.reason = reason.into();
+        }
+    }
+    // A header Oh My Pi reads as a tagged file that does not exist, or a
+    // first header it cannot read at all, cannot apply. Blocking it at once,
+    // with how to write the header, keeps the agent from waiting on an
+    // approval for an edit that would fail.
+    if harness == "omp"
+        && event == "PreToolUse"
+        && signals.tool_name.as_deref() == Some("edit")
+        && result.minimum_action == "review"
+    {
+        let blocked = omp::strict_tool_input(payload)
+            .and_then(|input| input.get("input")?.as_str())
+            .and_then(|input| super::omp_hashline_recovery::unappliable_edit(input, cwd));
+        if let Some((reason_code, reason)) = blocked {
+            result = generic_result(
+                generic_action(
+                    harness,
+                    event,
+                    PreToolActionTypeV1::FileWrite,
+                    PreToolOperationV1::Write,
+                    true,
+                    false,
+                ),
+                "block",
+                reason_code,
+                &reason,
+            );
+        }
     }
     if result.reason_code == "native_file_read_review" {
         if let Some(note) = omp::grep_review_note(payload, &signals, &omp_context) {
@@ -1054,7 +1226,7 @@ fn evaluate_envelope(
             result.minimum_action.as_str(),
             "allow" | "warn" | "review"
         )
-        && !git_read_order_settled_by_allow(
+        && !git_read_settled_by_allow(
             controls,
             command_model,
             &result,
@@ -1074,6 +1246,29 @@ fn evaluate_envelope(
             })
             .unwrap_or_else(|| "HOL Guard requires review because this Git read may execute a configured helper, or its effective configuration could not be verified.".into());
     }
+    // The helper-context review has two causes behind one reason code: a
+    // helper the probe read out of the effective configuration, and a probe
+    // that could not answer at all. The first is a program Guard cannot see
+    // and keeps its review however much the user allowed. The second is the
+    // same open question the Git execution-context floor above settles -- the
+    // user who allowed this read answered it: run it as this checkout
+    // configures it. The block above skips this reason so a found helper
+    // cannot be delegated to read-only containment, so the unanswered half
+    // settles here, after it, where lowering can raise nothing.
+    if event == "PreToolUse"
+        && result.reason_code == "native_git_helper_context_review"
+        && result.minimum_action == "review"
+        && helper_context_settled_by_allow(
+            controls,
+            command_model,
+            &result,
+            floor_context,
+            deadline,
+            execution_environment,
+        )
+    {
+        crate::native_command_controls::settle_with_explicit_allow(&mut result);
+    }
     let contained_test_reason = command_model.and_then(|model| {
         super::restricted_test_commands::package_script::contained_test_reason(
             model,
@@ -1084,17 +1279,18 @@ fn evaluate_envelope(
             },
         )
     });
-    // macOS runs every credential-filtering profile. Windows runs the Python
-    // and Node evaluation profiles, the read-only pytest profile, the Vite
-    // build and the read-only Node tools (lint, typecheck and format checks)
-    // in an AppContainer, for harnesses whose shell runs a sink command
-    // written for it: Claude Code (Git Bash) and the Pi family (a bash
+    // macOS runs every credential-filtering profile, and Linux runs every
+    // read-only one under bubblewrap where the mount is available. Windows
+    // runs the Python and Node evaluation profiles, the read-only pytest
+    // profile, the Vite build, the read-only Node tools (lint, typecheck and
+    // format checks) and the Node test runners from a flat local install in an
+    // AppContainer, for harnesses whose shell runs a
+    // sink command written for it: Claude Code (Git Bash) and the Pi family (a bash
     // implementation) take the POSIX-quoted one, Codex a PowerShell one. The
     // sink command names only the profile, so every profile routes the same
     // way. Only harnesses that rewrite into the contained sink get the
     // receipt; others would see a bare deny.
-    let windows_contained =
-        matches!(
+    let windows_contained = matches!(
             contained_test_reason,
             Some(
                 "native_python_eval_readonly_containment_required"
@@ -1102,9 +1298,48 @@ fn evaluate_envelope(
                     | "native_node_tool_readonly_containment_required"
                     | "native_node_eval_readonly_containment_required"
                     | "native_pytest_readonly_containment_required"
+                    | "native_package_test_readonly_containment_required"
+                    | "native_vitest_readonly_containment_required"
+                    | "native_node_test_readonly_containment_required"
             )
-        ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi");
-    if (cfg!(target_os = "macos") || (cfg!(windows) && windows_contained))
+        ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
+            // The AppContainer runs only a Program Files Python; a virtual
+            // environment of a per-user one keeps its review.
+            && !(contained_test_reason == Some("native_pytest_readonly_containment_required")
+                && command_model.is_some_and(|model| {
+                    super::windows_pytest_base::base_outside_program_files(
+                        model,
+                        super::PathContext {
+                            home_dir,
+                            cwd,
+                            ..context
+                        },
+                    )
+                }));
+    // Linux runs the same read-only profiles under a bubblewrap mount, from
+    // the same POSIX sink command, so no harness is narrowed out here the way
+    // Windows narrows the shells whose quoting the sink command is written
+    // for. The mount probe is the one the workspace sandbox already asks: a
+    // host that refuses it cannot start a contained run at all, and the review
+    // this keeps there is the honest answer.
+    let linux_contained = matches!(
+        contained_test_reason,
+        Some(
+            "native_python_eval_readonly_containment_required"
+                | "native_node_eval_readonly_containment_required"
+                | "native_bun_eval_readonly_containment_required"
+                | "native_package_test_readonly_containment_required"
+                | "native_node_build_output_containment_required"
+                | "native_node_tool_readonly_containment_required"
+                | "native_git_readonly_containment_required"
+                | "native_vitest_readonly_containment_required"
+                | "native_node_test_readonly_containment_required"
+                | "native_pytest_readonly_containment_required"
+        )
+    ) && super::workspace_contained::sandbox_available();
+    if (cfg!(target_os = "macos")
+        || (cfg!(target_os = "linux") && linux_contained)
+        || (cfg!(windows) && windows_contained))
         && event == "PreToolUse"
         && (matches!(
             harness,
@@ -1176,12 +1411,28 @@ fn evaluate_envelope(
                 },
             )
         })
+        // The sandbox neither hides system files nor protects uncommitted
+        // work, so a program that names one or discards the other keeps its
+        // review. Last, so the reason only changes on a review this route
+        // would otherwise have contained.
+        && !command_model.is_some_and(|model| {
+            content_reviews::keeps_unsandboxed_program_review(
+                &mut result,
+                model,
+                signals.command.as_deref(),
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+            )
+        })
     {
         result.minimum_action = "sandbox-required".into();
         result.policy_action = "sandbox-required".into();
-        result.reason_code = contained_test_reason
-            .expect("checked required test profile")
-            .into();
+        if let Some(reason) = contained_test_reason {
+            result.reason_code = reason.into();
+        }
         result.reason = concat!(
             "HOL Guard requires protected read-only execution for this repository action. ",
             "Direct execution remains blocked.",
@@ -1205,9 +1456,11 @@ fn evaluate_envelope(
     // A cluster listing that names only inventory columns runs directly; the
     // rule that reviews it covers the whole `databases` group.
     super::doctl_reads::settle(&mut result, command_model, controls);
-    super::workspace_contained::convert(
+    // A proven worktree chain that creates its branch in the checkout it
+    // just made: the catalog's own `checkout`/`switch` rule reviews over the
+    // allow `decide` already reached, so lift it before containment runs.
+    super::worktree_add::chain::settle(
         &mut result,
-        &pre_floor,
         command_model,
         controls,
         super::PathContext {
@@ -1215,12 +1468,43 @@ fn evaluate_envelope(
             cwd,
             ..context
         },
+        deadline,
         execution_environment,
+    );
+    // An Oh My Pi built-in mounted as a bash command runs in its own shell as a
+    // tool call Guard reviews; the sandbox shell has no such command.
+    super::omp_tool_commands::settle(
+        &mut result,
+        command_model,
         harness,
         event,
         payload,
-        signals.command.as_deref(),
+        execution_environment,
     );
+    // The reading that decided the command has closed its submission, so
+    // the walks containment asks for, such as whether a search glob brings
+    // back what ignore rules hide, would run with no clock and could outlive
+    // the hook. They answer inside the same deadline instead; a walk the
+    // clock stops keeps the review.
+    {
+        let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
+        super::workspace_contained::convert(
+            &mut result,
+            &pre_floor,
+            command_model,
+            controls,
+            super::PathContext {
+                home_dir,
+                cwd,
+                ..context
+            },
+            execution_environment,
+            harness,
+            event,
+            payload,
+            signals.command.as_deref(),
+        );
+    }
     super::git_local_writes::settle(
         &mut result,
         &pre_floor,
@@ -1247,6 +1531,10 @@ fn evaluate_envelope(
             execution_environment,
         );
     }
+    crate::native_command_controls::explain_expired_proof(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
     result
 }
 
@@ -1259,26 +1547,75 @@ fn extension_rule_matched(result: &PreToolResultV1) -> bool {
     })
 }
 
-/// Whether the user's extension permissions settle a Git floor that rests on
-/// the order of the command's steps alone.
+/// Whether the user's explicit extension permissions settle this Git read
+/// floor.
 ///
-/// That floor has two meanings. A Git read whose own configuration names a
-/// pager, diff driver or textconv helper, or whose configuration could not be
-/// read, has a program Guard cannot see waiting for it, and keeps its review
-/// however much the user allowed. The other meaning is narrower: every Git
-/// read in the command was proven helper-free against the configuration Guard
-/// read for it, and what is unproven is only that an earlier step leaves that
-/// configuration as the read found it. That is a judgment of the command's
-/// shape, which a user who allowed each of its steps has already settled, the
-/// same way an explicit Allow settles the shape judgments the controls
-/// themselves raise.
+/// The floor raises one review for two different questions, and the user's
+/// Allow answers both of them.
+///
+/// The first is the order of the command's steps: every Git read was proven
+/// helper-free against the configuration Guard read for it, and what is
+/// unproven is only that an earlier step leaves that configuration as the
+/// read found it. That is a judgment of the command's shape, which a user who
+/// allowed each of its steps has already settled, the same way an explicit
+/// Allow settles the shape judgments the controls themselves raise.
+///
+/// The second is a probe that could not answer. Guard asks the checkout what
+/// a read would run, and a loaded host, an unreadable configuration or an
+/// expired budget leaves the question open without anything having been found
+/// against the read. A user who allowed that read answered it: run it as this
+/// checkout configures it. Before this, every such read asked again however
+/// much the user had allowed, which is what made ordinary read-only Git work
+/// stall behind approvals.
+///
+/// What no Allow settles is a helper the probe actually read out of the
+/// configuration — a pager, diff driver, textconv or filter program Guard
+/// cannot see — or a Git binary this host does not trust. Those keep their
+/// review, and the floor reports them as `Other`.
 ///
 /// The floor is raised after the controls run, so it cannot read the Allow off
 /// the result's reason and asks the controls instead. `minimum_action` must
 /// still be plain allow: anything the controls or an earlier Rust proof raised
 /// — unsettled extension uncertainty among it — means the Allow did not carry
 /// the command, and the floor stands.
-fn git_read_order_settled_by_allow(
+/// Whether an explicit extension Allow settles a helper-context review that
+/// only an unanswered probe produced.
+///
+/// The review is Rust's own judgment of the command's shape, so the controls
+/// never raised it; a result still carrying its reason at a review is one the
+/// controls left where Rust put it, and the Allow has to reach every segment
+/// and every uncertainty before it may answer the question the probe could
+/// not.
+fn helper_context_settled_by_allow(
+    controls: Option<&CompiledNativeCommandControls>,
+    command_model: Option<&crate::CanonicalCommandV1>,
+    result: &PreToolResultV1,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let (Some(controls), Some(model), Some(observations)) =
+        (controls, command_model, result.command_extensions.as_ref())
+    else {
+        return false;
+    };
+    result.action.bounded
+        && !result.action.sensitive_target
+        && super::git_helper_context::probe_left_helpers_unproven(
+            model,
+            context,
+            deadline,
+            execution_environment,
+        )
+        && controls.explicit_allow_settles_command(
+            model,
+            observations,
+            context,
+            execution_environment,
+        )
+}
+
+fn git_read_settled_by_allow(
     controls: Option<&CompiledNativeCommandControls>,
     command_model: Option<&crate::CanonicalCommandV1>,
     result: &PreToolResultV1,
@@ -1295,26 +1632,13 @@ fn git_read_order_settled_by_allow(
     {
         return false;
     }
-    super::git_read_floor::unsettled_steps_before_reads(
-        model,
-        context,
-        deadline,
-        execution_environment,
-    )
-    .is_some_and(|steps| {
-        super::git_read_after_allow::allow_settles_read_order(
+    super::git_read_floor::allow_answers(model, context, deadline, execution_environment)
+        && controls.explicit_allow_covers_command(
             model,
-            &steps,
+            observations,
             context,
-            deadline,
             execution_environment,
         )
-    }) && controls.explicit_allow_covers_command(
-        model,
-        observations,
-        context,
-        execution_environment,
-    )
 }
 
 /// The Git floor's reason when every Git read was proven helper-free on its

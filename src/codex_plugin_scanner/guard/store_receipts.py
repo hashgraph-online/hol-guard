@@ -10,6 +10,7 @@ event, and returns raw rows that are only shaped here.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from contextlib import closing
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -20,6 +21,8 @@ from .models import GuardRuntimeRegistration
 from .store_base import *
 from .store_base import _canonical_utc_timestamp
 from .store_inventory import inventory_artifact_wire
+
+_RUNTIME_STATE_KEYS = frozenset({"session_id", "daemon_host", "daemon_port", "started_at", "last_heartbeat_at"})
 
 
 def _receipt_wire(receipt: GuardReceipt) -> dict[str, object]:
@@ -164,6 +167,33 @@ class StoreReceiptsRuntimeMixin:
         value = self._native_store_call("latest_receipt_rowid", {"harness": harness})
         return value if isinstance(value, int) else None
 
+    def amend_receipt_authority_evidence(
+        self,
+        *,
+        after_rowid: int,
+        artifact_ids: Iterable[str],
+        evidence: Mapping[str, object],
+        approval_source: str,
+        source_actions: Iterable[str],
+        replace_existing_source: bool = False,
+    ) -> int:
+        """Merge runner authority evidence into the receipts one evaluation emitted."""
+
+        changed = self._native_store_call(
+            "amend_receipt_authority_evidence",
+            {
+                "after_rowid": after_rowid,
+                "artifact_ids": sorted(artifact_ids),
+                "evidence": dict(evidence),
+                "approval_source": approval_source,
+                "source_actions": sorted(source_actions),
+                "replace_existing_source": replace_existing_source,
+            },
+        )
+        if not isinstance(changed, int) or isinstance(changed, bool):
+            raise RuntimeError("amend_receipt_authority_evidence returned a non-integer result")
+        return changed
+
     def get_receipt(self, receipt_id: str) -> dict[str, object] | None:
         return self._native_store_call("get_receipt", {"receipt_id": receipt_id})
 
@@ -220,22 +250,16 @@ class StoreReceiptsRuntimeMixin:
         started_at: str,
         last_heartbeat_at: str,
     ) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """
-                insert into guard_runtime_state (
-                  state_key, session_id, daemon_host, daemon_port, started_at, last_heartbeat_at
-                )
-                values ('runtime', ?, ?, ?, ?, ?)
-                on conflict(state_key) do update set
-                  session_id = excluded.session_id,
-                  daemon_host = excluded.daemon_host,
-                  daemon_port = excluded.daemon_port,
-                  started_at = excluded.started_at,
-                  last_heartbeat_at = excluded.last_heartbeat_at
-                """,
-                (session_id, daemon_host, daemon_port, started_at, last_heartbeat_at),
-            )
+        self._native_store_call(
+            "upsert_runtime_state",
+            {
+                "session_id": session_id,
+                "daemon_host": daemon_host,
+                "daemon_port": daemon_port,
+                "started_at": started_at,
+                "last_heartbeat_at": last_heartbeat_at,
+            },
+        )
 
     def try_touch_runtime_state(
         self,
@@ -297,31 +321,32 @@ class StoreReceiptsRuntimeMixin:
         return True
 
     def get_runtime_state(self) -> dict[str, object] | None:
-        with self._connect() as connection:
-            row = connection.execute(
-                """
-                select session_id, daemon_host, daemon_port, started_at, last_heartbeat_at
-                from guard_runtime_state
-                where state_key = 'runtime'
-                """
-            ).fetchone()
-        if row is None:
+        answer = self._native_store_call("get_runtime_state", {})
+        if answer is None:
             return None
+        if not isinstance(answer, dict) or set(answer) != _RUNTIME_STATE_KEYS:
+            raise RuntimeError("native get_runtime_state returned no answer")
+        session_id = answer["session_id"]
+        daemon_host = answer["daemon_host"]
+        daemon_port = answer["daemon_port"]
+        started_at = answer["started_at"]
+        last_heartbeat_at = answer["last_heartbeat_at"]
+        if (
+            not isinstance(session_id, str)
+            or not isinstance(daemon_host, str)
+            or isinstance(daemon_port, bool)
+            or not isinstance(daemon_port, int)
+            or not isinstance(started_at, str)
+            or not isinstance(last_heartbeat_at, str)
+        ):
+            raise RuntimeError("native get_runtime_state returned no answer")
         return GuardRuntimeState(
-            session_id=str(row["session_id"]),
-            daemon_host=str(row["daemon_host"]),
-            daemon_port=int(row["daemon_port"]),
-            started_at=str(row["started_at"]),
-            last_heartbeat_at=str(row["last_heartbeat_at"]),
+            session_id=session_id,
+            daemon_host=daemon_host,
+            daemon_port=daemon_port,
+            started_at=started_at,
+            last_heartbeat_at=last_heartbeat_at,
         ).to_dict()
 
     def clear_runtime_state(self, *, session_id: str) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """
-                delete from guard_runtime_state
-                where state_key = 'runtime'
-                  and session_id = ?
-                """,
-                (session_id,),
-            )
+        self._native_store_call("clear_runtime_state", {"session_id": session_id})

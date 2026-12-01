@@ -364,11 +364,13 @@ pub(super) fn finish(
         "dedupe_count": 1,
         "last_seen_at": null,
         "scanner_evidence": [],
-        "browser_intent": null,
+        "browser_intent": matches!(input.exact, ExactKeys::Token(_))
+            .then(|| browser::browser_intent(input.harness, input.payload))
+            .flatten(),
         "raw_command_text": command,
-        "guard_version": null,
-        "first_seen_guard_version": null,
-        "last_seen_guard_version": null,
+        "guard_version": crate::PACKAGE_VERSION,
+        "first_seen_guard_version": crate::PACKAGE_VERSION,
+        "last_seen_guard_version": crate::PACKAGE_VERSION,
         "continuation_snapshot": null,
         "extension_allow_hint": super::review_hint::coverage_hint(result),
     }))
@@ -566,6 +568,9 @@ fn truthy(value: &Value) -> bool {
         Value::Object(fields) => !fields.is_empty(),
     }
 }
+
+#[path = "hook_direct_review_browser.rs"]
+mod browser;
 
 #[cfg(test)]
 #[path = "hook_direct_review_request_tests.rs"]

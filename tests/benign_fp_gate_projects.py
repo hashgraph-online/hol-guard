@@ -48,6 +48,43 @@ export function describe(request: ReportRequest): string {
 }
 """
 
+# Express middleware an agent read in a real session and Guard withheld as a
+# leaked secret: an `x-` header read into `token`, a `typeof` guard choosing
+# `apiKey`, an arrow function with one parameter per line, and a fetch with
+# `credentials: 'omit'`. None holds a credential.
+MAINTENANCE_AUTH_SOURCE = """import type { NextFunction, Request, Response } from 'express';
+
+export function readCapability(req: Request): string | undefined {
+  const token = req.header('x-service-maintenance-token');
+  return token;
+}
+
+export function readApiKey(req: Request): string | undefined {
+  const rawApiKeyHeader = req.headers['x-api-key'];
+  const apiKey = typeof rawApiKeyHeader === 'string' ? rawApiKeyHeader : undefined;
+  return apiKey;
+}
+
+export const requireMaintenanceToken = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (!readCapability(req)) {
+    res.status(401).end();
+    return;
+  }
+  next();
+};
+
+export async function loadPublicPlugins(url: string): Promise<unknown> {
+  const response = await fetch(url, {
+    credentials: 'omit',
+  });
+  return response.json();
+}
+"""
+
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,13 +103,27 @@ _NODE_TOOLS = {
     "tsx": ("4.20.3", ("tsx",)),
     "turbo": ("2.5.5", ("turbo",)),
     "lint-staged": ("16.1.2", ("lint-staged",)),
+    # Runs the project's own scripts and installs nothing. Its launcher has to
+    # be here for a case that spells it from `.bin` to measure the route rather
+    # than a missing program, which contains on its own.
+    "npm-run-all": ("4.1.5", ("npm-run-all", "run-s", "run-p")),
 }
 _TOOL_SCRIPTS = {"lint": "eslint .", "typecheck": "tsc --noEmit", "format": "prettier --check ."}
 # The suite split into named parts, which is how a project with more than one
 # kind of test spells them. The route reads the body rather than the name, so
 # the fixture holds a runner body and a read-only tool body under the same
-# `test:` family.
-_TEST_FAMILY_SCRIPTS = {"test:unit": "vitest run tests/", "test:types": "tsc --noEmit"}
+# `test:` family. The third spells the same finishing Vitest run with the
+# option rather than the verb, which is how a project that passes reporting
+# options writes it, and the fourth names Bun's own runner, which is what a
+# Bun project's test entry holds. The fifth names the test files tsx runs,
+# which is how a project without a runner package spells its suite.
+_TEST_FAMILY_SCRIPTS = {
+    "test:unit": "vitest run tests/",
+    "test:types": "tsc --noEmit",
+    "test:ci": "vitest --run --reporter dot",
+    "test:bun": "bun test",
+    "test:tsx": "tsx --test tests/sample.test.ts",
+}
 _INSTALLED_PACKAGES = _NODE_PACKAGES | {name: version for name, (version, _) in _NODE_TOOLS.items()}
 
 
@@ -130,19 +181,60 @@ def _yarn_lockfile(packages: dict[str, str]) -> str:
     return "# yarn lockfile v1\n\n" + "\n".join(entries)
 
 
+# The launcher each package really publishes, where it is not ``bin/<binary>.js``.
+# Guard resolves a ``.bin`` launcher by looking for the installed entry the
+# package names, so a fixture that writes every launcher under ``bin/`` leaves
+# those runners unrecognised and scores every spelling of them a plain allow.
+_PACKAGE_LAUNCHERS = {
+    ("vitest", "vitest"): "vitest.mjs",
+    ("typescript", "tsc"): "bin/tsc",
+    ("prettier", "prettier"): "bin/prettier.cjs",
+    ("npm-run-all", "npm-run-all"): "bin/npm-run-all/index.js",
+    ("npm-run-all", "run-s"): "bin/run-s/index.js",
+    ("npm-run-all", "run-p"): "bin/run-p/index.js",
+}
+
+
 def _node_package(workspace: Path, name: str, version: str, binaries: tuple[str, ...] = ()) -> None:
     """One installed package with its ``node_modules/.bin`` shims, as npm links them."""
     binaries = binaries or (name,)
+    launchers = {
+        binary: _PACKAGE_LAUNCHERS.get((name, binary), f"bin/{binary}.js") for binary in binaries
+    }
     package = workspace / "node_modules" / name
-    manifest = {"name": name, "version": version, "bin": {binary: f"./bin/{binary}.js" for binary in binaries}}
+    manifest = {
+        "name": name,
+        "version": version,
+        "bin": {binary: f"./{launcher}" for binary, launcher in launchers.items()},
+    }
     _write(package / "package.json", json.dumps(manifest) + "\n")
-    for binary in binaries:
-        script = package / "bin" / f"{binary}.js"
+    for binary, launcher in launchers.items():
+        script = package / launcher
         _write(script, f"#!/usr/bin/env node\nconsole.log('{binary} {version}');\n")
         script.chmod(0o755)
         shim = workspace / "node_modules" / ".bin" / binary
         shim.parent.mkdir(parents=True, exist_ok=True)
-        shim.symlink_to(Path("..") / name / "bin" / f"{binary}.js")
+        shim.symlink_to(Path("..") / name / launcher)
+
+
+def _pnpm_store_package(workspace: Path, name: str, version: str) -> None:
+    """One package installed the way pnpm and Bun install: a content store below
+    ``node_modules/.pnpm``, with the project's own entry and its ``.bin`` shim
+    linked into it."""
+    project = {"name": "@acme/codegen-app", "version": "1.4.0", "devDependencies": {name: f"^{version}"}}
+    _write(workspace / "package.json", json.dumps(project, indent=2) + "\n")
+    store = workspace / "node_modules" / ".pnpm" / f"{name}@{version}" / "node_modules" / name
+    manifest = {"name": name, "version": version, "bin": {name: f"bin/{name}.js"}}
+    _write(store / "package.json", json.dumps(manifest) + "\n")
+    launcher = store / "bin" / f"{name}.js"
+    _write(launcher, f"#!/usr/bin/env node\nconsole.log('{name} {version}');\n")
+    launcher.chmod(0o755)
+    entry = workspace / "node_modules" / name
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.symlink_to(Path(".pnpm") / f"{name}@{version}" / "node_modules" / name)
+    shim = workspace / "node_modules" / ".bin" / name
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.symlink_to(Path("..") / name / "bin" / f"{name}.js")
 
 
 def _python_toolchain(workspace: Path) -> None:
@@ -279,7 +371,10 @@ def host_tool_path(home: Path, search_path: str) -> str:
     contained. Stand-ins in a version-manager directory the sandbox accepts go first, as a
     developer's own Node does, and the sandbox finds the same file by the same name. Yarn sits beside
     them because a project that runs ``yarn build`` is as ordinary as one that runs ``npm run build``,
-    and a runner without Yarn would measure a missing binary rather than Guard. SQLite sits there
+    and a runner without Yarn would measure a missing binary rather than Guard. pnpm is there for
+    the same reason, and for one of its own: a pnpm case that resolved no pnpm would be contained
+    for the absence of the program instead of for the run the case is about, which reads as a pass
+    and proves nothing. SQLite sits there
     for the same reason from the other direction: every macOS developer has a ``sqlite3``, but where
     a host keeps it differs, and a hosted runner's copy resolves outside the roots the sandbox
     executes from, so the gate would be measuring that host's package layout rather than the command
@@ -288,7 +383,9 @@ def host_tool_path(home: Path, search_path: str) -> str:
     recorded for. ``uv`` is there for the same reason as SQLite: a runner installs it wherever its
     own setup put it, often a directory the sandbox executes nothing from, so a stand-in sits in
     the Cargo bin directory a developer's own ``uv`` resolves from and the gate measures the
-    command rather than the runner's layout. Go is the same case once more: a hosted runner keeps
+    command rather than the runner's layout. ``fd`` sits beside it because a case that names a
+    root ``fd`` never reaches would measure the missing program, which Guard contains for a
+    reason the case is not about. Go is the same case once more: a hosted runner keeps
     its toolchain in ``/usr/local/go/bin``, which the sandbox executes nothing from, so ``go test``
     would record that image's layout instead of the setting the case is about.
     """
@@ -305,9 +402,9 @@ def host_tool_path(home: Path, search_path: str) -> str:
     cloud_sdk = home / "google-cloud-sdk" / "bin"
     tools = (
         (bun, ("bun",)),
-        (node, ("node", "npm", "npx", "yarn")),
+        (node, ("node", "npm", "npx", "yarn", "pnpm")),
         (sqlite, ("sqlite3",)),
-        (cargo, ("uv",)),
+        (cargo, ("uv", "fd")),
         # Composer and Bundler install themselves wherever the host's PHP or
         # Ruby setup put them, often a directory the sandbox executes nothing
         # from. The stand-ins sit in version-manager installs, which the sandbox
@@ -391,6 +488,52 @@ def pnpm_monorepo(root: Path) -> None:
     legacy = {"name": "@acme/legacy", "devDependencies": {"typescript": f"~{_PNPM_LEGACY_TYPESCRIPT}"}}
     _write(root / "packages" / "legacy" / "package.json", json.dumps(legacy) + "\n")
     _write(root / "pnpm-lock.yaml", _pnpm_monorepo_lockfile(version))
+    _node_package(root, "typescript", version, ("tsc",))
+
+
+def workspace_base_monorepo(root: Path) -> None:
+    """A workspace whose packages keep their type-check settings in a shared base.
+
+    This is the layout nearly every monorepo converges on: one
+    `tsconfig.base.json` at the checkout root, and a package whose own config
+    extends it and declares `"noEmit": true` beside the override it needs. The
+    type check runs from the package directory, so the answer about emitting
+    lives one directory above the run, which is the shape that turned an
+    ordinary type check into an approval prompt.
+    """
+
+    version = _NODE_TOOLS["typescript"][0]
+    manifest = {
+        "private": True,
+        "workspaces": ["packages/*"],
+        "devDependencies": {"typescript": f"^{version}"},
+    }
+    _write(root / "package.json", json.dumps(manifest) + "\n")
+    base = {"compilerOptions": {"strict": True, "skipLibCheck": True, "module": "esnext"}}
+    _write(root / "tsconfig.base.json", json.dumps(base) + "\n")
+    package = root / "packages" / "app"
+    project = {
+        "extends": "../../tsconfig.base.json",
+        "compilerOptions": {"noEmit": True},
+        "include": ["src/**/*.ts"],
+    }
+    _write(package / "tsconfig.json", json.dumps(project) + "\n")
+    _write(package / "src" / "index.ts", "export const ready = true;\n")
+    # The control for the same layout: a second base that turns on
+    # `incremental`, and a package that extends it. tsc then writes a
+    # build-info file beside the project whatever the package says about
+    # emitting, so reading the chain across the checkout root has to keep that
+    # run's review rather than admit it with the no-emit one.
+    incremental = {"compilerOptions": {"strict": True, "incremental": True}}
+    _write(root / "tsconfig.incremental.json", json.dumps(incremental) + "\n")
+    tool = root / "packages" / "tool"
+    tool_project = {
+        "extends": "../../tsconfig.incremental.json",
+        "compilerOptions": {"noEmit": True},
+        "include": ["src/**/*.ts"],
+    }
+    _write(tool / "tsconfig.json", json.dumps(tool_project) + "\n")
+    _write(tool / "src" / "index.ts", "export const ready = true;\n")
     _node_package(root, "typescript", version, ("tsc",))
 
 

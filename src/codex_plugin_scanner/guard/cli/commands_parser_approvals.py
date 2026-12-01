@@ -51,7 +51,7 @@ def add_approval_parser(
         decision_parser.add_argument(
             "--remember",
             action="store_true",
-            help="Save an exact-action remembered rule for artifact scope instead of resolving only this request.",
+            help="Save a remembered rule at the selected scope instead of resolving only this request.",
         )
         if action == "allow":
             decision_parser.add_argument(
@@ -112,9 +112,14 @@ def add_approval_parser(
 
     open_parser = approvals_subparsers.add_parser(
         "open",
-        help="Show the approval URL for a pending request",
+        help="Open a pending request in HOL Guard Desktop or a signed-in browser tab",
     )
     open_parser.add_argument("request_id", help="The approval request ID to open")
+    open_parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Print the request's links without opening them, including a short signed link for this request",
+    )
     add_common_args(open_parser)
     open_parser.add_argument("--json", action="store_true")
 
