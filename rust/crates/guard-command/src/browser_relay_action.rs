@@ -31,11 +31,14 @@ use crate::browser_driver_compile::{
 use crate::browser_driver_match::{BrowserDriverMatch, BrowserDriverMatchKind};
 use crate::browser_guard_origin::is_guard_origin;
 
-/// The driver id every relayed command carries.
-pub const RELAY_DRIVER_ID: &str = "hol-guard-cdp-relay";
+/// The driver id every relayed command carries: the shipped `browser.cdp-relay` profile.
+pub const RELAY_DRIVER_ID: &str = crate::browser_first_party_drivers::CDP_RELAY_DRIVER_ID;
 /// The harness name the relay's actions carry.
 pub const RELAY_HARNESS: &str = "cdp-relay";
-const RELAY_TOOL: &str = "protocol";
+/// The MCP server name the runtime presents relayed commands under, which the profile matches.
+pub const RELAY_SERVER_NAME: &str = "hol-guard-cdp-relay";
+/// The profile's one tool. Its arguments are `{"method": ..., "params": {...}}`.
+pub const RELAY_TOOL: &str = "protocol";
 
 /// What the relay knows about one command.
 #[derive(Debug, Clone, Copy)]

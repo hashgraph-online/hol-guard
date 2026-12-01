@@ -118,6 +118,8 @@ mod browser_open;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
+mod browser_relay_cli;
+mod browser_relay_decider;
 mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;

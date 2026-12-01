@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use crate::command::{
     facts, hold_reply, note_forwarded, parse_command, CommandError, CommandFacts, RelayDecider,
-    RelayDecision,
+    RelayDecision, MAX_DESTINATION_BYTES,
 };
 use crate::targets::Tracker;
 
@@ -81,13 +81,43 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
         CommandFacts {
             method: "Page.navigate".to_owned(),
             site: Some("https://shop.example.com".to_owned()),
-            url_bearing: true
+            url_bearing: true,
+            destination: Some("https://Shop.Example.com/x".to_owned()),
+            params_digest: "a5f00e097d98ee043e65112bc5e3d252377aae1443cc58ef2fa8409242e70e50"
+                .to_owned(),
         }
     );
     let blank =
         parse_command(r#"{"id":2,"method":"Target.createTarget","params":{"url":"about:blank"}}"#)
             .unwrap();
     assert_eq!(facts(&blank, &tracker).site, None);
+    assert_eq!(
+        facts(&blank, &tracker).destination.as_deref(),
+        Some("about:blank")
+    );
+}
+
+#[test]
+fn an_oversized_destination_keeps_its_site_but_is_not_carried() {
+    let tracker = page_on("https://docs.example.com/");
+    let long = format!(
+        "https://shop.example.com/{}",
+        "a".repeat(MAX_DESTINATION_BYTES)
+    );
+    let navigate = parse_command(
+        &json!({"id": 1, "method": "Page.navigate", "params": {"url": long}}).to_string(),
+    )
+    .unwrap();
+    let decided = facts(&navigate, &tracker);
+    assert_eq!(
+        (decided.site.as_deref(), decided.destination),
+        (Some("https://shop.example.com"), None)
+    );
+    let shot = parse_command(
+        r#"{"id":2,"method":"Page.captureScreenshot","params":{"url":"https://shop.example.com/"}}"#,
+    )
+    .unwrap();
+    assert_eq!(facts(&shot, &tracker).destination, None);
 }
 
 #[test]
@@ -177,4 +207,44 @@ fn a_decider_sees_only_the_facts() {
             reason: "no site".to_owned()
         }
     );
+}
+
+#[test]
+fn a_forwarded_page_disable_leaves_the_page_without_a_site() {
+    let mut tracker = page_on("https://docs.example.com/");
+    let disable = parse_command(r#"{"id":1,"method":"Page.disable"}"#).unwrap();
+    note_forwarded(&disable, &mut tracker);
+    let shot = parse_command(r#"{"id":2,"method":"Page.captureScreenshot"}"#).unwrap();
+    assert_eq!(facts(&shot, &tracker).site, None);
+}
+
+#[test]
+fn the_params_digest_changes_with_the_script() {
+    let tracker = page_on("https://docs.example.com/");
+    let digest = |expression: &str| {
+        let command = parse_command(
+            &json!({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}})
+                .to_string(),
+        )
+        .unwrap();
+        facts(&command, &tracker).params_digest
+    };
+    assert_eq!(digest("1 + 1"), digest("1 + 1"));
+    assert_ne!(digest("1 + 1"), digest("fetch('/x')"));
+    assert_eq!(digest("1 + 1").len(), 64);
+}
+
+#[test]
+fn a_reload_naming_a_child_frame_still_marks_the_page() {
+    let mut tracker = page_on("https://docs.example.com/");
+    tracker.observe(
+        "Page.frameNavigated",
+        &json!({"frame": {"id": "F2", "parentId": "F1", "url": "https://ads.example.net/"}}),
+        None,
+    );
+    let reload =
+        parse_command(r#"{"id":1,"method":"Page.reload","params":{"frameId":"F2"}}"#).unwrap();
+    note_forwarded(&reload, &mut tracker);
+    let shot = parse_command(r#"{"id":2,"method":"Page.captureScreenshot"}"#).unwrap();
+    assert_eq!(facts(&shot, &tracker).site, None);
 }

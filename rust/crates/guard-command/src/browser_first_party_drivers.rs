@@ -24,6 +24,8 @@ pub const COMPUTER_USE_DRIVER_ID: &str = "browser.computer-use";
 pub const BROWSERBASE_DRIVER_ID: &str = "browser.browserbase";
 pub const BROWSER_USE_DRIVER_ID: &str = "browser.browser-use";
 pub const HARNESS_BUILTINS_DRIVER_ID: &str = "browser.harness-builtins";
+/// The protocol relay (ADR 0017) presents each relayed command as this profile's one tool.
+pub const CDP_RELAY_DRIVER_ID: &str = "browser.cdp-relay";
 
 const CHROME_DEVTOOLS: &str =
     include_str!("../../../../contributions/browser-drivers/browser.chrome-devtools-mcp.json");
@@ -41,6 +43,8 @@ const BROWSER_USE: &str =
     include_str!("../../../../contributions/browser-drivers/browser.browser-use.json");
 const HARNESS_BUILTINS: &str =
     include_str!("../../../../contributions/browser-drivers/browser.harness-builtins.json");
+const CDP_RELAY: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.cdp-relay.json");
 
 /// The publisher first-party profiles name. Only first-party profiles are compiled against it.
 const FIRST_PARTY_PUBLISHERS: &[&str] = &["HOL Guard"];
@@ -54,7 +58,7 @@ pub fn first_party_browser_drivers() -> &'static [CompiledBrowserDriverV1] {
 }
 
 /// Each shipped profile with the id it declares.
-const SOURCES: [(&str, &str); 8] = [
+const SOURCES: [(&str, &str); 9] = [
     (CHROME_DEVTOOLS_DRIVER_ID, CHROME_DEVTOOLS),
     (PLAYWRIGHT_DRIVER_ID, PLAYWRIGHT),
     (PUPPETEER_DRIVER_ID, PUPPETEER),
@@ -63,6 +67,7 @@ const SOURCES: [(&str, &str); 8] = [
     (BROWSERBASE_DRIVER_ID, BROWSERBASE),
     (BROWSER_USE_DRIVER_ID, BROWSER_USE),
     (HARNESS_BUILTINS_DRIVER_ID, HARNESS_BUILTINS),
+    (CDP_RELAY_DRIVER_ID, CDP_RELAY),
 ];
 
 pub(crate) fn compile_first_party() -> Result<Vec<CompiledBrowserDriverV1>, String> {
