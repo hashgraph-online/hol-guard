@@ -17,6 +17,7 @@ mod http;
 pub mod message;
 pub mod peer;
 mod pump;
+pub mod scripts;
 pub mod serve;
 pub mod targets;
 pub mod upstream;
@@ -36,6 +37,8 @@ pub mod caps {
     pub const TRACKED_TARGETS: usize = 512;
     /// Frames tracked per target.
     pub const TRACKED_FRAMES_PER_TARGET: usize = 256;
+    /// Script hashes kept per target (`page.script_hashes`, PRD 6.3).
+    pub const SCRIPT_HASHES_PER_TARGET: usize = 256;
     /// Largest HTTP request or response head the handshake reads.
     pub const HANDSHAKE_HEAD_BYTES: usize = 8 * 1024;
 }
@@ -54,6 +57,8 @@ mod handshake_tests;
 mod message_tests;
 #[cfg(test)]
 mod peer_tests;
+#[cfg(test)]
+mod scripts_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]

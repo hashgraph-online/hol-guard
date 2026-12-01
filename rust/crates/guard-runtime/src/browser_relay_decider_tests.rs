@@ -107,6 +107,7 @@ fn facts(method: &str, site: Option<&str>, destination: Option<&str>) -> Command
         site: site.map(str::to_owned),
         url_bearing: matches!(method, "Page.navigate" | "Target.createTarget"),
         destination: destination.map(str::to_owned),
+        page_scripts: None,
     }
 }
 

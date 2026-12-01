@@ -4,8 +4,11 @@
 //! [`RelayDecider`] (the runtime, through the browser action model) answers forward or hold. A
 //! held command is answered with the protocol error from ADR 0017 and never forwarded.
 
+use std::sync::Arc;
+
 use serde_json::{json, Map, Value};
 
+use crate::scripts::PageScripts;
 use crate::targets::{origin, Scope, Tracker};
 
 /// Longest method name the relay accepts.
@@ -61,6 +64,9 @@ pub struct CommandFacts {
     /// The destination URL itself, for a URL-bearing command whose `url` is a string of at most
     /// [`MAX_DESTINATION_BYTES`]. The decision reads its scheme (a `javascript:` URL runs script).
     pub destination: Option<String>,
+    /// The origin and script inventory of the page the command's target shows, for providers
+    /// that answer `browser.script-integrity` (`scripts.rs`). `None` while the target has no site.
+    pub page_scripts: Option<(String, Arc<PageScripts>)>,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -143,6 +149,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         site,
         url_bearing,
         destination: destination.map(str::to_owned),
+        page_scripts: tracker.page_scripts(command.session_id.as_deref()),
     }
 }
 

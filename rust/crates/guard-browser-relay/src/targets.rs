@@ -6,10 +6,12 @@
 //! site and no grant covers it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
 
 use crate::caps::{TRACKED_FRAMES_PER_TARGET, TRACKED_TARGETS};
+use crate::scripts::{note_script, PageScripts, ScriptPlace};
 
 #[derive(Debug, Default)]
 struct Target {
@@ -20,6 +22,8 @@ struct Target {
     frames: HashMap<String, Frame>,
     /// Execution context id -> frame id.
     contexts: HashMap<i64, String>,
+    /// The main frame document's scripts (`scripts.rs`).
+    scripts: Arc<PageScripts>,
 }
 
 #[derive(Debug, Default)]
@@ -87,6 +91,16 @@ impl Tracker {
         }
     }
 
+    /// The script inventory of the document in `session_id`'s target, with its origin, or `None`
+    /// while the target has no site. The set is shared, not copied.
+    pub fn page_scripts(&self, session_id: Option<&str>) -> Option<(String, Arc<PageScripts>)> {
+        let target = self.target(session_id)?;
+        if target.navigating {
+            return None;
+        }
+        Some((target.origin.clone()?, Arc::clone(&target.scripts)))
+    }
+
     /// Marks the main frame of `session_id`'s target as navigating, for a URL-bearing command
     /// the relay forwards. The mark clears when the browser reports the navigation committed.
     pub fn note_navigation(&mut self, session_id: Option<&str>) {
@@ -144,6 +158,7 @@ impl Tracker {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
                     target.navigating = false;
+                    target.scripts = Arc::default();
                 } else if let Some(entry) = frame_entry(target, frame_id) {
                     entry.origin = origin(url);
                     entry.navigating = false;
@@ -191,6 +206,10 @@ impl Tracker {
                 }
             }
             "Runtime.executionContextsCleared" => target.contexts.clear(),
+            "Debugger.scriptParsed" => {
+                let place = script_place(target, params);
+                note_script(&mut target.scripts, params, place);
+            }
             _ => {}
         }
     }
@@ -226,6 +245,19 @@ impl Tracker {
             None => self.own_target.as_ref()?,
         };
         self.targets.get_mut(target_id)
+    }
+}
+
+/// Where a parsed script runs: its execution context's frame, against the target's main frame.
+fn script_place(target: &Target, params: &Value) -> ScriptPlace {
+    let frame = params
+        .get("executionContextId")
+        .and_then(Value::as_i64)
+        .and_then(|id| target.contexts.get(&id));
+    match (frame, target.main_frame.as_deref()) {
+        (Some(frame), Some(main)) if frame == main => ScriptPlace::MainFrame,
+        (Some(_), Some(_)) => ScriptPlace::Subframe,
+        _ => ScriptPlace::Unknown,
     }
 }
 

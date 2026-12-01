@@ -1162,6 +1162,11 @@ transcript in the pull request (after BP-T052).
   relay. Opt-in setting.
 - [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
+  In progress: the relay keeps each page's main-frame script hashes from the `Debugger.scriptParsed`
+  events it forwards (`guard-browser-relay/src/scripts.rs`): 64-digit SHA-256 values only, at most
+  256, marked incomplete past the cap or when a script cannot be placed, reset on a main-frame
+  navigation, and shared on each command's facts without copying. Open: the provider lookup queue and
+  schedule carry `page.script_hashes` to `browser.script-integrity` providers.
 - [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
   held and denied (`browser-blocked`); routine navigation flows under a site grant with zero
   interruptions (`browser-quiet`); a forwarded screenshot is quiet under a grant. The relay cases use
