@@ -65,6 +65,7 @@ pub mod pretool_absent_hidden_listings;
 pub mod pretool_absent_repository_hidden_paths;
 pub mod pretool_absent_temporary_read_cd_hop;
 pub mod pretool_agent_metadata;
+pub mod pretool_ansi_c_destructive_floor;
 pub mod pretool_archive_listing;
 pub mod pretool_arithmetic_own_lookup;
 pub mod pretool_bare_assignment_lists;
