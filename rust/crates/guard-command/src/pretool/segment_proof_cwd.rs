@@ -523,6 +523,7 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
 pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool {
     if executable.is_some_and(|name| {
         super::super::digest_reads::digest_program(name)
+            || super::super::media_reads::media_program(name)
             || name == "openssl"
             // The text filters carry their own argument proof, which opens a
             // file operand only through the same read screen `cat` takes, so

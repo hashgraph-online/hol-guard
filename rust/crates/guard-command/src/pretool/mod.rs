@@ -225,6 +225,7 @@ mod listing_temporary;
 mod liveness_probes;
 mod lookup_reads;
 mod manager_usage;
+mod media_reads;
 mod metadata_reads;
 mod network_facts;
 mod npm_environment;

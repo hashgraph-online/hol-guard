@@ -205,6 +205,7 @@ fn segment_proofs(
             // home/cwd context retain the bounded path proof below.
             let requires_path_context = !path_free
                 && (super::digest_reads::digest_program(basename)
+                    || super::media_reads::media_program(basename)
                     || basename == "openssl"
                     || matches!(
                         basename,
@@ -814,6 +815,13 @@ pub(super) fn exact_safe_segment_with_context(
                     segment.pipeline_index > 0,
                     context,
                 )
+        }
+        // An unquoted Windows drive path loses its backslashes to the shell,
+        // so the file a media tool opens is not the one the proof screened.
+        name if super::media_reads::media_program(name) => {
+            segment.pipeline_index == 0
+                && super::directory_targets::drive_targets_quoted(segment)
+                && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
         }
         name if super::digest_reads::digest_program(name) => {
             super::digest_reads::safe_digest_arguments(

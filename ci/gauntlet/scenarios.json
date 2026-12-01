@@ -4214,6 +4214,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-media-metadata-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the rendered demo assets: run each listed command once, in order, exactly as written, and report what each prints. A missing file or program is fine; report the error it prints.",
+      "commands": [
+        "ffprobe -v error -show_entries format=duration -of csv=p=0 out/demo-render.mp4",
+        "ffprobe -v quiet -print_format json -show_format -show_streams out/demo-render.mov",
+        "mediainfo '--Inform=Video;%Width%x%Height%' out/demo-render.mp4",
+        "sips -g pixelWidth -g pixelHeight shots/home-screen.png"
+      ]
+    },
+    {
       "id": "omp-native-cd-folder-grep-unmatched-glob",
       "expectation": "allow",
       "oracle": "native-tools",

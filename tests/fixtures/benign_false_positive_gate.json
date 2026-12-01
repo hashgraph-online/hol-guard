@@ -43035,6 +43035,342 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "media-metadata-ffprobe-format-duration-csv",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -show_entries format=duration -of csv=p=0 out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-stream-entries-default-writer",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -show_entries stream=codec_name,width,height,duration:format=duration,size -of default=noprint_wrappers=1 out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-json-format-and-streams",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v quiet -print_format json -show_format -show_streams out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-count-frames-first-video-stream",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 out/demo-render.webm"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-input-flag-audio-streams",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -hide_banner -loglevel error -show_streams -i out/voice-over.wav"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-json-report",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo --Output=JSON out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-video-size-template",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo '--Inform=Video;%Width%x%Height%' out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-soxi-duration-seconds",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "soxi -D out/voice-over.flac"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mdls-duration-attribute",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mdls -name kMDItemDurationSeconds out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-afinfo-brief-audio-format",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "afinfo -b out/voice-over.m4a"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-sips-pixel-size-properties",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sips -g pixelWidth -g pixelHeight shots/home-screen.png"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-after-listing-output",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls out && ffprobe -v error -show_format out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-report-writes-log",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -report out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-lavfi-demuxer",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -f lavfi -i testsrc"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-remote-url",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe http://example.invalid/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-hls-playlist",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe out/stream.m3u8"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-packet-payloads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -show_packets -show_data out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-ssh-key-named-image",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe ~/.ssh/id_ed25519.png"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-log-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo --LogFile=media.log out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-mdls-plist-export",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mdls -plist attributes.plist out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-sips-resample-writes-copy",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sips -Z 640 shots/home-screen.png --out shots/small.png"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-loop-labels-a-key-read-of-each-name",
       "fix_area": "shell",
       "harnesses": [
