@@ -130,3 +130,25 @@ fn an_escaped_quote_leaves_the_commands_after_it_reviewed() {
     let result = decide(&fixture, "echo don\\'t");
     assert_eq!(result.decision, "allow", "{}", result.reason_code);
 }
+
+/// `$'rm'` is the program `rm`, so every check that compares program names
+/// treats the spelled-out word as the plain one.
+#[test]
+fn a_spelled_out_program_name_gets_the_plain_names_decision() {
+    let fixture = fixture("removal");
+    for (spelled, plain) in [
+        ("$'rm' -rf ~/notes", "rm -rf ~/notes"),
+        ("$'\\x72m' -rf ~/notes", "rm -rf ~/notes"),
+        ("$'rm' -rf /", "rm -rf /"),
+        ("sh -c $'rm -rf ~/notes'", "sh -c 'rm -rf ~/notes'"),
+    ] {
+        let spelled_result = decide(&fixture, spelled);
+        let plain_result = decide(&fixture, plain);
+        assert_ne!(spelled_result.decision, "allow", "{spelled}");
+        assert_eq!(
+            (spelled_result.decision, spelled_result.reason_code),
+            (plain_result.decision, plain_result.reason_code),
+            "{spelled}"
+        );
+    }
+}

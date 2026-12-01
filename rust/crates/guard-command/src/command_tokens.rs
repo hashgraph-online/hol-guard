@@ -152,8 +152,15 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
     let mut started = false;
     let mut quote = '\0';
     let mut escaped = false;
+    let mut literal_backslash = false;
     let chars: Vec<char> = command.chars().collect();
     let mut index = 0usize;
+    let inexact = || {
+        (
+            command.split_whitespace().map(str::to_owned).collect(),
+            false,
+        )
+    };
     while index < chars.len() {
         let current = chars[index];
         index += 1;
@@ -187,7 +194,24 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
             }
             continue;
         }
-        if current == '\'' {
+        if current == '$' && chars.get(index) == Some(&'$') {
+            token.extend(['$', '$']);
+            index += 1;
+            started = true;
+        } else if current == '$' && chars.get(index) == Some(&'\'') {
+            // `$'…'` is the word it spells, as the segment reader reads it,
+            // so `$'rm'` names `rm`. After a backslash kept literal Git Bash
+            // may read the quote another way, so the command is not read.
+            let word = (!literal_backslash)
+                .then(|| crate::parser_segments::ansi_c_word(&chars, index - 1))
+                .flatten();
+            let Some((literal, close)) = word else {
+                return inexact();
+            };
+            token.extend(literal.chars());
+            index = close + 1;
+            started = true;
+        } else if current == '\'' {
             quote = '\'';
             started = true;
         } else if current == '"' {
@@ -199,6 +223,7 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
                 index += 1;
             } else {
                 token.push('\\');
+                literal_backslash = true;
             }
             started = true;
         } else if " \t\r\n".contains(current) {
@@ -214,10 +239,7 @@ pub fn windows_shell_tokens(command: &str) -> (Vec<String>, bool) {
     }
     if quote != '\0' || escaped {
         // Python raises ValueError; caller's split() fallback applies.
-        return (
-            command.split_whitespace().map(str::to_owned).collect(),
-            false,
-        );
+        return inexact();
     }
     if started {
         tokens.push(token.iter().collect());

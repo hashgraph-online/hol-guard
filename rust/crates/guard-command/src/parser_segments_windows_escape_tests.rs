@@ -285,3 +285,27 @@ fn an_escaped_quote_is_the_quote_character_and_opens_nothing() {
         assert_eq!(windows_shell_tokens(command).0, expected, "{command}");
     }
 }
+
+/// The model api reads `$'…'` as the word it spells, as the segment reader
+/// does, so `$'rm'` is the program `rm` to every floor that compares names.
+#[test]
+fn an_ansi_c_word_reads_as_the_text_it_spells_in_the_model_api() {
+    for (command, expected) in [
+        ("$'rm' -rf ~/notes", vec!["rm", "-rf", "~/notes"]),
+        ("$'\\x72m' -rf ~/notes", vec!["rm", "-rf", "~/notes"]),
+        (
+            "sh -c $'rm -rf ~/notes'",
+            vec!["sh", "-c", "rm -rf ~/notes"],
+        ),
+        ("echo $$'x'", vec!["echo", "$$x"]),
+    ] {
+        let (tokens, exact) = windows_shell_tokens(command);
+        assert_eq!(tokens, expected, "{command}");
+        assert!(exact, "{command}");
+        assert_eq!(tokens, preserved_tokens(command), "{command}");
+    }
+    // After a backslash kept literal, Git Bash may read the quote another
+    // way, so the word is not read at all.
+    assert!(!windows_shell_tokens("dir src\\x $'rm' -rf ~/notes").1);
+    assert!(!windows_shell_tokens("echo $'unclosed").1);
+}
