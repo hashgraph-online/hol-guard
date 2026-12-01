@@ -36,8 +36,8 @@ concurrency:
   # Main is the source of truth: queue its runs instead of cancelling an
   # in-flight run on every push, so a main run can actually finish green.
   # Keep trusted main pushes alive long enough to publish native and shard-plan
-  # caches. Pull-request updates still cancel superseded runs.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.ref_name != 'main' }}
+  # caches. Job-level guards and the required aggregate handle superseded PRs.
+  cancel-in-progress: false
 
 # Linux jobs name ubuntu-24.04 rather than ubuntu-latest. The hosted image behind ubuntu-latest
 # moved to 26.04, where the native sandbox and coreutils layout the runtime tests assert against
