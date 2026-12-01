@@ -50,10 +50,30 @@ fn a_relative_climb_runs_where_its_absolute_spelling_runs() {
         "cd ../service-api && cargo test -q --manifest-path rust/Cargo.toml",
         "cd ../service-api/rust && cargo build -q 2>&1 | tail -20",
     ];
-    let mut failures: Vec<String> = from_repo
+    // A package script runs contained only where the host can run the
+    // package manager in the sandbox, so `npm test` is held to whatever its
+    // absolute spelling gets; the other runs must be contained.
+    let mut failures: Vec<String> = from_repo[1..]
         .iter()
         .filter_map(|command| contained(&repo, &layout.home, command))
         .collect();
+    let absolute = from_repo[0].replace("../service-api", sibling.to_str().unwrap());
+    let (climbed, spelled) = (
+        decide(&repo, &layout.home, from_repo[0]),
+        decide(&repo, &layout.home, &absolute),
+    );
+    if (climbed.decision.as_str(), climbed.reason_code.as_str())
+        != (spelled.decision.as_str(), spelled.reason_code.as_str())
+    {
+        failures.push(format!(
+            "{}: {} {} but {absolute}: {} {}",
+            from_repo[0],
+            climbed.decision,
+            climbed.reason_code,
+            spelled.decision,
+            spelled.reason_code
+        ));
+    }
     let from_rust = "cd .. && cargo test -q --manifest-path rust/Cargo.toml";
     failures.extend(contained(&repo.join("rust"), &layout.home, from_rust));
     let from_src = "cd ../rust && cargo test -q";
