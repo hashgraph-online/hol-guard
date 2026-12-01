@@ -888,6 +888,7 @@ mod secret_command;
 #[allow(dead_code)]
 mod secret_delivery;
 mod secret_exec;
+mod secret_execute;
 #[allow(dead_code)]
 mod secret_hook;
 #[allow(dead_code)]

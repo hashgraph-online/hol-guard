@@ -14,11 +14,13 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "chain_literals_lex.rs"]
 mod lex;
+#[path = "chain_literals_loop.rs"]
+mod loops;
 use lex::{identifier, items, names_variable, opaque, tokenize, Token};
 #[path = "chain_literals_inert.rs"]
 pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
-mod launch;
+pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_home.rs"]
 mod home;
@@ -248,6 +250,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     let mut bindings: HashMap<String, Binding> = HashMap::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut first_in_list = true;
+    let mut constructs = loops::Constructs::default();
     for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
@@ -258,12 +261,26 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
         }
         let piped = stages.len() > 1;
         let mut assigns_only = false;
-        let words = &stages[0];
+        let texts: Vec<String> = stages[0]
+            .iter()
+            .map(|&(start, end)| chars[start..end].iter().collect())
+            .collect();
+        let assigns = stages
+            .iter()
+            .flatten()
+            .any(|&(start, end)| assignment(&chars[start..end]).is_some());
+        let (skip, closes) = match constructs.item(&texts, piped, assigns)? {
+            loops::Keyed::Command { skip } => (skip, false),
+            loops::Keyed::Close => (0, true),
+        };
+        let words = &stages[0][skip..];
         let leading = words
             .iter()
             .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
             .count();
-        if !piped && leading == words.len() {
+        if closes {
+            // A lone `done` or `fi` runs nothing and binds nothing.
+        } else if !piped && leading == words.len() {
             // `A=1 B=2` sets shell variables in order.
             let mut names = Vec::new();
             for &(start, end) in words {
@@ -291,7 +308,12 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             }
         } else {
             let mut sealed = false;
-            for stage in &stages {
+            for (index, stage) in stages.iter().enumerate() {
+                let stage = if index == 0 {
+                    &stage[skip..]
+                } else {
+                    &stage[..]
+                };
                 let leading = stage
                     .iter()
                     .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
@@ -346,7 +368,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             bindings.retain(|_, binding| binding.unconditional);
         }
     }
-    if edits.is_empty() {
+    if edits.is_empty() || !constructs.closed() {
         return None;
     }
     // Only the rejudge projection drops what it no longer needs; other

@@ -16,6 +16,11 @@ use crate::hook_payload_facts_op::hook_budget_seconds;
 const TOOL_ADMISSION_SECONDS: f64 = 3.0;
 const PROMPT_ADMISSION_SECONDS: f64 = 10.0;
 const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
+/// Oh My Pi stops an extension's `tool_call` handler only after 30 s
+/// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
+/// 7.35 s for a tool hook, so a loaded host may take that long to review one.
+/// Other hosts stop a hook within a few seconds and keep the window above.
+const OMP_MAX_TOOL_BUDGET_SECONDS: f64 = 8.0;
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";
 
@@ -62,7 +67,14 @@ pub(super) fn take_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool)
 
 /// `RuntimeHookDeadline.for_admission`: the hint bounded to the event's
 /// budget, less the transport reserve, and never past the admission window.
-pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: bool) -> f64 {
+/// A tool hook on the Oh My Pi route (`omp`) may use its whole hinted budget.
+pub(super) fn expires_at(
+    now: f64,
+    hint: Option<f64>,
+    missing: bool,
+    prompt: bool,
+    omp: bool,
+) -> f64 {
     let hinted = hint.unwrap_or(TOOL_ADMISSION_SECONDS);
     let (admission, value, maximum) = if prompt {
         let value = if missing {
@@ -71,6 +83,12 @@ pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: boo
             hinted
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
+    } else if omp {
+        (
+            OMP_MAX_TOOL_BUDGET_SECONDS,
+            hinted,
+            OMP_MAX_TOOL_BUDGET_SECONDS,
+        )
     } else {
         (TOOL_ADMISSION_SECONDS, hinted, MAX_TOOL_BUDGET_SECONDS)
     };
