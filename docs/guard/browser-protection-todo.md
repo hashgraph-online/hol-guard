@@ -117,8 +117,11 @@ place to put its cases.
     Pi's flattened `mcp__<server>_<tool>` is split at the server a driver profile names, and every
     `mcp.json` or `.mcp.json` entry (agent directory and project `.omp`) whose name flattens the
     same way is read. The `cursor` and `omp` snapshot and navigation rows leave `known_gaps`.
-  - Open: the replay does not reach the lift for Codex yet, so the `codex` snapshot and
-    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration, and Pi has
+  - Landed: the replay reaches the lift for Codex. The gate fixture already declared a stand-in
+    under the replayed server's name in `~/.codex/config.toml`, so the replay's second table of that
+    name made the file unreadable TOML and the lift kept the review. The replay now replaces the
+    fixture's table, and the `codex` snapshot and navigation rows leave `known_gaps`.
+  - Open: Guard does not read Z Code's MCP configuration, and Pi has
     no MCP configuration of its own, so their launches are unreadable and their quiet rows stay
     `known_gaps` too. A click names no page, so the
     policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
