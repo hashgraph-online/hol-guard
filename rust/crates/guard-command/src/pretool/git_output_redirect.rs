@@ -148,7 +148,8 @@ fn rewrite_step(step: &str) -> Option<Option<String>> {
     };
     // Words are rejoined with single blanks, which only keeps a step's
     // meaning when no quote or escape groups blanks into one word.
-    if step.contains(['<', '>', '\'', '"', '\\']) || !literal_path(target) {
+    // A `#` could start a comment that hides the redirect appended below.
+    if step.contains(['<', '>', '\'', '"', '\\', '#']) || !literal_path(target) {
         return None;
     }
     let moves_directory = arguments[..verb_index]

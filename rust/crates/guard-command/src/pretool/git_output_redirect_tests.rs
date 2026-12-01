@@ -65,6 +65,8 @@ fn leaves_every_shape_it_cannot_read_exactly() {
         "git diff --output='lane patch'",
         "git diff --output=~/lane.patch",
         "git diff --output=*.patch",
+        "git diff --output=.git/hooks/pre-commit # note",
+        "git diff --output=lane.patch #c",
         "git diff --output=lane{a,b}.patch",
         "git diff --output",
         "git diff --output --",

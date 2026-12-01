@@ -8732,7 +8732,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-index --output=/tmp/staged.patch -r HEAD"
+        "command": "git diff-index --output=.git/hooks/pre-push -r HEAD"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -8783,7 +8783,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-files --output=/tmp/unstaged.patch -p"
+        "command": "git diff-files --output=.git/hooks/post-merge -p"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -9043,7 +9043,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff-tree --output=/tmp/changed.patch -r HEAD"
+        "command": "git diff-tree --output=.git/hooks/post-checkout -r HEAD"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -14302,7 +14302,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git log -p -3 --output=/tmp/history.patch -- src/one.ts"
+        "command": "git log -p -3 --output=.git/hooks/commit-msg -- src/one.ts"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -21045,6 +21045,50 @@
       "tool": "shell",
       "tool_input": {
         "command": "git show HEAD --output=/tmp/hg-gate-show-lane.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-tree-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff-tree --output=/tmp/hg-gate-tree-lane.patch -r HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-index-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff-index --output=/tmp/hg-gate-index-lane.patch -r HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-files-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff-files --output=/tmp/hg-gate-files-lane.patch -p"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-patch-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -p -3 --output=/tmp/hg-gate-history-lane.patch -- src/one.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
