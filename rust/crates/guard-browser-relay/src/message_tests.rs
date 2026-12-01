@@ -97,6 +97,14 @@ fn close_payloads_are_checked_and_their_text_dropped() {
         messages.push(frame(true, Opcode::Close, b"\x03")),
         Err(MessageError::InvalidClose)
     );
+    for code in [1011_u16, 1012, 1013, 1014, 3000, 4999] {
+        let payload = code.to_be_bytes();
+        assert_eq!(
+            messages.push(frame(true, Opcode::Close, &payload)),
+            Ok(Some(Message::Close(Some(code)))),
+            "{code}"
+        );
+    }
     for code in [999_u16, 1004, 1005, 1006, 1015, 2999, 5000] {
         let payload = code.to_be_bytes();
         assert_eq!(

@@ -3,6 +3,7 @@ import {
   HiMiniCheckCircle,
   HiMiniClipboardDocument,
   HiMiniCloud,
+  HiMiniArrowTopRightOnSquare,
   HiMiniCommandLine,
   HiMiniInformationCircle,
   HiMiniKey,
@@ -77,7 +78,7 @@ const formatDate = (value: string) => {
 };
 
 export function VaultWorkspace({
-  onNavigate: _onNavigate,
+  onNavigate,
 }: VaultWorkspaceProps) {
   const [references, setReferences] = useState<SecretReference[]>([]);
   const [open, setOpen] = useState(false);
@@ -283,7 +284,7 @@ export function VaultWorkspace({
           [
             "Storage boundary",
             "Native",
-            "Checked when saving",
+            "OS secure store",
             HiMiniShieldCheck,
           ],
           [
@@ -455,23 +456,71 @@ export function VaultWorkspace({
           </p>
         ) : null}
       </section>
-      <section className="flex flex-col gap-4 rounded-2xl border border-dashed border-brand-dark/20 bg-surface-1/70 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="flex items-start gap-3">
-          <HiMiniCloud
-            className="mt-0.5 h-5 w-5 shrink-0 text-brand-attention"
-            aria-hidden="true"
-          />
+      <section className="overflow-hidden rounded-2xl border border-brand-dark/10 bg-white">
+        <div className="flex flex-col gap-4 border-b border-brand-dark/10 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
           <div>
-            <h2 className="text-sm font-semibold text-brand-dark">
-              External provider connections
+            <SectionLabel>Provider connections</SectionLabel>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-dark">
+              Plan a trusted vault connection.
             </h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-              Optional connections can be enabled by a local administrator after
-              review. They remain unavailable by default.
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+              External provider connections are not available yet. When they
+              ship, they will stay off until a local administrator enables a
+              reviewed connection.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("/extensions/integrations")}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
+          >
+            Browse provider integrations
+            <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-        <Badge tone="warning">Coming later</Badge>
+        <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-7">
+          <article className="rounded-xl border border-brand-dark/10 bg-surface-1/60 p-5">
+            <div className="flex items-start justify-between gap-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-brand-blue">
+                <HiMiniCloud className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <Badge tone="warning">Not yet available</Badge>
+            </div>
+            <h3 className="mt-5 text-base font-semibold text-brand-dark">
+              External vault providers
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Browse provider contributions and review their declared scope,
+              connection model, and bounded read capability.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate("/extensions/integrations")}
+              className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand-blue hover:bg-white hover:text-brand-dark"
+            >
+              Open provider catalog
+              <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </article>
+          <article className="rounded-xl border border-dashed border-brand-dark/20 bg-white p-5">
+            <div className="flex items-start justify-between gap-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue">
+                <HiMiniShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <Badge>Contribution guide</Badge>
+            </div>
+            <h3 className="mt-5 text-base font-semibold text-brand-dark">
+              Build an integration
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Provider authors can ship a typed manifest, synthetic conformance
+              fixture, and setup guide without handling agent prompts.
+            </p>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+              Disabled by default · resident delivery only
+            </p>
+          </article>
+        </div>
       </section>
       {open ? (
         <div

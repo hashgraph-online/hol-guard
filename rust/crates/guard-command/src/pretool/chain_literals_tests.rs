@@ -34,6 +34,20 @@ fn chained_uses_take_the_literal_assigned_earlier() {
             "export LD_PRELOAD=./x.so && export F=a && cat $F $LD_PRELOAD",
             "export LD_PRELOAD=./x.so && export F=a && cat a $LD_PRELOAD",
         ),
+        // A loop or a branch that assigns nothing sees the same literal on
+        // every pass and in every branch.
+        (
+            "F=a && if true; then rm $F; fi",
+            "F=a && if true; then rm a; fi",
+        ),
+        (
+            "f=out.log; until grep -q ok \"$f\"; do sleep 5; done; tail -5 \"$f\"",
+            "f=out.log; until grep -q ok \"out.log\"; do sleep 5; done; tail -5 \"out.log\"",
+        ),
+        (
+            "f=out.log; while ! grep -q ok $f; do if true; then sleep 1; else sleep 2; fi; done",
+            "f=out.log; while ! grep -q ok out.log; do if true; then sleep 1; else sleep 2; fi; done",
+        ),
     ] {
         assert_eq!(substituted(command).as_deref(), Some(expected), "{command}");
     }
@@ -72,7 +86,13 @@ fn assignments_that_might_not_run_first_stay_unresolved() {
         "F=a & rm $F",
         "F=a && rm $F &",
         "F=a && for x in 1; do rm $F; done",
-        "F=a && if true; then rm $F; fi",
+        // Something inside the construct assigns, or the text leaves it open.
+        "F=a; while true; do F=b; done; rm $F",
+        "F=a; if true; then F=b rm $F; fi",
+        "F=a; if G=b; then rm $F; fi",
+        "F=a; until true; do rm $F",
+        "F=a; rm $F; done",
+        "F=a; while true; do sleep 1; done | rm $F",
         "f() { F=a; } && rm $F",
         "F=a\nrm $F",
         "F=a && cat <<EOF $F",

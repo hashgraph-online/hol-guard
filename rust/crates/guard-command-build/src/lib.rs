@@ -422,6 +422,8 @@ pub mod restricted_pytest;
 pub mod safe_decode;
 #[path = "../../guard-command/src/shell_comment_lines.rs"]
 mod shell_comment_lines;
+#[path = "../../guard-command/src/shell_conditional.rs"]
+mod shell_conditional;
 #[path = "../../guard-command/src/shims/mod.rs"]
 pub mod shims;
 #[path = "../../guard-command/src/strict_json.rs"]

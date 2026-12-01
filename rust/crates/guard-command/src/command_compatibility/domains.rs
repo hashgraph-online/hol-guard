@@ -216,7 +216,7 @@ fn kubernetes(
     {
         return;
     }
-    if plain_non_secret_read(arguments) {
+    if plain_non_secret_read(arguments) || super::kubernetes_payloads::prints_no_secret(arguments) {
         return;
     }
     let direct_resource = arguments.get(1).is_some_and(|resource| {

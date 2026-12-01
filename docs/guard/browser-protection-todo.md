@@ -36,10 +36,13 @@ needs phase 1. Phase 4 needs phase 1 and ADR 0017. Phase 5 is planning only.
 - [x] **BP-T001** Write `docs/guard/adr/0018-provider-integration-authority.md`. Record: signals are
   evidence (I2), tightening-only composition (I3), payment independence (I4), fail direction (I10),
   the closed capability and fact lists (6.3, 6.4), and decisions D1, D2, D4. Evidence: ADR merged.
-- [ ] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
+- [x] **BP-T002** Write `docs/guard/adr/0017-browser-cdp-relay.md` as a design-gate ADR. Record: the
   relay threat model, the WebSocket dependency options with license, size, maintenance and `unsafe`
   review, the sync-versus-async decision (D3), bounds, and the fail-closed rule (5.6). Evidence: ADR
   merged with an explicit accept or defer decision. No relay code before it is accepted.
+  - Landed: ADR 0017 accepted. It chooses a synchronous, in-tree RFC 6455 subset with no new
+    third-party crate, sets the caps, and relays a hosted session's upgrade header from an
+    environment variable that is held only in memory.
 - [x] **BP-T003** Add `rust/crates/guard-contracts/src/browser_action.rs` with `BrowserActionV2`,
   `BrowserVerbV1`, `BrowserTargetV2`, `BrowserElementV1`, `BrowserInputV1`, `BrowserCardV1` (5.1, 5.8).
   Serde round-trip and `deny_unknown_fields` tests. Keep `BrowserAutomationIntentV1` readable.
@@ -100,11 +103,20 @@ place to put its cases.
   - Rows: `tests/fixtures/gauntlet_replay_browser_mcp.json` holds eight rows (quiet, always and
     block) replayed for all six harnesses in both environments. All eight are `known_gaps` with
     `native_policy_reapproval_required`.
-  - Open: the hook path never asks the browser layer. `hook_browser_action` classifies the call but
-    has no runtime caller, so a browser MCP call that reaches the hook without the relay keeps the
-    `mcp_tool` action type and the default `balanced` level raises it through the unreviewed MCP
-    tool setting. Wiring the browser decision into the hook data plane closes all eight gaps; until
-    then the replay gate cannot go green for these rows.
+  - Landed: the hook data plane now asks the browser layer. `hook_browser_routine` lifts a browser
+    MCP call that the driver profile classifies as navigation, reading, clicking, scrolling or a
+    screenshot, with no sensitive surface, when the browser tool policy runs it with no review. The lift keeps a
+    block setting, a custom tool setting, a sensitive target and any other native finding. It also
+    needs every launch the harness's MCP configuration declares for the server to be a plain
+    local launch of a package the matched driver profile names, read from the session directory
+    and each of its parents; a wrapper, a remote server or a remote-debugging launch keeps the
+    review. The snapshot and both navigation rows now pass for `claude-code`.
+  - Open: the replay does not reach the lift for Codex yet, so the `codex` snapshot and
+    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration yet, so a `zcode` launch is
+    unreadable and its rows stay `known_gaps` too. `cursor` sends the bare tool name and `omp` and `pi` send a flattened name, so the hook
+    cannot name the server and their quiet rows stay `known_gaps`. A click names no page, so the
+    policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
+    need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
@@ -1069,7 +1081,7 @@ transcript in the pull request (after BP-T052).
   - [x] The `provider_unavailable` finding: the card lists a connected provider that checks site
     reputation but has no cached answer for the origin as "Could not reach the provider", with no
     verdict, reasons or answer age. It is a card row only, so the decision is unchanged.
-- [ ] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
+- [x] **BP-T153** Gauntlet phase 3 cases in `ci/gauntlet/browser.json`, against the fixture provider
   (BP-T179): `browser-quiet-provider-ok`, `browser-quiet-provider-unknown`,
   `browser-quiet-provider-down`, `browser-quiet-unverified-caution`, `browser-task-verified-caution`
   (budget 2), `browser-task-caution-storm` (budget 3), `browser-task-two-providers` (budget 2),
@@ -1098,9 +1110,12 @@ transcript in the pull request (after BP-T052).
     After the fixture provider connects, the lane sets its origin reputation to `enforce` through
     the settings preview and apply routes, as the settings page does. The case runs the danger
     differential and also fails when Guard queued an approval row for the stopped tool.
-  - Open: the storm case needs the session cap on the hook path, which needs callers to pass a
-    session identity (BP-T127). No live run of the provider cases yet; their proof is unit tests
-    only.
+  - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
+    each, so without the cap the verified fixture provider would cause six reviews. Provider
+    lookups run only on the relayed MCP path, which already sends the relay's session identity
+    (BP-T127), so the hook path needs no session of its own for this case. Two more public-shaped
+    pages (`status.example.com`, `blog.example.com`) back the extra origins.
+  - Open: no live run of the provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
@@ -1137,7 +1152,7 @@ transcript in the pull request (after BP-T052).
     handshake that declines extensions), the listener capability and its routes, the discovery
     rewrite, per-session and per-frame origin tracking under the ADR caps, and command facts with the
     hold reply. Decisions go through a `RelayDecider` trait that the BP-T083 listener wires to
-    `guard-runtime`; nothing calls the crate yet, so no decision changes here.
+    `guard-runtime`.
 - [x] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
   off by default. Hold, forward, or answer with the protocol error from PRD 5.6. Relay failure closes
   the connection and never falls through. Per-listener client capability, one client at a time, and
@@ -1176,7 +1191,10 @@ transcript in the pull request (after BP-T052).
 - [x] **BP-T090** Write an ADR for the companion browser extension: Manifest V3, native messaging
   host, closed fact list, the in-page banner that never renders approval buttons, store distribution,
   and update policy. No code in this work.
-  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), status proposed. Facts only raise a
+  - Accepted: Safari is out of scope, facts count only when the host's browser process is one Guard
+    tracks for the session, the inventory is capped at 256 entries and 64 KiB, and no permission
+    prompt or `showOpenFilePicker()` fact is added.
+  - Landed: [ADR 0020](adr/0020-browser-companion-extension.md), now accepted. Facts only raise a
     decision, the host is a mode of the Rust binary, and the banner has no controls.
 
 ## Close-out

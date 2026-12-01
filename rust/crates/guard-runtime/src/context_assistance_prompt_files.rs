@@ -48,11 +48,12 @@ pub(super) const SKIPPED_DIRS: &[&str] = &[
     "DerivedData",
 ];
 const TEXT_EXTENSIONS: &[&str] = &[
-    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "dart", "erl", "ex", "exs", "go",
-    "gradle", "graphql", "h", "hpp", "html", "java", "js", "json", "jsx", "kt", "kts", "less",
-    "lua", "m", "md", "mdx", "mjs", "mm", "nix", "php", "proto", "py", "r", "rb", "rs", "rst",
-    "sass", "scala", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "txt", "vue",
-    "xml", "yaml", "yml", "zig",
+    "adoc", "astro", "c", "cc", "cjs", "clj", "cpp", "cs", "css", "csv", "cts", "cxx", "dart",
+    "eml", "erl", "ex", "exs", "go", "gradle", "graphql", "h", "hh", "hpp", "htm", "html", "hxx",
+    "java", "js", "json", "jsx", "kt", "kts", "less", "lua", "m", "markdown", "md", "mdx", "mjs",
+    "mm", "mts", "nix", "php", "proto", "py", "pyi", "r", "rb", "rs", "rst", "sass", "scala",
+    "scss", "sh", "sql", "svelte", "svg", "swift", "toml", "ts", "tsv", "tsx", "txt", "vue", "xml",
+    "yaml", "yml", "zig",
 ];
 const SKIPPED_FILES: &[&str] = &[
     "package-lock.json",
@@ -438,7 +439,8 @@ fn prose_file(name: &str) -> bool {
         .is_some_and(|ext| PROSE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-const PROSE_EXTENSIONS: &[&str] = &["md", "markdown", "rst", "txt", "adoc"];
+/// Data and mail exports go with them: a CRM export names every account once.
+const PROSE_EXTENSIONS: &[&str] = &["md", "markdown", "rst", "txt", "adoc", "csv", "tsv", "eml"];
 
 /// The path without Windows' `\\?\` prefix, as grants spell it.
 pub(crate) fn plain(path: PathBuf) -> PathBuf {
@@ -455,6 +457,8 @@ pub(crate) fn plain(path: PathBuf) -> PathBuf {
     path
 }
 
+#[path = "context_assistance_prompt_files_drafts.rs"]
+mod drafts;
 #[path = "context_assistance_prompt_files_finish.rs"]
 mod finish;
 #[path = "context_assistance_prompt_files_read.rs"]

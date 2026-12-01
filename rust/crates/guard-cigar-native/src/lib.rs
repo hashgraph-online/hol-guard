@@ -21,6 +21,10 @@ mod client;
 mod frames;
 mod graph;
 
+/// Where a file's sections (definitions, headings, rows, keys, messages)
+/// start, so documents can be cut there instead of at byte counts.
+pub use cigar_context::{sections, Section, SectionKind, Sections};
+
 /// Mode that serves the supervisor's graph and broker requests.
 pub const BRIDGE_COMMAND: &str = "__guard-cigar-bridge";
 /// Mode that serves one agent's broker client requests.
