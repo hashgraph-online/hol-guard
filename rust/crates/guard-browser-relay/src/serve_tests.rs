@@ -128,7 +128,11 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
     }
 }
 
-fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>, sender: Sender) -> Option<Message> {
+pub(crate) fn read_message(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    sender: Sender,
+) -> Option<Message> {
     let mut chunk = [0_u8; 4096];
     loop {
         if let Some((frame, used)) = decode(buf, sender, 1 << 20).ok()? {
@@ -155,7 +159,7 @@ fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>, sender: Sender) -> Op
     }
 }
 
-fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
+pub(crate) fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
     let mask = masked.then(|| new_mask().unwrap());
     let _ = stream.write_all(&encode(&to_frame(message), mask));
 }
@@ -196,7 +200,7 @@ fn http_get(listen: &str, path: &str) -> String {
 }
 
 /// Opens a driver socket through the relay; `None` when the upgrade is refused.
-fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+pub(crate) fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
     let mut stream = TcpStream::connect(listen).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
