@@ -37,7 +37,8 @@ def test_required_consumers_are_the_only_test_archive_producers():
     assert ci["jobs"]["native-workspace"]["if"]
     # Preserve active main work and coalesce obsolete pending source revisions.
     assert ci["concurrency"] == {
-        "group": "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+        "group": "ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
+        "'dispatch' || (github.event.pull_request.number || github.ref) }}",
         "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     }
 
