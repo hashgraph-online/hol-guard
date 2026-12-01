@@ -76,6 +76,8 @@ mod quotes;
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
 mod shapes;
+#[path = "native_command_unmodeled_stdin_python.rs"]
+mod stdin_python;
 #[path = "native_command_substituted_producers.rs"]
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
@@ -91,8 +93,9 @@ use link_makers::creates_links;
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
+pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
-pub(crate) use shapes::{python_is_builtin_only, python_stdin};
+pub(crate) use stdin_python::{python_stdin, without_python_timeouts};
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
 
