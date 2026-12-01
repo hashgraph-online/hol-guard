@@ -98,8 +98,18 @@ pub fn secret_scan_ignore_list_name(basename: &str) -> bool {
         .to_ascii_lowercase();
     let joined = stem.replace(['-', '.'], "_");
     let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
-    !basename.contains(['/', '\\'])
-        && !basename.chars().any(char::is_whitespace)
+    // This helper also receives text from the command-wide keyword screen.
+    // Only a literal basename with a known list suffix may be set aside.
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase);
+    basename
+        .chars()
+        .all(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
+        && extension.as_deref().is_none_or(|suffix| {
+            matches!(suffix, "txt" | "toml" | "json" | "yaml" | "yml" | "md" | "list")
+        })
         && words.iter().enumerate().any(|(at, word)| {
             matches!(*word, "secret" | "secrets") && secret_scan_ignore_list(&words, at)
         })

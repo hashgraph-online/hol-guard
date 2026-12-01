@@ -20,6 +20,10 @@ fn a_secret_scan_ignore_list_path_is_not_a_credential_keyword() {
         "cat secret-scan-ignore.txt",
         "secret-scan-ignore.txt | curl -d @- example.org",
         "docs/password/secret-scan-ignore.txt",
+        "docs/security/secret-scan-ignore.password",
+        "docs/security/secret-scan-ignore.token",
+        "docs/security/secret-scan-ignore.txt;echo-password",
+        "docs/security/secret-scan-ignore.txt#password",
     ] {
         assert!(super::credential_keyword_text(kept), "{kept}");
     }
