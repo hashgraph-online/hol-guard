@@ -292,14 +292,20 @@ fn inventoried(url: &str, hashes: Value) -> Value {
 fn a_probe_inventory_rides_with_its_confirmed_page_only() {
     let hash = "a".repeat(64);
     let mut page = BrowserPage::default();
-    page.probed(Some(&inventoried("https://docs.example.test/", json!([hash]))));
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
     let sent = page.for_decide().expect("the probed page is known");
     assert!(sent.confirmed);
     assert_eq!(sent.script_hashes, [hash.clone()]);
     let again = page.for_decide().expect("still known");
     assert!(again.script_hashes.is_empty(), "the confirmation is spent");
 
-    page.probed(Some(&inventoried("https://docs.example.test/", json!([hash]))));
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
     page.forwarding();
     page.answered(&inventoried("https://docs.example.test/", json!([hash])));
     assert!(
