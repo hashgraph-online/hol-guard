@@ -133,19 +133,17 @@ pub(crate) fn stop_managed_generation(
     let runtime_scope = state_scope(state_base, &digest)?;
     let request = handoff::STOP_SHUTDOWN_REQUEST;
     let deadline = Instant::now() + timeout;
-    let Some((scope, digest, state)) = discover_home_states_prefer(state_base, Some(&digest))?
-        .into_iter()
-        .next()
-    else {
+    let states = discover_home_states_prefer(state_base, Some(&digest))?;
+    if states.is_empty() {
         if retire_clients {
             lease::retire_clients_for_update(state_base, &digest, deadline)?;
         }
         exit_record::wait_for_scope_quiesce(&runtime_scope, deadline);
         return Err("native_resident_stop_unavailable".to_owned());
-    };
-    if !names_resident(expected, &state) {
-        return Err("native_resident_generation_changed".to_owned());
     }
+    let Some((scope, digest, state)) = select_stop_state(states, expected) else {
+        return Err("native_resident_generation_changed".to_owned());
+    };
     if retire_clients {
         lease::retire_clients_for_update(state_base, &digest, deadline)?;
     }
@@ -184,6 +182,17 @@ pub(crate) fn stop_managed_generation(
     // still writing in the scope; "nothing to stop" must not race it.
     exit_record::wait_for_scope_quiesce(&scope, deadline);
     Err("native_resident_stop_unavailable".to_owned())
+}
+
+/// Select the authenticated discovery record for the checked identity, even
+/// when an older record in the preferred runtime scope sorts first.
+fn select_stop_state(
+    states: Vec<(std::path::PathBuf, String, crate::resident_state::ResidentState)>,
+    expected: Option<(u32, &str)>,
+) -> Option<(std::path::PathBuf, String, crate::resident_state::ResidentState)> {
+    states
+        .into_iter()
+        .find(|(_, _, state)| names_resident(expected, state))
 }
 
 /// Whether `state` is the resident `expected` names, or any resident when no
