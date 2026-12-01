@@ -122,6 +122,57 @@ def _score_dimensions(
     return dimensions, weighted_score, reason_codes
 
 
+def _capability_snapshot(trace_entries: object) -> dict[str, object] | None:
+    if not isinstance(trace_entries, list):
+        return None
+    observed: set[str] = set()
+    for trace in trace_entries:
+        if not isinstance(trace, Mapping):
+            continue
+        transport = trace.get("transport")
+        if isinstance(transport, str) and transport:
+            observed.add(f"transport:{transport}")
+        capabilities = trace.get("capabilities")
+        if isinstance(capabilities, list):
+            observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
+    if not observed:
+        return None
+    body = {"declared": [], "observed": sorted(observed)}
+    return {**body, "digest": _json_hash(body)}
+
+
+def _capability_drift(
+    snapshot: Mapping[str, object] | None,
+    previous: Mapping[str, object] | None,
+) -> dict[str, object]:
+    if snapshot is None:
+        return {"status": "unknown", "changedCapabilities": []}
+    observed = snapshot.get("observed")
+    observed_capabilities = (
+        sorted(item for item in observed if isinstance(item, str)) if isinstance(observed, list) else []
+    )
+    result: dict[str, object] = {
+        "status": "observed",
+        "changedCapabilities": [],
+        "observedCapabilities": observed_capabilities,
+        "observedCapabilityDigest": snapshot.get("digest"),
+    }
+    if previous is None:
+        return result
+    previous_observed = previous.get("observed")
+    if not isinstance(previous_observed, list) or not all(isinstance(item, str) for item in previous_observed):
+        return result
+    current_set = set(observed_capabilities)
+    previous_set = set(previous_observed)
+    added = sorted(current_set - previous_set)
+    removed = sorted(previous_set - current_set)
+    result["status"] = "unchanged" if not added and not removed else "changed"
+    result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
+    if isinstance(previous.get("digest"), str):
+        result["baselineCapabilityDigest"] = previous["digest"]
+    return result
+
+
 def build_universal_result(
     result: ScanResult,
     *,
@@ -135,6 +186,7 @@ def build_universal_result(
     release_version: str | None = None,
     package_digest: str | None = None,
     verification: Mapping[str, object] | None = None,
+    previous_capability_snapshot: Mapping[str, object] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build the consumer-facing metadata without exposing local paths or source content."""
@@ -146,6 +198,7 @@ def build_universal_result(
     coverage = _coverage(decision_result, incomplete_integrations)
     has_identity = bool(source_revision or package_digest)
     trace_entries = verification.get("traces") if isinstance(verification, Mapping) else None
+    capability_snapshot = _capability_snapshot(trace_entries)
     has_behavior_evidence = isinstance(trace_entries, list) and any(
         isinstance(trace, Mapping)
         and trace.get("evidenceType", "behavior") == "behavior"
@@ -332,8 +385,10 @@ def build_universal_result(
             "reasonCodes": reason_codes,
             "profile": profile,
         },
-        "drift": {"status": "unknown", "changedCapabilities": []},
+        "drift": _capability_drift(capability_snapshot, previous_capability_snapshot),
         "coverage": coverage,
     }
+    if capability_snapshot is not None:
+        payload["capabilitySnapshot"] = capability_snapshot
     payload["resultHash"] = _json_hash(payload)
     return payload

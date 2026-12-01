@@ -331,3 +331,56 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert any(entry["type"] == "remote" for entry in universal["evidence"])
+
+
+def test_capability_snapshot_and_drift_are_source_bound() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio",
+                command=(),
+                returncode=0,
+                stdout="{}",
+                stderr="",
+                transport="stdio",
+                capabilities=("tools", "prompts"),
+                evidence_hash="a" * 64,
+            ),
+        ),
+    )
+
+    first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    snapshot = first["capabilitySnapshot"]
+    assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]
+    assert first["drift"]["status"] == "observed"
+    assert first["drift"]["observedCapabilityDigest"] == snapshot["digest"]
+
+    second = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert second["drift"]["status"] == "unchanged"
+    assert second["drift"]["changedCapabilities"] == []
+
+    changed = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot={"observed": ["capability:tools"]},
+        now=TEST_NOW,
+    )["universal"]
+    assert changed["drift"]["status"] == "changed"
+    assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]
