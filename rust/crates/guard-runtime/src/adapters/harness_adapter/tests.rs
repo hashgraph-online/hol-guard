@@ -456,6 +456,38 @@ fn qoder_install_refuses_a_settings_symlink_out_of_the_config_dir() {
 }
 
 #[test]
+fn qoder_reinstall_under_a_new_config_dir_refuses_until_uninstall() {
+    let home = Home::new();
+    let first = home.root.join("first");
+    fs::create_dir_all(&first).unwrap();
+    let install = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": first.to_string_lossy()}),
+    );
+    for file in install["files"].as_array().unwrap() {
+        let path = Path::new(file["path"].as_str().unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, after(file)).unwrap();
+    }
+    // A reinstall under a different dir would orphan the hooks at the recorded
+    // path; uninstall reaches only that one file, so refuse until uninstall.
+    let second = home.root.join("second");
+    fs::create_dir_all(&second).unwrap();
+    let answer = home.ask_env(
+        "qoder",
+        "prepare_install",
+        json!({"shim": shim(), "hook_argv": ["/py", "hook"]}),
+        json!({"PATH": "", "QODER_CONFIG_DIR": second.to_string_lossy()}),
+    );
+    let refusal = answer["refusal"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected a refusal: {answer}"));
+    assert!(refusal.contains("uninstall first"), "{refusal}");
+}
+
+#[test]
 fn openclaw_install_writes_the_bundle_and_launch_reads_it_back() {
     let home = Home::new();
     let answer = home.ask(

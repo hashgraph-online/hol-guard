@@ -87,6 +87,20 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
     let shim = files::shim_manifest(fields)?;
     let config = managed_config(ctx);
     files::within_root(ctx, &qoder_config_dir(ctx), &config, "Qoder")?;
+    let (backup, state) = state_paths(ctx)?;
+    // A reinstall under a different config dir would orphan the hooks Guard
+    // wrote at the recorded path: uninstall reaches only that one file. Refuse
+    // until the user uninstalls so every managed file stays reachable.
+    if let Some(previous) = read_state(ctx, &state)
+        .get("managed_settings_path")
+        .and_then(Value::as_str)
+    {
+        if Path::new(previous) != config.as_path() {
+            return Err(Failure::Refusal(format!(
+                "Qoder hooks are already installed at {previous}; uninstall first"
+            )));
+        }
+    }
     let command = hook_command(ctx, fields)?;
     let before = files::snapshot(ctx, &config)?;
     let existing = match &before {
@@ -103,7 +117,6 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
         Some(_) => files::mode(ctx, &config).ok_or(Failure::Invalid)?,
         None => 0o644,
     };
-    let (backup, state) = state_paths(ctx)?;
     let backup_before = files::snapshot(ctx, &backup)?;
     let state_before = files::snapshot(ctx, &state)?;
     let backup_mode = match &backup_before {

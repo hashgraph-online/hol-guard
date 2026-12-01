@@ -360,6 +360,27 @@ class TestQoderInstallUninstall:
         assert _managed_commands(payload) == []
         assert payload["provider"] == "example"
 
+    def test_reinstall_under_a_new_config_dir_refuses_until_uninstall(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        first = tmp_path / "first"
+        first.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("QODER_CONFIG_DIR", str(first))
+        self._patch_shims(monkeypatch, ctx)
+        harness_support.install("qoder", ctx)
+        # A second install under a different dir would orphan the hooks at the
+        # recorded path; uninstall reaches only that one file, so refuse.
+        second = tmp_path / "second"
+        second.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("QODER_CONFIG_DIR", str(second))
+        with pytest.raises(ValueError, match="uninstall first"):
+            harness_support.install("qoder", ctx)
+        # The recorded path is still the first install; uninstall reaches it.
+        monkeypatch.delenv("QODER_CONFIG_DIR")
+        harness_support.uninstall("qoder", ctx)
+        assert _managed_commands(json.loads((first / "settings.json").read_text(encoding="utf-8"))) == []
+
 
 class TestQoderHookRender:
     """The document itself is the resident's; these pin the Python edge.
