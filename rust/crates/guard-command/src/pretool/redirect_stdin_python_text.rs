@@ -86,7 +86,9 @@ fn template_prefix(before: &[char]) -> bool {
     let prefix = &before[before.len() - letters..];
     let head = &before[..before.len() - letters];
     (1..=2).contains(&letters)
-        && prefix.iter().all(|c| matches!(c, 'f' | 'F' | 't' | 'T' | 'r' | 'R'))
+        && prefix
+            .iter()
+            .all(|c| matches!(c, 'f' | 'F' | 't' | 'T' | 'r' | 'R'))
         && prefix.iter().filter(|c| matches!(c, 'r' | 'R')).count() < letters
         && !(letters == 2 && prefix.iter().all(|c| !matches!(c, 'r' | 'R')))
         && !head
@@ -251,7 +253,10 @@ mod tests {
             ("print(f\"✗ {e}\")\n", "print(f\"? {e}\")\n"),
             ("print(f\"a\")  # é\n", "print(f\"a\")  # ?\n"),
             ("print(f'{\"é\"} {{é}}')\n", "print(f'{\"?\"} {{?}}')\n"),
-            ("print(f'{x:é>4} {y!r:>{w}}')\n", "print(f'{x:?>4} {y!r:>{w}}')\n"),
+            (
+                "print(f'{x:é>4} {y!r:>{w}}')\n",
+                "print(f'{x:?>4} {y!r:>{w}}')\n",
+            ),
             (
                 "print(f'{d[\"k\"]} {f\"{y}é\"}')\n",
                 "print(f'{d[\"k\"]} {f\"{y}?\"}')\n",
