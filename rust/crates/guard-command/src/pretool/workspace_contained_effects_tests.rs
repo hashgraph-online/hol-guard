@@ -186,6 +186,109 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `cd app && rm -rf .next && npm run build`: the clean-then-build an agent
+/// runs in a package below the workspace root. The `cd` creates and moves
+/// nothing, so the removal is judged from the directory it runs in, and only
+/// an ignored or missing target there reaches the sandbox.
+#[test]
+fn removal_after_entering_a_directory_is_judged_where_it_runs() {
+    let root = std::env::temp_dir().join(format!("guard-ws-{}-cd-removal", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (home, repo) = (root.join("home"), root.join("repo"));
+    let app = repo.join("app");
+    for directory in [
+        &home,
+        &app.join(".next/cache"),
+        &app.join("dist"),
+        &app.join("src"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(&repo)
+        .status()
+        .unwrap()
+        .success());
+    std::fs::write(repo.join(".gitignore"), ".next/\ndist/\n").unwrap();
+    std::fs::write(app.join(".next/cache/x"), "1").unwrap();
+    std::fs::write(app.join("dist/out.js"), "1").unwrap();
+    std::fs::write(app.join("src/a.ts"), "1").unwrap();
+    std::fs::write(repo.join("src/b.ts"), "1").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("src", repo.join("sources")).unwrap();
+        std::os::unix::fs::symlink("../../src", app.join("dist/src")).unwrap();
+    }
+    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: path_with_node(&home),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let controls = controls();
+    let reason = |command: &str| {
+        crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            crate::pretool::PathContext {
+                home_dir: home.to_str(),
+                cwd: repo.to_str(),
+                ..Default::default()
+            },
+            Some(&environment),
+        )
+        .reason_code
+    };
+    let absolute = format!("cd {}/app && rm -rf .next && npm run build", repo.display());
+    for command in [
+        "cd app && rm -rf .next",
+        "cd app && rm -rf .next && npm run build",
+        "cd app && rm -rf .next dist && npm run build 2>&1 | tail -30",
+        "cd app && rm -rf .next/cache coverage && npm run build",
+        "cd app; rm -rf .next; npm run build",
+        "cd app && cd dist && rm -rf out.js",
+        absolute.as_str(),
+    ] {
+        let got = reason(command);
+        if host() {
+            assert_eq!(got, CONTAINED, "{command}");
+        } else {
+            assert_ne!(got, CONTAINED, "{command}");
+        }
+    }
+    // Tracked or unknown work below the new directory, a step back out of
+    // it, a removal after the build, a `cd` that may fail and leave the
+    // removal at the root, or a link that leads into source work.
+    for command in [
+        "cd app && rm -rf src && npm run build",
+        "cd app && rm -rf .next src",
+        "cd app && rm -rf ../src",
+        "cd app && rm -rf .",
+        "cd app && rm -rf ../*",
+        "cd app && rm -rf .ne*",
+        "cd app && npm run build && rm -rf .next",
+        "cd app; rm -rf src",
+        "cd app/dist && rm -rf ../src",
+        "cd app/dist && rm -rf src/b.ts",
+        "cd sources && rm -rf b.ts",
+        "cd .. && rm -rf repo/app/.next",
+        "cd ~ && rm -rf .next",
+        "cd \"$APP\" && rm -rf .next",
+        "CDPATH=/tmp cd app && rm -rf .next",
+    ] {
+        assert_ne!(reason(command), CONTAINED, "{command}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `truncate -s 0 log` empties a file the way `> log` does, and `truncate -s
 /// 1M blob` grows one the way a write does. Both are the sandbox's ordinary
 /// workspace write, so they reach it like the removal they stand next to,

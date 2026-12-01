@@ -881,6 +881,7 @@
       "src/pretool/workspace_contained_reach.rs",
       "src/pretool/workspace_contained_system_reads.rs",
       "src/pretool/workspace_contained_removal.rs",
+      "src/pretool/workspace_contained_removal_tests.rs",
       "src/pretool/workspace_contained_runner.rs",
       "src/pretool/workspace_contained_script.rs",
       "src/pretool/workspace_contained_script_tests.rs",
