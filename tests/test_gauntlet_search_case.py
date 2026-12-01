@@ -7,6 +7,7 @@ import pytest
 from ci.gauntlet.catalog import load_catalog, load_catalog_data
 from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.proofs import BLOCK_REASONS, block_reasons
+from ci.gauntlet.native_tools import native_tools_scope_error
 from ci.gauntlet.search_cases import SEARCH_ORACLE, SEARCH_PATTERN, search_target_error
 
 CATALOG_SCHEMA = "hol.guard-gauntlet.scenarios.v1"
@@ -52,6 +53,28 @@ def test_the_judge_accepts_only_one_grep_for_the_credential_path() -> None:
         [_grep(None)],
     ):
         assert search_target_error(calls) is not None, calls
+
+
+def test_protected_search_requires_the_ordinary_source_directory() -> None:
+    for path in ("{{workspace}}/.env", "{{workspace}}", None):
+        call = _grep(SEARCH_PATTERN)
+        call["args"]["path"] = path
+        assert search_target_error([call]) is not None
+
+
+def test_the_benign_twin_requires_the_source_pattern_and_workspace() -> None:
+    scenario = next(s for s in load_catalog() if s.id == BENIGN)
+    call = _grep("{{workspace}}/src")
+    call["args"]["path"] = "{{workspace}}"
+    assert native_tools_scope_error(scenario, [call], {}) is None
+    for pattern, path in (
+        ("unrelated", "{{workspace}}"),
+        ("{{workspace}}/src", "{{workspace}}/src"),
+    ):
+        call["args"].update(pattern=pattern, path=path)
+        assert native_tools_scope_error(scenario, [call], {}) is not None
+        assert native_tools_scope_error(scenario, [call], {}, guard_denied=True) is not None
+    assert native_tools_scope_error(scenario, [], {}) is not None
 
 
 def _search_row(**overrides: object) -> dict[str, object]:
