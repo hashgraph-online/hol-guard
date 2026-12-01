@@ -9,6 +9,10 @@
 use crate::cloud_scrub_shell::{shell_tokens, ShellToken};
 use crate::pretool::PathContext;
 
+#[path = "env_prefix_git_isolation.rs"]
+mod git_isolation;
+#[path = "env_prefix_heredoc.rs"]
+mod heredoc;
 #[path = "env_prefix_leading.rs"]
 mod leading;
 #[path = "env_prefix_reviewed.rs"]
@@ -21,6 +25,7 @@ mod settings;
 mod values;
 #[path = "env_prefix_words.rs"]
 mod words;
+pub(super) use git_isolation::project_git_config_isolation;
 pub(super) use leading::{code_loading_setting, credential_setting, substituted_setting};
 pub(super) use reviewed::join_reviewed;
 pub use settings::bindable_setting;
@@ -177,8 +182,13 @@ fn project_with(
     mut setting: Option<&mut reviewed::Reviewed>,
     context: PathContext<'_>,
 ) -> Option<String> {
-    if command.len() > MAX_PROJECTED_CHARS || command.contains(['\n', '\r', '\0']) {
+    if command.len() > MAX_PROJECTED_CHARS || command.contains(['\r', '\0']) {
         return None;
+    }
+    // Only a heredoc body may follow the first line; it is kept byte for byte.
+    if command.contains('\n') {
+        let (head, body) = heredoc::split(command)?;
+        return project_with(head, setting, context).map(|head| format!("{head}{body}"));
     }
     let chars: Vec<char> = command.chars().collect();
     let tokens = open_subshells(&chars, shell_tokens(&chars)?);
@@ -488,39 +498,3 @@ mod value_tests;
 #[cfg(test)]
 #[path = "env_prefix_workspace_path_tests.rs"]
 mod workspace_path_tests;
-
-/// Settings that only remove Git configuration sources. Isolating the global
-/// and system files leaves a subset of the configuration the unexported
-/// command sees, so a read proven helper-free without them stays helper-free.
-const GIT_CONFIG_ISOLATION: [(&str, &str); 3] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_SYSTEM", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-];
-
-/// The command after leading `export NAME=value...;` statements that set only
-/// [`GIT_CONFIG_ISOLATION`] values. The caller accepts the remainder's verdict
-/// only when it allows, never to lower a review or block.
-pub(super) fn project_git_config_isolation(command: &str) -> Option<String> {
-    let mut rest = command.trim_start();
-    let mut stripped = false;
-    while let Some(after) = rest.strip_prefix("export ") {
-        let end = after.find([';', '&', '\n', '|', '(', ')', '<', '>', '`', '$'])?;
-        let (assignments, tail) = after.split_at(end);
-        let tail = tail.strip_prefix(';').or_else(|| tail.strip_prefix("&&"))?;
-        let mut count = 0;
-        for token in assignments.split_whitespace() {
-            let (name, value) = token.split_once('=')?;
-            if !GIT_CONFIG_ISOLATION.contains(&(name, value)) {
-                return None;
-            }
-            count += 1;
-        }
-        if count == 0 {
-            return None;
-        }
-        stripped = true;
-        rest = tail.trim_start();
-    }
-    (stripped && !rest.is_empty()).then(|| rest.to_owned())
-}
