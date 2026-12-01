@@ -173,7 +173,15 @@ pub(crate) fn detect(args: &Value) -> KindResult {
         // Project layers are never Guard-managed: always inventory their hooks,
         // even when a command carries the public marker text.
         for name in ["settings.json", "settings.local.json"] {
-            settings(&mut inventory, &scope, &project.join(name), false)?;
+            let path = project.join(name);
+            // When the workspace is the home dir (or the config dir is the
+            // project .qoder), this is the same user-level file Guard writes.
+            // It was already inventoried above with the managed filter, so do
+            // not read it again and expose Guard's own handlers as project hooks.
+            if path == global {
+                continue;
+            }
+            settings(&mut inventory, &scope, &path, false)?;
         }
     }
     inventory.finish()
@@ -255,6 +263,34 @@ mod tests {
         assert!(!commands
             .iter()
             .any(|command| command.contains("HOL_GUARD_MANAGED_QODER")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// When the workspace is the home dir, the project `.qoder/settings.json`
+    /// is the same user-level file Guard writes. It must not be read a second
+    /// time without the managed filter, which would expose Guard's own handlers
+    /// as project hooks and duplicate the user's.
+    #[test]
+    fn workspace_at_the_home_dir_does_not_reinventory_guard_hooks() {
+        let root =
+            std::env::temp_dir().join(format!("qoder-detect-home-ws-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        write(
+            &home.join(".qoder/settings.json"),
+            r#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"hol-guard hook --harness qoder # HOL_GUARD_MANAGED_QODER"}]},{"hooks":[{"type":"command","command":"echo user-pretool"}]}]}}"#,
+        );
+        let commands = hook_commands(&detect_at(&home, Some(&home)));
+        assert!(!commands
+            .iter()
+            .any(|command| command.contains("HOL_GUARD_MANAGED_QODER")));
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| *command == "echo user-pretool")
+                .count(),
+            1
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

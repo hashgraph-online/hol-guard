@@ -200,6 +200,26 @@ class TestQoderDetect:
         hooks = [a for a in result.artifacts if a.artifact_type == "hook"]
         assert any(a.command == spoofed and a.source_scope == "project" for a in hooks)
 
+    def test_workspace_at_the_home_dir_does_not_reinventory_guard_hooks(self, tmp_path: Path) -> None:
+        # When the workspace is the home dir, the project .qoder/settings.json is
+        # the same user-level file Guard writes; reading it again without the
+        # managed filter would expose Guard's own hooks as project artifacts.
+        home = tmp_path / "home"
+        ctx = HarnessContext(home_dir=home, workspace_dir=home, guard_home=tmp_path / "guard-home")
+        payload = _fixture_payload("settings.json")
+        hooks = payload["hooks"]
+        assert isinstance(hooks, dict)
+        groups = hooks["PreToolUse"]
+        assert isinstance(groups, list)
+        groups.append(
+            {"hooks": [{"type": "command", "command": "hol-guard hook --harness qoder # HOL_GUARD_MANAGED_QODER"}]}
+        )
+        _write(home / ".qoder" / "settings.json", payload)
+        result = harness_ops.detect("qoder", ctx)
+        commands = [a.command for a in result.artifacts if a.artifact_type == "hook"]
+        assert not any(command and "HOL_GUARD_MANAGED_QODER" in command for command in commands)
+        assert commands.count("echo user-pretool") == 1
+
     def test_unparseable_settings_yields_no_hook_artifacts(self, tmp_path: Path) -> None:
         ctx = _ctx(tmp_path)
         path = _settings_path(ctx)
