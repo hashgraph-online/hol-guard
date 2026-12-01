@@ -9,6 +9,8 @@ fn a_pipeline_ending_in_a_counter_prints_only_a_count() {
         "wc -l < out.log",
         "wc -c <out.log",
         "find . -name '*.log' | wc -l",
+        "find . -name \"*.log\" | wc -l",
+        "grep -c 'a[0-9]' out.log",
         "grep -c ok out.log",
         "grep -ci 'test result' out.log",
         "grep -c -E 'ok|done' out.log",
@@ -64,6 +66,18 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         "cat out.log | | wc -l",
         "grep -c 'ok out.log",
         "",
+        // A quoted `<` is a file operand, not a redirect.
+        "wc -l '<' 'x[1].log'",
+        "wc -l \"<\" out.log",
+        // An unquoted glob, brace, `~` or `=` expands into file names.
+        "grep -c ok *.log",
+        "grep -c ok out.{log,old}",
+        "grep -c ok out.lo?",
+        "grep -c ok out[12].log",
+        "grep -c . README.md{,x}",
+        "wc -l < *.log",
+        "grep -c ok ~/out.log",
+        "grep -c ok =out.log",
     ] {
         assert!(!prints_count(body), "{body}");
     }

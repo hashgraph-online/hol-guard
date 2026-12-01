@@ -38,7 +38,7 @@ pub(super) fn prints_count(body: &str) -> bool {
     };
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match (program.as_str(), arguments.as_slice()) {
-        ("wc", [flag]) | ("wc", [flag, "<", _]) => {
+        ("wc", [flag]) | ("wc", [flag, REDIRECT, _]) => {
             matches!(*flag, "-l" | "-w" | "-c" | "-m")
         }
         ("grep", words) => grep_count(words, piped),
@@ -81,10 +81,19 @@ fn awk_count(program: &str) -> bool {
         .is_some_and(|field| !field.is_empty() && field.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// The word an unquoted `<` becomes. No quoted word can spell it, because a
+/// body holding a NUL is refused, so a quoted `'<'` stays a file operand.
+const REDIRECT: &str = "<\0";
+
 /// The words of each stage of `body`, quotes removed; `None` when it holds
 /// anything but one pipeline of plain words: a list, a background job, a
-/// backslash, an expansion outside single quotes or an unclosed quote.
+/// backslash, an expansion outside single quotes, an unclosed quote, or an
+/// unquoted glob, brace or a word-leading `~` or `=` the shell would expand
+/// into file names.
 fn stages(body: &str) -> Option<Vec<Vec<String>>> {
+    if body.contains('\0') {
+        return None;
+    }
     let mut stages = vec![Vec::new()];
     let mut word = String::new();
     let mut started = false;
@@ -119,8 +128,10 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
                     stages.last_mut()?.push(std::mem::take(&mut word));
                     started = false;
                 }
-                stages.last_mut()?.push("<".to_owned());
+                stages.last_mut()?.push(REDIRECT.to_owned());
             }
+            '*' | '?' | '[' | ']' | '{' | '}' => return None,
+            '~' | '=' if !started => return None,
             c if c.is_ascii_whitespace() => {
                 if started {
                     stages.last_mut()?.push(std::mem::take(&mut word));
