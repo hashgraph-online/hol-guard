@@ -83,6 +83,7 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
             site: Some("https://shop.example.com".to_owned()),
             url_bearing: true,
             destination: Some("https://Shop.Example.com/x".to_owned()),
+            script_hashes: Vec::new(),
         }
     );
     let blank =

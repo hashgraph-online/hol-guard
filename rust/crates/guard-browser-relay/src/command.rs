@@ -61,6 +61,10 @@ pub struct CommandFacts {
     /// The destination URL itself, for a URL-bearing command whose `url` is a string of at most
     /// [`MAX_DESTINATION_BYTES`]. The decision reads its scheme (a `javascript:` URL runs script).
     pub destination: Option<String>,
+    /// The `page.script_hashes` fact: the sorted SHA-256 inventory of the main document the
+    /// command acts on, when the command has a site and the browser reported one. A provider
+    /// fact, never a decision input. Empty for a URL-bearing command.
+    pub script_hashes: Vec<String>,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -123,26 +127,34 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         .get("url")
         .and_then(Value::as_str)
         .filter(|url| url_bearing && url.len() <= MAX_DESTINATION_BYTES);
+    let scope = Scope {
+        session_id: command.session_id.as_deref(),
+        frame_id: command.params.get("frameId").and_then(Value::as_str),
+        context_id: command
+            .params
+            .get("contextId")
+            .or_else(|| command.params.get("executionContextId"))
+            .and_then(Value::as_i64),
+    };
+    let placed = !url_bearing && !command.params.keys().any(|key| unplaced_selector(key));
     let site = if url_bearing {
         destination.and_then(origin)
-    } else if command.params.keys().any(|key| unplaced_selector(key)) {
-        None
+    } else if placed {
+        tracker.origin(scope)
     } else {
-        tracker.origin(Scope {
-            session_id: command.session_id.as_deref(),
-            frame_id: command.params.get("frameId").and_then(Value::as_str),
-            context_id: command
-                .params
-                .get("contextId")
-                .or_else(|| command.params.get("executionContextId"))
-                .and_then(Value::as_i64),
-        })
+        None
+    };
+    let script_hashes = if placed && site.is_some() {
+        tracker.script_hashes(scope)
+    } else {
+        Vec::new()
     };
     CommandFacts {
         method: command.method.clone(),
         site,
         url_bearing,
         destination: destination.map(str::to_owned),
+        script_hashes,
     }
 }
 
