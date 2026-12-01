@@ -111,6 +111,11 @@ pub(super) fn redirected_command_rest(command: &str) -> Option<String> {
     if names_files && !single_pipeline {
         return None;
     }
+    // The projection removed the redirect, so the saved text is screened here:
+    // a printed word that spells a path keeps the raw signal.
+    if names_files && model.segments.iter().any(prints_a_path) {
+        return None;
+    }
     let rest = super::search_pattern_text::command_without_patterns(&model)?;
     Some(format!("{rest} {removed}"))
 }
@@ -143,7 +148,28 @@ fn output_positions(model: &CanonicalCommandV1, index: usize, printf: bool) -> O
     if writes_file && model.segments.len() != stage + 1 - index {
         return None;
     }
-    Some(literal_positions(&segment.arguments))
+    let mut positions = literal_positions(&segment.arguments);
+    // A saved list of paths or a saved script can be read back by a later
+    // command that names no credential, so a word that spells a path keeps
+    // its screen when the text lands in a file.
+    if writes_file {
+        positions.retain(|position| !spells_a_path(&segment.arguments[*position]));
+    }
+    Some(positions)
+}
+
+/// Whether an `echo` or `printf` segment prints a word that spells a path.
+fn prints_a_path(segment: &CommandSegmentV1) -> bool {
+    segment.executable.as_deref().is_some_and(|executable| {
+        matches!(super::executable_basename(executable), "echo" | "printf")
+    }) && segment.arguments.iter().any(|word| spells_a_path(word))
+}
+
+/// Whether printed text names a file: a word in it holds a `/` or starts
+/// with `~` or `.`, as `~/.aws/credentials`, `cat .env` or `keys/id_rsa` do.
+fn spells_a_path(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|word| word.contains('/') || word.starts_with(['~', '.']))
 }
 
 /// A top-level segment the parser read as one program and its own words:
@@ -307,10 +333,12 @@ const GH_SWITCHES: &[&str] = &[
     "--admin",
     "--approve",
     "--auto",
+    "--create-if-none",
     "--delete-branch",
     "--disable-auto",
     "--draft",
     "--dry-run",
+    "--edit-last",
     "--fill",
     "--fill-first",
     "--fill-verbose",

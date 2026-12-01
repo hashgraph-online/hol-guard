@@ -29,6 +29,8 @@ fn a_credential_word_in_posted_text_is_not_a_sensitive_target() {
         "gh pr edit 12 --title=\"secret scan: ignore fixtures\"",
         "gh pr create --draft --title 'skip the secret-scan fixture' --body 'Plain words.'",
         "gh pr merge 12 --squash --delete-branch --subject 'redact the token header'",
+        "gh pr comment 12 --edit-last --body 'rotate password documentation'",
+        "gh pr comment 12 --edit-last --create-if-none --body 'the token check runs first'",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -122,6 +124,12 @@ fn printed_text_written_to_a_file_sets_aside_only_the_text() {
         // A later step of the same command reads the file back.
         "echo ~/.aws/credentials > list.txt; xargs cat < list.txt",
         "echo 'rotate the secret' > notes.txt && cat .env",
+        // A saved path list or script a later command can read back.
+        "echo ~/.aws/credentials > list.txt",
+        "echo 'cat ~/.aws/credentials' > run.sh",
+        "printf '%s\\n' ~/.ssh/id_rsa >> paths.txt",
+        "echo 'cat .env' | sort > run.sh",
+        "echo 'cat keys/id_rsa' > run.sh",
         // The projected text still expands.
         "echo \"$AWS_SECRET_ACCESS_KEY\" > notes.txt",
     ] {
