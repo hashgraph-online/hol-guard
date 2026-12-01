@@ -36,6 +36,11 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is marked unmaintained because zbus 6 absorbed it as its names module, with no known vulnerability. It reaches Guard only through secret-service 5 and zbus 5, the Linux Secret Service client the policy-integrity key mint uses. Remove this entry once secret-service moves to zbus 6" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is marked unmaintained because zbus 6 provides its derive macros, with no known vulnerability. It is a build-time proc macro reached only through secret-service 5 and zbus 5, the Linux Secret Service client the policy-integrity key mint uses. Remove this entry once secret-service moves to zbus 6" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is marked unmaintained, with no known vulnerability. oauth2 5 needs it for the timestamps in its token responses, and no oauth2 release drops it yet. guard-runtime also uses it directly, for the local calendar day the usage meter files each model request under, since the standard library cannot read the local time zone. Remove this entry once oauth2 moves to jiff or time and the usage meter moves with it" },
+    { id = "RUSTSEC-2026-0387", reason = "The OpenMLS 0.5 backend resolves hpke-rs 0.6.1, whose optional P-256 implementation pins crypto-bigint 0.5.5. Agent Networks selects the X25519 and Ed25519 MLS suite and never executes the P-256 HPKE path. Remove when the OpenMLS backend can move to hpke-rs 0.8" },
+    { id = "RUSTSEC-2026-0620", reason = "The selected Agent Networks X25519 and Ed25519 suite does not enable the curve25519-dalek AVX-512 backend. Guard does not set the AVX-512 backend configuration. Remove when the OpenMLS backend updates curve25519-dalek" },
+    { id = "RUSTSEC-2026-0212", reason = "libcrux-secrets is present only through the optional OpenMLS libcrux provider, which Guard does not enable. Agent Networks uses openmls_rust_crypto with the RustCrypto backend. Remove when OpenMLS drops the unused optional provider from its lock closure" },
+    { id = "RUSTSEC-2026-0207", reason = "libcrux-sha3 is present only through the optional OpenMLS libcrux provider, which Guard does not enable. Agent Networks uses the RustCrypto backend. Remove when OpenMLS drops the unused optional provider from its lock closure" },
+    { id = "RUSTSEC-2026-0208", reason = "libcrux-sha3 is present only through the optional OpenMLS libcrux provider, which Guard does not enable. Agent Networks uses the RustCrypto backend. Remove when OpenMLS drops the unused optional provider from its lock closure" },
 ]
 
 [licenses]
@@ -52,6 +57,7 @@ allow = [
     "ISC",
     "MIT",
     "MIT-0",
+    "MPL-2.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
@@ -83,6 +89,13 @@ deny = [
 # these lines is the way to record that the duplicate is gone; adding a line
 # needs a reason the two versions cannot be unified yet.
 skip = [
+    { crate = "hkdf@0.12.4", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different hkdf major lines" },
+    { crate = "hkdf@0.13.0", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different hkdf major lines" },
+    { crate = "rand@0.8.8", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different rand major lines" },
+    { crate = "rand@0.9.5", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different rand major lines" },
+    { crate = "rand_core@0.6.4", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different rand_core major lines" },
+    { crate = "rand_core@0.9.5", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different rand_core major lines" },
+    { crate = "rand_core@0.10.1", reason = "OpenMLS 0.5 and the existing Guard crypto stack pin different rand_core major lines" },
     { crate = "aes@0.8.4", reason = "Guard is on the RustCrypto 0.10 line; the Linux keyring client's encrypted Secret Service session uses the 0.11 line" },
     { crate = "base64@0.22.1", reason = "transitive, pending the dependents that still pin 0.22" },
     { crate = "bitflags@1.3.2", reason = "transitive, dependents still on the 1.x API" },

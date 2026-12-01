@@ -16,6 +16,13 @@ CVE-2023-54404 exp:2027-01-01
 # 4.1.0 for 3.10. Revisit when the floor rises to 3.11.
 CVE-2026-112940 exp:2027-01-01
 
+# GHSA-hc3c-63hc-2r9f affects libcrux-chacha20poly1305 0.0.7, which is
+# retained only in Cargo.lock through the optional OpenMLS libcrux provider.
+# Guard's Agent Networks feature selects openmls_rust_crypto and never enables
+# openmls/libcrux-provider. Revisit when OpenMLS removes the optional provider
+# or publishes a compatible backend update.
+GHSA-hc3c-63hc-2r9f exp:2027-01-01
+
 # litellm 1.93.2, reached only through the optional `cisco` extra and the Cisco
 # scanner's action runtime, and dnspython 2.8.0, which outlives that extra: see
 # its own paragraph below.
