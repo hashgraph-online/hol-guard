@@ -63,18 +63,29 @@ pub(crate) fn fetch(stream: &mut TcpStream, host: &str, path: &str) -> io::Resul
     if code != 200 {
         return Err(invalid("discovery answer was not 200"));
     }
+    if let Some(length) = length {
+        // A declared length is read exactly, so a browser that keeps the connection open
+        // after the body does not hold the relay until it closes.
+        if body.len() < length {
+            let start = body.len();
+            body.resize(length, 0);
+            stream.read_exact(&mut body[start..]).map_err(|error| {
+                if error.kind() == io::ErrorKind::UnexpectedEof {
+                    invalid("discovery answer was cut short")
+                } else {
+                    error
+                }
+            })?;
+        }
+        body.truncate(length);
+        return Ok(body);
+    }
     let limit = MAX_DISCOVERY_BYTES + 1;
     let mut rest = Vec::new();
     Read::take(&mut *stream, limit as u64).read_to_end(&mut rest)?;
     body.extend_from_slice(&rest);
     if body.len() > MAX_DISCOVERY_BYTES {
         return Err(invalid("discovery answer too large"));
-    }
-    if let Some(length) = length {
-        if body.len() < length {
-            return Err(invalid("discovery answer was cut short"));
-        }
-        body.truncate(length);
     }
     Ok(body)
 }
