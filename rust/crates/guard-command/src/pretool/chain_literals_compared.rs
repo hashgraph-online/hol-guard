@@ -10,29 +10,37 @@
 //! used. The value is written as the printed stand-in, and the rest of the
 //! chain is judged on that text.
 //!
-//! Only the string forms are read: one operand (`[ "$(cmd)" ]`), `-n` or
-//! `-z` and one operand, or two operands joined by `=`, `==` or `!=`. The
-//! slot is refused when:
+//! The string forms are read: one operand (`[ "$(cmd)" ]`), `-n` or `-z` and
+//! one operand, or two operands joined by `=`, `==` or `!=`. A numeric
+//! operator (`-eq`, `-gt`, ...) is read only when each operand is a number
+//! or a substitution that can print nothing but a count (see
+//! [`counted::prints_count`]): zsh evaluates those operands as arithmetic
+//! expressions, and only digits and blanks cannot assign a variable or run a
+//! substitution held in the value. The slot is refused when:
 //!
 //! - the operand is not a double-quoted substitution of its own, where the
 //!   shell would split and glob the value into words of its own;
 //! - the test is `[[ ... ]]`, which matches its right operand as a pattern
 //!   and evaluates arithmetic operands;
-//! - an operator compares numbers (`-eq`, `-gt`, ...): zsh evaluates those
-//!   operands as arithmetic expressions, which can assign a variable or run
-//!   a substitution held in the value;
 //! - an operator tests a file (`-f`, `-d`, ...), so the value would be a path;
 //! - any other word of the test is not a plain literal: a variable, a
 //!   pattern, a `~` or a zsh `=name` expansion;
 //! - grouping, a subshell or a redirection appears in the text up to the end
 //!   of the test (`(`, `)`, `{`, `}`, `<`, `>`);
 //! - anything earlier in the chain could change what the inner command reads
-//!   (`cd`, an assignment, `alias`, a function definition), or a loop runs
-//!   the test again after such a change;
+//!   (`cd`, an assignment, `alias`, a function definition), or, when a loop
+//!   runs the test again, such a change appears anywhere in the command;
+//! - the body expands anything outside single quotes;
 //! - the command uses `$'...'`, `$"..."` or a `#` comment, whose quoting this
 //!   scan does not read as the shell does.
 
 use super::{commented, dollar_quoted, looped, steered, MAX_BODY_CHARS};
+
+#[path = "chain_literals_counted.rs"]
+mod counted;
+
+/// Operators that compare two operands as numbers.
+const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 use crate::shell_structure::ShellCommandSubstitution;
 
 /// One word of the test: a double-quoted substitution or a plain literal.
@@ -54,14 +62,14 @@ pub(in super::super) fn compared(
     let body = &substitution.body;
     if substitution.kind != "dollar"
         || body.len() > MAX_BODY_CHARS
-        || body.contains('$')
+        || expands(body)
         || body.contains('`')
         || body.contains("<<")
         || body.contains('\n')
     {
         return false;
     }
-    if dollar_quoted(chars, spans) || commented(chars, spans) || looped(chars, spans) {
+    if dollar_quoted(chars, spans) || commented(chars, spans) {
         return false;
     }
     let Some((begins, ends)) = bounds(chars, spans, substitution) else {
@@ -69,8 +77,20 @@ pub(in super::super) fn compared(
     };
     // The test's own words are read below, and its `[` and `=` are not an
     // assignment, so only the chain ahead of the test is read for steering.
-    // An earlier string test is not one either, so it is blanked first.
-    if steered(&earlier_tests_blanked(chars, spans, begins), spans, begins) {
+    // An earlier string test is not one either, so it is blanked first. A
+    // loop body runs again, so a `cd` written after the test still runs
+    // before it on the next pass; the whole command is read then, with every
+    // test in it blanked the same way.
+    let steering_end = if looped(chars, spans) {
+        chars.len()
+    } else {
+        begins
+    };
+    if steered(
+        &earlier_tests_blanked(chars, spans, steering_end),
+        spans,
+        steering_end,
+    ) {
         return false;
     }
     let Some(words) = words(chars, spans, begins, ends) else {
@@ -82,15 +102,50 @@ pub(in super::super) fn compared(
     string_test(
         &words,
         |word| matches!(word, Word::Value(index) if Some(*index) == at),
+        |word| counts(word, spans),
     )
 }
 
-/// Whether `words` is a `[` or `test` that only compares strings, with an
-/// operand `holds` accepts in a slot a value can fill.
-fn string_test(words: &[Word], holds: impl Fn(&Word) -> bool) -> bool {
+/// Whether `body` expands anything outside single quotes: a `$` there, or a
+/// backslash that could hide one.
+fn expands(body: &str) -> bool {
+    let (mut single, mut double) = (false, false);
+    for character in body.chars() {
+        match character {
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' | '\\' if !single => return true,
+            _ => {}
+        }
+    }
+    single || double
+}
+
+/// Whether `word` can only be a number when the test runs: digits, or a
+/// substitution that prints nothing but a count.
+fn counts(word: &Word, spans: &[ShellCommandSubstitution]) -> bool {
+    match word {
+        Word::Value(index) => spans
+            .get(*index)
+            .is_some_and(|span| counted::prints_count(&span.body)),
+        Word::Literal(text) => !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()),
+    }
+}
+
+/// Whether `words` is a `[` or `test` that only compares strings, or numbers
+/// `counts` accepts, with an operand `holds` accepts in a slot a value can
+/// fill.
+fn string_test(
+    words: &[Word],
+    holds: impl Fn(&Word) -> bool,
+    counts: impl Fn(&Word) -> bool,
+) -> bool {
     let mut words = words;
     while let Some((Word::Literal(first), rest)) = words.split_first() {
-        if matches!(first.as_str(), "if" | "elif" | "then" | "else" | "do" | "!") {
+        if matches!(
+            first.as_str(),
+            "if" | "elif" | "while" | "until" | "then" | "else" | "do" | "!"
+        ) {
             words = rest;
         } else {
             break;
@@ -108,6 +163,9 @@ fn string_test(words: &[Word], holds: impl Fn(&Word) -> bool) -> bool {
     match operands {
         [only] => holds(only),
         [operator, operand] => literal(operator, &["-n", "-z"]) && holds(operand),
+        [left, operator, right] if literal(operator, NUMERIC_OPERATORS) => {
+            (holds(left) || holds(right)) && counts(left) && counts(right)
+        }
         [left, operator, right] => {
             literal(operator, &["=", "==", "!="])
                 && (holds(left) || holds(right))
@@ -143,7 +201,9 @@ fn earlier_tests_blanked(
             '"' if !single => double = !double,
             ';' | '&' | '|' | '\n' if !single && !double => {
                 let any = |word: &Word| matches!(word, Word::Value(_)) || operand(word);
-                if words(chars, spans, begins, at).is_some_and(|words| string_test(&words, any)) {
+                if words(chars, spans, begins, at)
+                    .is_some_and(|words| string_test(&words, any, |word| counts(word, spans)))
+                {
                     for (index, slot) in blanked.iter_mut().enumerate().take(at).skip(begins) {
                         if !spans
                             .iter()

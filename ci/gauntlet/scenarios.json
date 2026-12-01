@@ -4022,6 +4022,23 @@
       ]
     },
     {
+      "id": "omp-native-shell-wait-loops-on-a-named-file-and-a-count",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Wait for the readme and for background work that is already finished: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "f=README.md; until grep -q . \"$f\"; do sleep 5; done; tail -5 \"$f\"",
+        "f=README.md; while ! grep -q . \"$f\"; do sleep 5; done; grep -c . \"$f\"",
+        "f=README.md; if grep -q FAILED \"$f\"; then tail -20 \"$f\"; else echo passed; fi",
+        "until [ \"$(cat README.md)\" != \"\" ]; do sleep 1; done; echo ready",
+        "until [ \"$(grep -c . README.md)\" -gt 0 ]; do sleep 1; done; echo ready",
+        "while [ \"$(pgrep hol-no-such-job | wc -l)\" -gt 0 ]; do sleep 5; done; echo idle"
+      ]
+    },
+    {
       "id": "omp-native-cd-folder-grep-unmatched-glob",
       "expectation": "allow",
       "oracle": "native-tools",
