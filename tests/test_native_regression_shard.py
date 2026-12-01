@@ -153,7 +153,7 @@ def test_required_status_aggregators_run_after_cancellation() -> None:
     }.items():
         workflow = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/workflows" / filename).read_text()))
         cancel = workflow["concurrency"]["cancel-in-progress"]
-        assert cancel is True or "refs/heads/main" in str(cancel)
+        assert cancel is True or "refs/heads/main" in str(cancel) or "ref_name != 'main'" in str(cancel)
         for name in names:
             gate = workflow["jobs"][name]
             assert gate["if"] == "always()"
