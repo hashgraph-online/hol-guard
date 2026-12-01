@@ -38,6 +38,8 @@ SIBLING_CD_SEQUENCED_CASE = "omp-native-sibling-cd-jest-sequenced-runs"
 # A relative climb from the project into the sibling checkout, then its Jest
 # entry run.
 SIBLING_RELATIVE_CLIMB_CASE = "omp-native-shell-relative-climb-sibling-test-run"
+# The same climb, its Jest entry run through the job wrapper in ~/.local/bin.
+SIBLING_HOME_LAUNCHER_CASE = "omp-native-shell-sibling-home-launcher-test-run"
 # A search of a sibling checkout's tests that leaves out the folder holding a
 # test TLS key, so the search is proven without reaching the key.
 SIBLING_KEY_EXCLUSION_CASE = "omp-native-sibling-rg-tests-excluding-key-folder"
@@ -76,6 +78,7 @@ def add_sibling_test_runner(home: Path, scenario_id: str | None, environment: di
             SIBLING_CD_FILTER_CHAIN_CASE,
             SIBLING_CD_SEQUENCED_CASE,
             SIBLING_RELATIVE_CLIMB_CASE,
+            SIBLING_HOME_LAUNCHER_CASE,
         )
         and scenario_id not in SIBLING_LINK_CASES
     ):

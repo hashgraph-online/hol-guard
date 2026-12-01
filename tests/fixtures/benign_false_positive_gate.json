@@ -40866,6 +40866,76 @@
       "expect": "not_allow"
     },
     {
+      "id": "sibling-home-launcher-jest-ci-head",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci 2>&1 | head -30"
+      },
+      "cwd": "home_project",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "sibling-home-launcher-jest-cut",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js 2>&1 | cut -c1-120"
+      },
+      "cwd": "home_project",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "sibling-home-launcher-dashboard-vite-build-tail",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../service-api/dashboard && ~/.local/bin/run-queued -- ./node_modules/.bin/vite build 2>&1 | tail -15"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "sibling-home-launcher-node-heap-jest-config",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../service-api && ~/.local/bin/run-queued -- node --max-old-space-size=4096 node_modules/jest/bin/jest.js --config jest.config.js"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-sibling-home-launcher-out-of-every-repository-make",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../.. && ~/.local/bin/run-queued -- make test"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-sibling-home-launcher-run-then-remove-home-notes",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ../service-api && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci && rm -rf ~/notes"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-sibling-amend-author-substitution",
       "fix_area": "negative",
       "harnesses": [
