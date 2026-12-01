@@ -141,3 +141,35 @@ fn the_page_inventory_counts_only_on_the_page_origin() {
     let unknown = ctx(None);
     assert!(questions::page_scripts(&unknown, SITE).is_empty());
 }
+
+#[test]
+fn both_questions_of_one_call_count_against_the_session_cap() {
+    // A call that asks the site and the script question raises two caution reviews, and the
+    // session keeps both: past the cap, a later site-only caution is a finding, not a review.
+    let connection = connected(V::Caution);
+    script_answer(&connection, V::Caution);
+    let mut shield = inventorying();
+    shield.verified = true;
+    let providers = [shield];
+    let session = format!("{:032x}", 0x5c41_0001_u64);
+    let run = |scripts: &[String]| {
+        let call = NoiseCall::open(Some(&session)).unwrap();
+        let result = floor(&Floor {
+            connection: &connection,
+            providers: &providers,
+            managed: Some(&ManagedProviderSettings::none()),
+            origin: SITE,
+            scripts,
+            now_ms: NOW,
+            current: current(GuardAction::Allow),
+            noise: Some(&call),
+        });
+        call.commit();
+        result
+    };
+    let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
+    for _ in 0..cap.div_ceil(2) {
+        assert_eq!(run(&hashes()).action, GuardAction::Review);
+    }
+    unchanged(&run(&[]), GuardAction::Allow);
+}

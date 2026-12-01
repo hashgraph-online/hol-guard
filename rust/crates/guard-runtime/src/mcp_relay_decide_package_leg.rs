@@ -161,16 +161,18 @@ pub(super) fn decide_package_leg(
         // The proxy's second resolution, which reads the store the decide
         // path still holds open: the fresh tool authority, then the fresh
         // package policy. Its noise session is the first resolution's again,
-        // so it writes none.
+        // so it writes none. It reads the same page facts as the first, so a site or script
+        // answer that restricts the call restricts the forward too.
         || {
+            let (page_url, page_scripts) = super::resolve::page_facts(request);
             Ok((
                 run_policy(
                     subject,
                     Some(inputs.saved),
                     Some(inputs.saved.connection),
                     catalog,
-                    None,
-                    &[],
+                    page_url,
+                    page_scripts,
                 )?
                 .0,
                 inputs.resolve()?,

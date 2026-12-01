@@ -143,7 +143,13 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
         words: &SITE_WORDS,
     };
     let missing = without_live_answer(input, &connected, &site);
-    let (raised, effect) = raised_in_snapshot(input, &connected, &site, current.action);
+    // Both questions count against one noise ledger, so the script question sees the caution
+    // reviews the site question just raised and the call keeps both.
+    let mut pass = NoisePass {
+        ledger: input.noise.map_or_else(NoiseLedger::new, NoiseCall::ledger),
+        decided: false,
+    };
+    let (raised, effect) = raised_in_snapshot(input, &mut pass, &connected, &site, current.action);
     // BP-T086: the page's scripts are a second question, asked only of providers that take the
     // page's own inventory.
     let set = questions::script_set_of(input);
@@ -151,9 +157,16 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
         let answering = questions::answering(input.providers, &connected);
         let question = questions::scripts(set);
         let missing = without_live_answer(input, &answering, &question);
-        let (raised, effect) = raised_in_snapshot(input, &answering, &question, current.action);
+        let (raised, effect) =
+            raised_in_snapshot(input, &mut pass, &answering, &question, current.action);
         (missing, raised, effect)
     });
+    if let (Some(noise), true) = (input.noise, pass.decided) {
+        noise.keep(
+            &pass.ledger,
+            connected.iter().map(|provider| provider.provider_id),
+        );
+    }
     let _ = input
         .connection
         .execute_batch("rollback to provider_floor; release provider_floor");
@@ -210,8 +223,16 @@ impl Raised {
 
 /// The stronger recommendation the cached answers call for (`None` keeps Guard's own), and the
 /// provider effect the noise view records.
+/// The noise ledger one call's provider questions share, and whether any question reached a
+/// provider decision.
+struct NoisePass {
+    ledger: NoiseLedger,
+    decided: bool,
+}
+
 fn raised_in_snapshot(
     input: &Floor<'_>,
+    pass: &mut NoisePass,
     connected: &[DecideProvider<'_>],
     question: &Question<'_>,
     action: GuardAction,
@@ -248,7 +269,7 @@ fn raised_in_snapshot(
     // from the reviews that session's earlier calls raised, so past the session cap a `caution` is
     // a finding; a call with none starts from zero. A store error restores nothing, which can only
     // add reviews.
-    let mut ledger = input.noise.map_or_else(NoiseLedger::new, NoiseCall::ledger);
+    let ledger = &mut pass.ledger;
     let allowed = allowed_through_reviews(
         input.connection,
         request.capability,
@@ -258,15 +279,10 @@ fn raised_in_snapshot(
     for (provider_id, revision) in allowed.unwrap_or_default() {
         ledger.restore_allowed_through(&provider_id, subject_digest, revision);
     }
-    let Ok(decided) = decide(input.connection, &mut ledger, &request) else {
+    let Ok(decided) = decide(input.connection, ledger, &request) else {
         return (None, None);
     };
-    if let Some(noise) = input.noise {
-        noise.keep(
-            &ledger,
-            connected.iter().map(|provider| provider.provider_id),
-        );
-    }
+    pass.decided = true;
     let effect = effect_record(&decided, question);
     if decided.decision <= baseline {
         return (None, effect);
