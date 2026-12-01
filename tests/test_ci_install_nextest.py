@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -51,3 +51,22 @@ def test_download_archive_reports_exhausted_retries(monkeypatch, tmp_path):
 
     assert len(attempts) == 3
     assert not destination.exists()
+
+
+def test_download_archive_retries_network_error_then_succeeds(monkeypatch, tmp_path):
+    attempts = []
+
+    def response(url, *, timeout):
+        attempts.append((url, timeout))
+        if len(attempts) == 1:
+            raise URLError("connection reset")
+        return io.BytesIO(b"archive")
+
+    monkeypatch.setattr(install_nextest, "urlopen", response)
+    monkeypatch.setattr(install_nextest.time, "sleep", lambda _delay: None)
+    destination = tmp_path / "cargo-nextest.tar.gz"
+
+    install_nextest.download_archive("https://example.test/nextest.tar.gz", destination)
+
+    assert destination.read_bytes() == b"archive"
+    assert len(attempts) == 2
