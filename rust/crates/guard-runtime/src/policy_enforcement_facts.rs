@@ -596,8 +596,9 @@ pub(super) fn payload_facts(
         // other action keep the family screen, because what they put in the
         // file is not what the gate scanned.
         read_request,
-    )? || policy_enforcement_facts_search::pattern_names_credential_file(payload)
-        || reason_code.contains("secret")
+    )? || policy_enforcement_facts_search::pattern_names_credential_file(
+        payload,
+    ) || reason_code.contains("secret")
         || reason_code.contains("credential")
         || reason_code.contains("exfiltration");
     // A harness code tool proven to run only a constant has no effect a

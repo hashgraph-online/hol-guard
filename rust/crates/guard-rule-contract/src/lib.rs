@@ -103,6 +103,7 @@ mod tests {
                 "guard-runtime-policy-enforcement-admission",
                 "guard-runtime-policy-enforcement-facts",
                 "guard-runtime-policy-enforcement-facts-tools",
+                "guard-runtime-policy-enforcement-facts-search",
                 "guard-runtime-policy-enforcement-policy",
                 "guard-policy-snapshot",
                 "guard-policy-snapshot-canonical",
