@@ -211,7 +211,7 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
         .status()
         .unwrap()
         .success());
-    std::fs::write(repo.join(".gitignore"), ".next/\ndist/\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), ".next/\ndist/\nlinked-out\n").unwrap();
     std::fs::write(app.join(".next/cache/x"), "1").unwrap();
     std::fs::write(app.join("dist/out.js"), "1").unwrap();
     std::fs::write(app.join("src/a.ts"), "1").unwrap();
@@ -220,6 +220,7 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
     {
         std::os::unix::fs::symlink("src", repo.join("sources")).unwrap();
         std::os::unix::fs::symlink("../../src", app.join("dist/src")).unwrap();
+        std::os::unix::fs::symlink("src", app.join("linked-out")).unwrap();
     }
     let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
@@ -279,6 +280,9 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
         "cd app/dist && rm -rf ../src",
         "cd app/dist && rm -rf src/b.ts",
         "cd sources && rm -rf b.ts",
+        "cd app && rm -rf linked-out/",
+        "cd app && rm -rf linked-out/.",
+        "cd app && rm -rf linked-out// && npm run build",
         "cd .. && rm -rf repo/app/.next",
         "cd ~ && rm -rf .next",
         "cd \"$APP\" && rm -rf .next",

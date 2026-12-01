@@ -97,14 +97,12 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
 
 /// The file operands of a `truncate` segment, or `None` for an option neither
 /// GNU nor BSD documents, or a word the shell would expand. Truncating a file
-/// is the write `> file` performs, so the targets are held to the same bounds
-/// a plain removal is: the reach check still refuses one outside the
-/// workspace.
+/// is the write `> file` performs, so the targets are held to the bounds a
+/// plain removal is, and the reach check refuses one outside the workspace.
 ///
-/// That check reads the word it is given, so a pattern is refused here rather
-/// than accepted for its literal spelling: the shell picks the files, and
-/// `.*/*` names nothing outside the workspace while selecting what is inside
-/// `.git`.
+/// A pattern is refused rather than read for its literal spelling: the shell
+/// picks the files, and `.*/*` names nothing outside the workspace while
+/// selecting what is inside `.git`.
 fn truncate_targets(arguments: &[String]) -> Option<Vec<&str>> {
     let (mut options, mut operands) = (true, Vec::new());
     let mut words = arguments.iter();
@@ -311,13 +309,15 @@ pub(super) fn loses_work(
     })
 }
 
-/// Where the entry really sits, so a `cd` through a link or a `..` step cannot
-/// pass a tracked tree off under an ignored name. Its own name is kept unread.
+/// Where the entry really sits, so a `cd` through a link, a `..` step, or a
+/// `link/` that `rm -r` follows cannot pass a tracked tree off as ignored.
 fn resolved(path: &Path) -> Option<std::path::PathBuf> {
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => Some(std::fs::canonicalize(parent).ok()?.join(name)),
-        _ => std::fs::canonicalize(path).ok(),
-    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return std::fs::canonicalize(path).ok();
+    };
+    let entry = std::fs::canonicalize(parent).ok()?.join(name);
+    let end = path.as_os_str().as_encoded_bytes();
+    (!(end.ends_with(b"/") || end.ends_with(b"/.")) || !entry.is_symlink()).then_some(entry)
 }
 
 /// A bare `cd` to one literal directory; a `CDPATH`, wrapper or assignment
