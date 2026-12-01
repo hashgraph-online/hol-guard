@@ -78,6 +78,10 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         "wc -l < *.log",
         "grep -c ok ~/out.log",
         "grep -c ok =out.log",
+        // zsh EXTENDED_GLOB operators expand into file names as well.
+        "grep -c ok ^out.log",
+        "grep -c ok o#ut.log",
+        "wc -l < ^out.log",
     ] {
         assert!(!prints_count(body), "{body}");
     }

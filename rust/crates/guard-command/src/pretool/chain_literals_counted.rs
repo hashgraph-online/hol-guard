@@ -130,7 +130,8 @@ fn stages(body: &str) -> Option<Vec<Vec<String>>> {
                 }
                 stages.last_mut()?.push(REDIRECT.to_owned());
             }
-            '*' | '?' | '[' | ']' | '{' | '}' => return None,
+            // zsh with EXTENDED_GLOB reads `^` and `#` as glob operators too.
+            '*' | '?' | '[' | ']' | '{' | '}' | '^' | '#' => return None,
             '~' | '=' if !started => return None,
             c if c.is_ascii_whitespace() => {
                 if started {
