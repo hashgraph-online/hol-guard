@@ -100,7 +100,7 @@ fn a_committed_navigation_starts_a_new_inventory() {
     let mut tracker = page_on("https://docs.example.com/");
     parsed(&mut tracker, 9, &hash(6));
     parsed(&mut tracker, 1, &hash(7));
-    tracker.note_navigation(None);
+    tracker.note_navigation(None, None);
     assert_eq!(tracker.page_scripts(None), None);
     tracker.observe(
         "Page.frameNavigated",
