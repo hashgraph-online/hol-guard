@@ -129,6 +129,10 @@ fn without_version_steps(text: &str) -> String {
                 }
                 '(' if !top.double || previous == '$' => {
                     frames.push(Frame::default());
+                    // The text before an opening parenthesis or backtick
+                    // goes on after it closes: its output joins that step
+                    // as more words, so the step is never a bare query.
+                    fresh = false;
                     fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
                     true
                 }
@@ -149,6 +153,7 @@ fn without_version_steps(text: &str) -> String {
                         double: false,
                         tick: true,
                     });
+                    fresh = false;
                     fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
                     true
                 }
@@ -259,6 +264,15 @@ mod tests {
                 "node -e 1 && node --version -e 1",
                 "node -e 1 && node --version -e 1",
             ),
+            ("ruby -v `echo x.rb`", "ruby -v `echo x.rb`"),
+            ("lua -v `echo x.lua`", "lua -v `echo x.lua`"),
+            ("echo $(ruby -v `echo x.rb`)", "echo $(ruby -v `echo x.rb`)"),
+            (
+                "node -v && ruby -v `echo x.rb`",
+                "true && ruby -v `echo x.rb`",
+            ),
+            ("echo x && `node -v`", "echo x && `true`"),
+            ("(node -v)", "(true)"),
         ] {
             assert_eq!(without_version_queries(text), read, "{text}");
         }
