@@ -93,9 +93,7 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && "
         "'READ_WRITE' || 'READ_ONLY' }}"
     )
-    assert route["env"] == {
-        "SCCACHE_MODE": expected_mode
-    }
+    assert route["env"] == {"SCCACHE_MODE": expected_mode}
     assert "SCCACHE_GHA_VERSION=ci-workspace-test" in route["run"]
     assert "RUSTC_WORKSPACE_WRAPPER=$wrapper" in route["run"]
     for name in (
