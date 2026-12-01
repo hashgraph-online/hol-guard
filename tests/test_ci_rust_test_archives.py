@@ -55,7 +55,10 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert ci["concurrency"]["queue"] == "max"
     assert ci["concurrency"]["cancel-in-progress"] is False
     group = ci["concurrency"]["group"]
-    assert "github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.check != 'clippy' &&" in group
+    assert (
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "github.ref == 'refs/heads/main' && matrix.check != 'clippy' &&" in group
+    )
     # The same selector binds lock identity and the exact archive family. Both
     # runtime shards use runtime, while distinct source SHAs remain independent.
     assert f"format('trusted-rust-tests-{{0}}-{{1}}', github.sha, {PARTITION})" in group
@@ -88,11 +91,12 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
     install = named(steps, "Install content-addressed compiler cache")
     assert install["with"] == {"version": "v0.18.0"}
     route = named(steps, "Route workspace crates through the compiler cache")
-    assert route["env"] == {
-        "SCCACHE_MODE": (
-            "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}"
-        )
-    }
+    expected_mode = (
+        "${{ (github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && "
+        "'READ_WRITE' || 'READ_ONLY' }}"
+    )
+    assert route["env"] == {"SCCACHE_MODE": expected_mode}
     assert "SCCACHE_GHA_VERSION=ci-workspace-test" in route["run"]
     assert "RUSTC_WORKSPACE_WRAPPER=$wrapper" in route["run"]
     for name in (
@@ -116,7 +120,7 @@ def test_either_runtime_partition_can_publish_only_a_successful_main_push_miss()
     save = named(steps, "Save successful runtime test archive")
     guard = (
         "steps.runtime-archive.outputs.cache-hit != 'true' && "
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
     )
     # Implicit success() must remain. A failed archive cannot upload or save,
     # and pull requests remain read-only for shared caches.

@@ -41,7 +41,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
         ("pull_request", "refs/pull/1/merge", False, True),
         ("push", "refs/heads/main", False, False),
         ("schedule", "refs/heads/main", False, True),
-        ("workflow_dispatch", "refs/heads/main", False, True),
+        ("workflow_dispatch", "refs/heads/main", False, False),
         ("push", "refs/heads/release/3.2", False, True),
         ("pull_request", "refs/pull/1/merge", True, False),
         ("push", "refs/heads/main", True, False),
@@ -155,7 +155,8 @@ def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
     assert upload["with"]["overwrite"] is True
     assert save["if"] == (
         "steps.runtime-archive.outputs.cache-hit != 'true' && "
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.runtime-archive.outputs.cache-primary-key }}"
     assert save["with"]["path"] == "${{ runner.temp }}/runtime-test-archive.tar.zst"
