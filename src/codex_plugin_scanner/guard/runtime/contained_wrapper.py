@@ -180,6 +180,18 @@ def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Pat
     return _root(answer, "anchored_sibling_root")
 
 
+def peels_contained_wrapper(command: str, *, workspace: Path, home: Path | None = None) -> bool:
+    """Whether native authority peels `command` run from `workspace`.
+
+    A refused or unanswerable shape counts as not peeled, so the caller keeps
+    running the text whole in the sandbox native authority chose for it.
+    """
+    try:
+        return peel_contained_wrapper(command, workspace=workspace, home=home, cwd=workspace) is not None
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def peel_contained_wrapper(
     command: str, *, workspace: Path, home: Path | None = None, cwd: Path | None = None
 ) -> tuple[str, Path, OutputFilter | None] | None:
