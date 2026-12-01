@@ -72,8 +72,8 @@ fn the_direct_lane_wait_comes_off_the_clients_hint() {
     assert_eq!(hint_after(None, spent), None);
     assert_eq!(hint_after(Some(3.1), Duration::ZERO), Some(3.1));
     let now = 100.0;
-    let fresh = expires_at(now, Some(3.1), false, true);
-    let after = expires_at(now, hint_after(Some(3.1), spent), false, true);
+    let fresh = expires_at(now, Some(3.1), false, true, false);
+    let after = expires_at(now, hint_after(Some(3.1), spent), false, true, false);
     assert!(fresh - after >= 0.999, "{fresh} {after}");
     // The review's deadline, direct lane included, now ends inside the
     // client's 3.1 s instead of a full second past it.

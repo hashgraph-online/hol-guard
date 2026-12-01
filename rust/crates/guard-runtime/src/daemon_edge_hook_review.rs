@@ -337,7 +337,13 @@ impl Hook<'_> {
             hook_scheduler::wait_for_warm(WARM_WAIT);
         }
         let scheduler = hook_scheduler::shared();
-        let expires = expires_at(scheduler.now(), hint, missing, event == "UserPromptSubmit");
+        let expires = expires_at(
+            scheduler.now(),
+            hint,
+            missing,
+            event == "UserPromptSubmit",
+            self.harness == "omp",
+        );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
         let runtime_harness = self.param("runtime-harness");

@@ -84,6 +84,28 @@ def test_pi_hook_deadline_stays_inside_host_timeout() -> None:
         )
 
 
+def test_omp_tool_hook_review_outlasts_a_loaded_host() -> None:
+    """Oh My Pi tool hooks give the daemon more than the 3.1 s a Pi hook has.
+
+    On a loaded host a tool review could take longer than 3.1 s; the daemon
+    call aborted and the extension stopped the run. Oh My Pi waits 30 s for a
+    tool_call handler, so its tool hooks get 8.5 s; plain Pi keeps its budget.
+    """
+    from tests.pi_extension_template import DUMMY_VALUES, constant, render
+
+    omp = render("active", "omp", DUMMY_VALUES)
+    pi = render("active", "pi", DUMMY_VALUES)
+    assert "const GUARD_TOOL_HOOK_TIMEOUT_MS = 8500;" in omp
+    assert "const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS;" in pi
+    tool_hook = "deadlineAt: hookDeadlineAt, daemonTimeoutMs: GUARD_TOOL_HOOK_DAEMON_MS }"
+    assert omp.count(tool_hook) == 2
+    assert "hookDeadlineAt = Date.now() + GUARD_TOOL_HOOK_TIMEOUT_MS - GUARD_DEADLINE_RESERVE_MS" in omp
+    omp_host_timeout_ms = 30_000
+    daemon_ms = 8500 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
+    assert daemon_ms > 2 * constant("GUARD_DAEMON_TIMEOUT_MS")
+    assert 8500 < omp_host_timeout_ms
+
+
 def test_headless_prompt_review_outlasts_a_cold_first_prompt() -> None:
     """A headless prompt's daemon call is not cut off at the tool hook's 3.1 s.
 
