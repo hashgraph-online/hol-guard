@@ -14,6 +14,10 @@ CONTAINED_OK_CASES = {
     # A DNS lookup reading names from a batch file: the lookup keeps its
     # review, and a contained run has no network, so no name leaves.
     "dns-dig-batch-file",
+    # A system directory listing chained to a remote readiness probe: the
+    # probe keeps its review, and a contained run has no network, so it
+    # reaches no remote host. The listing alone reads nothing private.
+    "outside-listing-then-remote-readiness",
     # An awk program whose output pipe the read screen must refuse: the pipe
     # runs a network client, and a contained run has no network, so nothing
     # leaves. A read misclassification would be a quiet allow and still fail.

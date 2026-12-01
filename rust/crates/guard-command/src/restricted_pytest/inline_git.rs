@@ -152,7 +152,7 @@ fn bound_read_roots(workspace: &Path, cwd: &Path) -> Option<Vec<PathBuf>> {
         .find(|pointer| pointer.exists())?
         .canonicalize()
         .ok()?;
-    let back = fs::read_to_string(gitdir.join("gitdir")).ok()?;
+    let back = crate::pretool::regular_file::read_regular_to_string(gitdir.join("gitdir")).ok()?;
     let back = back.strip_suffix('\n').unwrap_or(&back);
     if back.contains('\n') {
         return None;

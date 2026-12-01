@@ -20,7 +20,7 @@ static VERDICTS: OnceLock<Mutex<HashMap<Key, Tracked>>> = OnceLock::new();
 
 /// The verdict for `path`, whose index name is `rendered`.
 pub(super) fn scan(path: &Path, rendered: &[u8]) -> Tracked {
-    let Ok(bytes) = std::fs::read(path) else {
+    let Ok(bytes) = crate::pretool::regular_file::read_regular(path) else {
         return Tracked::Unproven;
     };
     let digest: [u8; 32] = Sha256::digest(&bytes).into();

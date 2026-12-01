@@ -58,7 +58,8 @@ pub(super) fn local_package_manifest_result(
     workspace_dir: Option<&Path>,
 ) -> Option<Map<String, Value>> {
     let manifest_path = local_package_manifest_path(target, workspace_dir)?;
-    let manifest_text = std::fs::read_to_string(&manifest_path).ok()?;
+    let manifest_text =
+        crate::pretool::regular_file::read_regular_to_string(&manifest_path).ok()?;
     let detected = match deps.risk.detect_supply_chain_risk(&manifest_text, None) {
         Ok(signals) => signals,
         Err(_) => {
@@ -134,7 +135,8 @@ pub(super) fn local_python_build_result(
     let project_path = local_python_project_path(target, ws)?;
     let setup_py_path = project_path.join("setup.py");
     if setup_py_path.exists() {
-        let setup_py_text = std::fs::read_to_string(&setup_py_path).unwrap_or_default();
+        let setup_py_text = crate::pretool::regular_file::read_regular_to_string(&setup_py_path)
+            .unwrap_or_default();
         if python_setup_script_looks_suspicious(&setup_py_text) {
             return Some(heuristic_package_result(
                 target,
@@ -147,7 +149,8 @@ pub(super) fn local_python_build_result(
     }
     let pyproject_path = project_path.join("pyproject.toml");
     if pyproject_path.exists() {
-        let pyproject_text = std::fs::read_to_string(&pyproject_path).unwrap_or_default();
+        let pyproject_text = crate::pretool::regular_file::read_regular_to_string(&pyproject_path)
+            .unwrap_or_default();
         if pyproject_text.contains("[build-system]") && pyproject_text.contains("build-backend") {
             if python_setup_script_looks_suspicious(&pyproject_text) {
                 return Some(heuristic_package_result(

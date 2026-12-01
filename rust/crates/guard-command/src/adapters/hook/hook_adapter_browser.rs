@@ -42,6 +42,20 @@ struct HookBrowserCall {
     arguments: Map<String, Value>,
     /// The packages the matched driver profile names.
     driver_packages: Vec<String>,
+    /// Cursor's `beforeMCPExecution` names no server, only the command that launches it, and the
+    /// package that command runs.
+    launch: Option<(String, String)>,
+}
+
+/// How the launch lookup finds a browser MCP server in the harness's own configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchLookup<'a> {
+    /// The server name the call carries. Oh My Pi's flattened names give the server as the
+    /// matched driver profile spells it; the harness's configuration may spell its dashes as
+    /// underscores.
+    Server(&'a str),
+    /// The launch command Cursor reports in place of a server name.
+    Command(&'a str),
 }
 
 /// Launchers whose first plain word is the package the server runs.
@@ -136,13 +150,22 @@ fn registry_version(version: &str) -> bool {
 /// shared-profile or remote-debugging launch keeps it as well.
 pub fn hook_browser_routine(
     request: &EnvelopeRequest<'_>,
-    launches: impl FnOnce(&str) -> Option<Vec<ServerLaunch>>,
+    launches: impl FnOnce(LaunchLookup<'_>) -> Option<Vec<ServerLaunch>>,
 ) -> Result<bool, AdapterError> {
     let Some(call) = hook_browser_call(request)? else {
         return Ok(false);
     };
-    let (Some(server), Some(tool)) = (call.mcp_server, call.mcp_tool) else {
+    let Some(tool) = call.mcp_tool.clone() else {
         return Ok(false);
+    };
+    let (server, lookup, launched_package) = match (&call.mcp_server, &call.launch) {
+        (Some(server), _) => (server.clone(), LaunchLookup::Server(server), None),
+        (None, Some((command, package))) => (
+            package.clone(),
+            LaunchLookup::Command(command),
+            Some(package),
+        ),
+        (None, None) => return Ok(false),
     };
     let BrowserProjection::Classified(action) = &call.projection else {
         return Ok(false);
@@ -158,7 +181,7 @@ pub fn hook_browser_routine(
     if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
         return Ok(false);
     }
-    let Some(launches) = launches(&server) else {
+    let Some(launches) = launches(lookup) else {
         return Ok(false);
     };
     let named_package = |launch: &ServerLaunch| call.driver_packages.contains(&launch.package);
@@ -176,6 +199,12 @@ pub fn hook_browser_routine(
     metadata.insert("args".to_owned(), json!(args));
     metadata.insert("server_name".to_owned(), json!(server));
     metadata.insert("mcp_tool_identity".to_owned(), json!({"tool_name": tool}));
+    if let Some(package) = launched_package {
+        metadata.insert(
+            "mcp_server_identity".to_owned(),
+            json!({ "package_name": package }),
+        );
+    }
     let harness = canonical_harness(request.harness).unwrap_or("unknown");
     let policy = evaluate_tool_policy(&McpToolPolicyRequestV1 {
         artifact: BrowserMcpArtifactV1 {
@@ -183,7 +212,7 @@ pub fn hook_browser_routine(
             command: Some(tool.clone()),
             metadata,
         },
-        arguments: Value::Object(call.arguments),
+        arguments: Value::Object(call.arguments.clone()),
         config: fresh_home_config(),
         harness: harness.to_owned(),
         artifact_id: format!("{server}:{tool}"),
@@ -233,12 +262,25 @@ fn hook_browser_call(
         return Ok(None);
     };
     let harness_tool_name = py_lower(py_strip(&harness_tool));
-    let (mcp_server, mcp_tool) = mcp_details(&prepared, Some(&harness_tool));
+    let (mut mcp_server, mut mcp_tool) = mcp_details(&prepared, Some(&harness_tool));
+    let mut launch = None;
+    if mcp_server.is_none() && canonical == "omp" {
+        if let Some((server, tool)) = harness_tool.strip_prefix("mcp__").and_then(omp_flattened) {
+            mcp_server = Some(server);
+            mcp_tool = Some(tool);
+        }
+    }
+    if mcp_server.is_none() && canonical == "cursor" {
+        launch = cursor_launch(&prepared);
+        if launch.is_some() {
+            mcp_tool = Some(py_strip(&harness_tool).to_owned());
+        }
+    }
     let call = BrowserToolCallIdentity {
         harness_tool_name: &harness_tool_name,
         mcp_server_name: mcp_server.as_deref(),
         mcp_tool_name: mcp_tool.as_deref(),
-        package: None,
+        package: launch.as_ref().map(|(_, package)| package.as_str()),
     };
     let Some(matched) = match_browser_driver(first_party_browser_drivers(), &call) else {
         return Ok(None);
@@ -248,9 +290,17 @@ fn hook_browser_call(
         Some(OValue::Map(inner)) if canonical == "cline" && mcp_server.is_some() => inner.clone(),
         _ => tool_input,
     };
-    let Value::Object(arguments) = plain_json(&OValue::Map(arguments)) else {
+    let Value::Object(mut arguments) = plain_json(&OValue::Map(arguments)) else {
         return Ok(None);
     };
+    // Cursor's prepared input repeats the launch command and URL beside the tool's arguments.
+    if launch.is_some() {
+        for key in ["command", "url"] {
+            if arguments.get(key).and_then(Value::as_str) == prepared.get_str(key).map(py_strip) {
+                arguments.remove(key);
+            }
+        }
+    }
     let projection = project_screened_browser_action(
         &matched,
         &arguments,
@@ -264,7 +314,47 @@ fn hook_browser_call(
         mcp_tool,
         arguments,
         driver_packages,
+        launch,
     }))
+}
+
+/// Oh My Pi's flattened `mcp__<server>_<tool>`, whose server has its dashes turned into
+/// underscores: the first split whose server a first-party driver profile names, compared the
+/// same way, and whose tool that profile lists. The server comes back as the profile spells it.
+fn omp_flattened(rest: &str) -> Option<(String, String)> {
+    rest.match_indices('_').find_map(|(index, _)| {
+        let (token, tool) = (&rest[..index], &rest[index + 1..]);
+        if token.is_empty() || tool.is_empty() {
+            return None;
+        }
+        first_party_browser_drivers().iter().find_map(|driver| {
+            let server = driver
+                .matches
+                .mcp_server_names
+                .iter()
+                .find(|name| name.replace('-', "_") == token)?;
+            driver
+                .tools
+                .contains_key(tool)
+                .then(|| (server.clone(), tool.to_owned()))
+        })
+    })
+}
+
+/// Cursor's `beforeMCPExecution` launch command and the package it runs. A call reached by URL,
+/// or a command that names no package (`server_launch`), has none.
+fn cursor_launch(prepared: &crate::hook_adapter_value::OMap) -> Option<(String, String)> {
+    if prepared.get_str("cursor_source_hook_event") != Some("beforeMCPExecution")
+        || string_value(prepared.get("url")).is_some()
+    {
+        return None;
+    }
+    let command = string_value(prepared.get("command"))?;
+    let mut words = command.split_whitespace();
+    let program = words.next()?;
+    let args: Vec<String> = words.map(str::to_owned).collect();
+    let launch = server_launch(program, &args)?;
+    Some((command, launch.package))
 }
 
 /// Plain JSON for a hook value. `OValue::to_wire` is the tagged-array form the Python bridge reads,

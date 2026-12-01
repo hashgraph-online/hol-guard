@@ -396,7 +396,8 @@ pub(in crate::pretool) fn npmrc_inert(path: &Path) -> bool {
     }
     // A bare carriage return starts a new line for npm's ini parser, so it
     // ends one here too.
-    fs::read_to_string(path).is_ok_and(|text| text.split(['\n', '\r']).all(inert_line))
+    crate::pretool::regular_file::read_regular_to_string(path)
+        .is_ok_and(|text| text.split(['\n', '\r']).all(inert_line))
 }
 
 /// Settings that move where npm fetches from, how it trusts that transport,

@@ -36,7 +36,7 @@ pub(super) fn listed_files(operand: &str, context: super::PathContext<'_>) -> Op
     {
         return None;
     }
-    let bytes = std::fs::read(&path).ok()?;
+    let bytes = crate::pretool::regular_file::read_regular(&path).ok()?;
     if bytes.len() as u64 > MAX_LIST_BYTES || bytes.contains(&0) {
         return None;
     }

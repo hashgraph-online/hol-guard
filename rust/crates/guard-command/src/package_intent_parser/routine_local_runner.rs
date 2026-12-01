@@ -205,7 +205,7 @@ const MAX_VERDICT_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// `limit` bytes.
 pub(super) fn read_bounded(path: &Path, limit: u64) -> Option<String> {
     let mut text = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(limit.saturating_add(1))
         .read_to_string(&mut text)

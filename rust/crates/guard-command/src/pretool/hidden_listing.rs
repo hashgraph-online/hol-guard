@@ -534,7 +534,7 @@ fn administrative_tree_holds(repository: &Path, canonical: &Path) -> bool {
         return true;
     }
     let mut content = String::new();
-    if std::fs::File::open(&pointer)
+    if crate::pretool::regular_file::open_regular(&pointer)
         .and_then(|file| file.take(1025).read_to_string(&mut content))
         .is_err()
     {

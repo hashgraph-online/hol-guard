@@ -152,7 +152,7 @@ console.log(JSON.stringify(output));
     assert result["snapshot"]["payload"]["tool_input"]["command"] == "python3 -m pytest -q"
 
 
-def test_windows_routes_python_and_pytest_through_the_fixed_sink_and_profile_temp(tmp_path: Path) -> None:
+def test_windows_routes_contained_runs_through_the_fixed_sink_and_profile_temp(tmp_path: Path) -> None:
     bun = shutil.which("bun")
     if bun is None:
         pytest.skip("requires the OMP Bun runtime")
@@ -197,6 +197,8 @@ const nodeTest = { decision: 'deny', policy_action: 'sandbox-required',
 const packageTest = { decision: 'deny', policy_action: 'sandbox-required',
   reason_code: 'native_package_test_readonly_containment_required',
   required_execution_profile: 'package-test-readonly-v1' };
+const workspace = { decision: 'deny', policy_action: 'sandbox-required',
+  reason_code: 'native_workspace_containment_required', required_execution_profile: 'workspace-contained-v1' };
 const input = prepareContainedTestInput(python, snapshot('python-call', 'python3 test_calc.py'));
 const directory = containedTestRequests.get('python-call');
 const raw = directory ? readFileSync(join(directory, 'request.json'), 'utf8') : null;
@@ -208,6 +210,10 @@ const jestDirectory = containedTestRequests.get('jest-call');
 // So does Node's own runner.
 const nodeTestInput = prepareContainedTestInput(nodeTest, snapshot('node-test-call', 'node --test'));
 const nodeTestDirectory = containedTestRequests.get('node-test-call');
+// The workspace sandbox's command lists run in the sink's AppContainer too.
+const workspaceInput = prepareContainedTestInput(
+  workspace, snapshot('workspace-call', 'node --max-old-space-size=4096 node_modules/jest/bin/jest.js --ci'));
+const workspaceDirectory = containedTestRequests.get('workspace-call');
 // A package script has no Windows sink profile, so it keeps its block.
 const rejected = prepareContainedTestInput(packageTest, snapshot('package-call', 'npm test'));
 // A request root removed after install denies the route instead of throwing.
@@ -215,7 +221,7 @@ rmSync(process.argv[2], { recursive: true, force: true });
 const gone = prepareContainedTestInput(python, snapshot('gone-call', 'python3 test_calc.py'));
 console.log(JSON.stringify({
   input, directory, raw, pytestInput, pytestDirectory, jestInput, jestDirectory,
-  nodeTestInput, nodeTestDirectory, rejected, gone,
+  nodeTestInput, nodeTestDirectory, workspaceInput, workspaceDirectory, rejected, gone,
 }));
 """,
         encoding="utf-8",
@@ -243,6 +249,9 @@ console.log(JSON.stringify({
     node_test_argv = shlex.split(result["nodeTestInput"]["command"])
     assert node_test_argv[:6] == argv[:6]
     assert Path(result["nodeTestDirectory"]).parent == request_root
+    workspace_argv = shlex.split(result["workspaceInput"]["command"])
+    assert workspace_argv[:6] == argv[:6]
+    assert Path(result["workspaceDirectory"]).parent == request_root
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the runtime's own sink runs only on macOS and Linux")
