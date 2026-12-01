@@ -405,3 +405,34 @@ class TestQoderHookRender:
         if stdout:
             document = json.loads(stdout)
             assert document.get("decision") != "deny"
+
+    def test_review_verdict_denies_through_the_bridge(self, native_hook_force: Path, tmp_path: Path) -> None:
+        # A plain review verdict carries no resident envelope. Qoder cannot ask
+        # in chat and ignores "ask", so the bridge must deny at exit 0 rather
+        # than hand it a word it drops and let the call through unjudged.
+        stdout, stderr, code = cli._bridge_hook_output(
+            "qoder",
+            {"policy_action": "review", "reason": "needs approval"},
+            event_name="PreToolUse",
+            guard_home=tmp_path / "guard-home",
+            deadline=None,
+        )
+        assert code == 0
+        assert stderr == ""
+        document = json.loads(stdout)
+        assert document["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+        assert document["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_review_prompt_denies_through_the_bridge(self, native_hook_force: Path, tmp_path: Path) -> None:
+        # A restrictive prompt answer aligned to "block" must reach Qoder as
+        # "deny"; "block" is not a value its UserPromptSubmit hook honors.
+        stdout, _stderr, code = cli._bridge_hook_output(
+            "qoder",
+            {"policy_action": "review", "decision": "block", "reason": "x"},
+            event_name="UserPromptSubmit",
+            guard_home=tmp_path / "guard-home",
+            deadline=None,
+        )
+        assert code == 0
+        document = json.loads(stdout)
+        assert document["decision"] == "deny"

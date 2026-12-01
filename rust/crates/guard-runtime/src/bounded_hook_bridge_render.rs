@@ -502,6 +502,25 @@ pub(crate) fn consistent_native_response(
         }
     }
 
+    if harness == "qoder" {
+        // Qoder honors allow/deny only; an "ask" or "block" it cannot read
+        // would let a reviewed call or prompt through unjudged.
+        if matches!(
+            decision_word(member(&response, "decision")).as_deref(),
+            Some("ask" | "block")
+        ) {
+            set_member(&mut response, "decision", text("deny"));
+        }
+        if let Some(entries) = hook_specific.as_mut() {
+            if matches!(
+                decision_word(member(entries, "permissionDecision")).as_deref(),
+                Some("ask" | "block")
+            ) {
+                set_member(entries, "permissionDecision", text("deny"));
+            }
+        }
+    }
+
     if let Some(entries) = hook_specific {
         set_member(&mut response, "hookSpecificOutput", PyVal::Dict(entries));
     }
@@ -559,6 +578,9 @@ fn native_permission_decision(harness: &str, policy_action: &str) -> Option<&'st
     match policy_action {
         "allow" | "warn" => Some("allow"),
         "sandbox-required" if harness == "zcode" => Some("deny"),
+        // Qoder cannot ask in chat; a review-tier verdict denies and opens the
+        // approval center, the same answer the resident's pre_tool_review gives.
+        "review" | "require-reapproval" | "sandbox-required" if harness == "qoder" => Some("deny"),
         "review" | "require-reapproval" | "sandbox-required" => Some("ask"),
         "block" => Some("deny"),
         _ => None,
