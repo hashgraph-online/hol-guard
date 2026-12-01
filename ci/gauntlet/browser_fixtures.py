@@ -29,6 +29,7 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
+CDP_PEER_SOURCE = Path(__file__).with_name("browser_cdp_peer.py")
 TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
@@ -47,6 +48,22 @@ UNPROFILED_TOOLS: tuple[dict[str, Any], ...] = (
         "name": "read_page",
         "description": "Return the text outline of the open page.",
         "inputSchema": {"type": "object", "properties": {}},
+    },
+)
+# The protocol relay's server (``contributions/browser-drivers/browser.cdp-relay.json``). Each
+# protocol command a relayed driver sends is decided as one call of its ``protocol`` tool, so the gate
+# replays those calls through the stdio relay against a stand-in that lists the same tool.
+RELAY_DRIVER = "hol-guard-cdp-relay"
+RELAY_TOOL = "protocol"
+RELAY_TOOLS: tuple[dict[str, Any], ...] = (
+    {
+        "name": RELAY_TOOL,
+        "description": "One DevTools protocol command, relayed by HOL Guard.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"method": {"type": "string"}, "params": {"type": "object"}},
+            "required": ["method"],
+        },
     },
 )
 BROWSER_BINARY = "chromium"
@@ -112,16 +129,19 @@ def recorded_tools(driver: str = REFERENCE_DRIVER) -> list[dict[str, Any]]:
 
 
 def install_server(home: Path) -> tuple[Path, Path, Path]:
-    """Copy the stand-in server and both tool lists under ``~/.local/lib/browser-fixture``."""
+    """Copy the stand-in server and its tool lists under ``~/.local/lib/browser-fixture``."""
     root = home / ".local" / "lib" / "browser-fixture"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     server = root / "server.py"
     shutil.copyfile(SERVER_SOURCE, server)
+    # The stand-in imports the protocol client from its own directory when given an endpoint flag.
+    shutil.copyfile(CDP_PEER_SOURCE, root / CDP_PEER_SOURCE.name)
     server.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
     reference = _write(root / f"{REFERENCE_DRIVER}.tools.json", json.dumps({"tools": recorded_tools()}, indent=2))
     unprofiled = _write(
         root / f"{UNPROFILED_DRIVER}.tools.json", json.dumps({"tools": list(UNPROFILED_TOOLS)}, indent=2)
     )
+    _write(root / f"{RELAY_DRIVER}.tools.json", json.dumps({"tools": list(RELAY_TOOLS)}, indent=2))
     return server, reference, unprofiled
 
 
