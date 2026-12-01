@@ -123,6 +123,7 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
