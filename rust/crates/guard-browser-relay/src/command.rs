@@ -18,15 +18,14 @@ const MAX_REASON_CHARS: usize = 120;
 const URL_BEARING: [&str; 2] = ["Page.navigate", "Target.createTarget"];
 /// Commands that start a navigation without naming a URL.
 const NAVIGATING: [&str; 2] = ["Page.reload", "Page.navigateToHistoryEntry"];
-/// Parameters that pick a frame, context, object or node the tracker cannot place. The object
-/// or node may live in a cross-origin frame, so a command naming one has no site.
-const UNPLACED_SELECTORS: [&str; 6] = [
-    "uniqueContextId",
-    "objectId",
-    "nodeId",
-    "nodeIds",
-    "backendNodeId",
-    "backendNodeIds",
+/// Parameters that pick a context, call frame, object or node the tracker cannot place. The
+/// object, node or paused frame may live in a cross-origin frame, so a command naming one has no
+/// site. Any key ending in one of [`UNPLACED_SUFFIXES`] counts too (`promiseObjectId`,
+/// `prototypeObjectId`, and ones the protocol adds later).
+const UNPLACED_SELECTORS: [&str; 2] = ["uniqueContextId", "callFrameId"];
+/// Key endings that name a remote object or a DOM node.
+const UNPLACED_SUFFIXES: [&str; 6] = [
+    "objectId", "ObjectId", "nodeId", "NodeId", "nodeIds", "NodeIds",
 ];
 
 /// One command from the driver.
@@ -126,10 +125,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         .filter(|url| url_bearing && url.len() <= MAX_DESTINATION_BYTES);
     let site = if url_bearing {
         destination.and_then(origin)
-    } else if UNPLACED_SELECTORS
-        .iter()
-        .any(|field| command.params.contains_key(*field))
-    {
+    } else if command.params.keys().any(|key| unplaced_selector(key)) {
         None
     } else {
         tracker.origin(Scope {
@@ -173,6 +169,10 @@ pub fn hold_reply(command: &Command, reason: &str) -> String {
         object.insert("sessionId".to_owned(), Value::String(session.clone()));
     }
     reply.to_string()
+}
+
+fn unplaced_selector(key: &str) -> bool {
+    UNPLACED_SELECTORS.contains(&key) || UNPLACED_SUFFIXES.iter().any(|end| key.ends_with(end))
 }
 
 fn valid_method(method: &str) -> bool {

@@ -144,6 +144,11 @@ fn a_command_naming_an_unplaced_context_object_or_node_has_no_site() {
         r#"{"id":3,"method":"DOM.focus","params":{"nodeId":7}}"#,
         r#"{"id":4,"method":"DOM.setFileInputFiles","params":{"files":[],"backendNodeId":9}}"#,
         r#"{"id":5,"method":"DOM.getContentQuads","params":{"frameId":"F1","objectId":"o-2"}}"#,
+        r#"{"id":7,"method":"Runtime.awaitPromise","params":{"promiseObjectId":"o-3","returnByValue":true}}"#,
+        r#"{"id":8,"method":"Runtime.queryObjects","params":{"prototypeObjectId":"o-4"}}"#,
+        r#"{"id":9,"method":"Debugger.evaluateOnCallFrame","params":{"callFrameId":"c-1","expression":"1"}}"#,
+        r#"{"id":10,"method":"Debugger.setVariableValue","params":{"callFrameId":"c-1","scopeNumber":0}}"#,
+        r#"{"id":11,"method":"DOM.pushNodesByBackendIdsToFrontend","params":{"backendNodeIds":[1]}}"#,
     ] {
         let command = parse_command(text).unwrap();
         assert_eq!(facts(&command, &tracker).site, None, "{text}");
