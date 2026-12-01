@@ -13,6 +13,11 @@
 //! - The call's noise session is the harness session, hashed to a session id, so a verified
 //!   `caution` stops asking past the session cap as on the relay. A payload with no session id
 //!   asks on every call, as a relayed call with none does.
+//! - The session counts a review only once the hook shows it. The floor holds the call's count on
+//!   its thread, and the hook commits it ([`count_shown`]) only when it queues the review for the
+//!   user. A review a saved decision or an approve-once spend answers, and an approval request
+//!   that re-evaluates the call, never commit, so a review the user never saw does not use up the
+//!   cap. Each evaluation drops the count an earlier one held.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
@@ -20,6 +25,7 @@ use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use rusqlite::Connection;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::path::Path;
 
 use super::{floor, managed_policy_source, now_ms, Floor};
@@ -35,12 +41,31 @@ use crate::provider_noise_session::NoiseCall;
 /// The payload fields a harness names its session in, in the order they are read.
 const SESSION_FIELDS: [&str; 2] = ["session_id", "conversation_id"];
 
+thread_local! {
+    /// The count of the provider review the latest evaluation on this thread raised, held until
+    /// the hook shows that review.
+    static PENDING: RefCell<Option<NoiseCall>> = const { RefCell::new(None) };
+}
+
+fn hold(noise: Option<NoiseCall>) {
+    PENDING.with(|pending| *pending.borrow_mut() = noise);
+}
+
+/// Commits the count the latest evaluation on this thread held, once the hook queues its review
+/// for the user. Without a held count it writes nothing.
+pub(crate) fn count_shown() {
+    if let Some(noise) = PENDING.with(|pending| pending.borrow_mut().take()) {
+        noise.commit();
+    }
+}
+
 /// `result` with the cached provider answers for the hook call's browser target applied.
 pub(crate) fn apply_to_envelope(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     result: PreToolResultV1,
 ) -> PreToolResultV1 {
+    hold(None);
     let providers = served_providers();
     if providers.is_empty() || !asked(&result) {
         return result;
@@ -77,9 +102,10 @@ pub(crate) struct HookCall<'a> {
     pub(crate) now_ms: u64,
 }
 
-/// `result` with the floor applied. The session counts the call's provider review only when the
-/// call is answered with a review, as the relay counts a review once it is the call's answer.
+/// `result` with the floor applied. The call's provider review count is held, not written: the
+/// hook writes it through [`count_shown`] once it shows the review.
 pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToolResultV1 {
+    hold(None);
     let Some(action) = guard_action(&result.minimum_action) else {
         return result;
     };
@@ -105,10 +131,8 @@ pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToo
         noise: noise.as_ref(),
     });
     let raised = raise(result, &floored);
-    if let (Some(noise), Some(ActionFloor::Review)) =
-        (noise, ActionFloor::parse(&raised.minimum_action))
-    {
-        noise.commit();
+    if ActionFloor::parse(&raised.minimum_action) == Some(ActionFloor::Review) {
+        hold(noise);
     }
     raised
 }

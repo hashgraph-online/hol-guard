@@ -199,7 +199,12 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             admit_if_accepted(context, &response);
             (response, None)
         }
-        None => review_queue::answer(context, &result, receipt, &exact, &token)?,
+        None => {
+            let queued = review_queue::answer(context, &result, receipt, &exact, &token)?;
+            // The review is shown, so its provider caution counts against the session (BP-T127).
+            crate::mcp_tool_policy_provider::hook::count_shown();
+            queued
+        }
     };
     parsed["harness_response"] = response;
     // The desktop setup notice for a connector-setup review is raised by the

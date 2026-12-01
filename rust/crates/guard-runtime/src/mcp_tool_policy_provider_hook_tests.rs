@@ -1,7 +1,7 @@
 //! BP-T127: a browser call the hook decides gets the same provider floor as a relayed call.
 
 use super::*;
-use crate::mcp_tool_policy_provider::hook::{session_id, with_floor, HookCall};
+use crate::mcp_tool_policy_provider::hook::{count_shown, session_id, with_floor, HookCall};
 use guard_contracts::{
     PreToolActionTypeV1, PreToolActionV1, PreToolOperationV1, PreToolResultV1,
     PRE_TOOL_ACTION_V1_SCHEMA,
@@ -127,6 +127,7 @@ fn a_hook_session_stops_asking_about_caution_at_the_cap() {
     for _ in 0..cap {
         let reviewed = on(&connection, session.as_deref(), lifted());
         assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
+        count_shown();
     }
     assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
     // Another session, and a call that names none, still ask.
@@ -139,6 +140,41 @@ fn a_hook_session_stops_asking_about_caution_at_the_cap() {
         "review"
     );
     assert_eq!(on(&connection, None, lifted()).minimum_action, "review");
+}
+
+#[test]
+fn a_review_the_hook_never_shows_does_not_use_up_the_cap() {
+    let connection = connected(V::Caution);
+    let session = session_id(
+        "claude-code",
+        &json!({"session_id": "c0ffee00-0000-4000-8000-0000000000b1"}),
+    );
+    let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
+    // Reviews a saved decision answered, or an approval request re-evaluated, are never shown.
+    for _ in 0..cap + 2 {
+        let reviewed = on(&connection, session.as_deref(), lifted());
+        assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
+    }
+    // A later evaluation that raises nothing drops the count an earlier one held.
+    on(
+        &connection,
+        session.as_deref(),
+        result("block", "native_test_block"),
+    );
+    count_shown();
+    let next = on(&connection, session.as_deref(), lifted());
+    assert_eq!(next.reason_code, PROVIDER_REVIEW_SOURCE);
+    // Each shown review counts once.
+    count_shown();
+    count_shown();
+    for _ in 1..cap {
+        assert_eq!(
+            on(&connection, session.as_deref(), lifted()).minimum_action,
+            "review"
+        );
+        count_shown();
+    }
+    assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
 }
 
 #[test]
