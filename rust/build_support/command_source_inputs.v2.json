@@ -1010,7 +1010,6 @@
       "src/shell_comment_lines.rs",
       "src/shell_conditional.rs",
       "src/shell_conditional_windows.rs",
-      "src/shell_conditional_windows_tests.rs",
       "src/shell_execution_context.rs",
       "src/shell_execution_context_support.rs",
       "src/shell_interpreter_options.rs",
