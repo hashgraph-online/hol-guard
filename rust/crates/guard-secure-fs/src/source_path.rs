@@ -108,7 +108,10 @@ pub fn secret_scan_ignore_list_name(basename: &str) -> bool {
         .chars()
         .all(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
         && extension.as_deref().is_none_or(|suffix| {
-            matches!(suffix, "txt" | "toml" | "json" | "yaml" | "yml" | "md" | "list")
+            matches!(
+                suffix,
+                "txt" | "toml" | "json" | "yaml" | "yml" | "md" | "list"
+            )
         })
         && words.iter().enumerate().any(|(at, word)| {
             matches!(*word, "secret" | "secrets") && secret_scan_ignore_list(&words, at)
