@@ -67,8 +67,7 @@ fn review_drops_the_inbox_offer_only_when_approval_cannot_let_it_run() {
 
 #[test]
 fn a_waiting_review_says_what_each_approval_choice_covers() {
-    let scope = "Allow once lets this exact action run one time; Always allow keeps allowing \
-         it until the user removes that choice.";
+    let scope = "Allow once runs it one time; Always allow keeps allowing it.";
     // The two choices are named only where a one-time approval lets the retry run.
     for (queued, reuses, exact, named) in [
         (true, true, false, true),
@@ -176,4 +175,27 @@ fn a_cloud_outage_pause_does_not_offer_the_lockfile_form() {
         "{text}"
     );
     assert!(!text.contains("--ignore-scripts"), "{text}");
+}
+
+#[test]
+fn a_chained_command_review_keeps_its_own_advice() {
+    for advice in [
+        " The other steps do no work of their own, so splitting the command would not avoid the review.",
+        " Run the proven-safe steps as separate commands; only the unproven step needs review.",
+    ] {
+        let reason = format!(
+            "HOL Guard requires review because this command chains 2 steps and Step 1 (grep) is not proven read-only.{advice}"
+        );
+        let text = safe_alternative_reason(&reason, Some("native_command_review_required"), Some(true));
+        assert!(text.starts_with(&reason), "{text}");
+        assert!(!text.contains("Use a simpler built-in tool"), "{text}");
+        assert!(!text.contains("run each step as its own command"), "{text}");
+        assert!(text.contains("Guard rule: `native_command_review_required`."));
+    }
+    let plain = safe_alternative_reason(
+        "Needs review.",
+        Some("native_command_review_required"),
+        Some(true),
+    );
+    assert!(plain.contains("Use a simpler built-in tool"), "{plain}");
 }
