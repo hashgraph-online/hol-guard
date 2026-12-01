@@ -261,19 +261,27 @@ impl Drop for InlineEvaluation {
     }
 }
 
-/// Take an inline evaluation for this authentication worker unless that would
-/// leave none of them free to accept a control request.
+/// How long an evaluation may run before the last authentication worker stops
+/// taking evaluations itself. Reviews under an ordinary burst finish in well
+/// under a second, so this only holds once something has stopped answering.
+const INLINE_RESERVE_AFTER: Duration = Duration::from_secs(5);
+
+/// Take an inline evaluation for this authentication worker. Once an
+/// evaluation has been held past [`INLINE_RESERVE_AFTER`], the last free
+/// authentication worker no longer takes one, so it stays able to accept a
+/// health check or a stop.
 fn reserve_inline_evaluation() -> bool {
     let workers = crate::auth_workers();
+    let (_, held) = counters::busy_workers(QueueLane::Evaluation, INLINE_RESERVE_AFTER);
     INLINE_EVALUATIONS
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| {
-            may_inline(running, workers).then_some(running + 1)
+            may_inline(running, workers, held > 0).then_some(running + 1)
         })
         .is_ok()
 }
 
-fn may_inline(running: usize, auth_workers: usize) -> bool {
-    running.saturating_add(1) < auth_workers
+fn may_inline(running: usize, auth_workers: usize, evaluation_held: bool) -> bool {
+    !evaluation_held || running.saturating_add(1) < auth_workers
 }
 
 /// Only a resume retry sends a continuation; the other resume calls are
@@ -531,9 +539,9 @@ fn dispatch_authenticated(
         // evaluates it as it did before the hand-off existed. A fragmented one
         // would hold the auth worker in a payload read, so it is answered with
         // retryable overload instead.
-        // One authentication worker always stays out of evaluation, so a
-        // health check or a stop still gets through when every evaluation
-        // worker is held by a review that never returns.
+        // Once an evaluation is held by a review that does not return, one
+        // authentication worker stays out of evaluation so a health check or a
+        // stop still gets through.
         Err(TrySendError::Full(returned))
             if returned.payload_prefix.len() == returned.length && reserve_inline_evaluation() =>
         {

@@ -386,14 +386,18 @@ fn health(request_id: &str) -> (String, guard_contracts::ResidentHealthResultV1)
 }
 
 #[test]
-fn one_authentication_worker_always_stays_out_of_inline_evaluation() {
-    // A review that never returns can hold every worker that runs it. The
-    // last authentication worker must stay free, or a health check or a stop
-    // could never reach the control lane.
+fn one_authentication_worker_stays_out_of_inline_evaluation_once_one_is_held() {
+    // A review that never returns can hold every worker that runs it. Once an
+    // evaluation is held, the last authentication worker must stay free, or a
+    // health check or a stop could never reach the control lane. Under an
+    // ordinary burst nothing is held, and every worker may still evaluate.
     for workers in [1, 2, 4, 8] {
-        let admitted = (0..workers)
-            .take_while(|&running| may_inline(running, workers))
-            .count();
-        assert_eq!(admitted, workers - 1, "{workers} authentication workers");
+        let admitted = |held| {
+            (0..workers)
+                .take_while(|&running| may_inline(running, workers, held))
+                .count()
+        };
+        assert_eq!(admitted(true), workers - 1, "{workers} workers, one held");
+        assert_eq!(admitted(false), workers, "{workers} workers, none held");
     }
 }
