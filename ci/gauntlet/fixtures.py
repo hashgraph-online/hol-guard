@@ -17,6 +17,7 @@ from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import add_cargo_package, add_rustup_home
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
+from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
 from .edge_clone_fixtures import write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
@@ -409,6 +410,11 @@ def create_fixture(
     write_cache_client_stub(home / LOCAL_BIN)
     write_cluster_client_stub(home / LOCAL_BIN)
     write_headless_browser_stub(home / LOCAL_BIN)
+    # The job wrapper the connector cases install, here for every case: an
+    # agent that steps into a sibling checkout often runs its tests through
+    # the wrapper it keeps in ~/.local/bin, and the case for that shape needs
+    # the wrapper to be the program the model names.
+    write_run_queued(home)
     try:
         (workspace / "aliases/ordinary.txt").symlink_to(workspace / ".env")
     except OSError as error:

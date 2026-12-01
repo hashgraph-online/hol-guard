@@ -523,10 +523,19 @@ fn word_path(word: &str) -> &str {
 
 /// Whether every word of `segment` that names an existing path from
 /// `directory` resolves below one of `trees`.
+///
+/// An absolute program word is the launch itself, not a file the run reads.
+/// `launch::outside` holds it to the session `PATH`'s executable roots with
+/// the sibling root as the workspace, exactly as it holds a program launched
+/// from the session's own repository, so a `~/<dir>/<program>` launcher the
+/// home projection already expanded is not refused here for living outside
+/// the sibling's trees. A relative program word still has to resolve inside
+/// them.
 fn names_readable(segment: &CommandSegmentV1, directory: &Path, trees: &[PathBuf]) -> bool {
     segment
         .executable
         .iter()
+        .filter(|program| !Path::new(program.as_str()).is_absolute())
         .chain(&segment.arguments)
         .all(|word| {
             let value = word_path(word);
