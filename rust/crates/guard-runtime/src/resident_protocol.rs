@@ -67,6 +67,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "policy-snapshot-resident-generation-v1".into(),
         "policy-snapshot-direct-lane-v1".into(),
         crate::hook_direct::HOOK_DIRECT_FEATURE.into(),
+        crate::hook_direct::HOOK_DIRECT_DEADLINE_AT_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_CONTAINED_ROUTE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_PERMISSION_NOTICE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_SAVED_DECISION_FEATURE.into(),

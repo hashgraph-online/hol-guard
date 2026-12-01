@@ -13,6 +13,7 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
+HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
 
 
 def native_hook_direct(
@@ -34,6 +35,7 @@ def native_hook_direct(
     timeout_seconds = 0.75 if deadline is None else min(0.75, deadline - time.monotonic())
     if timeout_seconds <= 0:
         return None
+    deadline_at_unix_micros = time.time_ns() // 1_000 + int(timeout_seconds * 1_000_000)
     request: dict[str, object] = {
         "harness": harness,
         "guard_home": str(guard_home),
@@ -43,6 +45,10 @@ def native_hook_direct(
         "emergency_safe_only": emergency_safe_only,
         "payload": dict(payload),
     }
+    capabilities = getattr(status, "capabilities", None)
+    features = getattr(capabilities, "features", ())
+    if HOOK_DIRECT_DEADLINE_AT_FEATURE in features:
+        request["deadline_at_unix_micros"] = deadline_at_unix_micros
     if lifecycle_only:
         request["lifecycle_only"] = True
     try:
@@ -83,4 +89,4 @@ def native_hook_direct(
     return None
 
 
-__all__ = ["HOOK_DIRECT_FEATURE", "native_hook_direct"]
+__all__ = ["HOOK_DIRECT_DEADLINE_AT_FEATURE", "HOOK_DIRECT_FEATURE", "native_hook_direct"]
