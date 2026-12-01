@@ -32114,6 +32114,134 @@
       "expect": "allow"
     },
     {
+      "id": "run-output-read-back-with-jq",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > calc-out.json && jq . calc-out.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-passed-to-report-script",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > calc.log && python3 tools/report.py calc.log yesterday"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-log-tail-after-build",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh scripts/rebuild.sh > rebuild.log 2>&1; tail -20 rebuild.log"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-log-cat-on-failure",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bash scripts/rebuild.sh > rebuild.log 2>&1 || cat rebuild.log"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-grep-filter-chain",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > calc.log; grep ok calc.log | grep -v warn"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-log-tail-after-check",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > calc.log && tail -5 calc.log"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "run-output-substituted-into-argument-stays-held",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > gen_step.sh && python3 tools/report.py \"$(cat gen_step.sh)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "run-output-written-script-piped-to-shell-stays-held",
+      "fix_area": "redirect",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 test_calc.py > gen_step.sh && cat gen_step.sh | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-gh-api-logs-redirect-absolute-wc",
       "fix_area": "redirect",
       "harnesses": [

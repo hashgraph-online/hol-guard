@@ -175,6 +175,18 @@ fn a_redirect_that_writes_a_file_the_text_runs_is_not_a_log() {
             "printf x > lib/index.js && node /w/lib//",
             "printf x && node /w/lib//",
         ),
+        (
+            "python3 a.py > out.sh && cat out.sh | sh",
+            "python3 a.py && cat out.sh | sh",
+        ),
+        (
+            "python3 a.py > b.py && python3 b.py out.json",
+            "python3 a.py && python3 b.py out.json",
+        ),
+        (
+            "python3 a.py > out.json && env python3 b.py out.json",
+            "python3 a.py && env python3 b.py out.json",
+        ),
     ] {
         assert!(writes_a_named_file(text, bare), "{text}");
     }
@@ -197,6 +209,18 @@ fn a_redirect_that_writes_a_file_the_text_runs_is_not_a_log() {
         (
             "echo 'a>run.js' \"b>run.js\" a\\>run.js; node run.js",
             "echo 'a>run.js' \"b>run.js\" a\\>run.js; node run.js",
+        ),
+        (
+            "python3 a.py > out.json && python3 b.py out.json",
+            "python3 a.py && python3 b.py out.json",
+        ),
+        (
+            "python3 a.py > out.json && jq . out.json | head",
+            "python3 a.py && jq . out.json | head",
+        ),
+        (
+            "sh run.sh > /w/run.out 2>&1; grep x /w/run.out | grep -v y",
+            "sh run.sh; grep x /w/run.out | grep -v y",
         ),
     ] {
         assert!(!writes_a_named_file(text, bare), "{text}");
