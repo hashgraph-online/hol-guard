@@ -876,6 +876,7 @@
       "src/pretool/workspace_contained_package_uv.rs",
       "src/pretool/workspace_contained_python.rs",
       "src/pretool/workspace_contained_reach.rs",
+      "src/pretool/workspace_contained_system_reads.rs",
       "src/pretool/workspace_contained_removal.rs",
       "src/pretool/workspace_contained_runner.rs",
       "src/pretool/workspace_contained_script.rs",
