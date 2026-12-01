@@ -514,7 +514,9 @@ fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
 pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         name.chars().any(|character| character.is_ascii_lowercase())
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
             && (!value.contains('$') || parameters_only_root_paths(value))
     })
 }
@@ -535,7 +537,8 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
 /// the loop reached review.
 pub(super) fn binds_a_scratch_name(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
+        crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
+            && !value.contains(['$', '`'])
     })
 }
 

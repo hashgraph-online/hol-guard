@@ -123,6 +123,7 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
@@ -1325,6 +1326,17 @@ fn evaluate_rewritten(
             guard_home,
             round,
         ));
+    };
+    // cmd runs the submitted line, not the rewrite, so a comparison proven
+    // inert there stays a word wherever the rewrite moves it.
+    let rewritten = if cfg!(windows) {
+        crate::shell_conditional_windows::rewrite_with_quoted_comparisons(
+            &request.command,
+            &rewritten,
+        )
+        .unwrap_or(rewritten)
+    } else {
+        rewritten
     };
     let rewritten_request = CommandModelRequestV1 {
         command: rewritten,

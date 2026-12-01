@@ -3,6 +3,9 @@
 
 use crate::env_wrapper::parse_env_wrapper;
 
+#[path = "command_tokens_escaped_words.rs"]
+mod escaped_words;
+
 const SUDO_OPTIONS_WITH_VALUES: &[&str] =
     &["-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-u"];
 const SUDO_LONG_OPTIONS_WITH_VALUES: &[&str] = &[
@@ -133,6 +136,11 @@ pub(crate) fn escapes_shell_operator(rest: &[char]) -> bool {
 /// Git Bash never opens. `echo \' ; rm -rf ~/notes ; echo \'` is three
 /// commands to the shell, and reading the quote swallowed the middle one into
 /// a single quiet `echo`.
+///
+/// Two word shapes are escapes as well, where `command_tokens_escaped_words.rs`
+/// shows that PowerShell and cmd run the same programs or none: a bracketed
+/// route folder such as `app/items/\[slug\]`, and a `find` group such as
+/// `\( -name '*.ts' -o -name '*.tsx' \)`.
 pub(crate) fn windows_backslash_escapes(chars: &[char], backslash: usize) -> bool {
     let run = chars[..backslash]
         .iter()
@@ -140,7 +148,10 @@ pub(crate) fn windows_backslash_escapes(chars: &[char], backslash: usize) -> boo
         .take_while(|value| **value == '\\')
         .count();
     let rest = &chars[backslash + 1..];
-    run % 2 == 0 && (matches!(rest.first(), Some('\'' | '"')) || escapes_shell_operator(rest))
+    run % 2 == 0
+        && (matches!(rest.first(), Some('\'' | '"'))
+            || escapes_shell_operator(rest)
+            || escaped_words::escapes_word_character(chars, backslash))
 }
 
 /// `_windows_shell_tokens` (:36-92). Quoted POSIX escapes preserved; unquoted

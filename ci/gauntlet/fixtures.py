@@ -947,6 +947,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     (main / "src/password-reset-email.tsx").write_text("export const mail = 1;\n", encoding="utf-8")
     (main / "app/items/[slug]").mkdir(parents=True)
     (main / "app/items/[slug]/page.tsx").write_text("export default 1;\n", encoding="utf-8")
+    (main / "app/docs/[[...slug]]").mkdir(parents=True)
+    (main / "app/docs/[[...slug]]/page.tsx").write_text("export default 2;\n", encoding="utf-8")
     tracked = add_main_shapes(main)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         # Keep the realistic script fixtures, but outside the literal search roots.

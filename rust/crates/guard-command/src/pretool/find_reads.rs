@@ -49,6 +49,10 @@ pub(super) fn safe_find_listing_arguments(
                     || super::search::agent_root_listing(root, context, true)
                     || super::search::metadata_directory_walk(root, context)
                     || super::listing_reads::absent_listing_operand(root, context)
+                    // `find` opens a route root such as `app/items/[slug]` by
+                    // name once the shell leaves the class unexpanded.
+                    || (root.contains('[')
+                        && super::search::safe_unmatched_glob_operand(root, context, true))
                     || (entries_only(expression)
                         && super::read_paths::home_hidden_directory(
                             root,

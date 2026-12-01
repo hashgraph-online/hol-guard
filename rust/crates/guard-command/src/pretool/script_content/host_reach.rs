@@ -340,6 +340,16 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
         .collect()
 }
 
+/// The byte span of every string literal `STRING` finds in `code`, in
+/// source order.
+pub(super) fn literal_spans(code: &str) -> Vec<(usize, usize)> {
+    let mut unused = false;
+    literals(code, &mut unused)
+        .iter()
+        .map(|literal| (literal.start, literal.end))
+        .collect()
+}
+
 /// Whether the text between two literals joins them into one string:
 /// nothing but white space, line continuations and at most one `+`.
 fn joins(between: &str) -> bool {
