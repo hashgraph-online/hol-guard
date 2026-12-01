@@ -1,46 +1,61 @@
 //! `format` applied to source code: `format main.rs`, `format the changed
-//! files`, `format it in place`, `format it with rustfmt`, `format-on-save`,
-//! `the format check`. A code formatter rewrites source files, not storage.
+//! files`, `format it with rustfmt`, `format-on-save`, `the format check`. A
+//! code formatter rewrites source files, not storage.
 
 use regex::{Captures, Regex};
 use std::sync::OnceLock;
 
 use super::{PSEUDO_DEVICE, STORAGE_NOUN};
 
-/// Filesystem names a disk format writes. A sentence naming one keeps its
+/// Filesystem names a disk format writes. A prompt naming one keeps its
 /// `format`, as storage words and drive letters do.
 const FILESYSTEM: &str =
-    r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs|refs|swap)\b";
+    r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs)\b";
+
+/// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
+/// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
+/// `sdk` is a software kit, not a disk.
+const DEVICE: &str = r"\b(?:cards?|sticks?|thumb\s*drives?|flash\s*drives?|sd[a-jl-z]\d*|sdk\d+|x?vd[a-z]\d*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
 
 /// Code formatters a prompt names after `with`, `using`, `via` or `through`.
 const FORMATTER: &str = r"(?:rustfmt|cargo[ \t]+fmt|gofmt|gofumpt|goimports|black|isort|ruff|prettier|biome|eslint|clang-format|shfmt|stylua|swiftformat|swift-format|ktlint|ktfmt|google-java-format|dotnet[ \t]+format|csharpier|mix[ \t]+format|deno[ \t]+fmt|dart[ \t]+format|terraform[ \t]+fmt|tofu[ \t]+fmt|taplo|yapf|autopep8|rubocop|standardrb|zig[ \t]+fmt|ocamlformat|elm-format|nixfmt|alejandra|buildifier|sqlfluff|stylelint|phpcbf|php-cs-fixer|scalafmt|gleam[ \t]+format|treefmt|dprint|(?:(?:the|our|its|your|their|project'?s)[ \t]+)?(?:code[ \t]+)?formatter)\b";
+
+/// File extensions of source and configuration files a formatter rewrites.
+const SOURCE_EXT: &str = r"(?:rs|py|pyi|ts|tsx|js|jsx|mjs|cjs|go|rb|java|kt|kts|swift|c|cc|cpp|cxx|h|hpp|cs|php|lua|zig|dart|ex|exs|toml|ya?ml|json|md|css|scss|less|html|vue|svelte|sh|bash|tf|sql|nix|proto|graphql)";
+
+/// Words that place a prompt in a code task. A bare `format it in place`
+/// counts as code formatting only when the prompt says one of them.
+const CODE_WORD: &str = r"\b(?:code|source|crate|module|function|class|lint(?:er)?|clippy|compiler?|tests?|repo(?:sitory)?|commit|branch|diff|indent(?:ation)?|whitespace|rust|python|golang|typescript|javascript|java|kotlin|ruby)\b";
 
 /// Replaces each `format` that names code formatting with `code-layout`.
 ///
 /// Four shapes count. A source noun after `format` and any determiners
 /// (`format the changed files`, `format this crate`), a path with a source
 /// extension (`format src/main.rs`), `in place` or a named formatter after
-/// `format` or a pronoun (`format it in place`, `format them with black`),
-/// and the noun forms `format-on-save` and `format check`. A sentence that
-/// names storage, a drive letter or a filesystem name from `format` on keeps
-/// the verb: `format the files on the USB drive`, `format the file system`.
-/// `in place` and a formatter name may follow a pronoun that points back at an
-/// earlier sentence, so those keep the verb when storage appears anywhere in
-/// the text.
+/// `format` or a pronoun (`format them with black`), and the noun forms
+/// `format-on-save` and `format check`. A prompt that names storage anywhere,
+/// before or after the verb, keeps it: a disk word, a block device, a drive
+/// letter or a filesystem name. A bare `format it in place` also keeps it
+/// unless the prompt names code, since the pronoun may point at a disk the
+/// prompt never calls one.
 pub(super) fn mask_code_format(value: &str) -> String {
     static CODE: OnceLock<Regex> = OnceLock::new();
-    static SENTENCE: OnceLock<Regex> = OnceLock::new();
-    static ANYWHERE: OnceLock<Regex> = OnceLock::new();
+    static STORAGE: OnceLock<Regex> = OnceLock::new();
+    static NAMES_CODE: OnceLock<Regex> = OnceLock::new();
     static PSEUDO: OnceLock<Regex> = OnceLock::new();
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
-    let storage =
-        format!(r"(?:\.?{STORAGE_NOUN}|{FILESYSTEM}|(?:^|[^a-z0-9])[a-z]:(?:[\\/]|\s|$))");
-    let sentence = SENTENCE.get_or_init(|| {
-        Regex::new(&format!(r"(?i)^(?:[^.;!?\n]|\.\S)*?{storage}"))
-            .expect("bounded code format sentence")
+    let storage = STORAGE.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)(?:\.?{STORAGE_NOUN}|{DEVICE}|{FILESYSTEM}|(?:^|[^a-z0-9])[a-z]:(?:[\\/]|\s|$))"
+        ))
+        .expect("bounded storage")
     });
-    let anywhere = ANYWHERE
-        .get_or_init(|| Regex::new(&format!("(?i){storage}")).expect("bounded storage anywhere"));
+    let names_code = NAMES_CODE.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)(?:{CODE_WORD}|\b{FORMATTER}|\.{SOURCE_EXT}\b)"
+        ))
+        .expect("bounded code words")
+    });
     let code = CODE.get_or_init(|| {
         Regex::new(&format!(
             concat!(
@@ -51,20 +66,23 @@ pub(super) fn mask_code_format(value: &str) -> String {
                 r"(?P<noun>(?:(?:the|this|that|these|those|its|your|our|my|their|each|every|all|any|whole|entire|changed|modified|staged|new|edited)[ \t]+)*",
                 r"(?:(?:rust|python|go|typescript|javascript|java|kotlin|swift|ruby|css|sql|shell|source|code|test|changed|modified|staged|new|edited)[ \t]+)?",
                 r"(?:files|file\b(?:[ \t]+in[ \t-]+place)?|sources?|source[ \t]+files?|modules?|crates?|packages?|entry[ \t]+points?|projects?|workspaces?|codebases?|repo(?:sitory|sitories|s)?|changes|imports|stylesheets?|manifests?|notebooks?|class(?:es)?|components?|tests?|scripts?|snippets?|patch(?:es)?)\b)",
-                r"|(?P<path>[`'\x22]?[\w./-]*\.(?:rs|py|pyi|ts|tsx|js|jsx|mjs|cjs|go|rb|java|kt|kts|swift|c|cc|cpp|cxx|h|hpp|cs|php|lua|zig|dart|ex|exs|toml|ya?ml|json|md|css|scss|less|html|vue|svelte|sh|bash|tf|sql|nix|proto|graphql)\b)",
-                r"|(?P<refer>(?:(?:it|them|this|that|these|those|everything)[ \t]+)?(?:in[ \t-]+place\b|(?:with|using|via|through)[ \t]+`?{formatter}))",
+                r"|(?P<path>[`'\x22]?[\w./-]*\.{source_ext}\b)",
+                r"|(?P<refer>(?:(?:it|them|this|that|these|those|everything)[ \t]+)?(?:(?P<in_place>in[ \t-]+place\b)|(?:with|using|via|through)[ \t]+`?{formatter}))",
                 r"))",
             ),
-            formatter = FORMATTER
+            formatter = FORMATTER,
+            source_ext = SOURCE_EXT
         ))
         .expect("bounded code format")
     });
     let whole_text = pseudo.replace_all(value, "stream");
+    if storage.is_match(&whole_text) {
+        return value.to_owned();
+    }
+    let code_named = names_code.is_match(&whole_text);
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
-        let from = pseudo.replace_all(&value[whole.start()..], "stream");
-        let referential = captures.name("refer").is_some();
-        if sentence.is_match(&from) || (referential && anywhere.is_match(&whole_text)) {
+        if captures.name("in_place").is_some() && !code_named {
             return whole.as_str().to_owned();
         }
         "code-layout".to_owned()
