@@ -1158,8 +1158,15 @@ transcript in the pull request (after BP-T052).
     driver with the protocol error and its review waits in the Guard inbox.
 - [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
-- [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
+- [x] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
+  - Landed: with `HOL_GUARD_BROWSER_RELAY=managed` in a browser server's environment, the MCP relay
+    starts the protocol relay in process and points the driver's endpoint flag (`--browserUrl`,
+    `--wsEndpoint`, `--cdp-endpoint` and their kebab and short spellings) at it, keeping a socket
+    URL's browser path under the relay. Only the spawned arguments change: the server's identity,
+    approvals and launch check keep the configured ones. A launch the relay cannot stand in for (a
+    port-only or auto-connect flag, two endpoint flags, a TLS endpoint, an agent without a relay
+    lane) is refused rather than started unmanaged. Without the switch nothing changes.
 - [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
 - [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
