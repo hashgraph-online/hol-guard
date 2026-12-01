@@ -411,20 +411,21 @@ fn a_timeout_prefix_never_changes_what_a_probe_is_held_for() {
         "# -*- coding: utf-7 -*-\nimport json",
     ] {
         let plain = outcome(&root, &format!("python3 - <<'EOF'\n{body}\nEOF"));
-        assert_ne!((plain.0.as_str(), plain.1.as_str()), CONTAINED, "{body}");
+        assert!(
+            plain.0 != "allow" && plain.0 != "sandbox-required",
+            "{body}: {}",
+            plain.0
+        );
         for prefix in [
             "timeout 30 python3 -",
             "timeout 5s python3 -u -",
             "python3 -u -",
         ] {
             let command = format!("{prefix} <<'EOF'\n{body}\nEOF");
-            assert_ne!(
-                {
-                    let held = outcome(&root, &command);
-                    (held.0, held.1)
-                },
-                (CONTAINED.0.to_owned(), CONTAINED.1.to_owned()),
-                "{command}"
+            let (action, _) = outcome(&root, &command);
+            assert!(
+                action != "allow" && action != "sandbox-required",
+                "{command}: {action}"
             );
         }
     }
