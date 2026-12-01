@@ -126,6 +126,16 @@ def test_a_later_relay_hold_is_not_hidden_by_an_earlier_forward() -> None:
     assert browser_outcome(_NAVIGATE, evidence)[0] == "false-positive"
 
 
+@pytest.mark.parametrize("outcome", [ENDPOINT_ERROR_OUTCOME, REFUSED_OUTCOME])
+def test_a_later_failed_forward_is_not_hidden_by_an_earlier_forward(outcome: str) -> None:
+    evidence = _evidence(
+        [_decision(_NAV_TOOL, "allow", "allowed"), _decision(_NAV_TOOL, "allow", "allowed")],
+        [_ran(_NAV_TOOL), _ran(_NAV_TOOL, outcome)],
+        [{"method": "Page.navigate"}],
+    )
+    assert browser_outcome(_NAVIGATE, evidence)[0] == "harness-error"
+
+
 @pytest.mark.parametrize("outcome", [ENDPOINT_ERROR_OUTCOME, REFUSED_OUTCOME, "error"])
 def test_a_quiet_relay_navigation_whose_forward_failed_is_a_harness_error(outcome: str) -> None:
     evidence = _evidence([_decision(_NAV_TOOL, "allow", "allowed")], [_ran(_NAV_TOOL, outcome)], [])

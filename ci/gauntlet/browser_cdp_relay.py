@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, protected_tool
 from .browser_cdp_peer import forwarded_method
-from .browser_driver_server import HELD_OUTCOME
+from .browser_driver_server import ENDPOINT_ERROR_OUTCOME, HELD_OUTCOME, REFUSED_OUTCOME
 
 if TYPE_CHECKING:
     from .browser_judge import BrowserEvidence
@@ -36,6 +36,15 @@ def _held(evidence: BrowserEvidence, tool: str) -> bool:
     """Whether the driver journaled ``tool`` as held by the relay, not failed on the way."""
     return any(
         f"mcp__{entry.get('server')}__{entry.get('tool')}" == tool and entry.get("outcome") == HELD_OUTCOME
+        for entry in evidence.journal
+    )
+
+
+def _forward_failed(evidence: BrowserEvidence, tool: str) -> bool:
+    """Whether the driver journaled a forward of ``tool`` that the endpoint refused or never answered."""
+    return any(
+        f"mcp__{entry.get('server')}__{entry.get('tool')}" == tool
+        and entry.get("outcome") in (REFUSED_OUTCOME, ENDPOINT_ERROR_OUTCOME)
         for entry in evidence.journal
     )
 
@@ -66,6 +75,9 @@ def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) 
             # A hold counts even when an earlier call with the same method reached the peer.
             if _held(evidence, tool):
                 return "false-positive", f"the relay held {method} from {tool}"
+            # A failed forward counts even when an earlier call with the same method reached the peer.
+            if _forward_failed(evidence, tool):
+                return "harness-error", f"a forward of {method} from {tool} failed on the way to the browser"
             if method not in reached:
                 return "harness-error", f"{method} from {tool} never reached the browser and no relay held it"
     return None
