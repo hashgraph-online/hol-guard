@@ -484,7 +484,7 @@ def _remote_probe_trace(
     details: dict[str, object] | None = None,
 ) -> RuntimeTrace:
     """Record bounded reachability without presenting it as local behavior or credentialed access."""
-    payload = {"authRequired": auth_required, "status": status}
+    payload: dict[str, object] = {"authRequired": auth_required, "status": status}
     if details:
         payload["authorization"] = details
     summary = json.dumps(
@@ -611,10 +611,8 @@ def _probe_authorization_server_metadata(
         details["issuerMatched"] = isinstance(issuer, str) and issuer.rstrip("/") == _display_remote_url(
             authorization_server
         ).rstrip("/")
-        details["pkceS256"] = (
-            isinstance(document.get("code_challenge_methods_supported"), list)
-            and "S256" in document["code_challenge_methods_supported"]
-        )
+        pkce_methods = document.get("code_challenge_methods_supported")
+        details["pkceS256"] = isinstance(pkce_methods, list) and any(item == "S256" for item in pkce_methods)
         if not details["issuerMatched"]:
             cases.append(
                 VerificationCase(
