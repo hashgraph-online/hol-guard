@@ -68,6 +68,10 @@ pub(super) struct SupervisedScope {
     /// When the scope was claimed, before the child was spawned. A failure
     /// record written after this belongs to a later run.
     started: SystemTime,
+    /// The runtime digest and generation of a Unix serving child, which name
+    /// its socket, so the socket a killed child left can be removed.
+    #[cfg_attr(windows, allow(dead_code))]
+    endpoint: Option<(String, u64)>,
     _hold: Option<SupervisorHold>,
 }
 
@@ -80,8 +84,23 @@ pub(super) fn supervised_scope(state_base: &Path, digest: &str) -> Result<Superv
     Ok(SupervisedScope {
         scope,
         started,
+        endpoint: None,
         _hold: hold,
     })
+}
+
+/// [`supervised_scope`] for a Unix serving child: once the child has exited,
+/// [`record_supervised_run`] also removes the socket it bound and its emptied
+/// socket directory, which a child that was killed cannot do itself.
+#[cfg_attr(windows, allow(dead_code))]
+pub(super) fn supervised_run(
+    state_base: &Path,
+    digest: &str,
+    generation: u64,
+) -> Result<SupervisedScope, String> {
+    let mut supervised = supervised_scope(state_base, digest)?;
+    supervised.endpoint = Some((digest.to_owned(), generation));
+    Ok(supervised)
 }
 
 /// Claiming the scope is best effort: a hold that cannot be taken leaves the
@@ -321,6 +340,10 @@ pub(super) fn record_supervised_run(
     child_process_id: u32,
 ) {
     let stderr = stderr.and_then(|stderr| stderr.recv_timeout(super::MANAGED_STOP_TIMEOUT).ok());
+    #[cfg(unix)]
+    if let Some((digest, generation)) = &supervised.endpoint {
+        crate::resident_endpoint::remove_exited_endpoint(&supervised.scope, digest, *generation);
+    }
     record_supervised_exit(
         supervised,
         stderr,
