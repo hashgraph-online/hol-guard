@@ -56,6 +56,17 @@ pub struct ResidentLaneV1 {
     /// A peak at `queue_capacity` says the lane has refused work, even when
     /// `queued` reads zero by the time anyone asks.
     pub queued_max: u32,
+    /// Workers in this lane that are serving a request right now. A resident
+    /// built before this figure existed reports zero.
+    #[serde(default)]
+    pub busy: u32,
+    /// Busy workers that have held their request for longer than any review is
+    /// allowed to take. Such a worker is waiting on something that will not
+    /// answer, and it will not come back: once every worker in the lane is
+    /// stuck, each later request runs out of time in the queue while this
+    /// operation, served from the control lane, still answers.
+    #[serde(default)]
+    pub stuck: u32,
 }
 
 /// What the resident has done since it started serving.

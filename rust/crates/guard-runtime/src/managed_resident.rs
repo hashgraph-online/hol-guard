@@ -24,10 +24,13 @@ pub(crate) use handoff::answer_shutdown;
 mod handoff_record;
 #[path = "managed_resident_lease.rs"]
 mod lease;
+#[path = "managed_resident_recover.rs"]
+mod recover;
 #[path = "managed_resident_stop_snapshot.rs"]
 mod stop_snapshot;
 use lease::client_request_with_lease;
 pub(crate) use lease::{client_request, HeldLease};
+pub(crate) use recover::recover_stuck;
 #[path = "managed_resident_client_request.rs"]
 mod client_request_flow;
 #[path = "managed_resident_transport.rs"]

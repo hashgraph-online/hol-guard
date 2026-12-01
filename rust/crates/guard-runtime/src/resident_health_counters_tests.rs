@@ -144,3 +144,38 @@ fn says_nothing_about_the_work_the_resident_served() {
         ]
     );
 }
+
+#[test]
+fn a_worker_held_past_the_limit_counts_as_stuck_until_it_lets_go() {
+    // A worker blocked on a read that never answers stays busy for good, and
+    // only this figure tells that resident apart from one that is answering.
+    let _serial = GAUGE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (busy_before, _) = busy_workers(QueueLane::Evaluation, STUCK_AFTER);
+    let held = enter_busy(QueueLane::Evaluation);
+    std::thread::sleep(Duration::from_millis(5));
+
+    let (busy, stuck_now) = busy_workers(QueueLane::Evaluation, Duration::ZERO);
+    assert!(busy > busy_before);
+    assert!(stuck_now >= 1);
+    // A worker busy for milliseconds is serving, not stuck.
+    let (_, stuck_later) = busy_workers(QueueLane::Evaluation, Duration::from_secs(3600));
+    assert!(stuck_later < stuck_now);
+
+    drop(held);
+    let (busy_after, _) = busy_workers(QueueLane::Evaluation, STUCK_AFTER);
+    assert!(busy_after < busy);
+}
+
+#[test]
+fn a_busy_worker_is_charged_to_its_own_lane() {
+    let _serial = GAUGE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let (control_before, _) = busy_workers(QueueLane::Control, STUCK_AFTER);
+    let held = enter_busy(QueueLane::Control);
+    let (control_during, _) = busy_workers(QueueLane::Control, STUCK_AFTER);
+    assert!(control_during > control_before);
+    drop(held);
+}

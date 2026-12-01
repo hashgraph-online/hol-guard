@@ -1,0 +1,117 @@
+//! `resident-recover`: stop a serving resident whose evaluation workers are
+//! stuck, so the next hook starts a fresh one.
+//!
+//! A worker blocked on something that never answers, such as a read that waits
+//! forever, does not come back. Once every evaluation worker is held that way,
+//! each hook runs out of time in the queue, yet the process is alive and
+//! answers its health operation from the control lane. Nothing that only asks
+//! whether the resident answers can tell it apart from a healthy one, so
+//! `hol-guard repair` used to report it healthy and leave it in place.
+//!
+//! This asks the resident how many of its evaluation workers are stuck and,
+//! when any are, stops it through the same authenticated route as
+//! `resident-stop`. It never starts a resident: with none serving there is
+//! nothing to recover, and asking must not be what brings one up.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use guard_contracts::{
+    ResidentHealthResultV1, RESIDENT_HEALTH_REQUEST_SCHEMA, RESIDENT_HEALTH_RESULT_SCHEMA,
+};
+use serde::Serialize;
+
+use crate::resident_state::{discover_home_states_prefer, runtime_digest, token_from_state};
+
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// What `resident-recover` found and did.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub(crate) struct Recovery {
+    /// `absent` when no resident is serving, `unanswered` when one is
+    /// published but did not answer its health operation, `serving` when it
+    /// answered with no stuck worker, and `stuck` when it answered with one.
+    pub state: &'static str,
+    /// Evaluation workers the resident reported stuck.
+    pub stuck_workers: u32,
+    /// Evaluation workers it has.
+    pub workers: u32,
+    /// Whether this call stopped the resident.
+    pub stopped: bool,
+}
+
+fn health_request() -> Vec<u8> {
+    let request_id = format!(
+        "rr-{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    );
+    serde_json::to_vec(&serde_json::json!({
+        "operation": "resident_health",
+        "request": {"schema": RESIDENT_HEALTH_REQUEST_SCHEMA, "request_id": request_id},
+    }))
+    .unwrap_or_default()
+}
+
+/// The serving resident's own health, or `None` when none answered.
+fn ask_health(state_base: &Path) -> Result<Option<ResidentHealthResultV1>, String> {
+    let digest = runtime_digest()?;
+    let Some((_scope, _digest, state)) = discover_home_states_prefer(state_base, Some(&digest))?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let token = token_from_state(&state)?;
+    let identity = crate::resident_client::ExpectedProcessIdentity {
+        process_id: state.process_id,
+        start_marker: &state.process_start_marker,
+        runtime: crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256),
+    };
+    let deadline = Instant::now() + HEALTH_TIMEOUT;
+    let Ok(reply) = crate::resident_client::send_request_for_digest(
+        &state.transport,
+        &state.endpoint,
+        &token,
+        &health_request(),
+        deadline.saturating_duration_since(Instant::now()),
+        &identity,
+    ) else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_slice::<ResidentHealthResultV1>(&reply)
+        .ok()
+        .filter(|health| health.schema == RESIDENT_HEALTH_RESULT_SCHEMA))
+}
+
+/// Read what the serving resident reports and, unless `dry_run`, stop it when
+/// any evaluation worker is stuck.
+pub(crate) fn recover_stuck(state_base: &Path, dry_run: bool) -> Result<Recovery, String> {
+    let published = !discover_home_states_prefer(state_base, Some(&runtime_digest()?))?.is_empty();
+    let Some(health) = ask_health(state_base)? else {
+        return Ok(Recovery {
+            state: if published { "unanswered" } else { "absent" },
+            stuck_workers: 0,
+            workers: 0,
+            stopped: false,
+        });
+    };
+    let stuck_workers = health.evaluation.stuck;
+    let workers = health.evaluation.workers;
+    if stuck_workers == 0 {
+        return Ok(Recovery {
+            state: "serving",
+            stuck_workers,
+            workers,
+            stopped: false,
+        });
+    }
+    let stopped = !dry_run && super::stop_managed(state_base, false).is_ok();
+    Ok(Recovery {
+        state: "stuck",
+        stuck_workers,
+        workers,
+        stopped,
+    })
+}

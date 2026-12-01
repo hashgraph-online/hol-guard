@@ -72,6 +72,45 @@ def _raised(name: str, error: BaseException, **result: object) -> dict[str, obje
     return {"step": name, "error_type": type(error).__name__, "error_message": str(error), **result}
 
 
+_RECOVER_TIMEOUT_SECONDS = 15.0
+_RECOVER_OUTPUT_LIMIT = 8 * 1024
+
+
+def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
+    """Ask the native runtime to stop a resident whose review workers are stuck.
+
+    A resident whose evaluation workers are all blocked still answers its
+    health check, so the daemon looks healthy while every hook runs out of
+    time. Rust decides whether any worker is stuck and stops the resident; this
+    only runs it. Returns ``stuck`` when a stuck resident was found (and, unless
+    ``dry_run``, stopped), and ``ok`` otherwise, including when it cannot ask.
+    """
+
+    import json
+
+    from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
+    from .native_runtime import _run_native_process, native_runtime_status
+
+    try:
+        status = native_runtime_status()
+        if status.identity is None or not status.available or not status.compatible:
+            return "ok"
+        args = ("resident-recover", "--state-dir", str(guard_home / NATIVE_RUNTIME_STATE_DIRECTORY))
+        answer = _run_native_process(
+            status.identity.path,
+            (*args, "--dry-run") if dry_run else args,
+            input_text="",
+            timeout_seconds=_RECOVER_TIMEOUT_SECONDS,
+            output_limit=_RECOVER_OUTPUT_LIMIT,
+        )
+        payload = json.loads(answer) if answer else None
+    except (OSError, RuntimeError, ValueError):
+        return "ok"
+    if not isinstance(payload, dict) or payload.get("state") != "stuck":
+        return "ok"
+    return "stuck" if dry_run or payload.get("stopped") is True else "ok"
+
+
 def _daemon_result(guard_home: Path, *, home_dir: Path, dry_run: bool) -> dict[str, object]:
     if not (guard_home / "daemon-state.json").exists() and not owns_system_scope(guard_home):
         return {"step": "daemon", "probe": "unrecorded"}
@@ -80,11 +119,15 @@ def _daemon_result(guard_home: Path, *, home_dir: Path, dry_run: bool) -> dict[s
             from .native_daemon_peer import verified_live_guard_daemon_identity
 
             healthy = verified_live_guard_daemon_identity(guard_home) is not None
+            healthy = healthy and _stuck_resident_recovery(guard_home, dry_run=True) != "stuck"
             return {"step": "daemon", "probe": "healthy" if healthy else "unhealthy"}
         from .runtime_health.runtime_repair import repair_guard_daemon_runtime
 
         result = repair_guard_daemon_runtime(guard_home, home_dir=home_dir)
-        return {"step": "daemon", "runtime_status": str(result.get("runtime_status", "unknown"))}
+        runtime_status = str(result.get("runtime_status", "unknown"))
+        if _stuck_resident_recovery(guard_home, dry_run=False) == "stuck":
+            runtime_status = "restarted"
+        return {"step": "daemon", "runtime_status": runtime_status}
     except Exception as error:
         return _raised("daemon", error)
 
