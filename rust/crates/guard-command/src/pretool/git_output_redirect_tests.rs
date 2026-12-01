@@ -81,6 +81,23 @@ fn leaves_every_shape_it_cannot_read_exactly() {
 }
 
 #[test]
+fn pattern_bearing_git_history_keeps_its_original_screen() {
+    for raw in [
+        "git log -p --output out -S .env",
+        "git log -p --output=out -G.env",
+        "git log -pSfoo --output=out",
+        "git log --find-object=HEAD --output=out",
+        "git log --pickaxe-regex -Sfoo --output=out",
+        "git log --grep=foo --output=out",
+        "git log --author=dev --output=out",
+        "git log --committer=dev --output=out",
+        "git log --gre=foo --output=out",
+    ] {
+        assert_eq!(as_redirects(raw), None, "{raw}");
+    }
+}
+
+#[test]
 fn a_word_after_the_separator_is_a_pathspec() {
     assert_eq!(as_redirects("git diff -- --output=lane.patch"), None);
 }
