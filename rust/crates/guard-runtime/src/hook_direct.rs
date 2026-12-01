@@ -461,6 +461,8 @@ fn answer(
     // which the saved-decision read checks against the store it reads.
     let saved_payload = (pre_tool && !recording_only).then(|| payload.clone());
     let saved_decision_payload = payload.clone();
+    // Only a caller that named its budget stops waiting when it runs out.
+    let caller_waits_for_budget = request.deadline_budget_ms.is_some();
     let deadline_budget_ms = request
         .deadline_budget_ms
         .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
@@ -694,7 +696,9 @@ fn answer(
     let evidence = fence::with_wait(evidence, fence_wait);
     // The bridge has stopped waiting and asked the daemon, which counts and
     // records this call itself. Kept here, the call would be counted twice.
-    if defer::settled_too_late(started, deadline_budget_ms, Instant::now()) {
+    if caller_waits_for_budget
+        && defer::settled_too_late(started, deadline_budget_ms, Instant::now())
+    {
         return Err(HookDirectDefer::DeadlineMissed);
     }
     if !crate::edge_receipt::offer_direct(
