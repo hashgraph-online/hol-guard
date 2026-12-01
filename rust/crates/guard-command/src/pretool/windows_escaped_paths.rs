@@ -85,18 +85,17 @@ fn first_entry_missing(prefix: &[char], rest: &[char], cwd: Option<&str>) -> boo
 mod tests {
     use super::native_spellings_absent;
 
-    fn tree() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("winesc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("app/items/[slug]")).unwrap();
-        std::fs::create_dir_all(root.join("app/other/[id/]")).unwrap();
+    fn tree() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("app/items/[slug]")).unwrap();
+        std::fs::create_dir_all(root.path().join("app/other/[id/]")).unwrap();
         root
     }
 
     #[test]
     fn a_route_folder_with_no_windows_twin_keeps_the_escape() {
         let root = tree();
-        let cwd = root.to_str();
+        let cwd = root.path().to_str();
         for text in [
             r"rg -n . app/items/\[slug\]/page.tsx",
             r"ls app/items/\[slug\]",
@@ -106,13 +105,12 @@ mod tests {
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_windows_twin_or_an_unresolved_prefix_keeps_the_review() {
         let root = tree();
-        let cwd = root.to_str();
+        let cwd = root.path().to_str();
         for text in [
             r"rg -n . app/other/\[id\]/page.tsx",
             r"ls app/other/\[id\]",
@@ -123,6 +121,5 @@ mod tests {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
         assert!(!native_spellings_absent(r"ls app/items/\[slug\]", None));
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
