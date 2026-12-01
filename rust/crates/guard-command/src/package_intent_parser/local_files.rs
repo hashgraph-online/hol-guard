@@ -137,7 +137,7 @@ pub(super) fn installed_package_bin_name(
             .split('/')
             .fold(root.join("node_modules"), |acc, part| acc.join(part))
             .join("package.json");
-        let payload: Value = match std::fs::read_to_string(&manifest)
+        let payload: Value = match crate::pretool::regular_file::read_regular_to_string(&manifest)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
         {
@@ -292,7 +292,7 @@ pub(super) fn execution_file_evidence(
     // fstats+reads. Rust: open then metadata + read, treating symlink targets
     // as resolved already. `canonicalize` resolves symlinks so O_NOFOLLOW is
     // implicitly satisfied.
-    let file = match std::fs::File::open(&resolved) {
+    let file = match crate::pretool::regular_file::open_regular(&resolved) {
         Ok(file) => file,
         Err(_) => {
             return PackageExecutionFileEvidence {

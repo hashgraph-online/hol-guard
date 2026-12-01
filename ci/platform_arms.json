@@ -571,6 +571,14 @@
    "body": "ba557e2f2b75"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Check-then-open instead of a non-blocking open. Windows named pipes live in their own namespace, not in a searched tree, so the open cannot wait on a writer; the metadata check follows symlinks as the Unix open does and keeps only a regular file. The type check after the open in open_regular runs on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "fn open_nonblocking(path: &Path) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "11bfe17cac2a"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows has no owner or group-write bits to walk; the Windows temporary-copy screen in safe_writes.rs keeps deciding these copies on its own, so this arm adds no check there and changes nothing on Windows.",
    "file": "rust/crates/guard-command/src/pretool/safe_copies.rs",
@@ -721,14 +729,6 @@
    "note": "Checks only that the leaf is not a symlink. The Unix arm walks the chain of parents with a hop bound, so an aliasing component above the destination is not caught here. Junctions report as symlinks to `file_type`, so the leaf check does hold for them.",
    "cfg": "not(unix)",
    "body": "9b9d25eda431"
-  },
-  {
-   "file": "rust/crates/guard-command/src/pretool/worktree_writes.rs",
-   "item": "fn open_git_metadata(path: &Path) -> Option<std::fs::File>",
-   "verdict": "windows-equivalent",
-   "note": "Check-then-open instead of `O_NOFOLLOW`: the metadata probe rejects a reparse point and the open follows. A swap between the two is a narrow race inside a directory the account owns.",
-   "cfg": "not(unix)",
-   "body": "b307c1f8a5a3"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",

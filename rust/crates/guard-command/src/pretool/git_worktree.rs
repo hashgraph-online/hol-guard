@@ -332,7 +332,7 @@ fn attributes_file_mentions_filter(path: &Path) -> Option<bool> {
         return None;
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(ATTRIBUTES_LIMIT + 1)
         .read_to_end(&mut bytes)

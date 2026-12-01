@@ -4,21 +4,22 @@
 //! a writer appears. A review worker that waits there never returns: it keeps
 //! its slot, and once every worker is stuck the resident refuses each hook
 //! with `daemon_hook_deadline_exhausted` while it still reports healthy, so
-//! `hol-guard repair` finds nothing to fix. Every read of a `.git` pointer,
-//! a `commondir` file or an ignore file in a searched tree goes through
-//! [`open_regular`], which opens without blocking and keeps only a regular
+//! `hol-guard repair` finds nothing to fix. Every read a review makes of a
+//! file in the tree it reviews (a `.git` pointer, an ignore file, a manifest,
+//! a lockfile, a config file) goes through [`open_regular`] or one of the
+//! readers built on it, which open without blocking and keep only a regular
 //! file.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
 /// Opens `path` for reading without blocking on a special file, following
 /// symlinks as `open(2)` does. A path that does not resolve to a regular
 /// file fails with [`io::ErrorKind::InvalidInput`]; a missing path keeps
 /// [`io::ErrorKind::NotFound`].
-pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
-    let file = open_nonblocking(path)?;
+pub(crate) fn open_regular(path: impl AsRef<Path>) -> io::Result<File> {
+    let file = open_nonblocking(path.as_ref())?;
     if file.metadata()?.is_file() {
         Ok(file)
     } else {
@@ -27,6 +28,20 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
             "not a regular file",
         ))
     }
+}
+
+/// [`std::fs::read`] through [`open_regular`].
+pub(crate) fn read_regular(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_regular(path)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// [`std::fs::read_to_string`] through [`open_regular`].
+pub(crate) fn read_regular_to_string(path: impl AsRef<Path>) -> io::Result<String> {
+    let mut text = String::new();
+    open_regular(path)?.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 #[cfg(unix)]

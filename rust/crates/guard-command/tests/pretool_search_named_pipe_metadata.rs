@@ -126,3 +126,70 @@ fn a_tool_search_over_a_named_pipe_still_answers() {
         );
     }
 }
+
+/// A linked worktree beside the project whose administrative `commondir` is
+/// a named pipe. Its `.git` pointer is an ordinary file, so a search of it
+/// reaches the shared git metadata reader past the pointer check.
+#[test]
+fn a_sibling_search_over_a_linked_worktree_with_a_named_pipe_still_answers() {
+    let f = fixture("lib/util/.keep-pipe");
+    let main = f.home.join("main");
+    let admin = main.join(".git/worktrees/other");
+    let other = f.home.join("other");
+    write(main.join("src/main.ts"), "export const main = 1;\n");
+    write(
+        other.join(".git"),
+        &format!("gitdir: {}\n", admin.display()),
+    );
+    write(other.join("src/util.ts"), "export const util = 3;\n");
+    write(
+        admin.join("gitdir"),
+        &format!("{}\n", other.join(".git").display()),
+    );
+    pipe(admin.join("commondir"));
+    let target = other.display().to_string();
+    for command in [
+        format!("rg -n util {target}"),
+        format!("rg -n util {target}/src"),
+        format!("grep -rn util {target}"),
+    ] {
+        answers(&f, "claude-code", "Bash", json!({"command": command}));
+    }
+    answers(
+        &f,
+        "omp",
+        "grep",
+        json!({"pattern": "util", "path": target}),
+    );
+}
+
+/// Project files other reviews read before they answer: manifests, tool
+/// configuration and lockfiles. Each is a named pipe in turn.
+#[test]
+fn a_project_command_over_a_named_pipe_manifest_still_answers() {
+    for (relative, commands) in [
+        (
+            "package.json",
+            &["npm test", "npm run build", "npx tsc --noEmit"][..],
+        ),
+        (".npmrc", &["npm install", "npm ci"][..]),
+        ("package-lock.json", &["npm ci"][..]),
+        ("pyproject.toml", &["pytest -q", "uv run pytest"][..]),
+        ("Cargo.toml", &["cargo test", "cargo fmt"][..]),
+        ("rust-toolchain.toml", &["cargo build"][..]),
+        ("go.mod", &["go test ./..."][..]),
+        (".git/config", &["git status", "git log -1"][..]),
+        (".git/HEAD", &["git status"][..]),
+    ] {
+        let f = fixture(relative);
+        for command in commands {
+            answers(&f, "claude-code", "Bash", json!({"command": command}));
+        }
+        answers(
+            &f,
+            "claude-code",
+            "Read",
+            json!({"file_path": f.home.join("app/src/main.ts")}),
+        );
+    }
+}

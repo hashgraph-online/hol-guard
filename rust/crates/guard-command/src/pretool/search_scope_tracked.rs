@@ -124,7 +124,7 @@ impl TrackedFiles {
             return false;
         };
         self.image_spent += length;
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = crate::pretool::regular_file::read_regular(path) else {
             return false;
         };
         // A file that grew after its length was checked is not the file the
