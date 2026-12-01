@@ -139,7 +139,12 @@ def test_dataranger_remote_warehouse_and_unlisted_tools_require_review() -> None
 
     assert "configured credentials" in payload["description"]
     assert "remote warehouse" in payload["description"]
-    assert payload["riskClasses"] == ["external-network-read", "local-file-write", "local-data-access"]
+    assert payload["riskClasses"] == [
+        "external-network-read",
+        "external-database-read",
+        "local-file-write",
+        "local-data-access",
+    ]
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 

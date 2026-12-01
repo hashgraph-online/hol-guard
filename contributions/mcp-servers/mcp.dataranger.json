@@ -19,7 +19,7 @@
     "command": "uvx",
     "package": "dataranger"
   },
-  "riskClasses": ["external-network-read", "local-file-write", "local-data-access"],
+  "riskClasses": ["external-network-read", "external-database-read", "local-file-write", "local-data-access"],
   "tools": [
     { "name": "patrol_snowflake", "state": "review" },
     { "name": "patrol_dbt", "state": "review" },
@@ -34,7 +34,7 @@
     "https://pypi.org/project/dataranger/"
   ],
   "saferAlternatives": [
-    "Give the Snowflake and dbt patrols a read-only role. A patrol needs SELECT on the table and nothing more.",
+    "Give the Snowflake and dbt patrols a read-only role: SELECT on the fact, reference and control-total tables, plus USAGE on their database, schema and a warehouse. Grant nothing that can write.",
     "Try run_demo first. It uses bundled data and reaches no warehouse."
   ]
 }
