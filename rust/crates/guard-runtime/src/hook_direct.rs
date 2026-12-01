@@ -52,6 +52,7 @@ use workspace::normalized_workspace;
 use workspace::{expanduser, normpath, settled_directory, workspace_candidate};
 
 pub(crate) const HOOK_DIRECT_FEATURE: &str = "hook-direct-v1";
+pub(crate) const HOOK_DIRECT_DEADLINE_AT_FEATURE: &str = "hook-direct-deadline-at-v1";
 /// The resident accepts the sink command that routes a sandbox requirement.
 pub(crate) const HOOK_DIRECT_CONTAINED_ROUTE_FEATURE: &str = "hook-direct-contained-route-v1";
 /// Advertised once the resident answers a Claude PermissionRequest from the

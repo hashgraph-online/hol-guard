@@ -13,6 +13,7 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 HOOK_DIRECT_FEATURE = "hook-direct-v1"
+HOOK_DIRECT_DEADLINE_AT_FEATURE = "hook-direct-deadline-at-v1"
 
 
 def native_hook_direct(
@@ -41,10 +42,13 @@ def native_hook_direct(
         "home_dir": str(home_dir) if home_dir is not None else None,
         "workspace": str(workspace) if workspace is not None else None,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
-        "deadline_at_unix_micros": deadline_at_unix_micros,
         "emergency_safe_only": emergency_safe_only,
         "payload": dict(payload),
     }
+    capabilities = getattr(status, "capabilities", None)
+    features = getattr(capabilities, "features", ())
+    if HOOK_DIRECT_DEADLINE_AT_FEATURE in features:
+        request["deadline_at_unix_micros"] = deadline_at_unix_micros
     if lifecycle_only:
         request["lifecycle_only"] = True
     try:
@@ -85,4 +89,4 @@ def native_hook_direct(
     return None
 
 
-__all__ = ["HOOK_DIRECT_FEATURE", "native_hook_direct"]
+__all__ = ["HOOK_DIRECT_DEADLINE_AT_FEATURE", "HOOK_DIRECT_FEATURE", "native_hook_direct"]
