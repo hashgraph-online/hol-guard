@@ -481,6 +481,7 @@ jobs:
       shard-count: ${{ steps.shard-indices.outputs.count }}
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     # Build and verify both binaries, regenerate their matching public projections,
     # then publish artifacts before running Python contract and replay gates.
@@ -1287,6 +1288,7 @@ jobs:
   windows-native-runtime:
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     needs: [plan]
     if: >-
@@ -1354,6 +1356,7 @@ jobs:
   macos-native-runtime:
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-macos', github.sha) || format('native-ci-build-run-{0}-macos', github.run_id) }}
+      queue: max
       cancel-in-progress: false
     needs: [plan]
     if: >-
