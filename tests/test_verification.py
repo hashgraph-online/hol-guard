@@ -16,6 +16,7 @@ from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
     RuntimeTrace,
     _check_mcp_http,
+    _metadata_url_from_challenge,
     _parse_mcp_messages,
     _prefixed_traces,
     _probe_remote_authorization_metadata,
@@ -77,7 +78,10 @@ def test_online_mcp_verification_refuses_redirects(monkeypatch):
         lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
     )
 
-    monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https", lambda *_args, **_kwargs: 302)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.verification.probe_pinned_https_response",
+        lambda *_args, **_kwargs: PinnedHTTPSResponse(302, (), b"", False),
+    )
 
     cases, traces = _check_mcp_http([{"url": "https://example.com/redirect"}], online=True)
 
@@ -94,12 +98,12 @@ def test_online_mcp_verification_pins_the_validated_address(monkeypatch):
     )
     observed_addresses: list[tuple[str, ...]] = []
 
-    def _probe(_parsed, addresses, *, timeout_seconds):
+    def _probe(_parsed, addresses, *, timeout_seconds, **_kwargs):
         observed_addresses.append(addresses)
         assert 0 < timeout_seconds <= 3.00001
-        return 200
+        return PinnedHTTPSResponse(200, (), b"", False)
 
-    monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https", _probe)
+    monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https_response", _probe)
 
     cases, traces = _check_mcp_http([{"url": "https://example.com/health"}], online=True)
 
@@ -115,7 +119,9 @@ def test_remote_auth_metadata_verifies_same_origin_issuer_and_pkce(monkeypatch):
 
     def _response(parsed, _addresses, **_kwargs):
         if parsed.path == "/.well-known/oauth-protected-resource/mcp":
-            body = json.dumps({"authorization_servers": ["https://example.com"]}).encode()
+            body = json.dumps(
+                {"resource": "https://example.com/mcp", "authorization_servers": ["https://example.com"]}
+            ).encode()
             return PinnedHTTPSResponse(200, (("content-type", "application/json"),), body, False)
         if parsed.path == "/.well-known/oauth-authorization-server":
             body = json.dumps(
@@ -157,6 +163,43 @@ def test_remote_auth_metadata_rejects_cross_origin_challenge():
     assert cases[0].passed is False
     assert cases[0].classification == "unsafe-authorization-metadata"
     assert details["metadataStatus"] == "unsafe"
+
+
+def test_remote_auth_metadata_rejects_a_document_for_another_resource(monkeypatch):
+    endpoint = urllib.parse.urlparse("https://example.com/mcp")
+
+    def _response(_parsed, _addresses, **_kwargs):
+        body = json.dumps(
+            {"resource": "https://example.com/other", "authorization_servers": ["https://example.com"]}
+        ).encode()
+        return PinnedHTTPSResponse(200, (), body, False)
+
+    monkeypatch.setattr("codex_plugin_scanner.verification.probe_pinned_https_response", _response)
+
+    cases, details = _probe_remote_authorization_metadata(
+        endpoint,
+        ("93.184.216.34",),
+        deadline=time.monotonic() + 1.0,
+        headers=(),
+    )
+
+    assert cases[0].passed is False
+    assert cases[0].classification == "authorization-metadata"
+    assert details["metadataStatus"] == "invalid"
+
+
+def test_remote_auth_metadata_challenge_matches_exact_parameter_name():
+    assert (
+        _metadata_url_from_challenge(
+            (
+                (
+                    "www-authenticate",
+                    'Bearer x_resource_metadata="https://wrong.example", resource_metadata="https://example.com/meta"',
+                ),
+            )
+        )
+        == "https://example.com/meta"
+    )
 
 
 def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
@@ -248,6 +291,50 @@ def test_pinned_https_uses_one_deadline_across_addresses(monkeypatch):
         )
 
     assert observed_timeouts == [10.5, 10.5]
+
+
+def test_pinned_https_response_enforces_total_body_deadline(monkeypatch):
+    class SlowResponse:
+        length = None
+
+        def getheaders(self):
+            return []
+
+        def read(self, _size):
+            return b"x"
+
+    class FakeSocket:
+        def settimeout(self, _timeout):
+            return None
+
+    class FakeConnection:
+        sock = FakeSocket()
+
+        def __init__(self, _hostname, _port, _address, *, deadline):
+            self.deadline = deadline
+
+        def request(self, _method, _target):
+            return None
+
+        def getresponse(self):
+            return SlowResponse()
+
+        def close(self):
+            return None
+
+    monotonic_values = iter((10.0, 10.1, 10.2, 10.3, 10.6))
+    monkeypatch.setattr("codex_plugin_scanner.pinned_https.time.monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr("codex_plugin_scanner.pinned_https._PinnedHTTPSConnection", FakeConnection)
+
+    with pytest.raises(TimeoutError):
+        from codex_plugin_scanner.pinned_https import probe_pinned_https_response
+
+        probe_pinned_https_response(
+            urllib.parse.urlparse("https://example.com"),
+            ("93.184.216.34",),
+            timeout_seconds=0.5,
+            max_body_bytes=32,
+        )
 
 
 def test_verification_rejects_symlinked_configuration(tmp_path: Path):

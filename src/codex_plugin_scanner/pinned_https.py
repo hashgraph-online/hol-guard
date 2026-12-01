@@ -17,6 +17,7 @@ class PinnedHTTPSResponse:
     headers: tuple[tuple[str, str], ...]
     body: bytes
     body_truncated: bool
+    body_complete: bool = True
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -107,12 +108,29 @@ def probe_pinned_https_response(
             if connection.sock is not None:
                 connection.sock.settimeout(_remaining_seconds(deadline))
             response = connection.getresponse()
-            body = response.read(max_body_bytes + 1) if max_body_bytes > 0 else b""
+            if max_body_bytes > 0:
+                body_parts: list[bytes] = []
+                body_length = 0
+                while body_length < max_body_bytes + 1:
+                    if connection.sock is not None:
+                        connection.sock.settimeout(_remaining_seconds(deadline))
+                    part = response.read(1)
+                    if not part:
+                        break
+                    body_parts.append(part)
+                    body_length += len(part)
+                body = b"".join(body_parts)
+            else:
+                body = b""
+            body_truncated = len(body) > max_body_bytes if max_body_bytes > 0 else False
+            declared_length = response.length
+            body_complete = body_truncated is False and (declared_length is None or len(body) >= declared_length)
             return PinnedHTTPSResponse(
                 status=response.status,
                 headers=tuple((str(name).lower(), str(value).strip()) for name, value in response.getheaders()),
                 body=body[:max_body_bytes],
-                body_truncated=len(body) > max_body_bytes,
+                body_truncated=body_truncated,
+                body_complete=body_complete,
             )
         except (OSError, ssl.SSLError) as error:
             last_error = error

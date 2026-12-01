@@ -29,7 +29,7 @@ from .marketplace_support import (
 )
 from .models import ScanSkipTarget
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
-from .pinned_https import probe_pinned_https, probe_pinned_https_response, resolve_host_addresses
+from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 
 MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
@@ -507,12 +507,20 @@ def _remote_probe_trace(
 
 
 def _metadata_url_from_challenge(headers: tuple[tuple[str, str], ...]) -> str | None:
+    parameter_re = re.compile(
+        r"""(?P<name>[A-Za-z0-9!#$%&'*+.^_`|~-]+)\s*=\s*(?P<value>"(?:\\.|[^"])*"|[^,\s]+)""",
+        flags=re.IGNORECASE,
+    )
     for name, value in headers:
         if name != "www-authenticate":
             continue
-        match = re.search(r'resource_metadata\s*=\s*"([^"]+)"', value, flags=re.IGNORECASE)
-        if match:
-            return match.group(1)
+        for match in parameter_re.finditer(value):
+            if match.group("name").lower() != "resource_metadata":
+                continue
+            raw_value = match.group("value")
+            if raw_value.startswith('"') and raw_value.endswith('"'):
+                return raw_value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+            return raw_value
     return None
 
 
@@ -548,7 +556,7 @@ def _same_origin_url(parsed: urllib.parse.ParseResult, path: str) -> urllib.pars
 
 
 def _metadata_document(response: object) -> dict[str, object] | None:
-    if getattr(response, "body_truncated", True):
+    if getattr(response, "body_truncated", True) or not getattr(response, "body_complete", False):
         return None
     body = getattr(response, "body", b"")
     if not isinstance(body, bytes) or not body:
@@ -564,6 +572,7 @@ def _probe_authorization_server_metadata(
     protected_resource: urllib.parse.ParseResult,
     addresses: tuple[str, ...],
     authorization_server: urllib.parse.ParseResult,
+    authorization_server_identifier: str,
     *,
     deadline: float,
 ) -> tuple[list[VerificationCase], dict[str, object]]:
@@ -608,9 +617,7 @@ def _probe_authorization_server_metadata(
         if document is None:
             continue
         issuer = document.get("issuer")
-        details["issuerMatched"] = isinstance(issuer, str) and issuer.rstrip("/") == _display_remote_url(
-            authorization_server
-        ).rstrip("/")
+        details["issuerMatched"] = isinstance(issuer, str) and issuer == authorization_server_identifier
         pkce_methods = document.get("code_challenge_methods_supported")
         details["pkceS256"] = isinstance(pkce_methods, list) and any(item == "S256" for item in pkce_methods)
         if not details["issuerMatched"]:
@@ -704,6 +711,17 @@ def _probe_remote_authorization_metadata(
         document = _metadata_document(response)
         if document is None:
             continue
+        resource = document.get("resource")
+        if not isinstance(resource, str) or resource != _display_remote_url(endpoint):
+            return [
+                VerificationCase(
+                    "mcp",
+                    "remote auth metadata",
+                    False,
+                    "Protected resource metadata does not identify this endpoint",
+                    "authorization-metadata",
+                )
+            ], {"metadataStatus": "invalid"}
         authorization_servers = document.get("authorization_servers")
         if not isinstance(authorization_servers, list) or not authorization_servers:
             return [
@@ -715,7 +733,7 @@ def _probe_remote_authorization_metadata(
                     "authorization-metadata",
                 )
             ], {"metadataStatus": "invalid"}
-        parsed_servers: list[urllib.parse.ParseResult] = []
+        parsed_servers: list[tuple[str, urllib.parse.ParseResult]] = []
         for raw_server in authorization_servers:
             if not isinstance(raw_server, str):
                 continue
@@ -723,8 +741,13 @@ def _probe_remote_authorization_metadata(
                 server = urllib.parse.urlparse(raw_server)
             except ValueError:
                 continue
-            if server.scheme == "https" and server.hostname and not server.username and not server.password:
-                parsed_servers.append(server)
+            if server.scheme != "https" or not server.hostname or server.username or server.password:
+                continue
+            try:
+                _ = server.port
+            except ValueError:
+                continue
+            parsed_servers.append((raw_server, server))
         if not parsed_servers:
             return [
                 VerificationCase(
@@ -738,10 +761,15 @@ def _probe_remote_authorization_metadata(
         metadata_details: dict[str, object] = {
             "metadataStatus": "verified",
             "authorizationServerCount": len(parsed_servers),
-            "authorizationServerSameOrigin": _same_remote_origin(endpoint, parsed_servers[0]),
+            "authorizationServerSameOrigin": _same_remote_origin(endpoint, parsed_servers[0][1]),
         }
+        authorization_server_identifier, authorization_server = parsed_servers[0]
         auth_cases, auth_details = _probe_authorization_server_metadata(
-            endpoint, addresses, parsed_servers[0], deadline=deadline
+            endpoint,
+            addresses,
+            authorization_server,
+            authorization_server_identifier,
+            deadline=deadline,
         )
         metadata_details.update(auth_details)
         return [
@@ -787,16 +815,16 @@ def _check_mcp_http(
         if online:
             try:
                 timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
-                status = probe_pinned_https(parsed, addresses, timeout_seconds=timeout_seconds)
+                challenge = probe_pinned_https_response(
+                    parsed,
+                    addresses,
+                    timeout_seconds=timeout_seconds,
+                    max_body_bytes=0,
+                )
+                status = challenge.status
                 if status in (401, 403):
                     authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
                     try:
-                        challenge = probe_pinned_https_response(
-                            parsed,
-                            addresses,
-                            timeout_seconds=max((deadline or time.monotonic()) - time.monotonic(), 0.001),
-                            max_body_bytes=0,
-                        )
                         metadata_cases, authorization_details = _probe_remote_authorization_metadata(
                             parsed,
                             addresses,
