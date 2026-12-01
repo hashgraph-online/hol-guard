@@ -78,7 +78,7 @@ pub(crate) const ENV_NAMES: [&str; 66] = [
 ];
 
 /// Prefixes of the variables that redirect Paseo's native runtimes.
-pub(crate) const ENV_PREFIXES: [&str; 15] = [
+pub(crate) const ENV_PREFIXES: [&str; 16] = [
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_DISABLE_HOOKS",
     "CLAUDE_CODE_SIMPLE",
@@ -93,6 +93,7 @@ pub(crate) const ENV_PREFIXES: [&str; 15] = [
     "PI_PROFILE",
     "OMP_AGENT_DIR",
     "OMP_PROFILE",
+    "QODER_CONFIG_DIR",
     // The locale a Cline install's canary runs with.
     "LC_",
 ];

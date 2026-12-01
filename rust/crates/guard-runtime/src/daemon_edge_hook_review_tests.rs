@@ -300,6 +300,8 @@ fn natively_refuses(harness: &str, family: &str, body: &Value) -> bool {
         ("pre_tool", _) => output["permissionDecision"] == "deny",
         ("permission" | "prompt", "copilot") => body["behavior"] == "deny",
         ("permission", _) => output["decision"]["behavior"] == "deny",
+        // Qoder honors only allow/deny, so its prompt gate refuses with deny.
+        ("prompt", "qoder") => body["decision"] == "deny",
         ("prompt", _) => body["decision"] == "block",
         _ => false,
     }

@@ -23,8 +23,9 @@ const BOUNDED_FEATURE: &str = "bounded-hook-bridge-v1";
 /// A runtime without this feature refuses a Muse config.
 const MUSE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
 /// The harnesses whose hook the native runtime answers from the daemon itself.
-const BOUNDED_HARNESSES: [&str; 10] = [
+const BOUNDED_HARNESSES: [&str; 11] = [
     "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "grok", "muse",
+    "qoder",
 ];
 const DESKTOP: &str = "HOL_GUARD_DESKTOP";
 const DESKTOP_PROXY: &str = "HOL_GUARD_DESKTOP_HOOK_PROXY";

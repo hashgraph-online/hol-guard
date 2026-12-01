@@ -158,6 +158,13 @@
               "override": null,
               "posture": "protected",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "protected",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -179,6 +186,7 @@
             "opencode": "protected",
             "paseo": "protected",
             "pi": "protected",
+            "qoder": "protected",
             "zcode": "protected"
           },
           "harness_postures_locked": false,
@@ -445,6 +453,17 @@
             "has_native_remember": false,
             "honesty_sentence": "Paseo uses each provider's native Guard hooks; some providers continue if a hook fails. Other Paseo actions are not covered.",
             "limited": true
+          },
+          {
+            "can_ask_inline": false,
+            "can_pre_block": true,
+            "can_pre_block_limited": false,
+            "display_name": "Qoder",
+            "fail_open_on_hook_failure": true,
+            "harness": "qoder",
+            "has_native_remember": false,
+            "honesty_sentence": "Limited in Qoder. This app cannot ask in chat. If Guard is down, this app continues.",
+            "limited": true
           }
         ],
         "settings": {
@@ -473,7 +492,7 @@
           "changed_hash_action": "require-reapproval",
           "context_assistance": null,
           "context_assistance_diagnostic": null,
-          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"],
+          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"],
           "context_assistance_effective_ready": false,
           "context_assistance_requested": null,
           "default_action": "warn",
@@ -605,6 +624,13 @@
               "override": null,
               "posture": "protected",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "protected",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -626,6 +652,7 @@
             "opencode": "protected",
             "paseo": "protected",
             "pi": "protected",
+            "qoder": "protected",
             "zcode": "protected"
           },
           "harness_postures_locked": false,
@@ -849,6 +876,13 @@
               "override": null,
               "posture": "watch",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "watch",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -870,6 +904,7 @@
             "opencode": "watch",
             "paseo": "watch",
             "pi": "watch",
+            "qoder": "watch",
             "zcode": "watch"
           },
           "harness_postures_locked": false,
@@ -1136,6 +1171,17 @@
             "has_native_remember": false,
             "honesty_sentence": "Paseo uses each provider's native Guard hooks; some providers continue if a hook fails. Other Paseo actions are not covered.",
             "limited": true
+          },
+          {
+            "can_ask_inline": false,
+            "can_pre_block": true,
+            "can_pre_block_limited": false,
+            "display_name": "Qoder",
+            "fail_open_on_hook_failure": true,
+            "harness": "qoder",
+            "has_native_remember": false,
+            "honesty_sentence": "Limited in Qoder. This app cannot ask in chat. If Guard is down, this app continues.",
+            "limited": true
           }
         ],
         "settings": {
@@ -1164,7 +1210,7 @@
           "changed_hash_action": "require-reapproval",
           "context_assistance": null,
           "context_assistance_diagnostic": null,
-          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"],
+          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"],
           "context_assistance_effective_ready": false,
           "context_assistance_requested": null,
           "default_action": "warn",
@@ -1296,6 +1342,13 @@
               "override": null,
               "posture": "watch",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "watch",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -1317,6 +1370,7 @@
             "opencode": "watch",
             "paseo": "watch",
             "pi": "watch",
+            "qoder": "watch",
             "zcode": "watch"
           },
           "harness_postures_locked": false,
@@ -1540,6 +1594,13 @@
               "override": null,
               "posture": "extra_careful",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "extra_careful",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {
@@ -1563,6 +1624,7 @@
             "opencode": "extra_careful",
             "paseo": "extra_careful",
             "pi": "extra_careful",
+            "qoder": "extra_careful",
             "zcode": "extra_careful"
           },
           "harness_postures_locked": false,
@@ -1831,6 +1893,17 @@
             "has_native_remember": false,
             "honesty_sentence": "Paseo uses each provider's native Guard hooks; some providers continue if a hook fails. Other Paseo actions are not covered.",
             "limited": true
+          },
+          {
+            "can_ask_inline": false,
+            "can_pre_block": true,
+            "can_pre_block_limited": false,
+            "display_name": "Qoder",
+            "fail_open_on_hook_failure": true,
+            "harness": "qoder",
+            "has_native_remember": false,
+            "honesty_sentence": "Limited in Qoder. This app cannot ask in chat. If Guard is down, this app continues.",
+            "limited": true
           }
         ],
         "settings": {
@@ -1859,7 +1932,7 @@
           "changed_hash_action": "require-reapproval",
           "context_assistance": null,
           "context_assistance_diagnostic": null,
-          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"],
+          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"],
           "context_assistance_effective_ready": false,
           "context_assistance_requested": null,
           "default_action": "warn",
@@ -1991,6 +2064,13 @@
               "override": null,
               "posture": "extra_careful",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "extra_careful",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {
@@ -2014,6 +2094,7 @@
             "opencode": "extra_careful",
             "paseo": "extra_careful",
             "pi": "extra_careful",
+            "qoder": "extra_careful",
             "zcode": "extra_careful"
           },
           "harness_postures_locked": false,
@@ -2267,6 +2348,13 @@
               "override": null,
               "posture": "protected",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "protected",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -2288,6 +2376,7 @@
             "opencode": "protected",
             "paseo": "protected",
             "pi": "protected",
+            "qoder": "protected",
             "zcode": "protected"
           },
           "harness_postures_locked": false,
@@ -2554,6 +2643,17 @@
             "has_native_remember": false,
             "honesty_sentence": "Paseo uses each provider's native Guard hooks; some providers continue if a hook fails. Other Paseo actions are not covered.",
             "limited": true
+          },
+          {
+            "can_ask_inline": false,
+            "can_pre_block": true,
+            "can_pre_block_limited": false,
+            "display_name": "Qoder",
+            "fail_open_on_hook_failure": true,
+            "harness": "qoder",
+            "has_native_remember": false,
+            "honesty_sentence": "Limited in Qoder. This app cannot ask in chat. If Guard is down, this app continues.",
+            "limited": true
           }
         ],
         "settings": {
@@ -2609,7 +2709,7 @@
             }
           },
           "context_assistance_diagnostic": "context_assistance_runtime_id_invalid",
-          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"],
+          "cigar_apps": ["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"],
           "context_assistance_effective_ready": false,
           "context_assistance_requested": {
             "enabled": false,
@@ -2768,6 +2868,13 @@
               "override": null,
               "posture": "protected",
               "watch_entered_at": null
+            },
+            {
+              "harness": "qoder",
+              "inherited": true,
+              "override": null,
+              "posture": "protected",
+              "watch_entered_at": null
             }
           ],
           "harness_postures": {},
@@ -2789,6 +2896,7 @@
             "opencode": "protected",
             "paseo": "protected",
             "pi": "protected",
+            "qoder": "protected",
             "zcode": "protected"
           },
           "harness_postures_locked": false,

@@ -143,6 +143,7 @@ mod pi_extension;
 mod probe_run;
 mod proof;
 mod proxy_launch;
+mod qoder;
 mod settings_hooks;
 mod setup_detection;
 mod shim_profile;
@@ -422,6 +423,7 @@ fn route(spec: &Spec, op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
         "openclaw" => openclaw::dispatch(spec, op, ctx, fields),
         "paseo" => paseo::dispatch(spec, op, ctx, fields),
         "grok" => grok::dispatch(spec, op, ctx, fields),
+        "qoder" => qoder::dispatch(spec, op, ctx, fields),
         "zcode" => zcode::dispatch(spec, op, ctx, fields),
         "pi" | "omp" => pi::dispatch(spec, op, ctx, fields),
         "opencode" => opencode::dispatch(spec, op, ctx, fields),

@@ -39,7 +39,7 @@ _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 # harness as is. Their daemon route renders the review into the harness's own
 # wire format, so the CLI renders it the same way.
 _BRIDGE_RENDERED_HARNESSES = frozenset(
-    {"cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "zcode"}
+    {"cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "qoder", "zcode"}
 )
 _RENDER_FAILURE_REASON = "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."
 _BRIDGE_BLOCK_REASON = "HOL Guard blocked this action."

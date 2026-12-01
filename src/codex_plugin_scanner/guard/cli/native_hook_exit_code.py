@@ -26,7 +26,7 @@ _TIMEOUT_SECONDS = 5.0
 _BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 _RC_BLOCK_IS_ONE = frozenset({"opencode", "superagent"})
 _RC_BLOCK_IS_TWO = frozenset({"cursor", "devin", "kimi", "hermes"})
-_RC_BLOCK_IS_ZERO_ENVELOPE = frozenset({"codex", "claude-code", "copilot", "pi", "omp", "muse"})
+_RC_BLOCK_IS_ZERO_ENVELOPE = frozenset({"codex", "claude-code", "copilot", "pi", "omp", "muse", "qoder"})
 _PREEMPTIVE_EVENTS = frozenset({"PreToolUse", "UserPromptSubmit", "PermissionRequest"})
 _ZCODE_ASK_ACTIONS = frozenset({"review", "require-reapproval"})
 
