@@ -97,6 +97,8 @@ fn a_quoted_bracket_keeps_its_redirect_after_quote_removal() {
     for command in [
         r#"true & [['' a > "$target" ]]"#,
         r#"[[ $(printf x > "$target") == x ]]"#,
+        r#"(true); ''[[ a > "$target" ]]"#,
+        "true # ; [[ a\necho b > \"$target\" ]]",
     ] {
         assert!(
             super::moves_data(&super::unquoted_literal(command)),

@@ -17,7 +17,9 @@
 //! closes counts for nothing. Quoted text and escaped characters are never
 //! taken, and a separator or `[[` inside quotes never opens a conditional.
 //! A `$(...)` or backtick substitution inside the test is a command of its
-//! own, so a `>` there stays that command's redirect.
+//! own, so a `>` there stays that command's redirect. A comment is skipped to
+//! the end of its line, so a `[[` or `)` written in one opens or closes
+//! nothing.
 //!
 //! The same file holds the rewrite of a whole `[[ ... ]]` segment into the
 //! `[ ... ]` the model already reads.
@@ -45,8 +47,17 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
     // text is a command of its own, so a `>` there is that command's
     // redirect, never a comparison of the test.
     let (mut depth, mut backtick) = (0usize, false);
+    // A comment runs to the end of its line and is never read: a `[[` or
+    // `)` in it opens or closes nothing.
+    let mut comment = false;
     let mut word = String::new();
     for (index, &character) in chars.iter().enumerate() {
+        if comment {
+            comment = character != '\n';
+            if comment {
+                continue;
+            }
+        }
         if escaped {
             escaped = false;
             word.push(character);
@@ -65,6 +76,14 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
             ansi &= single;
             escaped = ansi && character == '\\';
             word.push(character);
+            continue;
+        }
+        if character == '#'
+            && (index == 0
+                || chars[index - 1].is_whitespace()
+                || matches!(chars[index - 1], ';' | '&' | '|' | '(' | ')'))
+        {
+            comment = true;
             continue;
         }
         if conditional
@@ -256,10 +275,16 @@ mod tests {
             "[[ $(cd sub && (printf x > out)) == x ]]",
             // A quoted `[[` is a command name, not the keyword.
             "true & [['' a > out ]]",
+            "''[[ a > out ]]",
+            // A `[[` or `)` inside a comment opens or closes nothing.
+            "true # ; [[ a\necho b > out ]]",
+            "[[ $(echo # )\nprintf x > out) == x ]]",
         ] {
             assert_eq!(comparison_positions(text), Vec::<usize>::new(), "{text}");
         }
         // `]]>out` closes the conditional before its own redirection.
         assert_eq!(comparison_positions("[[ a < b ]]>out"), vec![5]);
+        // A comment after the conditional is skipped.
+        assert_eq!(comparison_positions("[[ a < b ]] # c > d"), vec![5]);
     }
 }
