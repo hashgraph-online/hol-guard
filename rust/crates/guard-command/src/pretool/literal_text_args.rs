@@ -203,12 +203,28 @@ fn literal_positions(arguments: &[String]) -> Vec<usize> {
             && word
                 .chars()
                 .all(|character| "0123456789<>&|".contains(character));
-        if !after_operator && !word.contains(EXPANDABLE) && !names_a_value(word) {
+        if !after_operator
+            && !word.contains(EXPANDABLE)
+            && !names_a_value(word)
+            && !names_sensitive_path(word)
+        {
             positions.push(position);
         }
         after_operator = operator;
     }
     positions
+}
+
+/// A credential location or path-shaped credential word remains screened.
+/// Printed paths can become input to a later invocation even when the current
+/// pipeline only prints or writes data. Ordinary credential-related prose is
+/// still eligible for the literal-text exemption.
+fn names_sensitive_path(word: &str) -> bool {
+    super::sensitive_location_text(word)
+        || word.split_whitespace().any(|part| {
+            part.trim_end_matches('.').contains(['/', '\\', '.'])
+                && (super::sensitive_command(part) || super::sensitive_read_path_argument(part))
+        })
 }
 
 /// `gh` subcommands whose title, body and notes values are text sent to

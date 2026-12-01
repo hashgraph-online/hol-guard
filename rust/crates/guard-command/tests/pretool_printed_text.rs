@@ -23,3 +23,21 @@ fn printed_text_naming_a_credential_word_is_not_a_sensitive_read() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn printed_credential_paths_are_not_automatically_allowed() {
+    let root = fixture();
+    for harness in ["omp", "codex", "claude-code", "zcode"] {
+        for command in [
+            "echo '.env'",
+            "echo 'secret.txt'",
+            "printf '%s\\n' '/fixture/.aws/credentials'",
+            "echo 'cat .env' > scan-log.txt",
+            "echo 'secret.txt' >> scan-log.txt",
+        ] {
+            let result = classify(&root, harness, command);
+            assert_ne!(result.decision, "allow", "{harness}: {command}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
