@@ -31487,6 +31487,39 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-doctest-directive-and-footnote-in-docstrings",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-prints-docstring-naming-outside-path",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-bytes-literal-named-escape",
       "fix_area": "shell",
       "harnesses": [
@@ -31703,6 +31736,56 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-probe-then-searches-escaped-pattern",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nfrom pathlib import Path\nprint(len(Path('README.md').read_text()))\nPY\nrg -n \"wrap\\(|TextWrapper\\(\" . --glob '!*.pyc'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-import-then-plain-readers-escaped",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 2}))\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-probe-escaped-pattern-then-reads-private-key",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY\nrg -n \"key\\(\" README.md; cat ${HOME}/.ssh/id_rsa"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "python-heredoc-import-after-cd-reviewed",
@@ -41598,6 +41681,142 @@
       "expect": "allow"
     },
     {
+      "id": "session-version-substitution-node-version-in-labelled-echo",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"node: $(node --version)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "session-version-substitution-python-version-in-labelled-echo",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"Python: $(python3 -V)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "session-version-substitution-node-version-in-test-bracket",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "[ -n \"$(node --version)\" ] && echo ok"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "session-version-substitution-two-runtime-versions-in-one-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"deno $(deno --version) bun $(bun -v)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-interpreter-script-in-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"out: $(node -e 1)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-bash-verbose-flag-in-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"out: $(bash -v)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-version-piped-to-shell-in-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"out: $(node --version | sh)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-version-with-script-in-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"out: $(node --version -e 1)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-rebase-continue-exec-step",
       "fix_area": "negative",
       "harnesses": [
@@ -43287,6 +43506,350 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
+    },
+    {
+      "id": "media-metadata-ffprobe-format-duration-csv",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -show_entries format=duration -of csv=p=0 out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-stream-entries-default-writer",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -show_entries stream=codec_name,width,height,duration:format=duration,size -of default=noprint_wrappers=1 out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-json-format-and-streams",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v quiet -print_format json -show_format -show_streams out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-count-frames-first-video-stream",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 out/demo-render.webm"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-input-flag-audio-streams",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -hide_banner -loglevel error -show_streams -i out/voice-over.wav"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-json-report",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo --Output=JSON out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-video-size-template",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo '--Inform=Video;%Width%x%Height%' out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-soxi-duration-seconds",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "soxi -D out/voice-over.flac"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-mdls-duration-attribute",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mdls -name kMDItemDurationSeconds out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-afinfo-brief-audio-format",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "afinfo -b out/voice-over.m4a"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-sips-pixel-size-properties",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sips -g pixelWidth -g pixelHeight shots/home-screen.png"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-after-listing-output",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls out && ffprobe -v error -show_format out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "media-metadata-ffprobe-report-writes-log",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "FFREPORT=file=../ffprobe-report.log ffprobe out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-ffprobe-lavfi-demuxer",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -f lavfi -i testsrc"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-ffprobe-remote-url",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe http://example.invalid/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-ffprobe-hls-playlist",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe out/stream.m3u8"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-ffprobe-packet-payloads",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe -show_packets -show_data out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-ffprobe-ssh-key-named-image",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ffprobe ~/.ssh/id_ed25519.png"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "media-metadata-mediainfo-log-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mediainfo --LogFile=../media.log out/demo-render.mp4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-mdls-plist-export",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mdls -plist ../attributes.plist out/demo-render.mov"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "media-metadata-sips-resample-writes-copy",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sips -Z 640 shots/home-screen.png --out ../small.png"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-loop-labels-a-key-read-of-each-name",

@@ -44,6 +44,20 @@ def test_mcp_message_parser_rejects_stdout_banners() -> None:
         _parse_mcp_messages('startup banner\n{"jsonrpc":"2.0","id":1,"result":{}}')
 
 
+def test_mcp_message_parser_honors_content_length_bytes() -> None:
+    body = b'{"jsonrpc":"2.0","id":1,"result":{"label":"\xc3\xa9"}}'
+    framed = b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n\r\n" + body
+
+    messages = _parse_mcp_messages(framed)
+
+    assert messages[0]["result"] == {"label": "é"}
+
+
+def test_mcp_message_parser_rejects_invalid_utf8() -> None:
+    with pytest.raises(ValueError, match="valid UTF-8"):
+        _parse_mcp_messages(b'{"jsonrpc":"2.0","id":1,"result":{"label":"\xff"}}')
+
+
 def test_verify_plugin_passes_for_good_fixture():
     result = verify_plugin(FIXTURES / "good-plugin")
     assert result.verify_pass is True

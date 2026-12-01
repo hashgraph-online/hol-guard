@@ -71,3 +71,44 @@ fn supervising_refuses_an_unnamed_generation_and_a_foreign_binary() {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+#[test]
+fn checked_stop_selects_matching_record_after_preferred_stale_record() {
+    let stale = crate::resident_state::ResidentState {
+        schema: String::new(),
+        generation: 1,
+        process_id: 4242,
+        process_start_marker: "stale-start".to_owned(),
+        owner_process_id: 1,
+        owner_process_start_marker: String::new(),
+        runtime_sha256: String::new(),
+        transport: String::new(),
+        endpoint: String::new(),
+        unix_endpoint_identity: None,
+        token_hex: String::new(),
+        created_ms: 1,
+        state_mac: String::new(),
+    };
+    let mut checked = stale.clone();
+    checked.process_id = 4243;
+    checked.process_start_marker = "checked-start".to_owned();
+    let records = vec![
+        (
+            std::path::PathBuf::from("preferred"),
+            "preferred".to_owned(),
+            stale,
+        ),
+        (
+            std::path::PathBuf::from("other"),
+            "other".to_owned(),
+            checked,
+        ),
+    ];
+    let selected = select_stop_state(records.clone(), Some((4243, "checked-start"))).unwrap();
+    assert_eq!(selected.0, std::path::PathBuf::from("other"));
+    assert_eq!(selected.2.process_id, 4243);
+    assert!(select_stop_state(records.clone(), Some((4243, "replacement-start"))).is_none());
+    assert!(select_stop_state(records.clone(), Some((4242, "checked-start"))).is_none());
+    assert_eq!(select_stop_state(records, None).unwrap().2.process_id, 4242);
+    assert!(select_stop_state(Vec::new(), Some((4243, "checked-start"))).is_none());
+}

@@ -28,6 +28,7 @@
   "opencode",
   "paseo",
   "pi",
+  "qoder",
   "zcode"
  ],
  "supported_events": [
@@ -102,6 +103,10 @@
   "pi": {
    "pre_tool_use": "installed_canonical",
    "post_tool_use": "installed_canonical_source_ref"
+  },
+  "qoder": {
+   "pre_tool_use": "installed_cli_bridge",
+   "post_tool_use": "installed_cli_bridge"
   },
   "zcode": {
    "pre_tool_use": "installed_canonical",

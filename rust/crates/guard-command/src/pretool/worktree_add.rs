@@ -83,6 +83,7 @@ fn proven_command(
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         cwd: cwd_proof
             .as_ref()

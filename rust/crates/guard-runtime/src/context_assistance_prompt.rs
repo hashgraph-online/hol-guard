@@ -66,13 +66,14 @@ const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
 /// instead, and Cline's hook worker passes it on as `contextModification`.
 /// Pi and Oh My Pi take it only when their extension asks for it.
-const PROMPT_CONTEXT_APPS: [&str; 7] = [
+const PROMPT_CONTEXT_APPS: [&str; 8] = [
     "claude-code",
     "codex",
     "devin",
     "muse",
     "zcode",
     "kimi",
+    "qoder",
     "cline",
 ];
 const HEADER: &str = "HOL Guard CIGAR found code in this project that matches this request. \

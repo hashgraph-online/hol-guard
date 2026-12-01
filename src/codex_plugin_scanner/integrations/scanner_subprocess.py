@@ -67,6 +67,14 @@ class ScannerProcessResult:
     stdout: str
     stderr: str
     timed_out: bool = False
+    stdout_bytes: bytes | None = None
+    stderr_bytes: bytes | None = None
+
+
+def _decode_scanner_output(value: bytes) -> str:
+    """Decode diagnostics without turning invalid bytes into invisible replacement glyphs."""
+
+    return value.decode("utf-8", errors="backslashreplace")
 
 
 class _Kqueue(Protocol):
@@ -163,7 +171,7 @@ def run_bounded_scanner_process(
                     process.stdin.write(input_text.encode("utf-8"))
                     process.stdin.flush()
                     while stdin_close_markers and time.monotonic() < deadline:
-                        captured = bytes(stdout_buffer).decode("utf-8", errors="replace")
+                        captured = _decode_scanner_output(bytes(stdout_buffer))
                         normalized = captured.replace(": ", ":")
                         if all(marker in normalized for marker in stdin_close_markers):
                             break
@@ -192,11 +200,13 @@ def run_bounded_scanner_process(
                 _terminate_process_group(process)
             _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
             _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
-        stdout = bytes(stdout_buffer).decode("utf-8", errors="replace")
-        stderr = bytes(stderr_buffer).decode("utf-8", errors="replace")
+        stdout_bytes = bytes(stdout_buffer)
+        stderr_bytes = bytes(stderr_buffer)
+        stdout = _decode_scanner_output(stdout_bytes)
+        stderr = _decode_scanner_output(stderr_bytes)
     if process.returncode is None:
         raise RuntimeError("scanner subprocess was not reaped")
-    return ScannerProcessResult(process.returncode, stdout, stderr, timed_out)
+    return ScannerProcessResult(process.returncode, stdout, stderr, timed_out, stdout_bytes, stderr_bytes)
 
 
 def _run_windows_scanner_through_native(
@@ -221,16 +231,21 @@ def _run_windows_scanner_through_native(
         environment=env,
         timeout_seconds=timeout_seconds,
         output_limit=MAX_SCANNER_OUTPUT_BYTES,
+        raw_output=True,
         windows_job_memory_limit_bytes=_MAX_SCANNER_MEMORY_BYTES,
         windows_active_process_limit=64,
     )
     if result.containment_failed or (result.returncode is None and not result.timed_out):
         raise RuntimeError("scanner subprocess was not reaped")
+    stdout_bytes = result.stdout_bytes or result.stdout.encode("utf-8")
+    stderr_bytes = result.stderr_bytes or result.stderr.encode("utf-8")
     return ScannerProcessResult(
         -1 if result.returncode is None else result.returncode,
-        result.stdout,
-        result.stderr,
+        _decode_scanner_output(stdout_bytes),
+        _decode_scanner_output(stderr_bytes),
         result.timed_out,
+        stdout_bytes,
+        stderr_bytes,
     )
 
 

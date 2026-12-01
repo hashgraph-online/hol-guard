@@ -67,6 +67,7 @@ fn shell(home: &Path, command: &str) -> String {
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },

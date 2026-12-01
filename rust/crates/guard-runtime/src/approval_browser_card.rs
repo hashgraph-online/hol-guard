@@ -79,6 +79,7 @@ fn agent_name(harness: &str) -> &'static str {
         "opencode" => "OpenCode",
         "kimi" => "Kimi",
         "grok" => "Grok",
+        "qoder" => "Qoder",
         "pi" => "Pi",
         "omp" => "Oh My Pi",
         "hermes" => "Hermes",

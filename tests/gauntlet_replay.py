@@ -367,8 +367,12 @@ def write_mcp_launches(home: Path) -> None:
     codex = home / ".codex"
     codex.mkdir(parents=True, exist_ok=True)
     config = codex / "config.toml"
-    existing = config.read_text(encoding="utf-8") + "\n" if config.exists() else ""
-    config.write_text(existing + "\n".join(toml), encoding="utf-8")
+    existing = config.read_text(encoding="utf-8") if config.exists() else ""
+    # The gate fixture already declares its stand-in under the same server name; a second table of
+    # that name would make the file unreadable TOML, so the replayed launch replaces it.
+    for server in MCP_LAUNCH:
+        existing = re.sub(rf"(?m)^\[mcp_servers\.{re.escape(server)}\]\n(?:(?!\[).*\n?)*", "", existing)
+    config.write_text(existing.rstrip("\n") + "\n\n" + "\n".join(toml), encoding="utf-8")
 
 
 def write_global_gitconfig(kind: str, home: Path) -> None:

@@ -73,6 +73,7 @@ fn harness_label(harness: &str) -> &'static str {
         "opencode" => "OpenCode",
         "kimi" => "Kimi",
         "grok" => "Grok",
+        "qoder" => "Qoder",
         "pi" => "Pi",
         "omp" => "Oh My Pi",
         _ => "the harness",

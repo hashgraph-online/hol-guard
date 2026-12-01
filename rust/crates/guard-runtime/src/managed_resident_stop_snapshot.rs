@@ -74,3 +74,35 @@ pub(super) fn wait_for_stop(
 #[cfg(all(test, unix))]
 #[path = "managed_resident_stop_snapshot_tests.rs"]
 mod tests;
+
+/// Send the shutdown request, retrying a retryable refusal such as a full
+/// queue until the deadline, so a burst is not mistaken for an accepted stop
+/// that then never happens. Returns whether the resident accepted it.
+pub(super) fn send_stop(
+    state: &crate::resident_state::ResidentState,
+    token: &[u8],
+    request: &[u8],
+    identity: &crate::resident_client::ExpectedProcessIdentity<'_>,
+    deadline: Instant,
+) -> bool {
+    let pause = crate::resident_protocol::REFUSAL_RETRY_PAUSE;
+    loop {
+        let Ok(reply) = crate::resident_client::send_request_for_digest(
+            &state.transport,
+            &state.endpoint,
+            token,
+            request,
+            deadline.saturating_duration_since(Instant::now()),
+            identity,
+        ) else {
+            return false;
+        };
+        if !crate::resident_protocol::is_retryable_refusal(&reply) {
+            return true;
+        }
+        if deadline.saturating_duration_since(Instant::now()) <= pause {
+            return false;
+        }
+        std::thread::sleep(pause);
+    }
+}

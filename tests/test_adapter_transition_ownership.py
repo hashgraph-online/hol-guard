@@ -91,6 +91,7 @@ def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Pat
         "devin",
         "opencode",
         "muse",
+        "qoder",
     }
     if harness in supported:
         prepared = harness_install_ops.prepare_install(harness, ctx)
@@ -105,6 +106,7 @@ def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Pat
             "devin": 5,
             "opencode": 9,
             "muse": 5,
+            "qoder": 5,
         }.get(harness, 2)
         assert len(prepared.files) == expected
         assert prepared.manifest["harness"] == harness

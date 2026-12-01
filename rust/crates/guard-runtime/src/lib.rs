@@ -1005,6 +1005,7 @@ mod managed_policy_load_command;
 mod managed_policy_plist;
 mod managed_policy_registry;
 mod managed_resident;
+mod managed_resident_recover;
 mod mcp_classification_op;
 mod mcp_output;
 mod mcp_policy_input;
@@ -1260,6 +1261,10 @@ mod proxy_credentials;
 mod publication_inverse_claims;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
+#[path = "adapters/detection/qoder_detect.rs"]
+mod qoder_detect;
+#[path = "adapters/qoder_hook_config.rs"]
+mod qoder_hook_config;
 mod receipt_embedded_scripts;
 mod registry_trust;
 #[cfg(test)]

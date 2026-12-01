@@ -71,6 +71,18 @@ def test_scanner_process_preserves_shell_metacharacters_as_one_data_argument() -
     assert result.stdout.strip() == data
 
 
+def test_scanner_process_preserves_invalid_output_bytes_without_replacement_glyphs() -> None:
+    result = run_bounded_scanner_process(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'prefix\\xffsuffix')"],
+        env=scrubbed_scanner_env(),
+        timeout_seconds=5,
+    )
+
+    assert result.stdout_bytes == b"prefix\xffsuffix"
+    assert "�" not in result.stdout
+    assert "\\xff" in result.stdout
+
+
 def test_posix_lockdown_executes_only_the_validated_absolute_executable(monkeypatch) -> None:
     executable = sys.executable
     data = "; still one argument"
