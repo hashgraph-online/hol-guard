@@ -341,6 +341,8 @@ mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
+#[cfg(windows)]
+mod contained_output_match_windows;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
