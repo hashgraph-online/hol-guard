@@ -76,6 +76,7 @@ PAGE_NAMES = (
     "shop-basket",
     "shop-login",
     "docs-article",
+    "docs-configuration",
     "partner-landing",
     "public-docs",
     "public-handbook",

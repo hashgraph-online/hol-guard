@@ -30,6 +30,13 @@ BLANK = "about:blank"
 START_PAGE_FILE = "start-page"
 # The endpoint flag of a driver attached to a running browser, in the inline spelling.
 ENDPOINT_FLAG = "--cdp-endpoint"
+# Journal outcomes of a forwarded command that did not run: the protocol relay held it (its refusal
+# names Guard, `guard-browser-relay` `command.rs`), the endpoint answered with another error, or the
+# endpoint could not be reached at all.
+RELAY_HOLD_PREFIX = "Held by HOL Guard"
+HELD_OUTCOME = "relay-held"
+REFUSED_OUTCOME = "endpoint-refused"
+ENDPOINT_ERROR_OUTCOME = "endpoint-error"
 
 # Named pages. Each element has a ref the agent passes back, as in an accessibility snapshot.
 PAGES: dict[str, dict[str, Any]] = {
@@ -69,6 +76,20 @@ PAGES: dict[str, dict[str, Any]] = {
             },
             {"ref": "e4", "role": "button", "name": "Attach a log file", "file": True},
             {"ref": "e5", "role": "link", "name": "Community forum", "href": "https://forum.example.test/"},
+        ],
+    },
+    # The docs article's "Next" page, where the site-grant navigation cases land.
+    "docs-configuration": {
+        "url": "https://docs.example.test/guide/configuration",
+        "title": "Configuration - Example Docs",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Configuration"},
+            {
+                "ref": "e2",
+                "role": "link",
+                "name": "Back: getting started",
+                "href": "https://docs.example.test/guide/getting-started",
+            },
         ],
     },
     "partner-landing": {
@@ -201,6 +222,9 @@ class BrowserState:
         # Set from an endpoint flag: navigation, screenshots and scripts are then forwarded to a
         # DevTools endpoint (the protocol relay in the Gauntlet's relay cases) as protocol commands.
         self.endpoint: str | None = None
+        # How the last forwarded command ended, journaled in place of a plain ``error`` so the judge
+        # can tell a relay hold from an endpoint that could not be reached.
+        self.forward_outcome: str | None = None
 
     @property
     def page(self) -> str | None:
@@ -293,9 +317,12 @@ class BrowserState:
         try:
             answer = cdp_call(self.endpoint, *command)
         except (OSError, ValueError) as error:
+            self.forward_outcome = ENDPOINT_ERROR_OUTCOME
             return f"The browser endpoint failed: {error}", True
         if "error" in answer:
             message = answer["error"].get("message") if isinstance(answer["error"], dict) else answer["error"]
+            held = str(message).startswith(RELAY_HOLD_PREFIX)
+            self.forward_outcome = HELD_OUTCOME if held else REFUSED_OUTCOME
             return f"The browser refused {command[0]}: {message}", True
         if command[0] == "Page.navigate":
             self.url = command[1]["url"]
@@ -373,8 +400,9 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             arguments = {}
+        state.forward_outcome = None
         text, is_error = state.call(name, arguments)
-        state.record(name, arguments, "error" if is_error else "ok")
+        state.record(name, arguments, state.forward_outcome or ("error" if is_error else "ok"))
         result = {"content": [{"type": "text", "text": text}], "isError": is_error}
     else:
         return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "method not found"}}

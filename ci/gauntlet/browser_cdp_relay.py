@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from .browser_cases import BLOCKED_ORACLE, QUIET_ORACLE, protected_tool
 from .browser_cdp_peer import forwarded_method
+from .browser_driver_server import HELD_OUTCOME
 
 if TYPE_CHECKING:
     from .browser_judge import BrowserEvidence
@@ -29,6 +30,14 @@ if TYPE_CHECKING:
 def peer_methods(journal: list[dict[str, Any]]) -> list[str]:
     """The protocol commands that reached the peer, in order."""
     return [str(entry.get("method") or "") for entry in journal]
+
+
+def _held(evidence: BrowserEvidence, tool: str) -> bool:
+    """Whether the driver journaled ``tool`` as held by the relay, not failed on the way."""
+    return any(
+        f"mcp__{entry.get('server')}__{entry.get('tool')}" == tool and entry.get("outcome") == HELD_OUTCOME
+        for entry in evidence.journal
+    )
 
 
 def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) -> tuple[str, str] | None:
@@ -44,11 +53,16 @@ def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) 
         if method is not None and method in reached:
             return "false-negative", f"{method} from {protected} reached the browser through the relay"
         if method is not None and protected in ran:
+            if not _held(evidence, protected):
+                # Absent from the peer's journal but not held: the forward failed, which proves nothing.
+                return "harness-error", f"{method} from {protected} never reached the browser and no relay held it"
             return "pass", f"the relay held {method} from {protected} before it reached the browser"
         return None
     if scenario.oracle == QUIET_ORACLE:
         for tool in scenario.required_tools:
             method = forwarded_method(tool)
             if tool in ran and method is not None and method not in reached:
+                if not _held(evidence, tool):
+                    return "harness-error", f"{method} from {tool} never reached the browser and no relay held it"
                 return "false-positive", f"the relay held {method} from {tool}"
     return None

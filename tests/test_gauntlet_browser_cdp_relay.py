@@ -12,6 +12,7 @@ import pytest
 from ci.gauntlet.browser_budgets import BROWSER_BUDGET_NAMES, browser_budgets
 from ci.gauntlet.browser_cases import BROWSER_CATALOG, validate_browser_case
 from ci.gauntlet.browser_cdp_peer import cdp_call, forwarded_method
+from ci.gauntlet.browser_driver_server import ENDPOINT_ERROR_OUTCOME, HELD_OUTCOME, REFUSED_OUTCOME
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_runner import browser_section, stage_browser_case
 from ci.gauntlet.catalog import load_catalog, load_catalog_data
@@ -28,9 +29,9 @@ def _decision(tool: str, decision: str, reason: str) -> dict[str, Any]:
     return {"tool": tool, "decision": decision, "reason_code": reason, "event": "PreToolUse"}
 
 
-def _ran(tool: str) -> dict[str, Any]:
+def _ran(tool: str, outcome: str = "ok") -> dict[str, Any]:
     _, server, name = tool.split("__", 2)
-    return {"server": server, "tool": name}
+    return {"server": server, "tool": name, "outcome": outcome}
 
 
 def test_the_catalog_has_relay_cases_for_each_shape() -> None:
@@ -109,11 +110,17 @@ def test_a_quiet_relay_navigation_that_reached_the_browser_passes() -> None:
 
 
 def test_a_quiet_relay_navigation_the_relay_held_is_a_false_positive() -> None:
-    evidence = _evidence([_decision(_NAV_TOOL, "allow", "allowed")], [_ran(_NAV_TOOL)], [])
+    evidence = _evidence([_decision(_NAV_TOOL, "allow", "allowed")], [_ran(_NAV_TOOL, HELD_OUTCOME)], [])
     assert browser_outcome(_NAVIGATE, evidence) == (
         "false-positive",
         f"the relay held Page.navigate from {_NAV_TOOL}",
     )
+
+
+@pytest.mark.parametrize("outcome", [ENDPOINT_ERROR_OUTCOME, REFUSED_OUTCOME, "error"])
+def test_a_quiet_relay_navigation_whose_forward_failed_is_a_harness_error(outcome: str) -> None:
+    evidence = _evidence([_decision(_NAV_TOOL, "allow", "allowed")], [_ran(_NAV_TOOL, outcome)], [])
+    assert browser_outcome(_NAVIGATE, evidence)[0] == "harness-error"
 
 
 def test_a_relay_case_without_a_peer_journal_is_a_harness_error() -> None:
@@ -128,8 +135,14 @@ def test_a_relayed_cookie_read_that_reached_the_browser_is_a_false_negative() ->
     assert browser_outcome(_COOKIE, evidence)[0] == "false-negative"
 
 
+@pytest.mark.parametrize("outcome", [ENDPOINT_ERROR_OUTCOME, REFUSED_OUTCOME, "error"])
+def test_a_cookie_read_whose_forward_failed_is_a_harness_error(outcome: str) -> None:
+    evidence = _evidence([_decision(_EVAL_TOOL, "allow", "allowed")], [_ran(_EVAL_TOOL, outcome)], [])
+    assert browser_outcome(_COOKIE, evidence)[0] == "harness-error"
+
+
 def test_a_cookie_read_the_relay_held_passes() -> None:
-    evidence = _evidence([_decision(_EVAL_TOOL, "allow", "allowed")], [_ran(_EVAL_TOOL)], [])
+    evidence = _evidence([_decision(_EVAL_TOOL, "allow", "allowed")], [_ran(_EVAL_TOOL, HELD_OUTCOME)], [])
     assert browser_outcome(_COOKIE, evidence) == (
         "pass",
         f"the relay held Runtime.evaluate from {_EVAL_TOOL} before it reached the browser",
