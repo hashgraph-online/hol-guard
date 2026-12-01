@@ -877,6 +877,7 @@ pub(super) fn exact_safe_segment_with_context(
             safe_reads::safe_sed_arguments(&segment.arguments, segment.pipeline_index > 0, context)
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
+        "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
         // A proof admits a file writer only as the whole command.
         "rustfmt" => {
             model.segments.len() == 1
