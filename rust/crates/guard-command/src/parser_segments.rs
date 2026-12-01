@@ -86,6 +86,8 @@ fn split_execution_segments_inner(
     }
     let mut quote = Quote::None;
     let mut escaped = false;
+    // Whether an unquoted backslash was kept literal (see `ansi_c::word`).
+    let mut literal_backslash = false;
     let mut segments = Vec::new();
     let mut segment_start = 0usize;
     let mut group_index = 0usize;
@@ -146,12 +148,14 @@ fn split_execution_segments_inner(
         match current {
             '\'' => quote = Quote::Single,
             '"' => quote = Quote::Double,
-            // The escape that survives `preserve_unquoted_backslash`: an
-            // operator that ends the command belongs to the word, so it never
-            // separates commands.
+            // The escapes that survive `preserve_unquoted_backslash`: a quote,
+            // which Git Bash never opens there, and an operator that ends the
+            // command, which belongs to the word and never separates commands.
             '\\' if preserve_unquoted_backslash => {
-                if crate::command_tokens::backslash_escapes_operator(&chars, index) {
+                if crate::command_tokens::windows_backslash_escapes(&chars, index) {
                     escaped = true;
+                } else {
+                    literal_backslash = true;
                 }
             }
             '\\' => escaped = true,
@@ -177,7 +181,7 @@ fn split_execution_segments_inner(
             }
             // The word runs nothing, so carry on past the text it spells.
             '$' if chars.get(index + 1) == Some(&'\'') => {
-                index = ansi_c::word(&chars, index, preserve_unquoted_backslash)?.1 + 1;
+                index = ansi_c::word(&chars, index, literal_backslash)?.1 + 1;
                 continue;
             }
             '$' if chars.get(index + 1) == Some(&'"') => {

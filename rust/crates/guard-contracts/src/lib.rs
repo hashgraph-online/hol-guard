@@ -178,6 +178,8 @@ mod browser_mcp_intent;
 pub use browser_mcp_intent::*;
 mod browser_action;
 pub use browser_action::*;
+mod browser_secret_input;
+pub use browser_secret_input::*;
 mod provider_signal;
 pub use provider_signal::*;
 mod provider_integration;

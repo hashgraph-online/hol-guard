@@ -77,22 +77,51 @@ fn an_escape_this_reader_does_not_decode_stays_uncertain() {
     assert!(split_execution_segments("echo $\"hello\"", false).is_err());
 }
 
-/// A shell that keeps an unquoted backslash literal spells no ANSI-C word:
-/// there `\$'x\'` is a literal `$` and then a plain single-quoted word, so
-/// reading it as one word would swallow the separator behind it and model a
-/// command the shell does not run.
+/// On Windows the reader keeps an unquoted backslash literal, which Git Bash
+/// reads as an escape. After one, the shell reads `\$'x\'` as a literal `$`
+/// and then a plain single-quoted word, so reading it as one word would
+/// swallow the separator behind it and model a command the shell does not
+/// run. A word after any such backslash is refused.
 #[test]
-fn a_shell_that_keeps_a_backslash_literal_reads_no_ansi_c_word() {
+fn a_word_after_a_backslash_kept_literal_is_not_read() {
     for command in [
         "echo \\$'x\\' ; docker ps ; $''",
-        "grep -n $'\\t' src/main.rs",
-        "echo $'hello'",
+        "echo \\\\$'x\\' ; docker ps ; $''",
+        "type src\\main.rs; echo $'hello'",
     ] {
         assert!(
             split_execution_segments(command, true).is_err(),
             "{command}"
         );
         assert!(shell_tokens(command, true).is_err(), "{command}");
+    }
+}
+
+/// Before any backslash the reader keeps literal, it and Git Bash read the
+/// same quotes, so on Windows a word such as `$'\t'` reads as the text it
+/// spells, the way it does elsewhere. A backslash inside a quote or inside an
+/// earlier `$'…'` is an escape to both, so it changes nothing.
+#[test]
+fn a_word_before_any_backslash_kept_literal_reads_the_same_on_windows() {
+    for (command, expected) in [
+        ("x=$'a'", vec!["x=a"]),
+        ("echo $'hello'", vec!["echo", "hello"]),
+        (
+            "grep -n $'\\t' src/main.rs",
+            vec!["grep", "-n", "\t", "src/main.rs"],
+        ),
+        ("printf '%s\\n' $'a\\tb'", vec!["printf", "%s\\n", "a\tb"]),
+        ("echo $'\\t' $'x'", vec!["echo", "\t", "x"]),
+        ("echo \"a\\\"b\" $'x'", vec!["echo", "a\"b", "x"]),
+        (
+            "[ \"$x\" = $'Darwin' ]",
+            vec!["[", "$x", "=", "Darwin", "]"],
+        ),
+    ] {
+        assert_eq!(shell_tokens(command, true).unwrap(), expected, "{command}");
+    }
+    for command in ["x=$'a'; echo \"$x\"", "echo $'\\t' && echo $'x'"] {
+        assert!(split_execution_segments(command, true).is_ok(), "{command}");
     }
 }
 

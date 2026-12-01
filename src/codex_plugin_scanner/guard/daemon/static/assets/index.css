@@ -8675,6 +8675,10 @@
       gap: var(--spacing);
     }
 
+    .md\:gap-10 {
+      gap: calc(var(--spacing) * 10);
+    }
+
     .md\:gap-x-2 {
       column-gap: calc(var(--spacing) * 2);
     }

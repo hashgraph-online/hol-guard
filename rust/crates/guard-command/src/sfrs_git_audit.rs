@@ -331,7 +331,7 @@ pub(crate) fn numeric_file_is_safe(target_text: &str, workspace_root: &Path) -> 
     if pyfs::is_symlink(&target) != Ok(false) || pyfs::is_file(&target) != Ok(true) {
         return false;
     }
-    let Ok(handle) = fs::File::open(target.to_string()) else {
+    let Ok(handle) = crate::pretool::regular_file::open_regular(target.to_string()) else {
         return false;
     };
     let mut payload = Vec::new();

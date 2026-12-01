@@ -161,7 +161,7 @@ fn session_worktree(target: &Path, root: &Path) -> bool {
 fn registered_repository(worktree: &Path) -> Option<PathBuf> {
     use std::io::Read;
     let mut contents = String::new();
-    std::fs::File::open(worktree.join(".git"))
+    crate::pretool::regular_file::open_regular(worktree.join(".git"))
         .ok()?
         .take(4097)
         .read_to_string(&mut contents)

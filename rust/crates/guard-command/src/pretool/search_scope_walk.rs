@@ -439,6 +439,14 @@ fn walk_scope_inner(
                 {
                     continue;
                 }
+                // `grep` with name-only includes opens nothing here unless a
+                // name below matches, so there is nothing to clear.
+                if !names
+                    && ignores == Ignores::None
+                    && super::search_scope_walk_git::include_opens_nothing(&path, filter, budget)
+                {
+                    continue;
+                }
                 // A content walk prints what the entry holds, and the screen
                 // below is name-shaped: `.git/config` is an ordinary name, so
                 // a remote URL carrying a token, or an `http.extraHeader`,

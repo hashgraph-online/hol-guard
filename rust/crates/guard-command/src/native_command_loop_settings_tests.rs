@@ -26,6 +26,24 @@ fn a_loop_after_a_saved_status_or_a_plain_setting_reaches_review() {
     }
 }
 
+/// A setting before a heredoc is projected now, so the write it redirects is
+/// reviewed on its own merits instead of failing the evaluation.
+#[test]
+fn a_setting_before_a_heredoc_reviews_the_write_it_redirects() {
+    let (home, project) = verified_context();
+    let binding = binding_with_layers(serde_json::json!([]));
+    let result = evaluate_in(
+        &binding,
+        "OUT=/tmp/o sort <<'EOF' > out.txt\nb\nEOF",
+        home.path(),
+        &project,
+    );
+    assert_eq!(
+        (result.minimum_action.as_str(), result.reason_code.as_str()),
+        ("review", "native_command_redirect_write_review")
+    );
+}
+
 /// A setting a program reads, a value the text does not spell, and a command
 /// word built from the setting keep the evaluation failure.
 #[test]
@@ -44,7 +62,6 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
         "GIT_DIR=$?; for f in a b; do git log $f; done",
         "STATUS=$?; for f in a b; do cp $f /tmp/h/; done",
         "GH_TOKEN=$?; until gh pr checks 12; do sleep 60; done",
-        "OUT=/tmp/o sort <<'EOF' > out.txt\nb\nEOF",
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         assert_ne!(

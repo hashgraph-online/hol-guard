@@ -475,7 +475,7 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
                 return Err("unsupported escape");
             }
             if PRESERVE_UNQUOTED_BACKSLASH
-                && !crate::command_tokens::backslash_escapes_operator(&characters, index)
+                && !crate::command_tokens::windows_backslash_escapes(&characters, index)
             {
                 word.get_or_insert_with(String::new).push(character);
                 index += 1;

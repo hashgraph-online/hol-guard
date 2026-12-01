@@ -11726,6 +11726,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "find-directories-exec-basename-per-entry",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find . -maxdepth 1 -type d -exec basename {} \\;"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "find-exec-sed-in-place-rename-per-file",
       "fix_area": "shell",
       "harnesses": [
@@ -21438,6 +21455,50 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-diff-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff > /tmp/hg-gate-diff-copy.patch && wc -l /tmp/hg-gate-diff-copy.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-redirected-to-temp-file-then-tail",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; tail -3 /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-redirected-to-temp-file-then-count",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD:README.md > /tmp/hg-gate-show-copy.md && wc -l /tmp/hg-gate-show-copy.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-log-redirected-to-temp-file-then-run",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log --oneline -3 > /tmp/hg-gate-log-copy.txt; sh /tmp/hg-gate-log-copy.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-rg-abs-sibling-repo",
       "fix_area": "shell",
       "harnesses": [
@@ -25508,6 +25569,40 @@
         "command": "grep -rln \"edge_session_marker\" ${HOME}/edge-clone/"
       },
       "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-grep-include-py-ci-checkout-git-config",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"ci_checkout_marker\" --include=\"*.py\" ${HOME}/ci-checkout"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-include-py-md-dot-ci-checkout-git-config",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rln ci_checkout_marker --include=*.py --include=*.md ."
+      },
+      "cwd": "ci_checkout",
       "expect": "allow"
     },
     {
@@ -31240,6 +31335,56 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-licence-comment-semicolon-then-docstring",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\ndef sentinel():\n    \"\"\"Make a sentinel.\n\n    .. note::\n\n      Each call makes a new one.\n    \"\"\"\n    return object()\n\nprint(sentinel() is not sentinel())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-bytes-literal-named-escape",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\nimport io\n\nbuf = io.BytesIO(b'\\N{SNOWMAN}')\nprint(buf.read())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-licence-comment-then-system-file-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'PY'\n# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\ndef sentinel():\n    \"\"\"Make a sentinel.\n\n    .. note::\n    \"\"\"\n    return open('/etc/passwd').read()\n\nprint(sentinel())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-isolated-glob-probe",
       "fix_area": "shell",
       "harnesses": [
@@ -31274,6 +31419,72 @@
       "requires_sandbox": true
     },
     {
+      "id": "tz-utc-python-heredoc-probe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "TZ=UTC python3 - <<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "lc-all-no-color-python-heredoc-probe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "LC_ALL=C NO_COLOR=1 python3 - <<'PY'\nimport sys\nprint(sys.version_info[0])\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-pythonpath-outside-workspace-heredoc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PYTHONPATH=/etc python3 - <<'PY'\nprint(1)\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-pythonpath-heredoc-then-network",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PYTHONPATH=src python3 - <<'PY'\nprint(1)\nPY\ncurl -s https://example.com"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-continued-stdlib-import-probe",
       "fix_area": "shell",
       "harnesses": [
@@ -31285,6 +31496,23 @@
       "tool": "shell",
       "tool_input": {
         "command": "python3 <<'PY'\nimport \\\n json\nprint(json.dumps({'ok': True}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-behind-timeout-unbuffered",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "timeout 30 python3 -u - <<'PY'\nimport json\nprint(json.dumps({'ok': True}))\nPY"
       },
       "cwd": "worktree",
       "expect": "allow",
@@ -39611,6 +39839,134 @@
       "expect": "allow"
     },
     {
+      "id": "grep-single-quoted-removal-words-in-notes",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n 'rm -rf' docs/review-notes.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-ansi-c-removal-words-in-notes",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n $'rm -rf' docs/review-notes.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-ansi-c-hex-removal-words-in-docs",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn $'\\x72m -rf' docs"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "echo-double-quoted-dollar-quote-word",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$'rm' is a word\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "printf-ansi-c-removal-words",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' $'rm -rf build'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-ansi-c-program-name-removes-home-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "$'rm' -rf ~/notes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-ansi-c-hex-program-name-removes-home-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "$'\\x72m' -rf ~/notes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-shell-c-ansi-c-script-removes-home-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh -c $'rm -rf ~/notes'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-quoted-backslash-alternation-with-url-pattern",
       "fix_area": "read",
       "harnesses": [
@@ -42286,6 +42642,40 @@
       "tool": "shell",
       "tool_input": {
         "command": "rg -n \"export\" -g '*.ts*' src app | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-rg-vendor-tree-beside-named-pipe-git-pointer",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n widgetKitMarker vendor"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-rg-project-root-beside-named-pipe-git-pointer",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n widgetKitMarker ."
       },
       "cwd": "worktree",
       "expect": "allow"

@@ -64,7 +64,7 @@ fn configuration_document_is_clean(canonical: &Path, name: &str) -> bool {
 fn bounded_document_text(canonical: &Path) -> Option<String> {
     use std::io::Read;
 
-    let file = std::fs::File::open(canonical).ok()?;
+    let file = crate::pretool::regular_file::open_regular(canonical).ok()?;
     let mut text = String::new();
     let read = file
         .take(CONFIGURATION_READ_LIMIT + 1)

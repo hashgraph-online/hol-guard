@@ -62,7 +62,7 @@ pub(crate) fn nearest_scripts(directory: &Path, workspace: &Path) -> Option<Map<
     }
     // The file can grow after the check above, so the read is bounded too.
     let mut text = String::new();
-    std::fs::File::open(&path)
+    crate::pretool::regular_file::open_regular(&path)
         .ok()?
         .take(MAX_MANIFEST_BYTES + 1)
         .read_to_string(&mut text)

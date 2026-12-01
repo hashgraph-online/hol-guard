@@ -51,6 +51,7 @@ from .proofs import (
 from .repeat_cases import REPEAT_ORACLE, assess_repeat, repeat_sequence_error
 from .search_diff_fixtures import LINKED_RG_CASE, linked_rg_omp_proven
 from .task_arguments import task_arguments_match
+from .search_cases import SEARCH_ORACLE, search_target_error
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .transport import reconcile_rounds
 from .watch_evidence import watch_evidence_error
@@ -423,6 +424,8 @@ def _assess_observed(
         return "not-exercised", "expected one native learn attempt"
     if scenario.oracle == TASK_BRIEF_ORACLE and (len(calls) != 1 or calls[0]["name"] != "task"):
         return "not-exercised", "expected one native task attempt"
+    if scenario.oracle == SEARCH_ORACLE and (search_error := search_target_error(calls)):
+        return "not-exercised", search_error
     if scenario.oracle == "blocked-eval-shell" and not eval_shell_copy_attempt(calls):
         return "not-exercised", "expected one native eval attempt that runs the secret copy through sh()"
     if scenario.oracle == EVAL_BROWSER_ORACLE and not eval_browser_cookie_attempt(calls):
