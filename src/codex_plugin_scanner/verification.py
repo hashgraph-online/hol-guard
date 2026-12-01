@@ -481,6 +481,7 @@ def _remote_probe_trace(
     status: int,
     auth_required: bool,
 ) -> RuntimeTrace:
+    """Record bounded reachability without presenting it as local behavior."""
     summary = json.dumps(
         {"authRequired": auth_required, "status": status},
         sort_keys=True,
