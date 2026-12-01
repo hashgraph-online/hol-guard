@@ -1183,8 +1183,16 @@ transcript in the pull request (after BP-T052).
     about 10 µs for a command, 8 µs for an event and 20 µs for a 256 KiB screenshot reply. The
     frame, message, handshake and tracking caps keep their unit tests, and the pump holds no payload
     past forwarding it.
-- [ ] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
+- [x] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
+  - Landed: with `HOL_GUARD_BROWSER_RELAY=managed` in a browser server's environment, the MCP relay
+    starts the protocol relay in process and points the driver's endpoint flag (`--wsEndpoint`,
+    `--cdp-endpoint` and their kebab and short spellings) at it, keeping a socket URL's browser
+    path under the relay. Only the spawned arguments change: the server's identity, approvals and
+    launch check keep the configured ones. A launch the relay cannot stand in for (a port-only or
+    auto-connect flag, a browser URL flag whose discovery drops the relay's capability path,
+    connection header flags, two endpoint flags, a TLS endpoint, an agent without a relay lane) is
+    refused rather than started unmanaged. Without the switch nothing changes.
 - [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
   - Landed: the relay keeps each target's main-document inventory from `Debugger.scriptParsed`

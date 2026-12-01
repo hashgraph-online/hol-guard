@@ -24,7 +24,8 @@ use crate::mcp_relay_resident::{ProcessFacts, ResidentRelayAuthority};
 pub(crate) const WORD: &str = "relay";
 
 /// The harnesses whose relay lane may decide relayed commands.
-const HARNESSES: [&str; 6] = ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
+pub(crate) const HARNESSES: [&str; 6] =
+    ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
 
 pub(crate) const USAGE: &str = "usage: hol-guard browser relay --harness HARNESS --upstream URL \
 [--listen-port PORT] [--workspace FOLDER] --experimental";
@@ -168,7 +169,7 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
 }
 
 /// A decider for one driver connection, over a fresh resident authority whose lane is ready.
-fn connection_decider(args: &RelayArgs, launch: &Launch) -> Box<dyn RelayDecider> {
+pub(crate) fn connection_decider(args: &RelayArgs, launch: &Launch) -> Box<dyn RelayDecider> {
     let mut authority = ResidentRelayAuthority::new(args, launch, &ProcessFacts::current());
     let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
     let mut kick = DaemonKick::new(args, &[], std::path::Path::new(&workspace));
