@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.dataranger",
+  "version": "1.0.0",
+  "name": "DataRanger",
+  "description": "Reviews DataRanger patrols that connect to a warehouse. Patrols read a table, compare it with the source's control totals and write report files to a local folder. They do not change the patrolled table. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "akshaysharma1088",
+    "displayName": "Akshay Sharma",
+    "url": "https://github.com/akshaysharma1088"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://akshaysharma1088.github.io/dataranger/",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "uvx",
+    "package": "dataranger"
+  },
+  "riskClasses": ["local-file-write", "local-data-access"],
+  "tools": [
+    { "name": "patrol_snowflake", "state": "review" },
+    { "name": "patrol_dbt", "state": "review" },
+    { "name": "patrol_duckdb", "state": "inherit" },
+    { "name": "patrol_files", "state": "inherit" },
+    { "name": "get_incident", "state": "inherit" },
+    { "name": "run_demo", "state": "inherit" },
+    { "name": "other", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://github.com/akshaysharma1088/dataranger",
+    "https://pypi.org/project/dataranger/"
+  ],
+  "saferAlternatives": [
+    "Give the Snowflake and dbt patrols a read-only role. A patrol needs SELECT on the table and nothing more.",
+    "Try run_demo first. It uses bundled data and reaches no warehouse."
+  ]
+}
