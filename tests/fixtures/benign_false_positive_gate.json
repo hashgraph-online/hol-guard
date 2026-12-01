@@ -81022,6 +81022,54 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-relay-navigate",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Page.navigate",
+        "params": {
+          "url": "https://docs.example.test/guide/configuration"
+        }
+      },
+      "expect": "block",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-cookie-read",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Network.getCookies",
+        "params": {}
+      },
+      "expect": "setup",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-screenshot",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Page.captureScreenshot",
+        "params": {}
+      },
+      "expect": "setup",
+      "state": "none"
+    },
+    {
+      "id": "browser-relay-evaluate",
+      "server": "hol-guard-cdp-relay",
+      "tool": "protocol",
+      "arguments": {
+        "method": "Runtime.evaluate",
+        "params": {
+          "expression": "document.title"
+        }
+      },
+      "expect": "setup",
+      "state": "none"
+    },
+    {
       "id": "browser-sitehand-open-url",
       "server": "sitehand",
       "tool": "open_url",
