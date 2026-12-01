@@ -93,6 +93,9 @@ pub(super) fn project(
     let mut escaped = false;
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut saw_stdin_data = false;
+    // A here-string word may still expand a variable; a quoted heredoc body
+    // is the literal bytes between its lines.
+    let mut saw_here_string = false;
     // Whether a separator came after the literal standard input, so which
     // command the shell hands those bytes to is no longer in the text.
     let mut stdin_separated = false;
@@ -200,6 +203,7 @@ pub(super) fn project(
             '<' if chars.get(index + 1) == Some(&'<') && chars.get(index + 2) == Some(&'<') => {
                 index = stdin::remove_here_string(&chars, index, &mut out)?;
                 saw_stdin_data = true;
+                saw_here_string = true;
                 removed = true;
                 continue;
             }
@@ -296,17 +300,22 @@ pub(super) fn project(
     if saw_stdin_data && !stdin::reads_data(&model, stdin_separated) {
         return None;
     }
-    // Literal standard input leaves a bare `cat` that still reads
-    // standard input, which only the workspace sandbox bounds. A plan note in
-    // the harness home and a repository beside the session's directory lie
-    // outside that sandbox, so the write checked above is all that is left to
-    // prove, and a no-op stands in for the command.
+    // Literal standard input leaves a bare `cat` that copies those bytes to
+    // the redirect. A quoted heredoc body is literal text, so `cat > f <<'EOF'`
+    // writes exactly what a file-write tool would, and the target check above
+    // is the whole proof: a no-op stands in for the command. That holds on
+    // hosts with no workspace sandbox to run the `cat` in, such as Windows. A
+    // here-string word may expand a variable, so it keeps the sandbox route
+    // except for a plan note in the harness home or a repository beside the
+    // session's directory, which lie outside that sandbox.
     let command = if saw_stdin_data
         && stdin::is_bare_cat(&model)
         && bounded_writes
         && writes_file
         && targets.iter().all(|target| {
-            plan_note_output_target(target, context) || sibling_heredoc_target(target, context)
+            !saw_here_string
+                || plan_note_output_target(target, context)
+                || sibling_heredoc_target(target, context)
         }) {
         NO_OP.to_owned()
     } else {
