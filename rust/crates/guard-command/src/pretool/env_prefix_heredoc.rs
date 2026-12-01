@@ -22,8 +22,8 @@ use crate::shell_structure::{extract_heredocs, heredoc_operators};
 pub(super) fn split(command: &str) -> Option<(&str, &str)> {
     let newline = command.find('\n')?;
     let (head, rest) = command.split_at(newline);
-    // A `<<` inside the body (`x << 2`) or a second heredoc is not read here.
-    if heredoc_operators(head) != 1 || heredoc_operators(command) != 1 {
+    // A second heredoc on the first line is not read here.
+    if heredoc_operators(head) != 1 {
         return None;
     }
     let heredocs = extract_heredocs(command);
@@ -31,6 +31,16 @@ pub(super) fn split(command: &str) -> Option<(&str, &str)> {
         return None;
     };
     let chars: Vec<char> = command.chars().collect();
+    // The body is the program's input, not shell, so its quotes (`# don't`,
+    // a triple-quoted string over several lines) are not read as shell
+    // quotes. Any `<<` text in it (`x << 2`) still keeps it unsplit.
+    let body: String = chars
+        [heredoc.body_start.min(chars.len())..heredoc.body_end.min(chars.len())]
+        .iter()
+        .collect();
+    if body.contains("<<") {
+        return None;
+    }
     let head_chars = head.chars().count();
     let closed = heredoc.body_end < chars.len();
     let declared_on_first_line =

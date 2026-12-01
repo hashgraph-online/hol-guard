@@ -38,6 +38,23 @@ fn a_heredoc_script_keeps_the_first_line_projection() {
     );
 }
 
+/// Quotes in the body belong to the program, so an apostrophe in a comment
+/// or a string over several lines does not stop the first line projecting.
+#[test]
+fn quotes_in_the_body_do_not_stop_the_projection() {
+    for body in [
+        "\n# don't change anything\nprint(1)\nPY",
+        "\ntext = \"\"\"first\nsecond\"\"\"\nprint(text)\nPY",
+        "\nprint(\"it's\")\nPY",
+    ] {
+        assert_eq!(
+            project(&format!("LC_ALL=C python3 - <<'PY'{body}"), workspace()).as_deref(),
+            Some(format!("python3 - <<'PY'{body}").as_str()),
+            "{body:?}"
+        );
+    }
+}
+
 /// A setting that is never dropped on one line is not dropped above a body.
 #[test]
 fn a_heredoc_script_keeps_a_loader_setting() {
@@ -60,6 +77,7 @@ fn other_multi_line_text_is_not_split() {
         "PYTHONPATH=src python3 - <<'PY'\nprint(1)\nPY\nrm -rf /",
         "PYTHONPATH=src python3 - <<'PY'\nprint(1)\n",
         "PYTHONPATH=src python3 - <<'PY'\nx = 1 << 2\nPY",
+        "PYTHONPATH=src python3 - <<'PY'\n# don't\nx = 1 << 2\nPY",
         "PYTHONPATH=src python3 - <<'A' <<'B'\nA\nB",
         "true\nPYTHONPATH=src python3 - <<'PY'\nprint(1)\nPY",
         "PYTHONPATH=src python3 - <<'PY'\nprint(1)\nPY\n\n",
