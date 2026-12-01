@@ -298,7 +298,7 @@ fn rustup_settings(home: &Path) -> RustupSettings {
         Err(error) if error.kind() == ErrorKind::NotFound => return RustupSettings::Absent,
         _ => return RustupSettings::Unproven,
     }
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
         return RustupSettings::Unproven;
     };
     let Ok(settings) = contents.parse::<toml::Table>() else {
@@ -421,7 +421,7 @@ fn directory_config_inert(directory: &Path, tables: &[&str]) -> bool {
         if !metadata.is_file() || metadata.len() > MAX_CARGO_CONFIG_BYTES {
             return false;
         }
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return false;
         };
         let Ok(table) = contents.parse::<toml::Table>() else {
@@ -478,7 +478,7 @@ fn nearest_toolchain(directory: &Path) -> Lookup {
         if !metadata.is_file() || metadata.len() > MAX_TOOLCHAIN_FILE_BYTES {
             return Lookup::Unsafe;
         }
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return Lookup::Unsafe;
         };
         if !inert_toolchain(&contents) {

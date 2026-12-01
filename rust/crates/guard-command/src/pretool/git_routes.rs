@@ -275,7 +275,7 @@ fn git_entry_within_workspace(
     }
     use std::io::Read;
     let mut contents = String::new();
-    if std::fs::File::open(entry)
+    if crate::pretool::regular_file::open_regular(entry)
         .and_then(|file| file.take(4097).read_to_string(&mut contents))
         .is_err()
         || contents.len() > 4096
@@ -344,7 +344,7 @@ fn linked_worktree_git_entry_within_workspace(
 pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
     let mut contents = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(4097)
         .read_to_string(&mut contents)

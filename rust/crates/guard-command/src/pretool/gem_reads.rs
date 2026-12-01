@@ -248,7 +248,8 @@ fn gemrc_inert(path: &std::path::Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_GEMRC_BYTES {
         return false;
     }
-    std::fs::read_to_string(path).is_ok_and(|text| text.lines().all(inert_gemrc_line))
+    crate::pretool::regular_file::read_regular_to_string(path)
+        .is_ok_and(|text| text.lines().all(inert_gemrc_line))
 }
 
 /// Settings whose value says how much a command prints or how many

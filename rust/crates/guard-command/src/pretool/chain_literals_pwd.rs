@@ -610,7 +610,7 @@ fn small_file(path: &Path) -> Option<String> {
     if !metadata.is_file() || metadata.len() > MAX_GIT_FILE_BYTES {
         return None;
     }
-    std::fs::read_to_string(path).ok()
+    crate::pretool::regular_file::read_regular_to_string(path).ok()
 }
 
 /// The text with every use outside single quotes and escapes replaced, the
