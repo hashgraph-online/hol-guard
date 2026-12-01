@@ -298,7 +298,7 @@ fn a_probe_inventory_rides_with_its_confirmed_page_only() {
     )));
     let sent = page.for_decide().expect("the probed page is known");
     assert!(sent.confirmed);
-    assert_eq!(sent.script_hashes, [hash.clone()]);
+    assert_eq!(sent.script_hashes, std::slice::from_ref(&hash));
     let again = page.for_decide().expect("still known");
     assert!(again.script_hashes.is_empty(), "the confirmation is spent");
 

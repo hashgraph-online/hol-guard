@@ -192,7 +192,7 @@ pub fn take_lookups(
         )?;
         // Columns are read without decoding: a row written with a non-text value or text that is
         // not UTF-8 is malformed and dropped below, not a decode error that fails every later pass.
-        let rows: Vec<(i64, [Option<String>; 4], Option<i64>, Scripts)> = statement
+        let rows: Vec<QueuedRow> = statement
             .query_map([limit], |row| {
                 Ok((
                     row.get(0)?,
@@ -241,6 +241,9 @@ fn text_of(value: ValueRef<'_>) -> Option<String> {
         _ => None,
     }
 }
+
+/// A queued row's columns as read: rowid, the four text columns, the request time and scripts.
+type QueuedRow = (i64, [Option<String>; 4], Option<i64>, Scripts);
 
 /// A row's script hashes column.
 enum Scripts {
