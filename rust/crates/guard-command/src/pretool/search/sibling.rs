@@ -321,10 +321,7 @@ fn optional_ignore_lines(path: &Path) -> Option<Option<Vec<String>>> {
 /// Pattern lines of a bounded regular ignore file, or `None` when the file
 /// cannot be read.
 fn ignore_lines(path: &Path) -> Option<Vec<String>> {
-    let file = std::fs::File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    let file = crate::pretool::regular_file::open_regular(path).ok()?;
     let mut text = String::new();
     file.take(MAX_IGNORE_BYTES + 1)
         .read_to_string(&mut text)

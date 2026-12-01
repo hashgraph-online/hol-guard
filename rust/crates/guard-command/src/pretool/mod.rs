@@ -290,6 +290,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
 mod search_pattern_clearance;

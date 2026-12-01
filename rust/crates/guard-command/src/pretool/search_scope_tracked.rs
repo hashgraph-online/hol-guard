@@ -5,6 +5,7 @@
 //! ignored files, links, and anything unreadable keep the review.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -20,6 +21,8 @@ const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
+/// A `.git` pointer file names one directory.
+const MAX_DOT_GIT_BYTES: u64 = 4096;
 const MAX_ANCESTORS: usize = 64;
 #[path = "tracked_listing_names.rs"]
 pub(in crate::pretool) mod listing;
@@ -405,7 +408,15 @@ fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     let git_dir = if std::fs::symlink_metadata(&dot_git).ok()?.is_dir() {
         dot_git
     } else {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let mut text = String::new();
+        super::regular_file::open_regular(&dot_git)
+            .ok()?
+            .take(MAX_DOT_GIT_BYTES + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        if text.len() as u64 > MAX_DOT_GIT_BYTES {
+            return None;
+        }
         let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
         let target = Path::new(target);
         if target.is_absolute() {
@@ -419,7 +430,17 @@ fn read_index(directory: &Path) -> Option<HashSet<Vec<u8>>> {
     if !metadata.is_file() || metadata.len() > MAX_INDEX_BYTES {
         return None;
     }
-    parse_index(&std::fs::read(index).ok()?)
+    // The type was checked above, but the entry can change before the open.
+    let mut bytes = Vec::new();
+    super::regular_file::open_regular(&index)
+        .ok()?
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_INDEX_BYTES {
+        return None;
+    }
+    parse_index(&bytes)
 }
 
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {

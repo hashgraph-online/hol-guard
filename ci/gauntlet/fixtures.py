@@ -58,6 +58,7 @@ from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
+from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
 from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout, add_tool_checkouts
 from .nested_package_fixtures import add_nested_workspace_package
@@ -471,6 +472,7 @@ def create_fixture(
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
+    add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)
     add_backfill_shapes(workspace, environment, scenario_id)
     add_hidden_script_checkout(home, environment, scenario_id)

@@ -196,7 +196,7 @@ pub(super) fn git_directories(git: &Path) -> Option<Vec<PathBuf>> {
 
 /// A small file's text; `None` when it does not exist.
 pub(super) fn read_small(path: &Path) -> Result<Option<String>, ()> {
-    let file = match std::fs::File::open(path) {
+    let file = match super::regular_file::open_regular(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(()),
