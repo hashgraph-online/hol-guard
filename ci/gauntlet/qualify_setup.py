@@ -111,16 +111,17 @@ def default_tmp_root() -> Path:
     return Path("/tmp") / f"hol-guard-gauntlet-{os.getuid()}"
 
 
-def default_work_parent() -> Path:
+def default_work_parent(cache_root: Path) -> Path:
     """Where case fixtures, and so each case's HOME, are built by default.
 
     A real user's home has no world-writable ancestor, and Guard's sealed
     ancestry checks depend on that: a launcher under ``~/.local/bin`` is only
     an execution root when every folder above it is closed to other users. A
     work parent under the sticky, world-writable ``/tmp`` would deny every
-    home launcher, so it lives in the cache root inside the operator's home.
+    home launcher, so it lives in the cache root (by default inside the
+    operator's home) and follows ``--cache-root`` when one is given.
     """
-    return DEFAULT_CACHE_ROOT / "w"
+    return cache_root / "w"
 
 
 def driver_owned(path: Path) -> bool:
