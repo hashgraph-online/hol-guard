@@ -52,6 +52,7 @@ BACKFILLED_CASES = (
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-git-worktree-add-then-read-new-checkout",
 )
 
 

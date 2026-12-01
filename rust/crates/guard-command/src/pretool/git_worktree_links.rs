@@ -64,6 +64,65 @@ pub(in super::super) fn tracked_directory_with_free_name(
     Some(!entries.iter().any(|entry| may_collide(&entry.name, name)))
 }
 
+/// What a fresh checkout holds at one tracked path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum CheckoutEntry {
+    /// A regular file, or a directory, reached through tracked directories
+    /// only. `parts` empty names the checkout root.
+    Plain,
+    /// Nothing the commit tracks: the path is not in the new checkout.
+    Absent,
+    /// A symbolic link or submodule on the way, or a name another entry
+    /// could share on a case-insensitive checkout. A read there could leave
+    /// the tree the commit holds.
+    Unsafe,
+}
+
+/// What the commit holds at `parts` below the checkout root. `None` is doubt.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn tracked_checkout_entry(
+    executable: &str,
+    leading: &[String],
+    commit: &str,
+    parts: &[&str],
+    context: super::super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> Option<CheckoutEntry> {
+    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
+    if Instant::now() >= deadline {
+        return None;
+    }
+    if parts.is_empty() {
+        return Some(CheckoutEntry::Plain);
+    }
+    let (base, _binary, _cwd, _home) =
+        prepared_git_command(executable, context, execution_environment)?;
+    let mut tree = format!("{commit}^{{tree}}");
+    for (index, part) in parts.iter().enumerate() {
+        if part.is_empty() || matches!(*part, "." | "..") || !part.is_ascii() {
+            return Some(CheckoutEntry::Unsafe);
+        }
+        let entries = tree_entries(&base, leading, &tree, deadline)?;
+        let mut colliding = entries
+            .iter()
+            .filter(|entry| may_collide(&entry.name, part));
+        let entry = match (colliding.next(), colliding.next()) {
+            (None, _) => return Some(CheckoutEntry::Absent),
+            (Some(entry), None) if entry.name == part.as_bytes() => entry,
+            _ => return Some(CheckoutEntry::Unsafe),
+        };
+        let last = index + 1 == parts.len();
+        match entry.mode.as_str() {
+            "040000" => tree = entry.object.clone(),
+            "100644" | "100755" if last => {}
+            _ => return Some(CheckoutEntry::Unsafe),
+        }
+    }
+    Some(CheckoutEntry::Plain)
+}
+
 struct TreeEntry {
     mode: String,
     object: String,

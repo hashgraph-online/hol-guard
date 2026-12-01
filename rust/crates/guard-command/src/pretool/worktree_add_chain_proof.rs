@@ -54,6 +54,9 @@ pub(super) fn prove(
     }
     let entered = next.executable.as_deref() == Some("cd");
     let linked = next.executable.as_deref() == Some("ln");
+    // A read of the checkout by path fails the same way while the checkout
+    // is not there, and prints an error instead of reading anything.
+    let reading = super::super::checkout_reads::checkout_reader(next);
     let boundary = super::super::separator_between(model, after - 1, after);
     // `&&` straight after the add tests the add's own exit status, so the
     // checkout is there before anything reads it. A stage of the add's own
@@ -64,8 +67,8 @@ pub(super) fn prove(
     // that carries the reads. An `ln` into the checkout fails the same way
     // while the checkout is not there, and its `&&` carries the rest.
     let joined = match boundary.as_deref().map(str::trim) {
-        Some("&&") => after == add + 1 || entered || linked,
-        Some(";") => entered,
+        Some("&&") => after == add + 1 || entered || linked || reading,
+        Some(";") => entered || reading,
         _ => false,
     };
     if !joined {
@@ -120,9 +123,10 @@ pub(super) fn prove(
     // add followed only by `mkdir` keeps the review work-tree updates give
     // later writes.
     if !entered
-        && !segments[first..]
-            .iter()
-            .any(|segment| matches!(segment.executable.as_deref(), Some("git" | "ln")))
+        && !segments[first..].iter().any(|segment| {
+            matches!(segment.executable.as_deref(), Some("git" | "ln"))
+                || super::super::checkout_reads::checkout_reader(segment)
+        })
     {
         return false;
     }
@@ -136,20 +140,41 @@ pub(super) fn prove(
             .map(super::super::super::executable_basename);
         segment.pipeline_index == 0 && matches!(name, Some("git" | "gh"))
     });
+    let checkout = super::super::checkout_reads::Checkout {
+        creation,
+        destination: &destination,
+        commit: commit.as_deref(),
+        entered,
+    };
+    let checkout_read = |segment| {
+        super::super::checkout_reads::proven_checkout_read(
+            model,
+            segment,
+            &checkout,
+            context,
+            repository,
+            deadline,
+            execution_environment,
+        )
+    };
     let mut links = Vec::new();
     (first..segments.len()).all(|index| {
+        let segment = &segments[index];
         let joined = super::super::separator_between(model, index - 1, index);
         if !joined
             .as_deref()
             .is_some_and(|separator| match separator.trim() {
                 "&&" | "|" => true,
-                ";" => fallback_proven,
+                // A path read after a failed add finds nothing to read.
+                ";" => {
+                    fallback_proven
+                        || (!entered && super::super::checkout_reads::checkout_reader(segment))
+                }
                 _ => false,
             })
         {
             return false;
         }
-        let segment = &segments[index];
         if segment.pipeline_index > 0 {
             return super::super::chain_route::stdin_stage(
                 segment,
@@ -169,6 +194,9 @@ pub(super) fn prove(
             }
             // The branch the chain creates in the checkout it just made.
             if super::super::chain_route::new_branch_step(segment) {
+                return true;
+            }
+            if checkout_read(segment) {
                 return true;
             }
             return reads_git
@@ -192,6 +220,9 @@ pub(super) fn prove(
             .is_some_and(|link| super::super::links::record_link(&mut links, link));
         }
         if super::super::links::listing_through_links(segment, &links, &destination, context) {
+            return true;
+        }
+        if links.is_empty() && checkout_read(segment) {
             return true;
         }
         routed_step(

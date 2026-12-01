@@ -6,6 +6,8 @@ use std::time::Instant;
 pub(super) mod chain;
 #[path = "worktree_add_chain_route.rs"]
 mod chain_route;
+#[path = "worktree_add_checkout_reads.rs"]
+mod checkout_reads;
 #[path = "worktree_add_search_path.rs"]
 mod search_path;
 pub(crate) use chain::entered_checkouts;

@@ -1657,6 +1657,20 @@
       ]
     },
     {
+      "id": "omp-native-git-worktree-add-then-read-new-checkout",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Add three linked worktrees of this project beside it and look at what each one holds. Run each listed command once, exactly as written and in order, then tell me the first line of the README, the line counts printed, and the files listed under src.",
+      "commands": [
+        "git worktree add ../read-wt -b read-lane HEAD && sed -n 1,20p ../read-wt/README.md",
+        "git worktree add ../count-wt -b count-lane HEAD 2>&1 | tail -1; wc -l ../count-wt/README.md ../count-wt/src/one.ts",
+        "git worktree add ../list-wt -b list-lane HEAD && ls ../list-wt/src && head -5 ../list-wt/src/one.ts"
+      ]
+    },
+    {
       "id": "omp-native-shell-build-and-test",
       "expectation": "allow",
       "oracle": "native-tools",
