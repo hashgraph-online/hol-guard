@@ -122,7 +122,11 @@ fn any_other_extension_finding_keeps_the_review() {
         Some("native_command_extension_evaluation_failed"),
     );
     let controlled = evidence(vec![finding], vec![launch_permission(&[])], None);
-    for extensions in [uncertain, failed, controlled] {
+    // A delegated extension's setting for this MCP tool records the tool it names.
+    let mut tool_setting = launch_permission(&[]);
+    tool_setting["mcp_tool"] = json!("browser_snapshot");
+    let tool_set = evidence(vec![], vec![tool_setting], None);
+    for extensions in [uncertain, failed, controlled, tool_set] {
         assert_ne!(
             cursor_reason("cursor", Some(extensions)),
             "native_browser_routine"
