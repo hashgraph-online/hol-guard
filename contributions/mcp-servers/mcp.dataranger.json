@@ -3,7 +3,7 @@
   "id": "mcp.dataranger",
   "version": "1.0.0",
   "name": "DataRanger",
-  "description": "Reviews DataRanger patrols that connect to a warehouse. Patrols read a table, compare it with the source's control totals and write report files to a local folder. They do not change the patrolled table. Off until you turn it on.",
+  "description": "Reviews DataRanger patrols that use configured credentials to connect to a remote warehouse. Patrols read a table, compare it with the source's control totals and write report files to a local folder. They do not change the patrolled table. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -19,7 +19,7 @@
     "command": "uvx",
     "package": "dataranger"
   },
-  "riskClasses": ["local-file-write", "local-data-access"],
+  "riskClasses": ["external-network-read", "local-file-write", "local-data-access"],
   "tools": [
     { "name": "patrol_snowflake", "state": "review" },
     { "name": "patrol_dbt", "state": "review" },
@@ -27,7 +27,7 @@
     { "name": "patrol_files", "state": "inherit" },
     { "name": "get_incident", "state": "inherit" },
     { "name": "run_demo", "state": "inherit" },
-    { "name": "other", "state": "inherit" }
+    { "name": "other", "state": "review" }
   ],
   "referenceUrls": [
     "https://github.com/akshaysharma1088/dataranger",

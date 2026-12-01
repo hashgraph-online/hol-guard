@@ -132,6 +132,17 @@ def test_webcrawl_unlisted_tools_require_review_once_locally_enabled() -> None:
     assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
+def test_dataranger_remote_warehouse_and_unlisted_tools_require_review() -> None:
+    manifest = _FILESYSTEM.with_name("mcp.dataranger.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+
+    assert "configured credentials" in payload["description"]
+    assert "remote warehouse" in payload["description"]
+    assert payload["riskClasses"] == ["external-network-read", "local-file-write", "local-data-access"]
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
 def test_rei_skills_launch_package_is_version_pinned() -> None:
     """Keep the reviewed rei-skills launch on the exact npm version."""
     payload = _rei_skills_payload()
