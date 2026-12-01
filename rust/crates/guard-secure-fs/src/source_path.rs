@@ -86,6 +86,39 @@ pub fn sensitive_external_filename(path: &Path) -> bool {
     })
 }
 
+/// Whether a basename is exactly a secret scanner's ignore or allow list
+/// (see [`secret_scan_ignore_list`]) and carries no other sensitive word, so
+/// a screen that matches the bare word `secret` may read past it.
+pub fn secret_scan_ignore_list_name(basename: &str) -> bool {
+    let path = Path::new(basename);
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let joined = stem.replace(['-', '.'], "_");
+    let words: Vec<&str> = joined.split('_').filter(|word| !word.is_empty()).collect();
+    // This helper also receives text from the command-wide keyword screen.
+    // Only a literal basename with a known list suffix may be set aside.
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase);
+    basename
+        .chars()
+        .all(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
+        && extension.as_deref().is_none_or(|suffix| {
+            matches!(
+                suffix,
+                "txt" | "toml" | "json" | "yaml" | "yml" | "md" | "list"
+            )
+        })
+        && words.iter().enumerate().any(|(at, word)| {
+            matches!(*word, "secret" | "secrets") && secret_scan_ignore_list(&words, at)
+        })
+        && !sensitive_external_filename(path)
+}
+
 /// A secret scanner's ignore or allow list, such as `secret-scan-ignore.txt`
 /// or `secrets-scanning-allowlist.toml`, names reviewed findings by commit,
 /// file, rule and line; it holds no secret value. Only that exact shape is
