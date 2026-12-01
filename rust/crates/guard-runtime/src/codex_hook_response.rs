@@ -14,9 +14,8 @@ pub(crate) const FAIL_CLOSED_REASON: &str = "HOL Guard could not authenticate th
 Run `hol-guard daemon repair` from a terminal, then retry.";
 
 pub(crate) const UNAVAILABLE_REASON: &str = "HOL Guard could not authenticate the local daemon \
-(daemon_unavailable). Run `hol-guard daemon repair` from a terminal, then retry. \
-`hol-guard doctor`, `hol-guard daemon status` and `hol-guard daemon repair` stay runnable \
-while the daemon recovers; every other action stays blocked until it answers.";
+(daemon_unavailable). Guard may still be recovering: retry the same action once. If it fails \
+again, ask the user to run `hol-guard daemon repair`.";
 
 const EVENT_KEYS: [&str; 6] = [
     "event",
@@ -95,9 +94,11 @@ pub(crate) fn is_permission_request(event_name: &str) -> bool {
 
 /// The answer for a tool call the daemon gave no verdict on, naming the
 /// state and the way out. It keeps the sentence Codex users already know and
-/// adds the typed state `daemon_unavailable`, the recovery command, and the
-/// commands that stay runnable while the daemon recovers. Events other than a
-/// tool or permission call carry no tool to block and keep `fail_closed`.
+/// adds the typed state `daemon_unavailable`. The hook schedules a restart,
+/// so a retry usually succeeds; the agent is told to retry and to leave the
+/// repair command to the user, since an agent shell may not have it on
+/// PATH. Events other than a tool or permission call carry no tool to block
+/// and keep `fail_closed`.
 pub(crate) fn unavailable(event_name: &str) -> String {
     if event_name == PRE_TOOL_USE || is_permission_request(event_name) {
         fail_closed_with(event_name, UNAVAILABLE_REASON)

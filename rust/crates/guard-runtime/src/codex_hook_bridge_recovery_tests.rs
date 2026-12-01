@@ -211,6 +211,10 @@ fn a_down_daemon_still_blocks_every_other_action_with_a_typed_recovery_state() {
         };
         assert!(text.contains("daemon_unavailable"), "{text}");
         assert!(text.contains("hol-guard daemon repair"), "{text}");
+        // The agent retries first; repair is the user's step, not a loop
+        // the agent runs itself.
+        assert!(text.contains("retry the same action"), "{text}");
+        assert!(text.contains("ask the user"), "{text}");
     }
     // Neither a patch nor a browser call is a recovery command.
     for payload in [

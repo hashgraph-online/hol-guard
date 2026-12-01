@@ -193,7 +193,11 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
         if let Some(open) = quote {
             if byte == open {
                 quote = None;
-            } else if open == b'"' && matches!(byte, b'$' | b'`' | b'\\') {
+            } else if open == b'"'
+                && (matches!(byte, b'$' | b'`')
+                    || (byte == b'\\' && !literal_backslash(bytes.get(index + 1))))
+            {
+                // Expansion, or an escape the shell rewrites.
                 return None;
             }
             index += 1;
@@ -224,6 +228,15 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
     }
     commands.push((start, bytes.len(), piped));
     Some(commands)
+}
+
+/// Whether a backslash inside double quotes, followed by `next`, stays a
+/// literal backslash. The shell only treats it as an escape before `$`, a
+/// backtick, `"`, another backslash or a newline; anywhere else both
+/// characters reach the program as written, as in the ripgrep pattern
+/// `"TextWrapper\("`, so the words read here are the words it gets.
+fn literal_backslash(next: Option<&u8>) -> bool {
+    next.is_some_and(|byte| !matches!(byte, b'$' | b'`' | b'"' | b'\\' | b'\n'))
 }
 
 /// The byte offset where the program starts when `projected` is plain
@@ -372,6 +385,8 @@ mod tests {
             "python3 -; echo done",
             "python3 -\nprintf 'x\\n'",
             "python3 - && wc -l pkg/a.py; cat pkg/b.py",
+            "python3 -\nrg -n \"break_long|Wrapper\\(\" . --glob '!*.pyc'",
+            "python3 -\ngrep -n \"a\\.b\" pkg/a.py",
         ] {
             assert!(readers_after_program(projected).is_some(), "{projected}");
         }
@@ -394,6 +409,12 @@ mod tests {
             "ls; python3 -; ls",
             "python3 -c 'import os'; ls",
             "sh -; ls",
+            "python3 -\nrg \"x\\$HOME\" .",
+            "python3 -\nrg \"x\\`pwd\\`\" .",
+            "python3 -\nrg \"x\\\" > y \\\"\" .",
+            "python3 -\nrg \"x\\\\\" .",
+            "python3 -\nrg \"x\\\n\" .",
+            "python3 -\nrg \"x\\",
         ] {
             assert_eq!(readers_after_program(projected), None, "{projected}");
         }
