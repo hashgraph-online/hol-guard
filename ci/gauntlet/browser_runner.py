@@ -23,6 +23,7 @@ from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixtur
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
 from .catalog import Scenario
+from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 
 # State presets the lane can seed today. The rest need the grant, saved-decision and provider
@@ -97,6 +98,9 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     provider = start_case_provider(scenario, output)
     peer = None
     try:
+        if provider is not None:
+            # The daemon stores the fixture provider's key in the fixture home's keychain.
+            stage_fixture_keychain(home)
         if scenario.cdp_relay:
             peer = CdpPeer(output / PEER_JOURNAL).start()
         fixture = stage_browser_fixture(
