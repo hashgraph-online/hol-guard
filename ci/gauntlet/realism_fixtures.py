@@ -544,4 +544,8 @@ def _copy_windows_interpreter(venv: Path, base: Path) -> None:
     if launcher is None:
         raise FileNotFoundError(f"base Python has no venv launcher in {scripts}")
     (venv / "bin").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(launcher, venv / "bin" / "python.exe")
+    # `python3` names the environment's interpreter on POSIX. Without a copy under that name, an
+    # activated shell's `python3` falls through to the next one on the search path, such as a base
+    # install's own `python3.exe`, and the command no longer runs inside the environment at all.
+    for name in ("python.exe", "python3.exe"):
+        shutil.copyfile(launcher, venv / "bin" / name)
