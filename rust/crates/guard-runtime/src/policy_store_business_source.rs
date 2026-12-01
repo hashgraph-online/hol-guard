@@ -1,7 +1,7 @@
 //! Current source identity is an admission/decision fence, separate from the
 //! snapshot MAC and retained binding floor. No provider or actor authority.
 
-use super::policy_store_command_authority::open_mutation_lock;
+use super::policy_store_command_authority::{open_mutation_lock, pass_entry_gate};
 use super::policy_store_persistence::read_private_json;
 use super::PolicySnapshotStore;
 use guard_policy_snapshot::business_source_anchor::{
@@ -50,8 +50,17 @@ impl PolicySnapshotStore {
             Ok(_) => {}
         }
         let file = open_mutation_lock(&lock_path, &private_root)?;
-        fs2::FileExt::try_lock_shared(&file)
-            .map_err(|_| "native_business_source_mutation_in_progress".to_owned())?;
+        {
+            // Pass the writer turnstile first, as every other acquirer does.
+            // Without it, overlapping decisions keep the shared lease held
+            // continuously and a control mutation waiting on the gate times
+            // out (cloud sync failed with "Timed out waiting for the
+            // extension control authority lock" on a busy machine).
+            let _gate =
+                pass_entry_gate(&private_root, "native_business_source_mutation_in_progress")?;
+            fs2::FileExt::try_lock_shared(&file)
+                .map_err(|_| "native_business_source_mutation_in_progress".to_owned())?;
+        }
         let record = read_private_json(
             &marker_path,
             MAX_BUSINESS_SOURCE_ANCHOR_BYTES as u64,

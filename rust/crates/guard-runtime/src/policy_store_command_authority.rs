@@ -179,6 +179,39 @@ impl PolicySnapshotStore {
     }
 }
 
+const ENTRY_GATE_WAIT_MS: u64 = 250;
+const ENTRY_GATE_POLL_MS: u64 = 2;
+
+/// Take the authority entry gate before a shared lease, and return it so the
+/// caller releases it right after the lease is taken.
+///
+/// A writer holds the gate for its whole wait for the exclusive lease, so
+/// readers that arrive after it queue here while the readers already inside
+/// drain. Readers hold it only for a moment. A home without a gate file (an
+/// install that predates it) keeps the old ungated behaviour.
+pub(crate) fn pass_entry_gate(
+    private_root: &Path,
+    busy_error: &str,
+) -> Result<Option<File>, String> {
+    let gate_path = private_root.join("extension-control-authority.gate");
+    if std::fs::symlink_metadata(&gate_path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(None);
+    }
+    let gate = open_mutation_lock(&gate_path, private_root)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(ENTRY_GATE_WAIT_MS);
+    loop {
+        if fs2::FileExt::try_lock_exclusive(&gate).is_ok() {
+            return Ok(Some(gate));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(busy_error.to_owned());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(ENTRY_GATE_POLL_MS));
+    }
+}
+
 pub(crate) fn open_mutation_lock(path: &Path, private_root: &Path) -> Result<File, String> {
     super::policy_store_validation::validate_private_directory(private_root)?;
     #[cfg(windows)]
