@@ -28,8 +28,12 @@ pub(super) fn finish(
     let quoting = (0..phrases)
         .map(|i| seen.iter().filter(|s| s.quoted[i]).count())
         .collect();
+    let named: Vec<String> = (seen.iter())
+        .filter(|s| s.named.is_some())
+        .map(|s| s.relative.clone())
+        .collect();
     let (files, tests) = ranked(scores(seen, checked, terms.len(), phrases));
-    let files = finals_first(files, terms);
+    let files = finals_first(files, terms, &named);
     Walk {
         files,
         tests,

@@ -58,14 +58,15 @@ impl Rewrite {
 
     /// The rename as one apply_patch patch: each line holding the old name,
     /// then the same line with the new name. None when it would be long.
-    fn patch(&self) -> Option<String> {
+    /// Codex reads its paths from the folder it works in, `within` the root.
+    fn patch(&self, within: &Path) -> Option<String> {
         let count: usize = self.lines.iter().map(|(_, lines)| lines.len()).sum();
         if self.withheld || count == 0 || count > MAX_PATCH_LINES {
             return None;
         }
         let mut patch = String::from("*** Begin Patch\n");
         for (path, lines) in &self.lines {
-            patch.push_str(&format!("*** Update File: {path}\n"));
+            patch.push_str(&format!("*** Update File: {}\n", from(within, path)?));
             for line in lines {
                 let renamed = swap(line, &self.old, &self.new)?;
                 patch.push_str(&format!("@@\n-{line}\n+{renamed}\n"));
@@ -109,19 +110,24 @@ impl Rewrite {
             return None;
         }
         let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
-        if asked.patches {
+        if let Some(within) = &asked.patches {
             let then = if run {
                 format!(", then run `python -m pytest -q {}`", tests.join(" "))
             } else {
                 String::new()
             };
+            let from = if within.as_os_str().is_empty() {
+                "the project root"
+            } else {
+                "your working folder"
+            };
             let title = format!(
                 "This patch makes the whole rename: each line holding `{}` as a whole word, in \
-every file holding it, with `{}` in its place; paths are from the project root. Pass it to \
+every file holding it, with `{}` in its place; paths are from {from}. Pass it to \
 apply_patch as it stands instead of searching or opening the files{then}:",
                 self.old, self.new
             );
-            return Some((title, self.patch()?));
+            return Some((title, self.patch(within)?));
         }
         // A word as the lists read one: `-` and `_` join, so `x-old` is not `old`.
         let (old, new) = (&self.old, &self.new);
@@ -199,6 +205,34 @@ fn quoted(root: &Path) -> Option<String> {
     let root = root.to_str()?;
     let plain = !root.is_empty() && !root.chars().any(|c| c == '\'' || c.is_control());
     plain.then(|| format!("'{root}'"))
+}
+
+/// The folder Codex works in, `cwd`, from the project `root` (empty at it),
+/// or None when it is not inside it as written.
+pub(in super::super) fn within(cwd: &Path, root: &Path) -> Option<std::path::PathBuf> {
+    let cwd = std::fs::canonicalize(cwd).ok()?;
+    let root = std::fs::canonicalize(root).ok()?;
+    Some(cwd.strip_prefix(root).ok()?.to_path_buf())
+}
+
+/// `path`, from the project root, as read from the folder `within` it: a
+/// file in that folder loses its prefix, any other gains one `../` per
+/// level. None for a folder written with anything but plain parts.
+fn from(within: &Path, path: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in within.components() {
+        match part {
+            std::path::Component::Normal(part) => parts.push(part.to_str()?),
+            _ => return None,
+        }
+    }
+    let path: Vec<&str> = path.split('/').collect();
+    let folders = &path[..path.len() - 1];
+    let shared = (parts.iter().zip(folders))
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = "../".repeat(parts.len() - shared);
+    Some(format!("{up}{}", path[shared..].join("/")))
 }
 
 fn plain_name(name: &str) -> bool {

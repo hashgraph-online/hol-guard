@@ -33,18 +33,28 @@ pub(super) fn prompt_map(home: &Path, root: &Path, prompt: &str) -> Option<Strin
 
 /// The map as the hook builds it for `app`'s prompt.
 pub(super) fn app_map(home: &Path, root: &Path, prompt: &str, app: &str) -> Option<String> {
-    app_changes_map(home, root, prompt, false, app)
+    app_changes_map(home, (root, root), prompt, false, app)
+}
+
+/// The map for `app`'s prompt in a session working in `cwd`, inside `root`.
+pub(super) fn app_map_in(
+    home: &Path,
+    at: (&Path, &Path),
+    prompt: &str,
+    app: &str,
+) -> Option<String> {
+    app_changes_map(home, at, prompt, false, app)
 }
 
 fn changes_map(home: &Path, root: &Path, prompt: &str, about_changes: bool) -> Option<String> {
-    app_changes_map(home, root, prompt, about_changes, "codex")
+    app_changes_map(home, (root, root), prompt, about_changes, "codex")
 }
 
 /// The map as the hook builds it, for a prompt about this session's changes
-/// when `about_changes`.
+/// when `about_changes`, in a session working in `cwd` inside `root`.
 fn app_changes_map(
     home: &Path,
-    root: &Path,
+    (root, cwd): (&Path, &Path),
     prompt: &str,
     about_changes: bool,
     app: &str,
@@ -66,6 +76,7 @@ fn app_changes_map(
         prompt,
         about_changes,
         &[],
+        cwd,
         until,
     );
     map.map(|rendered| rendered.text)

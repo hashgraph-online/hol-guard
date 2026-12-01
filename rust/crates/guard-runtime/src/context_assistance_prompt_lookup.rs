@@ -332,12 +332,13 @@ pub(super) fn pointed(
         return true;
     }
     // A quote no file holds points nowhere. A named file that does not exist
-    // yet is where the work goes ("save it as outbox/follow-up.md").
-    let quotes = crate::context_assistance_prompt_files::phrases(prompt);
-    quotes.is_empty()
-        && words.len() >= 2
-        && !found.is_empty()
-        && found.iter().all(|file| document(file))
+    // yet is where the work goes ("save it as `outbox/follow-up.md`"), quoted
+    // or not, so a quote that is only a file name the prompt gives is no text.
+    use crate::context_assistance_prompt_files::{named, phrases};
+    let names = named(prompt);
+    let quotes_text = (phrases(prompt).into_iter())
+        .any(|quote| !names.iter().any(|name| name.eq_ignore_ascii_case(&quote)));
+    !quotes_text && words.len() >= 2 && !found.is_empty() && found.iter().all(|file| document(file))
 }
 
 /// Prose and data files people write and keep, not code.

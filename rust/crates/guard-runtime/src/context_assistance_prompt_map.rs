@@ -98,13 +98,11 @@ pub(super) struct Sought {
 #[derive(Default)]
 pub(super) struct Asked {
     pub(super) docs: bool,
-    /// About a docstring or doctest, which a long function's head is enough
-    /// for.
+    /// About a docstring or doctest, which a long function's head is enough for.
     pub(super) docstring: docstring::Asks,
     pub(super) changelog: bool,
     pub(super) named: Vec<String>,
-    /// A rename: every use of a named definition is listed, not only the
-    /// definition.
+    /// A rename: every use of a named definition is listed, not only the definition.
     pub(super) everywhere: bool,
     /// The changes are already listed, so the prompt's words say how to review them.
     pub(super) changes: bool,
@@ -112,8 +110,9 @@ pub(super) struct Asked {
     pub(super) lookup: bool,
     /// Claude Code reads a file before editing it: only the first definition is shown whole.
     pub(super) reads_first: bool,
-    /// Codex edits with apply_patch, so a rename comes as a patch, not a command.
-    pub(super) patches: bool,
+    /// Codex edits with apply_patch, so a rename comes as a patch, not a command,
+    /// with paths from the folder it works in (this, from the root; empty at it).
+    pub(super) patches: Option<PathBuf>,
     /// What earlier prompts of the session showed, which is not shown again.
     pub(super) earlier: Vec<Span>,
     /// Names the prompt writes as code, as written (`_batched`).
@@ -201,6 +200,7 @@ pub(super) fn mapped(
     prompt: &str,
     about_changes: bool,
     earlier: &[Span],
+    cwd: &Path,
     until: Instant,
 ) -> Option<Rendered> {
     let sought = sought(walk, terms, quoted);
@@ -221,7 +221,7 @@ pub(super) fn mapped(
         everywhere: more::asks_everywhere(prompt),
         lookup: crate::context_assistance_prompt_words::asks_no_change(prompt),
         reads_first: app == "claude-code",
-        patches: app == "codex",
+        patches: rename::within(cwd, root).filter(|_| app == "codex"),
         earlier: earlier.to_vec(),
         spellings: spellings(prompt),
         renames: renames(prompt),

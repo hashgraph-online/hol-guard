@@ -321,6 +321,22 @@ fn plain_words_point_at_documents_but_not_at_code() {
         &docs,
         &words(&["follow", "email", "client"])
     ));
+    // Agents often write the path in backticks; that quote is the file, not text.
+    assert!(pointed(
+        "Write a follow-up email to the client. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0], true),
+        &docs,
+        &words(&["follow", "email", "client"])
+    ));
+    // A quoted phrase beside it is still text no file holds.
+    assert!(!pointed(
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.",
+        root,
+        (&[0, 0], true),
+        &docs,
+        &words(&["email", "spring", "sale"])
+    ));
     assert!(!pointed(
         "Fix the client in outbox/client.py.",
         root,

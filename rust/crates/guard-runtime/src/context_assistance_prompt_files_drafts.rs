@@ -22,9 +22,10 @@ const MARKERS: &[&str] = &[
 /// place, the copy right after it. The sibling is a file in the same folder
 /// with the same extension whose name is the copy's name without the marker
 /// words, so the pair keeps the better of their two ranks. A copy with no such
-/// sibling, or ranked below it already, keeps its place, and nothing moves when the request itself uses a marker word,
-/// since then the copy may be what it is about.
-pub(super) fn finals_first(files: Vec<String>, terms: &[String]) -> Vec<String> {
+/// sibling, or ranked below it already, keeps its place, and so does a copy
+/// the request names. Nothing moves when the request itself uses a marker
+/// word, since then the copy may be what it is about.
+pub(super) fn finals_first(files: Vec<String>, terms: &[String], named: &[String]) -> Vec<String> {
     if terms
         .iter()
         .any(|term| MARKERS.contains(&term.to_lowercase().as_str()))
@@ -39,7 +40,7 @@ pub(super) fn finals_first(files: Vec<String>, terms: &[String]) -> Vec<String> 
             continue;
         }
         let (key, marked) = &keys[i];
-        if *marked {
+        if *marked && !named.contains(&files[i]) {
             let sibling =
                 (i + 1..files.len()).find(|&j| !placed[j] && !keys[j].1 && keys[j].0 == *key);
             if let Some(j) = sibling {

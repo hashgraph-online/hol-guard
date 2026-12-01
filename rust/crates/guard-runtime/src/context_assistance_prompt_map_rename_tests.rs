@@ -1,5 +1,5 @@
 //! Rename notes for names a line builds on.
-use super::project_tests::{app_map, project, ON};
+use super::project_tests::{app_map, app_map_in, project, ON};
 use std::path::Path;
 
 /// A harness that runs the rename command; Codex gets a patch instead.
@@ -51,6 +51,36 @@ apply_patch as it stands instead of searching or opening the files, then run \
     );
     assert!(!text.contains("perl -pi"), "{text}");
     assert!(text.contains("Every line naming `_evict`; no other project file holds it:"));
+}
+
+/// Codex reads a patch's paths from the folder it works in, so a session
+/// started in `src/` gets paths from there: `pkg/cache.py`, not
+/// `src/pkg/cache.py`, which it would read as `src/src/pkg/cache.py`.
+#[cfg(not(windows))]
+#[test]
+fn a_codex_rename_patch_reads_from_the_folder_codex_works_in() {
+    let list = [
+        ("src/pkg/cache.py", "def _evict():\n    pass\n"),
+        ("tests/test_cache.py", "def test_evict():\n    _evict()\n"),
+    ];
+    let (home, _project, root) = project(ON, &list);
+    let prompt = "Rename the function `_evict` to `_evict_all` everywhere in the project.";
+    let cwd = root.join("src");
+    let text = app_map_in(home.path(), (&root, &cwd), prompt, "codex").unwrap();
+    assert!(
+        text.contains("paths are from your working folder"),
+        "{text}"
+    );
+    assert!(text.contains("*** Update File: pkg/cache.py\n"), "{text}");
+    assert!(
+        text.contains("*** Update File: ../tests/test_cache.py\n"),
+        "{text}"
+    );
+    let at_root = app_map_in(home.path(), (&root, &root), prompt, "codex").unwrap();
+    assert!(
+        at_root.contains("*** Update File: src/pkg/cache.py\n"),
+        "{at_root}"
+    );
 }
 
 /// No patch where no command would be right either: a line building a

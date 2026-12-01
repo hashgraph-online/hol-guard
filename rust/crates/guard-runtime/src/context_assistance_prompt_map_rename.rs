@@ -11,6 +11,7 @@ use std::time::Instant;
 pub(super) mod check;
 #[path = "context_assistance_prompt_map_rewrite.rs"]
 mod rewrite;
+pub(super) use rewrite::within;
 use rewrite::Rewrite;
 
 /// Names listed for one prompt: the old name, and at most one more.

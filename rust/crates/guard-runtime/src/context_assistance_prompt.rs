@@ -365,6 +365,7 @@ fn attach(
                 prompt,
                 changed.is_some(),
                 &earlier,
+                Path::new(cwd),
                 deadline,
             )
         })
