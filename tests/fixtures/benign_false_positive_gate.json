@@ -7038,6 +7038,23 @@
       "expect": "not_allow"
     },
     {
+      "id": "system-program-listing-then-python-heredoc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY"
+      },
+      "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-json-filter-reshapes-piped-manifest",
       "fix_area": "shell",
       "harnesses": [
