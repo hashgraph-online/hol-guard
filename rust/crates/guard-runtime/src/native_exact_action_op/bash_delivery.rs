@@ -56,12 +56,17 @@ pub(crate) fn require_owner(
         "guard-shell",
         true,
     );
+    // A syntax check (`bash -n script.sh`) runs nothing of its script, so
+    // there is no launch for the owner to bind. The pre-tool proof already
+    // read it as a read of that file; routing it here only failed it on
+    // loader variables such as `DYLD_LIBRARY_PATH` that a run would need.
     if !model.segments.iter().any(|segment| {
         segment
             .executable
             .as_deref()
             .and_then(|value| std::path::Path::new(value).file_name())
             .is_some_and(|name| name == "bash")
+            && segment.shell_syntax_check_script().is_none()
     }) {
         return result;
     }

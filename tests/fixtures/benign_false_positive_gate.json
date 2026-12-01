@@ -9782,6 +9782,51 @@
       "expect": "allow_or_review"
     },
     {
+      "id": "read-secret-scan-ignore-list",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${WORKTREE}/docs/security/secret-scan-ignore.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "read-secret-scan-report-stays-reviewed",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${WORKTREE}/docs/security/secret-scan-report.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "read-scan-ignore-list-under-secrets-folder-stays-reviewed",
+      "fix_area": "read",
+      "harnesses": [
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "read",
+      "tool_input": {
+        "path": "${WORKTREE}/secrets/secret-scan-ignore.txt"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-syntax-check-bash",
       "fix_area": "shell",
       "harnesses": [
