@@ -317,6 +317,8 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
         format!("python3 - {body}\nprintf 'done\\n'"),
         format!("python3 - {body}\necho ok"),
         format!("python3 - {body}\nwc -l pkg/__init__.py; head -5 pkg/__init__.py"),
+        // A backslash the shell keeps, as in a ripgrep pattern.
+        format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -336,6 +338,9 @@ fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
         format!("python3 - {body}\nrg --pre ./run X pkg"),
         format!("python3 - {body} || ls"),
         format!("python3 - {body}\nls $HOME"),
+        // A backslash the shell reads as an escape keeps the chain's bar.
+        format!("python3 - {body}\nrg \"X\\$HOME\" pkg"),
+        format!("python3 - {body}\nrg \"X\\\" > pkg/__init__.py \\\"\" pkg"),
         // Readers do not admit what the program itself would not.
         "python3 - <<'PY'\nimport pkg.remote\nPY\nls".to_string(),
         "python3 - <<'PY'\nimport pkg.stopper\nPY\nls".to_string(),
