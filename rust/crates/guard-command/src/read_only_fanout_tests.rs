@@ -16,6 +16,26 @@ fn find_exec_accepts_flat_read_only_shape() {
 }
 
 #[test]
+fn a_directory_type_test_narrows_the_walk_without_claiming_regular_files() {
+    let a = args(&[
+        ".", "-maxdepth", "1", "-type", "d", "-exec", "basename", "{}", ";",
+    ]);
+    let parsed = find_exec(&a).unwrap();
+    assert!(!parsed.shape.regular_files_only);
+    assert_eq!(parsed.child, &a[6..7]);
+    // Only `f` and `d` are types the shape takes; a negated directory test
+    // or another file type keeps the uncertain model.
+    for case in [
+        &[".", "-type", "l", "-exec", "basename", "{}", "+"][..],
+        &[".", "!", "-type", "d", "-exec", "basename", "{}", "+"],
+        &[".", "-not", "-type", "d", "-exec", "basename", "{}", "+"],
+        &[".", "-type", "p", "-exec", "cat", "{}", "+"],
+    ] {
+        assert!(find_exec(&args(case)).is_none(), "{case:?}");
+    }
+}
+
+#[test]
 fn find_exec_rejects_actions_children_and_operators() {
     for case in [
         &["src", "-exec", "rm", "{}", "+"][..],
