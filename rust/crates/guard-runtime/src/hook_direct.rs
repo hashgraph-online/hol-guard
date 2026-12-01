@@ -692,6 +692,11 @@ fn answer(
         evidence[CONNECTOR_NOTICE_FIELD] = notice;
     }
     let evidence = fence::with_wait(evidence, fence_wait);
+    // The bridge has stopped waiting and asked the daemon, which counts and
+    // records this call itself. Kept here, the call would be counted twice.
+    if defer::settled_too_late(started, deadline_budget_ms, Instant::now()) {
+        return Err(HookDirectDefer::DeadlineMissed);
+    }
     if !crate::edge_receipt::offer_direct(
         policy_store.direct_evidence(),
         Path::new(&guard_home),

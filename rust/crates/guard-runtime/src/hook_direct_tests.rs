@@ -189,3 +189,6 @@ mod pi_lane;
 
 #[path = "hook_direct_cursor_tests.rs"]
 mod cursor_observer;
+
+#[path = "hook_direct_deadline_tests.rs"]
+mod deadline;
