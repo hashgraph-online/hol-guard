@@ -57,6 +57,8 @@ pub fn omp_bash_execution_directory(
         }
     }
 }
+#[path = "git_output_redirect.rs"]
+mod git_output_redirect;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -811,11 +813,16 @@ fn evaluate_envelope(
     // on the existing path keeps that evaluation. The question is asked only
     // of a command the rewrite actually read a stage out of, because
     // answering it walks every active extension's rules.
+    // `git diff --output=PATH` is the same redirect spelled as a Git option,
+    // so it joins the rewrite and gets the same target checks.
     if let Some(rewritten) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(redirect_tee::as_redirects)
+        .and_then(|command| {
+            let git = git_output_redirect::as_redirects(command);
+            redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
+        })
         .filter(|_| !controls.is_some_and(|controls| controls.watches_executable("tee")))
     {
         let rewritten_payload = payload_with_command(

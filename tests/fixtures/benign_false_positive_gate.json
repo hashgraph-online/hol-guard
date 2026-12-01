@@ -21006,6 +21006,94 @@
       "expect": "allow"
     },
     {
+      "id": "git-diff-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --output=/tmp/hg-gate-diff-lane.patch && wc -l /tmp/hg-gate-diff-lane.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-log-patch-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -p -2 --output=/tmp/hg-gate-log-lane.txt; tail -3 /tmp/hg-gate-log-lane.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-output-option-separate-value",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --output /tmp/hg-gate-diff-lane.patch --stat"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-output-option-to-temp-file",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD --output=/tmp/hg-gate-show-lane.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-cached-output-option-then-head",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git --no-pager diff --cached --output=/tmp/hg-gate-diff-lane.patch && head -5 /tmp/hg-gate-diff-lane.patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-output-option-after-cd-from-parent",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git diff --output=/tmp/hg-gate-diff-lane.patch && wc -l /tmp/hg-gate-diff-lane.patch"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-output-option-into-hooks-stays-held",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --output=.git/hooks/pre-commit"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "git-diff-output-option-then-run-stays-held",
+      "fix_area": "git",
+      "harnesses": ["claude-code", "codex", "omp", "zcode"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --output=/tmp/hg-gate-diff-lane.patch && sh /tmp/hg-gate-diff-lane.patch"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-rg-abs-sibling-repo",
       "fix_area": "shell",
       "harnesses": [
