@@ -193,9 +193,11 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
         if let Some(open) = quote {
             if byte == open {
                 quote = None;
-            } else if open == b'"' && matches!(byte, b'$' | b'`') {
-                return None;
-            } else if open == b'"' && byte == b'\\' && !literal_backslash(bytes.get(index + 1)) {
+            } else if open == b'"'
+                && (matches!(byte, b'$' | b'`')
+                    || (byte == b'\\' && !literal_backslash(bytes.get(index + 1))))
+            {
+                // Expansion, or an escape the shell rewrites.
                 return None;
             }
             index += 1;
