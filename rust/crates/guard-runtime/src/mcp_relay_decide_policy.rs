@@ -35,6 +35,7 @@ pub(super) fn run_policy(
     connection: Option<&Connection>,
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
     page_url: Option<&str>,
+    page_script_hashes: &[String],
 ) -> Result<(Decision, Option<NoiseCall>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     let memo = PassMemo::with_catalog(subject, catalog);
@@ -47,6 +48,7 @@ pub(super) fn run_policy(
             catalog: Some(catalog),
             provider_store: connection,
             page_url,
+            page_script_hashes,
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
@@ -124,14 +126,14 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active, None)
+            super::run_policy(&subject, None, None, &active, None, &[])
                 .unwrap()
                 .0
                 .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive, None)
+            super::run_policy(&subject, None, None, &inactive, None, &[])
                 .unwrap()
                 .0
                 .to_value()["action"],

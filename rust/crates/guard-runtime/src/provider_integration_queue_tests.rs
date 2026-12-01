@@ -197,3 +197,130 @@ fn disconnect_and_purge_drop_queued_requests() {
     let bare = Connection::open_in_memory().unwrap();
     assert_eq!(forget_queued_lookups(&bare, None).unwrap(), 0);
 }
+
+fn script(seed: usize) -> String {
+    format!("{seed:064x}")
+}
+
+fn ask_scripts(connection: &Connection, origin: &str, hashes: &[String], now_ms: u64) -> bool {
+    request_script_lookup(connection, SHIELD, origin, hashes, now_ms).unwrap()
+}
+
+#[test]
+fn a_script_set_is_queued_with_its_canonical_hashes_and_taken_back_whole() {
+    let connection = queue();
+    let hashes = [script(2), script(1).to_ascii_uppercase(), script(2)];
+    assert!(ask_scripts(
+        &connection,
+        "https://Docs.Example.com/",
+        &hashes,
+        NOW
+    ));
+    let canonical = [script(1), script(2)];
+    assert!(!ask_scripts(
+        &connection,
+        "https://docs.example.com",
+        &canonical,
+        NOW + 1
+    ));
+    assert!(ask(
+        &connection,
+        SHIELD,
+        "https://docs.example.com",
+        NOW + 2
+    ));
+    let taken = take_lookups(&connection, NOW + 3, 8).unwrap();
+    assert_eq!(taken.len(), 2);
+    let set =
+        crate::provider_script_set::script_set("https://docs.example.com", &canonical).unwrap();
+    assert_eq!(taken[0].capability, Cap::ScriptIntegrity);
+    assert_eq!(taken[0].subject, set.subject);
+    assert_eq!(taken[0].origin, "https://docs.example.com");
+    assert_eq!(taken[0].script_hashes, canonical);
+    assert_eq!(taken[1].capability, Cap::OriginReputation);
+    assert!(taken[1].script_hashes.is_empty());
+}
+
+#[test]
+fn a_script_set_that_may_not_be_shared_is_never_written() {
+    let connection = queue();
+    for (origin, hashes) in [
+        ("http://localhost:3000", vec![script(1)]),
+        ("https://docs.example.com", Vec::new()),
+        ("https://docs.example.com", vec!["not-a-hash".to_owned()]),
+    ] {
+        assert!(!ask_scripts(&connection, origin, &hashes, NOW), "{origin}");
+    }
+    assert_eq!(count(&connection), 0);
+}
+
+#[test]
+fn a_script_row_whose_hashes_or_capability_were_changed_is_dropped() {
+    let connection = queue();
+    let tampers = [
+        "update pending_provider_lookups set script_hashes = '[\"' || lower(hex(randomblob(32))) || '\"]'",
+        "update pending_provider_lookups set script_hashes = 'not json'",
+        "update pending_provider_lookups set script_hashes = x'ff'",
+        "update pending_provider_lookups set capability = 'browser.origin-reputation'",
+    ];
+    for (index, tamper) in tampers.into_iter().enumerate() {
+        let now = NOW + index as u64;
+        assert!(ask_scripts(
+            &connection,
+            "https://docs.example.com",
+            &[script(1)],
+            now
+        ));
+        connection.execute(tamper, []).unwrap();
+        assert!(
+            take_lookups(&connection, now, 8).unwrap().is_empty(),
+            "{tamper}"
+        );
+        assert_eq!(count(&connection), 0);
+    }
+    assert!(ask(&connection, SHIELD, "https://docs.example.com", NOW));
+    connection
+        .execute(
+            "update pending_provider_lookups set script_hashes = '[]'",
+            [],
+        )
+        .unwrap();
+    assert!(
+        take_lookups(&connection, NOW, 8).unwrap().is_empty(),
+        "an origin request given a set"
+    );
+}
+
+#[test]
+fn a_queue_table_from_before_script_sets_gains_the_column() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "create table pending_provider_lookups (provider_id text not null, \
+             capability text not null, subject_digest text not null, origin text not null, \
+             requested_at_ms integer not null, \
+             primary key (provider_id, capability, subject_digest))",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "insert into pending_provider_lookups values (?1, ?2, ?3, ?4, ?5)",
+            params![
+                SHIELD,
+                Cap::OriginReputation.as_str(),
+                origin_subject("https://docs.example.com").unwrap().1.digest,
+                "https://docs.example.com",
+                NOW as i64
+            ],
+        )
+        .unwrap();
+    ensure_lookup_queue_schema(&connection).unwrap();
+    ensure_lookup_queue_schema(&connection).unwrap();
+    assert!(ask_scripts(
+        &connection,
+        "https://docs.example.com",
+        &[script(1)],
+        NOW
+    ));
+    assert_eq!(take_lookups(&connection, NOW, 8).unwrap().len(), 2);
+}

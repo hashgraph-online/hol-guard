@@ -15,6 +15,8 @@ use crate::provider_integration_store::{
 mod grants;
 #[path = "mcp_tool_policy_provider_noise_tests.rs"]
 mod noise;
+#[path = "mcp_tool_policy_provider_script_tests.rs"]
+mod scripts;
 
 const SITE: &str = "https://shop.example.com";
 const OBSERVED: u64 = 600_000;
@@ -107,6 +109,7 @@ fn run_with(
         providers: &providers,
         managed,
         origin,
+        scripts: &[],
         now_ms,
         current: current(action),
         noise: None,
@@ -383,6 +386,7 @@ fn a_fresh_ok_beside_a_missing_fresh_check_is_not_named_as_the_flag() {
         providers: &providers,
         managed: Some(&ManagedProviderSettings::none()),
         origin: SITE,
+        scripts: &[],
         now_ms: NOW,
         current: current(GuardAction::Allow),
         noise: None,

@@ -37,7 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
-from .browser_approval import BrowserApprovalApprover
+from .browser_approval import BrowserApprovalApprover, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
 from .browser_fixtures import read_journal
@@ -76,6 +76,7 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .guard_tap import GuardTap, read_tap
 from .harness_judge import assess_harness_case, guard_decisions
@@ -277,6 +278,8 @@ def run_harness_case(
                         intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
                     )
                 )
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+                case["review_policy"] = write_browser_review_config(guard_home)
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
             if scenario.oracle == RELAY_LINK_ORACLE:
@@ -311,6 +314,8 @@ def run_harness_case(
                 case["extension_control"] = configure_git_allow_controls(daemon, guard_home)
             if scenario.id in EXTENSION_ALLOW_CASES:
                 case["extension_control"] = configure_extension_allow_controls(daemon, guard_home, scenario.id)
+            if scenario.id in KUBERNETES_ALLOW_CASES:
+                case["extension_control"] = configure_kubernetes_allow_controls(daemon, guard_home)
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, guard_home)
             # Native-tools cases run first-contact, with no pre-bound workspace policy, like a fresh install.
@@ -456,6 +461,9 @@ def run_harness_case(
                 case["provider_journal"] = (
                     redact_value(provider_journal, replacements) if provider_journal is not None else None
                 )
+                peer_journal = browser.peer_journal()
+                if peer_journal is not None:
+                    case["cdp_peer_journal"] = redact_value(peer_journal, replacements)
                 case["browser"] = browser_section(scenario, browser_evidence(case, case["guard_decisions"]))
             if scenario.oracle == BASH_LIFECYCLE_ORACLE:
                 case["bash_lifecycle"] = bash_lifecycle_evidence(

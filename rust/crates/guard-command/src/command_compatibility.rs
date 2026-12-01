@@ -21,6 +21,8 @@ pub(crate) mod environment;
 mod git;
 #[path = "command_compatibility/github.rs"]
 mod github;
+#[path = "command_compatibility/kubernetes_payloads.rs"]
+mod kubernetes_payloads;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -35,6 +37,7 @@ pub(crate) use git::{
     rooted_hooks_inert as git_rooted_hooks_inert,
     runs_configured_program as git_runs_configured_program,
 };
+pub(crate) use kubernetes_payloads::prints_no_secret as kubernetes_prints_no_secret;
 pub(crate) use settles::segment_settles_uncertainty;
 
 /// Whether `name` changes nothing about how the Git command it prefixes runs:

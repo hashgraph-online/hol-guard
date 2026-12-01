@@ -73,6 +73,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) provider_store: Option<&'a rusqlite::Connection>,
     /// BP-T062: the page a relayed browser session is on, when known.
     pub(crate) page_url: Option<&'a str>,
+    /// BP-T086: the script hashes of the page's main document, when the relay reports them.
+    pub(crate) page_script_hashes: &'a [String],
 }
 
 impl Ctx<'_> {

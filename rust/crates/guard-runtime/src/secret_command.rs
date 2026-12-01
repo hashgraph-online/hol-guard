@@ -164,7 +164,7 @@ fn metadata_with_state(reference: &SecretReference, account: &str, state: &str) 
         "field": reference.field,
         "version": reference.version,
         "state": state,
-        "delivery": ["environment", "stdin", "file_descriptor"],
+        "delivery": ["environment", "stdin"],
     })
 }
 

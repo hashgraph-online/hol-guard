@@ -178,8 +178,19 @@ pub(super) fn peel(
         // `cd` that stays inside the workspace; elsewhere that text stays
         // whole and the sandbox runs it, which is the stronger route.
         let peeled_inside = peels_relative_inside && !sequenced && quiet.is_none() && within;
+        // A `cd ../<dir>` climb from a session directory spelled as it
+        // resolves, into a repository outside the workspace, reaches the
+        // directory it spells: the classifier checks its absolute spelling
+        // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
+        // the request it runs is bound to a hook `cwd` equal to its
+        // workspace, so the climb is read from the directory `base` names.
+        let climb = !within
+            && root.is_some()
+            && super::directory_targets::sibling::climbed(&target_text, base)
+                .is_some_and(|climbed| climbed == directory);
         if !target.is_absolute()
             && !peeled_inside
+            && !climb
             && (within || root.as_deref() != Some(directory.as_path()))
         {
             return Err("relative cd target");
@@ -723,9 +734,10 @@ fn lexical(path: &Path) -> PathBuf {
 /// through any number of readers of standard input whose options name no
 /// file, which is what lets a pipeline the peel has no grammar for still run
 /// in the root the `cd` named: an ordinary `| cut` or `| sort` reads as the
-/// same work as `| head`. A list keeps the narrower grammar, because a filter
-/// there bounds only the command it follows while the rest of the list still
-/// runs.
+/// same work as `| head`. In a list each command may pipe through as many
+/// such readers as a lone pipeline's peel reads (`MAX_FILTERS`). Each one is
+/// screened on its own and written back after the command it followed, so
+/// `ls | sort | tail -2; which ls` reads the same as `ls | tail -2; which ls`.
 fn joined_list(tokens: &[Token]) -> Option<String> {
     let lone = !tokens.iter().any(list_separator);
     let mut rejoined = String::new();
@@ -743,7 +755,7 @@ fn joined_list(tokens: &[Token]) -> Option<String> {
         let mut filters = 0usize;
         for stage in stages {
             filters += 1;
-            if !lone && filters > 1 {
+            if !lone && filters > output_filters::MAX_FILTERS {
                 return None;
             }
             rejoined.push_str(" | ");

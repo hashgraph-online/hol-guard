@@ -59,13 +59,12 @@ fn sibling_list(
 /// Whether the sink rejoins this list whole rather than peeling a filter out
 /// of it.
 ///
-/// Two or more commands after the `cd` may each end in one stage of plain
-/// words -- `| head -N`, `| grep -E <pattern>`, `| cut -f1` -- optionally
-/// after `2>&1`. The sink writes that stage back into the text the root runs
-/// exactly as it was issued, so the root's shell applies it to the command
-/// before it and to nothing else, which is what the issued text said. One
-/// stage per command is the bound: a second would leave the sink rejoining a
-/// chain it does not read.
+/// Two or more commands after the `cd` may each end in up to `MAX_FILTERS`
+/// stages of plain words -- `| head -N`, `| grep -E <pattern>`,
+/// `| sort | tail -2` -- optionally after `2>&1`. The sink screens each stage
+/// and writes it back into the text the root runs exactly as it was issued,
+/// so the root's shell applies the chain to the command before it and to
+/// nothing else, which is what the issued text said.
 ///
 /// One command after the `cd` may pipe through any number of such stages,
 /// because the whole text is then one pipeline the root's shell runs as it
@@ -104,7 +103,9 @@ fn joined_filters(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool 
                         .get(index + 1)
                         .is_some_and(|next| next.pipeline_index == 1)
             }
-            1 => plain_stage(model, segment),
+            stage if stage <= super::super::contained_wrapper::output_filters::MAX_FILTERS => {
+                plain_stage(model, segment)
+            }
             _ => false,
         })
 }
@@ -522,10 +523,19 @@ fn word_path(word: &str) -> &str {
 
 /// Whether every word of `segment` that names an existing path from
 /// `directory` resolves below one of `trees`.
+///
+/// An absolute program word is the launch itself, not a file the run reads.
+/// `launch::outside` holds it to the session `PATH`'s executable roots with
+/// the sibling root as the workspace, exactly as it holds a program launched
+/// from the session's own repository, so a `~/<dir>/<program>` launcher the
+/// home projection already expanded is not refused here for living outside
+/// the sibling's trees. A relative program word still has to resolve inside
+/// them.
 fn names_readable(segment: &CommandSegmentV1, directory: &Path, trees: &[PathBuf]) -> bool {
     segment
         .executable
         .iter()
+        .filter(|program| !Path::new(program.as_str()).is_absolute())
         .chain(&segment.arguments)
         .all(|word| {
             let value = word_path(word);

@@ -24,7 +24,14 @@
 
 /// Operators that compare two already-expanded operands. The numeric ones
 /// parse their operands as integers; neither form reads anything.
-const COMPARISONS: [&str; 9] = ["=", "==", "!=", "-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+///
+/// `<` and `>` sort two strings, as in `[ "$(date +%H%M)" \> "1500" ]`. They
+/// reach `test` as words only when escaped or quoted: written bare, the shell
+/// takes them as a redirection before `test` starts, and the parser has
+/// already split that off as a redirect rather than an argument.
+const COMPARISONS: [&str; 11] = [
+    "=", "==", "!=", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge",
+];
 
 /// The predicate itself, with a leading `!` removed. `[ ! -f .env ]` asks
 /// the same question of the same operands as `[ -f .env ]` and reads no
@@ -155,6 +162,8 @@ mod tests {
             vec!["$NODE_ENV", "=", "production"],
             vec!["$NODE_ENV", "!=", "production"],
             vec!["$COUNT", "-gt", "0"],
+            vec!["$NOW", ">", "145135"],
+            vec!["$HOUR", "<", "18"],
             vec!["!", "-z", "$CI"],
             vec!["$CI"],
             vec!["-t", "0"],

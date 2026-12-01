@@ -48,6 +48,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-handed-branch-by-substitution-and-xargs",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
@@ -114,6 +115,14 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # under `subprocess_action: review` shows up as a second approval.
     assert by_id["approved-retry-waited-command"].commands == ("ls -1",)
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
+    # gh handed a branch name by a substitution, a saved value or `xargs` was
+    # refused outright, while the same names read by a `while read` loop were
+    # reviewed.
+    assert by_id["approved-retry-gh-handed-branch-by-substitution-and-xargs"].commands == (
+        'gh pr view "$(git branch --show-current)" --json state -q .state; '
+        'b=$(git branch --show-current); gh pr checks "$b"; '
+        "git branch --show-current | xargs gh pr checks",
+    )
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
     # Claude Code's Bash tool carries a `description` label the model rewords on

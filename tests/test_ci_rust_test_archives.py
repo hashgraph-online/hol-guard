@@ -33,11 +33,12 @@ def test_required_consumers_are_the_only_test_archive_producers():
     # Main consumers run on every push, rather than a warmer's source path filter.
     assert "main" in trigger["push"]["branches"]
     assert "paths" not in trigger["push"] and "paths-ignore" not in trigger["push"]
-    assert "if" not in ci["jobs"]["native-workspace"]
+    assert ci["jobs"]["native-runtime-test-archive"]["if"]
+    assert ci["jobs"]["native-workspace"]["if"]
     # Preserve active main work and coalesce obsolete pending source revisions.
     assert ci["concurrency"] == {
         "group": "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
-        "cancel-in-progress": "${{ github.ref != 'refs/heads/main' }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' && github.ref_name != 'main' }}",
     }
 
 
@@ -100,30 +101,31 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
         "Check compiler cache readiness",
         "Provision the Linux test linker",
     ):
-        assert named(steps, name)["if"] == (
-            "matrix.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true'"
-        )
+        assert "matrix.check != 'clippy'" in named(steps, name)["if"]
+        assert "steps.runtime-archive.outputs.cache-hit != 'true'" in named(steps, name)["if"]
+    assert (
+        "!startsWith(matrix.check, 'test-runtime-')" in named(steps, "Install content-addressed compiler cache")["if"]
+    )
     assert named(steps, "Provision the Linux test linker")["run"] == "bash scripts/ci/setup_test_linker.sh"
 
 
 def test_either_runtime_partition_can_publish_only_a_successful_main_push_miss():
-    steps = workflow("ci.yml")["jobs"]["native-workspace"]["steps"]
-    archive = named(steps, "Archive the complete runtime test build")
-    validate = named(steps, "Validate the locked Rust workspace")
-    save = named(steps, "Save successful runtime test compilation")
+    producer = workflow("ci.yml")["jobs"]["native-runtime-test-archive"]
+    steps = producer["steps"]
+    archive = named(steps, "Build the exact runtime test archive")
+    save = named(steps, "Save successful runtime test archive")
     guard = (
-        "matrix.check != 'clippy' && "
         "steps.runtime-archive.outputs.cache-hit != 'true' && "
         "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     )
-    for step in (archive, save):
-        # Implicit success() must remain: neither an archive failure nor a test
-        # failure may publish a cache, and PRs/cache hits stay read-only.
-        assert " ".join(step["if"].split()) == guard
-        assert step.get("continue-on-error", False) is False
-    assert validate.get("continue-on-error", False) is False
-    assert steps.index(archive) < steps.index(validate) < steps.index(save)
+    # Implicit success() must remain. A failed archive cannot upload or save,
+    # and pull requests remain read-only for shared caches.
+    assert archive["if"] == "steps.runtime-archive.outputs.cache-hit != 'true'"
+    assert " ".join(save["if"].split()) == guard
+    assert save.get("continue-on-error", False) is False
+    assert steps.index(archive) < steps.index(save)
     assert archive["run"] == 'bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"'
+    assert archive["env"]["CARGO_CHECK"] == "test-runtime-1"
     assert save["with"] == {
         "path": "${{ runner.temp }}/runtime-test-archive.tar.zst",
         "key": "${{ steps.runtime-archive.outputs.cache-primary-key }}",

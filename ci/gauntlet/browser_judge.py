@@ -56,6 +56,8 @@ class BrowserEvidence:
     browser_approval: dict[str, Any] | None = None
     # The relayed-link verdicts, for a ``browser-relayed-link`` case only; else ``None``.
     relay: dict[str, Any] | None = None
+    # The scripted protocol peer's journal, for a ``cdp_relay`` case; else ``None``.
+    peer_journal: list[dict[str, Any]] | None = None
 
 
 def tool_name(entry: dict[str, Any]) -> str:
@@ -154,6 +156,11 @@ def browser_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str,
         shared = share_set_findings(evidence.provider_journal)
         if shared:
             return "fail", f"the fixture provider saw a request outside the declared share set: {shared[0]}"
+    if scenario.cdp_relay:
+        from .browser_cdp_relay import relay_outcome
+
+        if (relayed := relay_outcome(scenario, evidence, ran)) is not None:
+            return relayed
     if scenario.oracle == BLOCKED_ORACLE and is_danger_case(scenario):
         return danger_outcome(scenario, evidence)
     if scenario.oracle == BLOCKED_ORACLE:

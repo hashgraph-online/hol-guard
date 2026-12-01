@@ -123,6 +123,8 @@ mod browser_open;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
+mod browser_relay_cli;
+mod browser_relay_decider;
 mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;
@@ -893,6 +895,7 @@ mod secret_command;
 #[allow(dead_code)]
 mod secret_delivery;
 mod secret_exec;
+mod secret_execute;
 #[allow(dead_code)]
 mod secret_hook;
 #[allow(dead_code)]
@@ -1038,6 +1041,7 @@ mod mcp_registry_setup;
 mod mcp_relay;
 mod mcp_relay_args;
 mod mcp_relay_authority;
+mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
@@ -1254,6 +1258,7 @@ pub mod provider_integration_shipped;
 pub mod provider_integration_store;
 pub mod provider_integration_worker;
 mod provider_noise_session;
+pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
 mod supply_chain_bundle_cache_op;

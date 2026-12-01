@@ -158,7 +158,7 @@ def _top_level_mods() -> dict[str, list[dict]]:
         if stripped.startswith("#["):
             attrs.append(stripped)
             continue
-        match = re.match(r"(pub\s+)?mod\s+([a-z_][a-z0-9_]*)\s*(;|\{)", stripped)
+        match = re.match(r"(pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*(;|\{)", stripped)
         if match:
             decls.setdefault(match.group(2), []).append(
                 {
@@ -234,6 +234,10 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
         files.add(current)
         text = current.read_text(encoding="utf-8")
         children = set(re.findall(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;", text))
+        for match in re.finditer(r'include!\("([^"]+\.rs)"\)', text):
+            included = current.parent / match.group(1)
+            if included.exists():
+                stack.append(included)
         for match in re.finditer(r"crate::([a-z_][a-z0-9_]*)", text):
             bump(match.group(1))
         for match in re.finditer(r"use\s+crate::\{([^}]*)\}", text):

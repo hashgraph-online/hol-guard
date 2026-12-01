@@ -423,10 +423,11 @@ pub struct GuardHookEnvelopeV2 {
     /// request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_activity: bool,
-    /// With `record_receipt`, the daemon asks the edge to queue a
-    /// `PreToolUse` answer's command activity behind its receipt when the
-    /// daemon returns that answer as the edge rendered it. It never changes
-    /// the verdict, receipt, or request identity.
+    /// The daemon asks the edge to queue a `PreToolUse` answer's command
+    /// activity when the daemon returns that answer as the edge rendered it.
+    /// The edge may queue it behind a receipt when `record_receipt` is also
+    /// set, or independently when only this flag is set. It never changes the
+    /// verdict, receipt, or request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_pre_tool_activity: bool,
     /// The managed-policy view the daemon holds for a Pi or Oh My Pi

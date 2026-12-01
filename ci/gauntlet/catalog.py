@@ -89,6 +89,8 @@ class Scenario:
     browser_fixture: str | None = None
     provider_script: str | None = None
     approval_budget: int | None = None
+    # Whether the reference driver runs in managed relay mode against the scripted protocol peer.
+    cdp_relay: bool = False
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -120,6 +122,7 @@ class Scenario:
             self.browser_fixture,
             self.provider_script,
             self.approval_budget,
+            self.cdp_relay,
         )
 
 
@@ -168,8 +171,9 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
             ):
                 raise ValueError("scenario lists must contain nonempty strings")
-        if "contained_ok" in row and type(row["contained_ok"]) is not bool:
-            raise ValueError("scenario contained_ok must be a boolean")
+        for name in ("contained_ok", "cdp_relay"):
+            if name in row and type(row[name]) is not bool:
+                raise ValueError(f"scenario {name} must be a boolean")
         if any(re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None for code in row.get("decision_paths", ())):
             raise ValueError("scenario decision_paths must name Guard reason codes")
         scenario = Scenario(

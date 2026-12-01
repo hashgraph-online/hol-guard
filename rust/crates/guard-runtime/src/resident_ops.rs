@@ -316,6 +316,11 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::SecretBroker(request) => {
                 crate::secret_broker::evaluate(&request).and_then(|value| encode_response(&value))
             }
+            ResidentOperationV1::SecretExecute(request) => {
+                let store = policy_store
+                    .ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
+                crate::secret_execute::evaluate(*request, store)
+            }
             ResidentOperationV1::SecretHook(request) => {
                 crate::secret_hook::evaluate(&request).and_then(|value| encode_response(&value))
             }
