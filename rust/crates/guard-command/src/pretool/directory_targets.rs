@@ -789,7 +789,9 @@ impl<'a> super::PathContext<'a> {
                         .iter()
                         .any(|name| name.eq_ignore_ascii_case("FFREPORT"))
             }
-            None => std::env::var_os("FFREPORT").is_none_or(|value| value.is_empty()),
+            // FFmpeg checks that the variable exists, so an empty value
+            // still writes a report.
+            None => std::env::var_os("FFREPORT").is_none(),
         };
         let shell_home_matches = Self::shell_home_matches_for(home_dir, execution_environment);
         let psql_environment =

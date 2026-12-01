@@ -1,27 +1,54 @@
-use crate::pretool::evaluate_pre_tool_with_context;
-use crate::CommandModelRequestV1;
-
-fn request(command: &str) -> CommandModelRequestV1 {
-    CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "guard-shell".to_owned(),
-    }
-}
+use serde_json::json;
 
 fn action(command: &str) -> String {
     decided(command).0
 }
 
 fn decided(command: &str) -> (String, String) {
+    decided_with(command, &[])
+}
+
+/// The action and reason for a Bash call with the execution environment a
+/// real hook stamps, so the runner's own variables never reach the proof.
+fn decided_with(command: &str, names: &[&str]) -> (String, String) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .canonicalize()
         .unwrap();
     let root = root.to_str().unwrap();
-    evaluate_pre_tool_with_context(&request(command), Some(root), Some(root))
-        .map(|decision| (decision.minimum_action, decision.reason_code))
-        .unwrap_or_default()
+    // The envelope folds a model error into a review, which a rejection
+    // case would count as a pass, so the command must evaluate cleanly.
+    let request = crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    };
+    if let Err(error) =
+        crate::pretool::evaluate_pre_tool_with_context(&request, Some(root), Some(root))
+    {
+        panic!("evaluation failed for `{command}`: {error}");
+    }
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        environment_digest: "0".repeat(64),
+        home: Some(root.to_owned()),
+        ..Default::default()
+    };
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        None,
+        None,
+        crate::pretool::PathContext {
+            home_dir: Some(root),
+            cwd: Some(root),
+            ..crate::pretool::PathContext::default()
+        },
+        Some(&environment),
+    );
+    (result.minimum_action, result.reason_code)
 }
 
 #[test]
@@ -106,6 +133,21 @@ fn a_media_tool_that_writes_or_reaches_further_keeps_the_review() {
         let (action, reason) = decided(command);
         assert_ne!(action, "allow", "{command}: {reason}");
     }
+}
+
+#[test]
+fn a_stamped_ffreport_name_keeps_ffprobe_reviewed() {
+    let command = "ffprobe -show_format out/clip.mp4";
+    assert_eq!(decided_with(command, &[]).0, "allow");
+    for name in ["FFREPORT", "ffreport"] {
+        let (action, reason) = decided_with(command, &[name]);
+        assert_ne!(action, "allow", "{name}: {reason}");
+    }
+    // The variable is ffprobe's own; the other printers ignore it.
+    assert_eq!(
+        decided_with("mediainfo out/clip.mp4", &["FFREPORT"]).0,
+        "allow"
+    );
 }
 
 #[test]
