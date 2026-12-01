@@ -10,7 +10,8 @@
 //! its standard input and opens nothing.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -44,8 +45,31 @@ pub(crate) fn matched_within(
         let missing = format!("hol-guard: {program}: not found\n");
         return Some((Vec::new(), missing.into_bytes(), 127));
     };
-    let mut command = Command::new(&binary);
-    command.args(switch).args(arguments).env_clear();
+    let command = filter_command(&binary, switch, arguments)?;
+    let (stdout, stderr, code) = run(command, input, stdout_limit)?;
+    Some((
+        stdout,
+        String::from_utf8_lossy(&stderr).into_owned().into_bytes(),
+        code,
+    ))
+}
+
+// MSYS reconstructs argv when started by a native Windows parent. Disable
+// globbing and quote each complete argument. Until the more complex quoting
+// forms are verified against the actual runtime, fail closed on those forms
+// instead of risking a changed argument count or file operands.
+fn filter_command(binary: &Path, switch: Option<&str>, arguments: &[String]) -> Option<Command> {
+    let mut command = Command::new(binary);
+    command.env_clear().env("MSYS", "noglob");
+    for argument in switch.into_iter().chain(arguments.iter().map(String::as_str)) {
+        if argument
+            .chars()
+            .any(|ch| matches!(ch, '\\' | '\'' | '"') || ch.is_control())
+        {
+            return None;
+        }
+        command.raw_arg(format!("\"{argument}\""));
+    }
     if let Some(directory) = binary.parent() {
         // The MSYS runtime the tools load sits beside them.
         command.env("PATH", directory);
@@ -62,12 +86,7 @@ pub(crate) fn matched_within(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (stdout, stderr, code) = run(command, input, stdout_limit)?;
-    Some((
-        stdout,
-        String::from_utf8_lossy(&stderr).into_owned().into_bytes(),
-        code,
-    ))
+    Some(command)
 }
 
 /// `<Program Files>\Git\usr\bin\<name>.exe`, for the first Program Files
