@@ -26,9 +26,14 @@ fn canonical_text(model: &CanonicalCommandV1) -> Option<String> {
 /// The command with each ANSI-C word, `$'…'`, written as the word it spells,
 /// or `None` when it has none. `$'rm'` and `$'\x72m'` run `rm`, so a floor
 /// that reads the command as written asks of the spelled-out word what it asks
-/// of the plain one. A `$'` inside quotes
-/// or after a backslash spells no such word and stays as written, and a
-/// command without one is unchanged, so this adds no reading of plain text.
+/// of the plain one. An unquoted backslash escape is written as the character
+/// it escapes, so `$'r'\m` reads as `rm`, as the shell reads it.
+///
+/// Quotes and substitutions are followed the way the shell nests them: a `$'`
+/// inside single or double quotes spells no such word and stays as written,
+/// while a `$(…)` or backquoted command inside double quotes is read again
+/// from its own start. A comment is copied as written. A command without
+/// `$'` is unchanged, so this adds no reading of plain text.
 ///
 /// Every dialect is read this way. On Windows a command the POSIX reader
 /// refuses is read again as PowerShell, while Git Bash may be the shell that
@@ -39,41 +44,94 @@ fn ansi_c_spelled_text(model: &CanonicalCommandV1) -> Option<String> {
     }
     let chars: Vec<char> = model.normalized_text.chars().collect();
     let mut text = String::with_capacity(chars.len());
-    let mut quote: Option<char> = None;
+    // What is open, innermost last: a quote (`'`, `"`) or a command read on
+    // its own (`(` for a group or `$(…)`, `` ` `` for a backquoted command).
+    let mut open: Vec<char> = Vec::new();
     let mut spelled = false;
     let mut index = 0;
     while index < chars.len() {
         let current = chars[index];
         let next = chars.get(index + 1).copied();
-        match (quote, current) {
-            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
-            (Some('"'), '\\') | (None, '\\') => {
+        let context = open.last().copied();
+        let mut step = 1;
+        match (context, current) {
+            (Some('\''), '\'') => {
+                open.pop();
+                text.push(current);
+            }
+            (Some('\''), _) => text.push(current),
+            (Some('"'), '"') => {
+                open.pop();
+                text.push(current);
+            }
+            (Some('"'), '\\') if matches!(next, Some('$' | '`' | '"' | '\\' | '\n')) => {
+                text.extend(next.filter(|escaped| *escaped != '\n'));
+                step = 2;
+            }
+            (Some('"'), '$') if next == Some('(') => {
+                open.push('(');
+                text.push_str("$(");
+                step = 2;
+            }
+            (Some('"'), '`') => {
+                open.push('`');
+                text.push(current);
+            }
+            (Some('"'), _) => text.push(current),
+            (_, '\\') => {
+                text.extend(next.filter(|escaped| *escaped != '\n'));
+                step = 2;
+            }
+            (_, '\'' | '"') => {
+                open.push(current);
+                text.push(current);
+            }
+            (Some('`'), '`') | (Some('('), ')') => {
+                open.pop();
+                text.push(current);
+            }
+            (_, '`' | '(') => {
+                open.push(current);
+                text.push(current);
+            }
+            (_, '$') if matches!(next, Some('$' | '(')) => {
+                if next == Some('(') {
+                    open.push('(');
+                }
                 text.push(current);
                 text.extend(next);
-                index += 2;
-                continue;
+                step = 2;
             }
-            (Some(_), _) => {}
-            (None, '\'' | '"') => quote = Some(current),
-            (None, '$') if next == Some('$') => {
-                text.push_str("$$");
-                index += 2;
-                continue;
+            (_, '#') if starts_a_word(&chars, index) => {
+                let end = chars[index..]
+                    .iter()
+                    .position(|character| *character == '\n')
+                    .map_or(chars.len(), |offset| index + offset);
+                text.extend(&chars[index..end]);
+                step = end - index;
             }
-            (None, '$') if next == Some('\'') => {
+            (_, '$') if next == Some('\'') => {
                 if let Some((word, close)) = crate::parser_segments::ansi_c_word(&chars, index) {
                     push_spelled_word(&mut text, &word);
                     spelled = true;
-                    index = close + 1;
-                    continue;
+                    step = close + 1 - index;
+                } else {
+                    text.push(current);
                 }
             }
-            (None, _) => {}
+            _ => text.push(current),
         }
-        text.push(current);
-        index += 1;
+        index += step;
     }
     spelled.then_some(text)
+}
+
+/// Whether the character at `index` begins a word, where a `#` begins a
+/// comment.
+fn starts_a_word(chars: &[char], index: usize) -> bool {
+    index == 0
+        || chars[index - 1].is_whitespace()
+        || matches!(chars[index - 1], ';' | '&' | '|' | '(' | ')' | '`')
 }
 
 /// A word with no character the shell treats specially is written bare, as

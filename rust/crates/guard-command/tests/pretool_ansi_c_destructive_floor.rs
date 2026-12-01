@@ -28,6 +28,12 @@ fn a_spelled_out_removal_gets_the_plain_spellings_reason() {
         ("sh -c $'rm -rf ~/notes'", "sh -c 'rm -rf ~/notes'"),
         ("bash -c $'\\x72m -rf /'", "bash -c 'rm -rf /'"),
         ("$'shred' -u notes.txt", "shred -u notes.txt"),
+        ("$'r'\\m -rf /", "rm -rf /"),
+        (
+            "echo \"$( $'rm' -rf ~/notes)\"",
+            "echo \"$( rm -rf ~/notes)\"",
+        ),
+        ("echo \"`$'rm' -rf ~/notes`\"", "echo \"`rm -rf ~/notes`\""),
     ] {
         let plain_result = classify(plain);
         assert_eq!(
@@ -61,6 +67,8 @@ fn quoted_text_that_names_a_removal_is_not_the_floor() {
         "grep -rn $'\\x72m -rf' docs",
         "echo \"$'rm' is a word\"",
         "echo $'rm' is a word",
+        "echo ok # $'rm' -rf ~/notes",
+        "echo \"$'rm' -rf ~/notes\"",
         "printf '%s\\n' $'rm -rf build'",
         "$'rm' -rf build",
         "$'rm' -rf ~/project/build",
@@ -79,10 +87,16 @@ fn quoted_text_that_names_a_removal_is_not_the_floor() {
 #[test]
 fn a_spelled_out_argument_decides_as_its_plain_spelling() {
     for (spelled, plain) in [
-        ("grep -n $'rm -rf' docs/notes.md", "grep -n 'rm -rf' docs/notes.md"),
+        (
+            "grep -n $'rm -rf' docs/notes.md",
+            "grep -n 'rm -rf' docs/notes.md",
+        ),
         ("grep -rn $'\\x72m -rf' docs", "grep -rn 'rm -rf' docs"),
         ("echo $'rm' is a word", "echo rm is a word"),
-        ("printf '%s\\n' $'rm -rf build'", "printf '%s\\n' 'rm -rf build'"),
+        (
+            "printf '%s\\n' $'rm -rf build'",
+            "printf '%s\\n' 'rm -rf build'",
+        ),
         ("$'rm' -rf build", "rm -rf build"),
     ] {
         let spelled_result = classify(spelled);
