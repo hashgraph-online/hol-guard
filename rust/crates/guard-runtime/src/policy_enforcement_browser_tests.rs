@@ -24,10 +24,21 @@ fn with_launch<T>(launch: Option<Value>, body: impl FnOnce() -> T) -> T {
         std::fs::create_dir(home.path().join(".codex")).expect("codex home");
         std::fs::write(home.path().join(".codex/config.toml"), table.to_string()).expect("config");
     }
+    let project = home.path().join("project");
+    std::fs::create_dir(&project).expect("project");
+    PROJECT.with(|slot| *slot.borrow_mut() = Some(project));
     super::browser_launch::set_test_home(Some(home.path().to_path_buf()));
     let output = body();
     super::browser_launch::set_test_home(None);
+    PROJECT.with(|slot| *slot.borrow_mut() = None);
     output
+}
+
+thread_local! {
+    /// The session directory `with_launch` gives `decide_now`'s payload: an empty folder in the
+    /// test home.
+    static PROJECT: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// The balanced setting for an unreviewed MCP tool, and the native review the generic
@@ -61,12 +72,12 @@ fn decide_now(
     result.action.operation = PreToolOperationV1::Call;
     result.reason_code = "native_mcp_tool_review".into();
     tune(&mut policy, &mut result);
-    apply_pre_tool_policy(
-        &snapshot(policy),
-        &json!({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input}),
-        result,
-    )
-    .unwrap()
+    let mut payload =
+        json!({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input});
+    if let Some(project) = PROJECT.with(|slot| slot.borrow().clone()) {
+        payload["cwd"] = json!(project.to_str().expect("printable project"));
+    }
+    apply_pre_tool_policy(&snapshot(policy), &payload, result).unwrap()
 }
 
 fn routine_calls() -> Vec<(&'static str, Value)> {

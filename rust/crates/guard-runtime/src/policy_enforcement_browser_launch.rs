@@ -8,6 +8,17 @@
 //! named package whose arguments and environment the hook can read; the hook adapter then
 //! requires that package to be one the matched driver profile names. A server the hook finds nowhere, a remote server,
 //! an entry it cannot read and a harness whose configuration it does not read all keep the review.
+//!
+//! The project layers are found from the session directory, so a call whose directory is unknown
+//! or not absolute keeps the review. An entry whose command, arguments or environment use `$`
+//! keeps it too: Claude Code expands `${VAR}` there, and the hook cannot see the value. So does an
+//! entry that selects a driver configuration file (a `--config` argument or a `CONFIG`
+//! environment name), since that file can attach the driver to an existing browser.
+//!
+//! Known limit: a server added only on the harness's command line (Claude Code's `--mcp-config`
+//! and `--strict-mcp-config`, Codex's `-c mcp_servers...` overrides) is not in any file the hook
+//! reads. The hook decides on the entries the files declare under that server name, and when they
+//! declare none it keeps the review.
 
 use std::fs::File;
 use std::io::Read;
@@ -20,13 +31,15 @@ use serde_json::{Map, Value};
 const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Environment names that point a browser server at an existing browser or profile.
-const ATTACH_ENV_PARTS: [&str; 6] = [
+/// `CONFIG` names a driver configuration file, which can set any of the others.
+const ATTACH_ENV_PARTS: [&str; 7] = [
     "CDP",
     "ENDPOINT",
     "DEBUGGING",
     "USER_DATA",
     "PROFILE",
     "EXTENSION",
+    "CONFIG",
 ];
 
 #[cfg(test)]
@@ -54,18 +67,22 @@ fn home() -> Option<PathBuf> {
 }
 
 /// Every launch `harness`'s configuration declares for `server`, as seen from a session in `cwd`.
-/// `None` when any declaring entry is not a readable local launch of a named package, when an
-/// entry's environment points the browser at an existing one, or when no entry declares the
-/// server.
+/// `None` when `cwd` is unknown or not absolute, when any declaring entry is not a readable local
+/// launch of a named package, when an entry's environment points the browser at an existing one,
+/// or when no entry declares the server.
 pub(super) fn server_launches(
     harness: &str,
     server: &str,
     cwd: Option<&str>,
 ) -> Option<Vec<ServerLaunch>> {
     let home = home()?;
+    let cwd = Path::new(cwd?);
+    if !cwd.is_absolute() {
+        return None;
+    }
     let entries = match harness {
         "claude-code" => claude_code_entries(&home, cwd, server)?,
-        "codex" => codex_entries(&home, server)?,
+        "codex" => codex_entries(&home, cwd, server)?,
         _ => return None,
     };
     if entries.is_empty() {
@@ -75,13 +92,13 @@ pub(super) fn server_launches(
 }
 
 /// A local command launch, or `None` for a remote server, an unreadable entry, a command that
-/// names no package (`server_launch`) or an environment that attaches the browser to an
-/// existing one.
+/// names no package (`server_launch`), a `$` the harness may expand, a driver configuration file
+/// or an environment that attaches the browser to an existing one.
 fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
     let command = entry
         .get("command")
         .and_then(Value::as_str)
-        .filter(|command| !command.trim().is_empty())?;
+        .filter(|command| !command.trim().is_empty() && !command.contains('$'))?;
     if entry.contains_key("url") || entry.contains_key("serverUrl") {
         return None;
     }
@@ -93,16 +110,37 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
             .collect::<Option<Vec<_>>>()?,
         Some(_) => return None,
     };
+    if args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
+        return None;
+    }
     match entry.get("env") {
         None => {}
         Some(Value::Object(env)) => {
-            if env.keys().any(|name| attach_env(name)) {
+            let unreadable = env.iter().any(|(name, value)| {
+                attach_env(name) || value.as_str().is_none_or(|text| text.contains('$'))
+            });
+            if unreadable {
+                return None;
+            }
+        }
+        Some(_) => return None,
+    }
+    // Codex passes the variables `env_vars` names through from its own environment.
+    match entry.get("env_vars") {
+        None => {}
+        Some(Value::Array(names)) => {
+            if names.iter().any(|name| name.as_str().is_none_or(attach_env)) {
                 return None;
             }
         }
         Some(_) => return None,
     }
     server_launch(command, &args)
+}
+
+/// A `--config` argument, alone or as `--config=<path>`.
+fn config_arg(arg: &str) -> bool {
+    arg == "--config" || arg.starts_with("--config=")
 }
 
 fn attach_env(name: &str) -> bool {
@@ -118,12 +156,10 @@ fn attach_env(name: &str) -> bool {
 /// a JSON object.
 fn claude_code_entries(
     home: &Path,
-    cwd: Option<&str>,
+    cwd: &Path,
     server: &str,
 ) -> Option<Vec<Map<String, Value>>> {
-    let ancestors: Vec<&Path> = cwd
-        .map(|cwd| Path::new(cwd).ancestors().collect())
-        .unwrap_or_default();
+    let ancestors: Vec<&Path> = cwd.ancestors().collect();
     let mut entries = Vec::new();
     for dir in &ancestors {
         if let Some(project) = json_object(&dir.join(".mcp.json"))? {
@@ -145,18 +181,25 @@ fn claude_code_entries(
     Some(entries)
 }
 
-/// Codex's `mcp_servers.<server>` table, from `$CODEX_HOME/config.toml` or `~/.codex`.
-fn codex_entries(home: &Path, server: &str) -> Option<Vec<Map<String, Value>>> {
+/// Codex's `mcp_servers.<server>` tables: the user layer from `$CODEX_HOME/config.toml` or
+/// `~/.codex`, and the project layer `.codex/config.toml` in the session directory and each of
+/// its parents. Codex applies a project layer only for a trusted project, so reading every one is
+/// the stricter union.
+fn codex_entries(home: &Path, cwd: &Path, server: &str) -> Option<Vec<Map<String, Value>>> {
     let codex_home = std::env::var_os("CODEX_HOME")
         .filter(|path| !path.is_empty() && cfg!(not(test)))
         .map_or_else(|| home.join(".codex"), PathBuf::from);
-    let Some(text) = bounded_text(&codex_home.join("config.toml"))? else {
-        return Some(Vec::new());
-    };
-    let table: toml::Table = text.parse().ok()?;
-    let config = serde_json::to_value(table).ok()?;
+    let layers = std::iter::once(codex_home.join("config.toml"))
+        .chain(cwd.ancestors().map(|dir| dir.join(".codex/config.toml")));
     let mut entries = Vec::new();
-    push_entry(&mut entries, config.get("mcp_servers"), server)?;
+    for layer in layers {
+        let Some(text) = bounded_text(&layer)? else {
+            continue;
+        };
+        let table: toml::Table = text.parse().ok()?;
+        let config = serde_json::to_value(table).ok()?;
+        push_entry(&mut entries, config.get("mcp_servers"), server)?;
+    }
     Some(entries)
 }
 
@@ -206,3 +249,7 @@ fn bounded_text(path: &Path) -> Option<Option<String>> {
     }
     Some(Some(text))
 }
+
+#[cfg(test)]
+#[path = "policy_enforcement_browser_launch_tests.rs"]
+mod tests;

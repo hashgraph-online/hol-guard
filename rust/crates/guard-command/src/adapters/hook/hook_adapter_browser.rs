@@ -99,10 +99,23 @@ pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
     if package.is_empty() || unscoped_path {
         return None;
     }
+    // Only a registry version, range or tag. `@./dir`, `@~/dir`, `@/abs`, `@owner/repo` and
+    // `@git+...` name a local folder or another source the hook cannot see into.
+    if let Some(index) = version_at {
+        if !registry_version(&spec[index + 1..]) {
+            return None;
+        }
+    }
     Some(ServerLaunch {
         package: package.to_owned(),
         args: words.cloned().collect(),
     })
+}
+
+/// A version, range or dist-tag after a package's `@` (`0.0.86`, `^0.0.80`, `~0.0.80`, `latest`):
+/// no path or source separator, and no leading `.`. A `~/dir` home path has a `/`.
+fn registry_version(version: &str) -> bool {
+    !version.is_empty() && !version.starts_with('.') && !version.contains(['/', ':', '\\'])
 }
 
 /// BP-T163: whether one hook payload is a routine browser MCP call the shipped browser policy

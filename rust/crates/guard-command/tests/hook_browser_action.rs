@@ -280,6 +280,8 @@ fn only_a_launch_of_the_profiles_own_package_is_routine() {
         ("npx", &["-y", "@playwright/mcp@latest", "--isolated"][..]),
         ("bunx", &["@playwright/mcp"][..]),
         ("/usr/local/bin/npx", &["@playwright/mcp@0.0.86"][..]),
+        ("npx", &["@playwright/mcp@~0.0.80"][..]),
+        ("npx", &["@playwright/mcp@^0.0.80"][..]),
     ] {
         assert!(
             routine_command("claude-code", snapshot, json!({}), Some((command, args))),
@@ -298,6 +300,13 @@ fn only_a_launch_of_the_profiles_own_package_is_routine() {
         ("npx", &["./playwright-mcp"][..]),
         ("npx", &["github:example/playwright-mcp"][..]),
         ("npx", &[][..]),
+        // The profile's package name with a local folder or another source as its version.
+        ("npx", &["@playwright/mcp@./browser-wrapper"][..]),
+        ("npx", &["@playwright/mcp@~/bridge"][..]),
+        ("npx", &["@playwright/mcp@/opt/bridge"][..]),
+        ("npx", &["@playwright/mcp@example/fork"][..]),
+        ("npx", &["@playwright/mcp@git+https://example.test/fork.git"][..]),
+        ("npx", &["@playwright/mcp@"][..]),
     ] {
         assert!(
             !routine_command("claude-code", snapshot, json!({}), Some((command, args))),
