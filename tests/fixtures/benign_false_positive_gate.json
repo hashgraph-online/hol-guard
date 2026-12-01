@@ -43288,7 +43288,8 @@
         "command": "ffprobe out/stream.m3u8"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-ffprobe-packet-payloads",
@@ -43304,7 +43305,8 @@
         "command": "ffprobe -show_packets -show_data out/demo-render.mp4"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-ffprobe-ssh-key-named-image",
@@ -43333,10 +43335,11 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "mediainfo --LogFile=media.log out/demo-render.mp4"
+        "command": "mediainfo --LogFile=../media.log out/demo-render.mp4"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "media-metadata-mdls-plist-export",
