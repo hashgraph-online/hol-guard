@@ -327,6 +327,9 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    // A browser call on Guard's own approval center is read against the call's Guard home.
+    #[cfg(not(guard_source_bootstrap))]
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
     // The session is rebuilt from the execution environment; the Guard home
     // the hook reported is not part of it, so it is carried across.
     let mut context = super::PathContext {
