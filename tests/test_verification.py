@@ -337,6 +337,56 @@ def test_pinned_https_response_enforces_total_body_deadline(monkeypatch):
         )
 
 
+def test_pinned_https_response_marks_short_content_length_incomplete(monkeypatch):
+    class ShortResponse:
+        status = 200
+        length = 5
+
+        def getheaders(self):
+            return [("content-type", "application/json")]
+
+        def read(self, _size):
+            return b"{" if self._read_once() else b""
+
+        def _read_once(self):
+            if getattr(self, "read_count", 0) == 0:
+                self.read_count = 1
+                return True
+            return False
+
+    class FakeSocket:
+        def settimeout(self, _timeout):
+            return None
+
+    class FakeConnection:
+        sock = FakeSocket()
+
+        def __init__(self, _hostname, _port, _address, *, deadline):
+            self.deadline = deadline
+
+        def request(self, _method, _target):
+            return None
+
+        def getresponse(self):
+            return ShortResponse()
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("codex_plugin_scanner.pinned_https._PinnedHTTPSConnection", FakeConnection)
+    from codex_plugin_scanner.pinned_https import probe_pinned_https_response
+
+    response = probe_pinned_https_response(
+        urllib.parse.urlparse("https://example.com"),
+        ("93.184.216.34",),
+        timeout_seconds=0.5,
+        max_body_bytes=32,
+    )
+
+    assert response.body == b"{"
+    assert response.body_complete is False
+
+
 def test_verification_rejects_symlinked_configuration(tmp_path: Path):
     outside = tmp_path.parent / f"{tmp_path.name}-outside.json"
     outside.write_text('{"remotes": []}', encoding="utf-8")

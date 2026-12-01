@@ -507,20 +507,48 @@ def _remote_probe_trace(
 
 
 def _metadata_url_from_challenge(headers: tuple[tuple[str, str], ...]) -> str | None:
-    parameter_re = re.compile(
-        r"""(?P<name>[A-Za-z0-9!#$%&'*+.^_`|~-]+)\s*=\s*(?P<value>"(?:\\.|[^"])*"|[^,\s]+)""",
-        flags=re.IGNORECASE,
-    )
     for name, value in headers:
         if name != "www-authenticate":
             continue
-        for match in parameter_re.finditer(value):
-            if match.group("name").lower() != "resource_metadata":
+        index = 0
+        while index < len(value):
+            while index < len(value) and value[index] in " ,\t":
+                index += 1
+            name_start = index
+            while index < len(value) and value[index] not in "=,":
+                index += 1
+            parameter_name = value[name_start:index].strip().split()[-1].lower() if index > name_start else ""
+            if index >= len(value) or value[index] != "=":
+                while index < len(value) and value[index] != ",":
+                    index += 1
                 continue
-            raw_value = match.group("value")
-            if raw_value.startswith('"') and raw_value.endswith('"'):
-                return raw_value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-            return raw_value
+            index += 1
+            while index < len(value) and value[index] in " \t":
+                index += 1
+            if index < len(value) and value[index] == '"':
+                index += 1
+                characters: list[str] = []
+                escaped = False
+                while index < len(value):
+                    character = value[index]
+                    index += 1
+                    if escaped:
+                        characters.append(character)
+                        escaped = False
+                    elif character == "\\":
+                        escaped = True
+                    elif character == '"':
+                        break
+                    else:
+                        characters.append(character)
+                parameter_value = "".join(characters)
+            else:
+                value_start = index
+                while index < len(value) and value[index] != ",":
+                    index += 1
+                parameter_value = value[value_start:index].strip().split()[0] if index > value_start else ""
+            if parameter_name == "resource_metadata" and parameter_value:
+                return parameter_value
     return None
 
 
@@ -588,7 +616,7 @@ def _probe_authorization_server_metadata(
             VerificationCase(
                 "mcp",
                 "authorization server metadata",
-                False,
+                True,
                 (
                     "Authorization server metadata is on a different origin and was not fetched "
                     "without explicit authorization"
@@ -786,9 +814,9 @@ def _probe_remote_authorization_metadata(
         VerificationCase(
             "mcp",
             "remote auth metadata",
-            False,
-            "Protected resource metadata was unavailable",
-            "authorization-metadata",
+            True,
+            "Protected resource metadata was unavailable; OAuth compatibility is unverified",
+            "unverified-authorization-metadata",
         )
     ], {"metadataStatus": "missing"}
 

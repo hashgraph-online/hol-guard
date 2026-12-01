@@ -108,6 +108,7 @@ def probe_pinned_https_response(
             if connection.sock is not None:
                 connection.sock.settimeout(_remaining_seconds(deadline))
             response = connection.getresponse()
+            declared_length = response.length
             if max_body_bytes > 0:
                 body_parts: list[bytes] = []
                 body_length = 0
@@ -123,7 +124,6 @@ def probe_pinned_https_response(
             else:
                 body = b""
             body_truncated = len(body) > max_body_bytes if max_body_bytes > 0 else False
-            declared_length = response.length
             body_complete = body_truncated is False and (declared_length is None or len(body) >= declared_length)
             return PinnedHTTPSResponse(
                 status=response.status,
