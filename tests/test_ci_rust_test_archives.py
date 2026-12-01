@@ -88,10 +88,13 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
     install = named(steps, "Install content-addressed compiler cache")
     assert install["with"] == {"version": "v0.18.0"}
     route = named(steps, "Route workspace crates through the compiler cache")
+    expected_mode = (
+        "${{ (github.ref == 'refs/heads/main' && "
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && "
+        "'READ_WRITE' || 'READ_ONLY' }}"
+    )
     assert route["env"] == {
-        "SCCACHE_MODE": (
-        "${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}"
-        )
+        "SCCACHE_MODE": expected_mode
     }
     assert "SCCACHE_GHA_VERSION=ci-workspace-test" in route["run"]
     assert "RUSTC_WORKSPACE_WRAPPER=$wrapper" in route["run"]
