@@ -132,7 +132,9 @@ fn an_escaped_quote_leaves_the_commands_after_it_reviewed() {
 }
 
 /// `$'rm'` is the program `rm`, so every check that compares program names
-/// treats the spelled-out word as the plain one.
+/// treats the spelled-out word as the plain one. The destructive-text floor
+/// reads the command as written on every platform, so the reason it names
+/// can differ; the decision does not.
 #[test]
 fn a_spelled_out_program_name_gets_the_plain_names_decision() {
     let fixture = fixture("removal");
@@ -146,9 +148,9 @@ fn a_spelled_out_program_name_gets_the_plain_names_decision() {
         let plain_result = decide(&fixture, plain);
         assert_ne!(spelled_result.decision, "allow", "{spelled}");
         assert_eq!(
-            (spelled_result.decision, spelled_result.reason_code),
-            (plain_result.decision, plain_result.reason_code),
-            "{spelled}"
+            spelled_result.decision, plain_result.decision,
+            "{spelled}: {} vs {}",
+            spelled_result.reason_code, plain_result.reason_code
         );
     }
 }
