@@ -43,6 +43,7 @@ from tests.gauntlet_replay import (
     payload_input,
     source_ref_payload,
     write_global_gitconfig,
+    write_mcp_launches,
 )
 from tests.native_gate_retry import (
     EXTENSION_TIMEOUT_REASON,
@@ -81,6 +82,7 @@ def replay_environment(
     )
     fixture = build_fixture(root)
     write_global_gitconfig(request.param, fixture.home)
+    write_mcp_launches(fixture.home)
     patch = pytest.MonkeyPatch()
     patch.setenv("HOME", str(fixture.home))
     # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The native Git

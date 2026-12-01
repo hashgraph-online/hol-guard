@@ -767,3 +767,6 @@ mod loop_settings;
 
 #[path = "native_command_tunnel_tests.rs"]
 mod tunnels;
+
+#[path = "native_command_wait_loop_tests.rs"]
+mod wait_loop;
