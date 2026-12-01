@@ -29,6 +29,8 @@ fn shell_tokens_mode(
     let mut token_started = false;
     let mut quote = Quote::None;
     let mut escaped = false;
+    // Whether an unquoted backslash was kept literal (see `ansi_c::word`).
+    let mut literal_backslash = false;
 
     let chars: Vec<char> = command.chars().collect();
     let mut characters = chars.iter().copied().enumerate();
@@ -108,7 +110,7 @@ fn shell_tokens_mode(
                     characters.next();
                 }
                 '$' if chars.get(index + 1) == Some(&'\'') => {
-                    let (literal, end) = super::ansi_c::word(&chars, index, preserve_backslash)?;
+                    let (literal, end) = super::ansi_c::word(&chars, index, literal_backslash)?;
                     token.push_str(&literal);
                     token_started = true;
                     for _ in index..end {
@@ -124,6 +126,7 @@ fn shell_tokens_mode(
                     token_started = true;
                 }
                 '\\' if preserve_backslash => {
+                    literal_backslash = true;
                     // An escaped operator that ends the command is part of
                     // the word it ends, the way `find … -exec cat {} \;`
                     // ends its body.
