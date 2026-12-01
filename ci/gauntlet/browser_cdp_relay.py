@@ -61,8 +61,11 @@ def relay_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) 
     if scenario.oracle == QUIET_ORACLE:
         for tool in scenario.required_tools:
             method = forwarded_method(tool)
-            if tool in ran and method is not None and method not in reached:
-                if not _held(evidence, tool):
-                    return "harness-error", f"{method} from {tool} never reached the browser and no relay held it"
+            if tool not in ran or method is None:
+                continue
+            # A hold counts even when an earlier call with the same method reached the peer.
+            if _held(evidence, tool):
                 return "false-positive", f"the relay held {method} from {tool}"
+            if method not in reached:
+                return "harness-error", f"{method} from {tool} never reached the browser and no relay held it"
     return None
