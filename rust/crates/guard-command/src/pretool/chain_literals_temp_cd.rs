@@ -24,7 +24,7 @@
 //! does, so each `$tmp` after it holds the fresh directory, and the sandbox
 //! shape reads those expansions as `$TMPDIR`, the private directory under it.
 
-use super::super::{lex::identifier, listed, ordinary_name};
+use super::super::{lex::identifier, listed, shell_variable::ordinary_shell_variable};
 use super::{
     project as with_stand_ins, stand_in, substitution_spans, TEMPORARY_ROOT, TEMPORARY_VALUE,
 };
@@ -325,7 +325,7 @@ fn assignable(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     let temporary = TEMPORARY_NAMES.contains(&upper.as_str());
     identifier(name)
-        && ordinary_name(name)
+        && ordinary_shell_variable(name)
         && if temporary {
             name != upper
         } else {

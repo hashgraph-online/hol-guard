@@ -26,8 +26,11 @@ use launch::{launches_as_judged, reviewed};
 mod home;
 #[path = "chain_literals_pwd.rs"]
 mod pwd;
+#[path = "chain_literals_shell_variable.rs"]
+pub(crate) mod shell_variable;
 #[path = "chain_literals_start.rs"]
 mod start;
+use shell_variable::ordinary_shell_variable;
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
 #[path = "chain_literals_unused.rs"]
@@ -285,7 +288,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             let mut names = Vec::new();
             for &(start, end) in words {
                 let (name, value) = assignment_in(&chars[start..end], home)?;
-                let known = value.is_some() && ordinary_name(&name);
+                let known = value.is_some() && ordinary_shell_variable(&name);
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
             }
@@ -393,7 +396,7 @@ fn bind(
     value: Option<String>,
     unconditional: bool,
 ) -> Option<()> {
-    match value.filter(|_| ordinary_name(&name)) {
+    match value.filter(|_| ordinary_shell_variable(&name)) {
         Some(value) => {
             bindings.insert(
                 name,
