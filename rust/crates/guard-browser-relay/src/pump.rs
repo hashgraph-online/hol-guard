@@ -159,7 +159,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Commands forwarded and not yet answered, by id.
-type Pending = Arc<Mutex<HashMap<u64, u32>>>;
+pub(crate) type Pending = Arc<Mutex<HashMap<u64, u32>>>;
 
 impl Pump {
     /// Runs until either side closes or breaks the protocol.
@@ -306,7 +306,7 @@ fn browser_loop(
 
 /// Reads what target tracking needs from one browser message. A reply only releases its slot, so
 /// a large reply (a screenshot) is not parsed when the browser writes its id first, as it does.
-fn observe(text: &str, tracker: &Mutex<Tracker>, pending: &Pending) {
+pub(crate) fn observe(text: &str, tracker: &Mutex<Tracker>, pending: &Pending) {
     if let Some(id) = leading_id(text) {
         release(pending, id);
         return;
