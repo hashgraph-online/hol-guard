@@ -321,6 +321,9 @@ pub fn proven_tracked_dotenv_template(value: &str, cwd: Option<&str>) -> bool {
 pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool {
     search_scope_tracked::names::resolves_to_tracked_key_named_document(value, cwd)
 }
+#[cfg(test)]
+#[path = "credential_keyword_scan_list_tests.rs"]
+mod credential_keyword_scan_list_tests;
 mod search_scope_walk;
 mod secret_aliases;
 pub(crate) mod sed_edits;
@@ -905,6 +908,16 @@ pub(super) fn sensitive_command(value: &str) -> bool {
 /// except a plain source-file path.
 pub(super) fn credential_keyword_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
+    // A secret scanner's ignore list (`docs/security/secret-scan-ignore.txt`)
+    // names reviewed findings and holds no value, so its own name does not
+    // count; the directories before it and any other word still do.
+    let lowered = match lowered.rsplit_once('/') {
+        Some((parent, name)) if guard_secure_fs::secret_scan_ignore_list_name(name) => {
+            format!("{parent}/")
+        }
+        None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
+        _ => lowered,
+    };
     let keyword_needles = [
         "aws_secret_access_key",
         "private_key",
