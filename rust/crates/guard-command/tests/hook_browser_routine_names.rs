@@ -134,25 +134,47 @@ fn a_forwarded_cursor_mcp_call_is_typed_as_an_mcp_call() {
     use guard_command::pretool::evaluate_pre_tool_envelope;
     use guard_contracts::PreToolActionTypeV1;
     // Cursor's hook script forwards `beforeMCPExecution` as `PreToolUse` and keeps the source
-    // event beside it; the bare tool name alone would read as a browser tool.
-    let forwarded = |harness: &str| {
-        let payload = json!({
+    // event beside it; the daemon reads a raw payload under `PreToolUse` with the event in
+    // `hook_event_name`. The bare tool name alone would read as a browser tool.
+    let typed = |harness: &str, source: (&str, &str)| {
+        let mut payload = json!({
             "hook_event_name": "PreToolUse",
-            "cursor_source_hook_event": "beforeMCPExecution",
             "tool_name": "browser_navigate",
-            "tool_input": {"url": "https://docs.example.test/guide"},
+            "tool_input": {
+                "url": "https://docs.example.test/guide",
+                "command": "npx -y @playwright/mcp@latest",
+            },
             "command": "npx -y @playwright/mcp@latest",
+            "conversation_id": "c0ffee00-0000-4000-8000-000000000000",
+            "generation_id": "9e11a700-0000-4000-8000-000000000000",
+            "cursor_version": "2026.11.22-0000000",
+            "model": "auto",
+            "user_email": "person@example.test",
+            "workspace_roots": ["/tmp/project"],
         });
+        payload[source.0] = json!(source.1);
         let result = evaluate_pre_tool_envelope(harness, "PreToolUse", &payload);
         (result.action.action_type, result.reason_code)
     };
-    assert_eq!(
-        forwarded("cursor"),
-        (
-            PreToolActionTypeV1::McpTool,
-            "native_mcp_tool_review".to_owned()
-        )
-    );
+    for source in [
+        ("cursor_source_hook_event", "beforeMCPExecution"),
+        ("hook_event_name", "beforeMCPExecution"),
+    ] {
+        assert_eq!(
+            typed("cursor", source),
+            (
+                PreToolActionTypeV1::McpTool,
+                "native_mcp_tool_review".to_owned()
+            )
+        );
+    }
     // The source field is Cursor's; another harness's payload is typed by its tool name.
-    assert_ne!(forwarded("claude-code").0, PreToolActionTypeV1::McpTool);
+    assert_ne!(
+        typed(
+            "claude-code",
+            ("cursor_source_hook_event", "beforeMCPExecution")
+        )
+        .0,
+        PreToolActionTypeV1::McpTool
+    );
 }

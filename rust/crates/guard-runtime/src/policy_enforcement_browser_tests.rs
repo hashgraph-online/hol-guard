@@ -472,6 +472,7 @@ fn a_cursor_call_is_lifted_by_its_launch_command() {
     policy
         .risk_actions
         .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
+    let launch_line = "npx -y @playwright/mcp@latest";
     for event in ["beforeMCPExecution", "PreToolUse"] {
         let mut result = generic_result("review");
         result.action.harness = "cursor".into();
@@ -482,8 +483,8 @@ fn a_cursor_call_is_lifted_by_its_launch_command() {
             "hook_event_name": event,
             "cursor_source_hook_event": "beforeMCPExecution",
             "tool_name": "browser_navigate",
-            "tool_input": {"url": "https://docs.example.test/guide/configuration"},
-            "command": "npx -y @playwright/mcp@latest",
+            "tool_input": {"url": "https://docs.example.test/guide/configuration", "command": launch_line},
+            "command": launch_line,
             "cwd": project.to_str().expect("printable project"),
         });
         let output = apply_pre_tool_policy(&snapshot(policy.clone()), &payload, result).unwrap();

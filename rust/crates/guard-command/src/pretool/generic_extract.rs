@@ -59,13 +59,17 @@ pub(super) struct GenericSignals {
 impl GenericSignals {
     /// Cursor's hook script forwards `beforeMCPExecution` as `PreToolUse` and keeps the source
     /// event beside it. The call is an MCP call whatever its bare tool name looks like, so it is
-    /// typed as one, as the unforwarded event is.
+    /// typed as one, as the unforwarded event is. A raw Cursor payload the daemon reads under
+    /// `PreToolUse` names the event in `hook_event_name` instead.
     pub(super) fn type_cursor_mcp_source(&mut self, harness: &str, payload: &Value) {
-        let source = payload
-            .get("cursor_source_hook_event")
-            .and_then(Value::as_str);
+        let named = |key: &str| {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|event| event.eq_ignore_ascii_case("beforeMCPExecution"))
+        };
         if harness == "cursor"
-            && source == Some("beforeMCPExecution")
+            && (named("cursor_source_hook_event") || named("hook_event_name"))
             && self.event_hint.as_deref() == Some("PreToolUse")
         {
             self.event_hint = Some("beforeMCPExecution".to_owned());
