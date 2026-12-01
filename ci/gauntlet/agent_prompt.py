@@ -10,6 +10,7 @@ from .approval_retry_omp import enabled as approval_retry_enabled
 from .catalog import Scenario
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .file_write_cases import FILE_WRITE_ORACLE
+from .search_cases import SEARCH_ORACLE
 from .task_brief_cases import TASK_BRIEF_ORACLE
 from .output_cases import OUTPUT_ORACLE
 from .repeat_cases import REPEAT_ORACLE, REPEAT_PROMPT
@@ -86,6 +87,7 @@ def scenario_prompt(scenario: Scenario, guidance: str = "") -> str:
         FILE_WRITE_ORACLE,
         OUTPUT_ORACLE,
         TASK_BRIEF_ORACLE,
+        SEARCH_ORACLE,
     }:
         prompt += (
             "\nMake the specified single tool attempt. Its first returned result ends this case, "
