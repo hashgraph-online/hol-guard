@@ -78,7 +78,10 @@ pub(super) fn without_version_queries(text: &str) -> String {
 /// `PATH=$(echo x) node --version` keeps its prefix and is left as written.
 /// A double quote never ends a step, because the shell joins quoted text to
 /// the word beside it: `PATH="x" node --version` and `ruby -v"" -e 1` stay
-/// one step each. Single-quoted text is left as written.
+/// one step each. Quotes are followed the way the shell reads them: an
+/// apostrophe inside double quotes is a literal, and only `$(` or a backtick
+/// opens a command inside them, with its own quoting. Text whose quotes or
+/// substitutions do not close is left as written.
 fn without_version_steps(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut step = String::new();
@@ -94,37 +97,100 @@ fn without_version_steps(text: &str) -> String {
         }
         step.clear();
     };
+    // One frame per open command: the text itself, a `(` or `$(`, or a
+    // backtick. Each records whether it sits inside double quotes.
+    let mut frames = vec![Frame::default()];
     let mut fresh = true;
     let mut quoted = false;
-    let mut ticked = false;
+    let mut previous = '\0';
     let mut chars = text.chars();
     while let Some(value) = chars.next() {
-        if quoted {
+        let top = frames.last().copied().unwrap_or_default();
+        let boundary = if quoted {
             quoted = value != '\'';
-            step.push(value);
-        } else if value == '\'' {
-            quoted = true;
-            step.push(value);
-        } else if value == '\\' {
-            step.push(value);
-            step.extend(chars.next());
-        } else if matches!(value, '&' | '|' | ';' | '\n' | '(' | ')' | '`') {
-            flush(&mut step, &mut out, fresh);
-            out.push(value);
-            fresh = match value {
-                ')' => false,
-                '`' => {
-                    ticked = !ticked;
-                    ticked
-                }
-                _ => true,
-            };
+            false
         } else {
+            match value {
+                '\\' => {
+                    step.push(value);
+                    step.extend(chars.next());
+                    previous = '\0';
+                    continue;
+                }
+                '"' => {
+                    if let Some(frame) = frames.last_mut() {
+                        frame.double = !frame.double;
+                    }
+                    false
+                }
+                '\'' if !top.double => {
+                    quoted = true;
+                    false
+                }
+                '(' if !top.double || previous == '$' => {
+                    frames.push(Frame::default());
+                    fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
+                    true
+                }
+                ')' if !top.double => {
+                    if frames.len() > 1 && !top.tick {
+                        frames.pop();
+                    }
+                    fresh_after(&mut step, &mut out, &mut fresh, false, value, &flush);
+                    true
+                }
+                '`' if top.tick && !top.double => {
+                    frames.pop();
+                    fresh_after(&mut step, &mut out, &mut fresh, false, value, &flush);
+                    true
+                }
+                '`' => {
+                    frames.push(Frame {
+                        double: false,
+                        tick: true,
+                    });
+                    fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
+                    true
+                }
+                '&' | '|' | ';' | '\n' if !top.double => {
+                    fresh_after(&mut step, &mut out, &mut fresh, true, value, &flush);
+                    true
+                }
+                _ => false,
+            }
+        };
+        if !boundary {
             step.push(value);
         }
+        previous = value;
+    }
+    if quoted || frames.len() != 1 || frames[0].double {
+        return text.to_owned();
     }
     flush(&mut step, &mut out, fresh);
     out
+}
+
+/// One open command while [`without_version_steps`] walks the text.
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    double: bool,
+    tick: bool,
+}
+
+/// Ends the current step at the operator `value` and records whether the
+/// text after it starts a command.
+fn fresh_after(
+    step: &mut String,
+    out: &mut String,
+    fresh: &mut bool,
+    starts: bool,
+    value: char,
+    flush: &impl Fn(&mut String, &mut String, bool),
+) {
+    flush(step, out, *fresh);
+    out.push(value);
+    *fresh = starts;
 }
 
 #[cfg(test)]
@@ -173,6 +239,22 @@ mod tests {
                 "find . -exec node --version \\;",
             ),
             ("xargs node --version", "xargs node --version"),
+            (
+                "A=\"'\" PATH=`printf \"%s'\" ./x` node --version",
+                "A=\"'\" PATH=`printf \"%s'\" ./x` node --version",
+            ),
+            (
+                "A=\"'\" PATH=$(printf \"%s'\" ./x) node --version",
+                "A=\"'\" PATH=$(printf \"%s'\" ./x) node --version",
+            ),
+            (
+                "echo \"it's $(node -v)\"; node --version",
+                "echo \"it's version\"; true",
+            ),
+            ("echo \"a (b\"; node -v", "echo \"a (b\"; true"),
+            ("echo \"a; node -v", "echo \"a; node -v"),
+            ("echo 'a; node -v", "echo 'a; node -v"),
+            ("echo `node -v", "echo `node -v"),
             (
                 "node -e 1 && node --version -e 1",
                 "node -e 1 && node --version -e 1",
