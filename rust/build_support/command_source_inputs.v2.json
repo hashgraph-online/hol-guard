@@ -820,6 +820,7 @@
       "src/pretool/workspace_contained_cd.rs",
       "src/pretool/workspace_contained_cd_tests.rs",
       "src/pretool/workspace_contained_chmod.rs",
+      "src/pretool/workspace_contained_climb_cd.rs",
       "src/pretool/workspace_contained_compiled.rs",
       "src/pretool/workspace_contained_compiled_go.rs",
       "src/pretool/workspace_contained_credential_names.rs",
