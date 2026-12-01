@@ -80,6 +80,7 @@ pub mod pretool_cd_parenthesized_directory;
 pub mod pretool_cd_quoted_bracket_directory;
 pub mod pretool_chain_git_temporary;
 pub mod pretool_chain_literal_cd_and_tilde;
+pub mod pretool_chain_relative_climb;
 pub mod pretool_chain_temporary_files;
 pub mod pretool_claude_host_tools;
 pub mod pretool_claude_memory_note_writes;
