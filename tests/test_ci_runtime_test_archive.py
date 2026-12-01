@@ -90,7 +90,7 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
     assert arguments.count("--timings") == int(timed)
     assert not any(argument.startswith("--timings=") for argument in arguments)
     assert report.read_text() == ("run report" if timed else "archive report")
-    assert arguments[-5:] == ["--test-threads", "4", "--retries", "0", "--no-fail-fast"]
+    assert arguments[-5:] == ["--test-threads", "4", "--retries", "2", "--no-fail-fast"]
     assert arguments[arguments.index("--profile") + 1] == "ci"
     if check.startswith("test-runtime-"):
         assert arguments[arguments.index("--partition") + 1] == f"hash:{check[-1]}/2"
