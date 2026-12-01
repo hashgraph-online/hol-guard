@@ -29,6 +29,10 @@ fn a_credential_word_in_posted_text_is_not_a_sensitive_target() {
         "gh pr edit 12 --title=\"secret scan: ignore fixtures\"",
         "gh pr create --draft --title 'skip the secret-scan fixture' --body 'Plain words.'",
         "gh pr merge 12 --squash --delete-branch --subject 'redact the token header'",
+        "gh pr review 12 --comment --body 'rotate the secret scan list'",
+        "gh pr review 12 -c -b 'redact the token field'",
+        "gh pr close 12 --comment 'rotate the secret scan list'",
+        "gh issue close 12 --comment='redact the token field'",
     ] {
         assert!(!sensitive_command_input(command), "{command}");
     }
@@ -101,6 +105,11 @@ fn posted_text_that_is_a_file_or_can_expand_keeps_its_screen() {
         "gh release create v1 --notes-file -t ~/.aws/credentials",
         "gh pr create --body-file -b ~/.aws/credentials",
         "gh release create v1 --notes-file --title=x ~/.aws/credentials",
+        // The review comment switch takes no value; file arguments stay visible.
+        "gh pr review 12 --comment -F/fixture/.aws/credentials",
+        "gh pr review 12 --comment --body-file=/fixture/.aws/credentials",
+        "gh pr review 12 -c -F /fixture/.aws/credentials",
+        "gh pr review 12 --comment=true --body-file /fixture/.aws/credentials",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
