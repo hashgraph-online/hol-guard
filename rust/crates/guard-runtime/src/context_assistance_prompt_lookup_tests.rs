@@ -270,6 +270,13 @@ Already shown earlier in this session: approve.py (lines 1-2)";
         config
     ));
     assert!(!unshown("fix the rail fallback", &[], config));
+    // A save path in backticks is the file to write, not text to find; a
+    // quote beside it still counts.
+    let save = "Write the follow-up email. Save it in `outbox/client-followup.md`.";
+    assert!(!unshown(save, &[0], config));
+    let both =
+        "Write the email with \"spring sale\" in it. Save it in `outbox/client-followup.md`.";
+    assert!(unshown(both, &[0, 0], config));
 }
 
 #[test]

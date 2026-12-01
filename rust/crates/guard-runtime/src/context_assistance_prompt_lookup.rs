@@ -374,17 +374,25 @@ fn points_nowhere(prompt: &str, root: &Path, quoting: &[usize], complete: bool) 
 /// CIGAR's own search can still find the quote in a file the walk did not
 /// reach, and a note that shows it is kept. Only what files hold counts:
 /// a quote such as "project" or "lines" that only Guard's own words in the
-/// note hold is not shown.
+/// note hold is not shown. A quote that is a file the prompt names, such as
+/// a save path in backticks, is that path, not text a file should hold.
 pub(super) fn quote_unshown(
     prompt: &str,
     root: &Path,
     (quoted, quoting): (&[String], &[usize]),
     note: &str,
 ) -> bool {
+    let names = crate::context_assistance_prompt_files::named(prompt);
+    let path = |quote: &String| names.iter().any(|name| name.eq_ignore_ascii_case(quote));
+    let (quoted, quoting): (Vec<String>, Vec<usize>) = (quoted.iter().zip(quoting))
+        .filter(|(quote, _)| !path(quote))
+        .map(|(quote, &files)| (quote.clone(), files))
+        .unzip();
     !quoted.is_empty()
         && quoting.iter().all(|&files| files == 0)
         && only_quoted(prompt, root)
-        && !crate::context_assistance_prompt_words::quoted(&file_text(note), quoted).contains(&true)
+        && !crate::context_assistance_prompt_words::quoted(&file_text(note), &quoted)
+            .contains(&true)
 }
 
 /// How the lines Guard writes between a note's excerpts start, lowercased.

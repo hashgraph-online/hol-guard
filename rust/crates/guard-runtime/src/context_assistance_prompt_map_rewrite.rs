@@ -112,7 +112,8 @@ impl Rewrite {
         let run = !tests.is_empty() && tests.iter().all(|path| path.ends_with(".py"));
         if let Some(within) = &asked.patches {
             let then = if run {
-                format!(", then run `python -m pytest -q {}`", tests.join(" "))
+                let tests: Option<Vec<String>> = tests.iter().map(|t| from(within, t)).collect();
+                format!(", then run `python -m pytest -q {}`", tests?.join(" "))
             } else {
                 String::new()
             };

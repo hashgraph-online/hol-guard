@@ -76,9 +76,17 @@ fn a_codex_rename_patch_reads_from_the_folder_codex_works_in() {
         text.contains("*** Update File: ../tests/test_cache.py\n"),
         "{text}"
     );
+    assert!(
+        text.contains("`python -m pytest -q ../tests/test_cache.py`"),
+        "{text}"
+    );
     let at_root = app_map_in(home.path(), (&root, &root), prompt, "codex").unwrap();
     assert!(
         at_root.contains("*** Update File: src/pkg/cache.py\n"),
+        "{at_root}"
+    );
+    assert!(
+        at_root.contains("`python -m pytest -q tests/test_cache.py`"),
         "{at_root}"
     );
 }
