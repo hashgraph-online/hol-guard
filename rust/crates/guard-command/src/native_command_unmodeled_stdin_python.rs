@@ -7,7 +7,7 @@ use regex::Regex;
 
 /// A bare `timeout DURATION` right before a Python command.
 static PYTHON_TIMEOUT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(^|[\s;&|(])timeout +[0-9]+[smh]? +(python3?[ <\n])").expect("valid regex")
+    Regex::new(r"(^|[\s;&|(])timeout +[0-9]+[smh]? +(python3?(?:[\s<>&|;)]|$))").expect("valid regex")
 });
 
 /// Interpreters whose standard-input program is a heredoc this module reads:
@@ -73,6 +73,12 @@ mod tests {
                 "git diff && python3 -u -",
             ),
             ("(timeout 2m python3 <<PY", "(python3 <<PY"),
+            ("timeout 5 python3>out.txt <<'PY'", "python3>out.txt <<'PY'"),
+            ("timeout 5 python3&>out.txt <<'PY'", "python3&>out.txt <<'PY'"),
+            ("timeout 5 python3", "python3"),
+            ("timeout 5 python3\t-", "python3\t-"),
+            ("timeout 5 python3.12 -", "timeout 5 python3.12 -"),
+            ("timeout 5 python3_helper -", "timeout 5 python3_helper -"),
             ("timeout 5 sh -c x", "timeout 5 sh -c x"),
             ("timeout -s KILL 5 python3 -", "timeout -s KILL 5 python3 -"),
         ] {
