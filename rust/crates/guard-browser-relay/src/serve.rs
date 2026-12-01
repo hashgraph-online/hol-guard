@@ -154,12 +154,24 @@ fn handle(shared: &Shared, mut stream: TcpStream, decider: &DeciderFactory) {
             let Some(Route::Socket(path)) = shared.capability.route(&upgrade.path) else {
                 return http::status(&mut stream, 404, "Not Found");
             };
+            if !browser_socket_allowed(&shared.config.upstream, path) {
+                return http::status(&mut stream, 403, "Forbidden");
+            }
             if shared.active.swap(true, Ordering::SeqCst) {
                 return http::status(&mut stream, 409, "Conflict");
             }
             relay(shared, stream, leftover, path, &upgrade.key, decider);
             shared.active.store(false, Ordering::SeqCst);
         }
+    }
+}
+
+/// When the operator named a browser socket, that is the only browser socket the relay opens.
+/// Page sockets are unaffected.
+fn browser_socket_allowed(upstream: &Upstream, path: &str) -> bool {
+    match upstream.browser_path() {
+        Some(named) if path.starts_with("/devtools/browser/") => path == named,
+        _ => true,
     }
 }
 

@@ -4,22 +4,35 @@
 //! command acts on, never acted on themselves. A target or frame the tracker does not know, one
 //! past the caps, or one with a navigation in flight has no origin, so a command on it has no
 //! site and no grant covers it.
+//!
+//! The tracker also keeps the script inventory of each target's main document (BP-T086): the
+//! SHA-256 the browser reports in `Debugger.scriptParsed` for each script that runs in the main
+//! frame's page world. It is read only when the driver has the debugger on, and it is a fact for a
+//! `browser.script-integrity` provider, never a decision input. An inventory past
+//! [`SCRIPT_HASHES_PER_TARGET`] is dropped whole, so a provider never sees a partial set.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::Value;
 
-use crate::caps::{TRACKED_FRAMES_PER_TARGET, TRACKED_TARGETS};
+use crate::caps::{SCRIPT_HASHES_PER_TARGET, TRACKED_FRAMES_PER_TARGET, TRACKED_TARGETS};
 
 #[derive(Debug, Default)]
 struct Target {
     /// The main frame's origin, `None` while unknown or opaque.
     origin: Option<String>,
     navigating: bool,
+    /// The driver turned the `Page` domain off, so navigations go unreported until the browser
+    /// reports a main-frame navigation again.
+    blind: bool,
     main_frame: Option<String>,
     frames: HashMap<String, Frame>,
-    /// Execution context id -> frame id.
-    contexts: HashMap<i64, String>,
+    /// Execution context id -> frame id, and whether it is the frame's page world.
+    contexts: HashMap<i64, (String, bool)>,
+    /// Hashes of the scripts that ran in the main document's page world.
+    scripts: BTreeSet<String>,
+    /// More scripts ran than the cap: the inventory is not reported.
+    scripts_overflowed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -67,12 +80,19 @@ impl Tracker {
     /// The origin a command in `scope` acts on, or `None` when it has no site.
     pub fn origin(&self, scope: Scope<'_>) -> Option<String> {
         let target = self.target(scope.session_id)?;
-        if target.navigating {
+        if target.navigating || target.blind {
             return None;
         }
         let frame_id = match (scope.frame_id, scope.context_id) {
-            (Some(frame_id), _) => Some(frame_id),
-            (None, Some(context_id)) => Some(target.contexts.get(&context_id)?.as_str()),
+            // A command naming both acts where they agree; when they disagree it has no site.
+            (Some(frame_id), Some(context_id)) => {
+                if target.contexts.get(&context_id).map(|(id, _)| id.as_str()) != Some(frame_id) {
+                    return None;
+                }
+                Some(frame_id)
+            }
+            (Some(frame_id), None) => Some(frame_id),
+            (None, Some(context_id)) => Some(target.contexts.get(&context_id)?.0.as_str()),
             (None, None) => None,
         };
         match frame_id {
@@ -87,11 +107,49 @@ impl Tracker {
         }
     }
 
-    /// Marks the main frame of `session_id`'s target as navigating, for a URL-bearing command
-    /// the relay forwards. The mark clears when the browser reports the navigation committed.
-    pub fn note_navigation(&mut self, session_id: Option<&str>) {
+    /// The script inventory of the main document a command in `scope` acts on, sorted. Empty when
+    /// the command acts on a child frame, the target is navigating, no script was reported, or
+    /// the inventory passed the cap.
+    pub fn script_hashes(&self, scope: Scope<'_>) -> Vec<String> {
+        let Some(target) = self.target(scope.session_id) else {
+            return Vec::new();
+        };
+        let frame_id = match (scope.frame_id, scope.context_id) {
+            (Some(frame_id), _) => Some(frame_id),
+            (None, Some(context_id)) => target.contexts.get(&context_id).map(|(id, _)| id.as_str()),
+            (None, None) => target.main_frame.as_deref(),
+        };
+        let on_main = frame_id.is_some() && frame_id == target.main_frame.as_deref();
+        if !on_main || target.navigating || target.blind || target.scripts_overflowed {
+            return Vec::new();
+        }
+        target.scripts.iter().cloned().collect()
+    }
+
+    /// Marks the frame a forwarded navigation acts on as navigating: the named child frame, or
+    /// else the target's main frame. The mark clears when the browser reports the navigation
+    /// committed.
+    pub fn note_navigation(&mut self, session_id: Option<&str>, frame_id: Option<&str>) {
+        let Some(target) = self.target_mut(session_id) else {
+            return;
+        };
+        match (frame_id, target.main_frame.as_deref()) {
+            (Some(frame_id), Some(main)) if frame_id != main => {
+                // A child past the cap is untracked and already has no site, and its commit
+                // cannot clear a mark, so the main frame stays usable.
+                if let Some(entry) = frame_entry(target, frame_id) {
+                    entry.navigating = true;
+                }
+            }
+            _ => target.navigating = true,
+        }
+    }
+
+    /// Marks `session_id`'s target blind after the driver turns the `Page` domain off: its origin
+    /// is unknown until the browser reports a main-frame navigation again.
+    pub fn note_page_disabled(&mut self, session_id: Option<&str>) {
         if let Some(target) = self.target_mut(session_id) {
-            target.navigating = true;
+            target.blind = true;
         }
     }
 
@@ -144,6 +202,9 @@ impl Tracker {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
                     target.navigating = false;
+                    target.scripts.clear();
+                    target.scripts_overflowed = false;
+                    target.blind = false;
                 } else if let Some(entry) = frame_entry(target, frame_id) {
                     entry.origin = origin(url);
                     entry.navigating = false;
@@ -168,7 +229,7 @@ impl Tracker {
             "Page.frameDetached" => {
                 if let Some(frame_id) = text(params, "frameId") {
                     target.frames.remove(frame_id);
-                    target.contexts.retain(|_, frame| frame != frame_id);
+                    target.contexts.retain(|_, (frame, _)| frame != frame_id);
                 }
             }
             "Runtime.executionContextCreated" => {
@@ -176,15 +237,21 @@ impl Tracker {
                 let id = context
                     .and_then(|context| context.get("id"))
                     .and_then(Value::as_i64);
-                let frame_id = context
-                    .and_then(|context| context.get("auxData"))
-                    .and_then(|aux| text(aux, "frameId"));
+                let aux = context.and_then(|context| context.get("auxData"));
+                let frame_id = aux.and_then(|aux| text(aux, "frameId"));
+                let page_world = aux
+                    .and_then(|aux| aux.get("isDefault"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
                 if let (Some(id), Some(frame_id)) = (id, frame_id) {
                     if target.contexts.len() < TRACKED_FRAMES_PER_TARGET {
-                        target.contexts.insert(id, frame_id.to_owned());
+                        target
+                            .contexts
+                            .insert(id, (frame_id.to_owned(), page_world));
                     }
                 }
             }
+            "Debugger.scriptParsed" => note_script(target, params),
             "Runtime.executionContextDestroyed" => {
                 if let Some(id) = params.get("executionContextId").and_then(Value::as_i64) {
                     target.contexts.remove(&id);
@@ -206,9 +273,14 @@ impl Tracker {
             return;
         }
         let target = self.targets.entry(target_id.to_owned()).or_default();
+        let reported = text(info, "url").and_then(origin);
         if target.main_frame.is_none() {
             // Before the first committed navigation the target's own URL is all there is.
-            target.origin = text(info, "url").and_then(origin);
+            target.origin = reported;
+        } else if reported != target.origin {
+            // The target moved to another origin without a frame event the tracker saw: it has
+            // no site until the browser reports the main frame's navigation.
+            target.origin = None;
         }
     }
 
@@ -227,6 +299,36 @@ impl Tracker {
         };
         self.targets.get_mut(target_id)
     }
+}
+
+/// Adds a script the main document's page world ran. A script in a child frame, in an isolated
+/// world (an extension or the driver's own), in an unknown context, or with a hash that is not a
+/// SHA-256 is not part of the page's inventory.
+fn note_script(target: &mut Target, params: &Value) {
+    let Some(hash) = text(params, "hash").filter(|hash| sha256_hex(hash)) else {
+        return;
+    };
+    let context = params
+        .get("executionContextId")
+        .and_then(Value::as_i64)
+        .and_then(|id| target.contexts.get(&id));
+    let in_page_world = context.is_some_and(|(frame_id, page_world)| {
+        *page_world && target.main_frame.as_deref() == Some(frame_id)
+    });
+    if !in_page_world || target.scripts_overflowed {
+        return;
+    }
+    let hash = hash.to_ascii_lowercase();
+    if !target.scripts.contains(&hash) && target.scripts.len() >= SCRIPT_HASHES_PER_TARGET {
+        target.scripts.clear();
+        target.scripts_overflowed = true;
+        return;
+    }
+    target.scripts.insert(hash);
+}
+
+fn sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn frame_entry<'a>(target: &'a mut Target, frame_id: &str) -> Option<&'a mut Frame> {

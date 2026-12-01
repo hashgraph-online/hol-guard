@@ -107,6 +107,8 @@ fn facts(method: &str, site: Option<&str>, destination: Option<&str>) -> Command
         site: site.map(str::to_owned),
         url_bearing: matches!(method, "Page.navigate" | "Target.createTarget"),
         destination: destination.map(str::to_owned),
+        script_hashes: Vec::new(),
+        params_digest: "ab".repeat(32),
     }
 }
 
@@ -139,7 +141,11 @@ fn a_forwarded_command_is_a_protocol_tool_call_on_its_tracked_site() {
             "method": "tools/call",
             "params": {
                 "name": "protocol",
-                "arguments": {"method": "Page.captureScreenshot", "params": {}},
+                "arguments": {
+                    "method": "Page.captureScreenshot",
+                    "params": {},
+                    "paramsDigest": "ab".repeat(32),
+                },
             },
         })]
     );
@@ -149,6 +155,31 @@ fn a_forwarded_command_is_a_protocol_tool_call_on_its_tracked_site() {
         "https://shop.example.com"
     );
     assert_eq!(authority.settled, 1);
+}
+
+#[test]
+fn every_command_binds_its_params_digest() {
+    let mut decider = decider(&["forward", "forward"]);
+    let site = Some("https://shop.example.com");
+    decider.decide(&facts("Runtime.evaluate", site, None));
+    decider.decide(&facts("Page.captureScreenshot", site, None));
+    let arguments = |index: usize| decider.authority.decided[index]["params"]["arguments"].clone();
+    assert_eq!(arguments(0)["paramsDigest"], json!("ab".repeat(32)));
+    assert_eq!(arguments(1)["paramsDigest"], json!("ab".repeat(32)));
+}
+
+#[test]
+fn changed_typed_text_changes_the_bound_arguments() {
+    let mut decider = decider(&["forward", "forward"]);
+    let site = Some("https://shop.example.com");
+    let mut first = facts("Input.insertText", site, None);
+    first.params_digest = "01".repeat(32);
+    let mut second = facts("Input.insertText", site, None);
+    second.params_digest = "02".repeat(32);
+    decider.decide(&first);
+    decider.decide(&second);
+    let arguments = |index: usize| decider.authority.decided[index]["params"]["arguments"].clone();
+    assert_ne!(arguments(0), arguments(1));
 }
 
 #[test]
@@ -212,7 +243,10 @@ fn a_guard_page_in_another_spelling_is_held_with_no_configured_origin() {
             "Runtime.evaluate"
         };
         let decision = decider.decide(&facts(method, site, destination));
-        assert!(matches!(decision, RelayDecision::Hold { .. }), "{site:?} {destination:?}");
+        assert!(
+            matches!(decision, RelayDecision::Hold { .. }),
+            "{site:?} {destination:?}"
+        );
     }
     assert!(decider.authority.decided.is_empty());
 }
@@ -240,7 +274,10 @@ fn a_page_confirmation_is_the_tracked_site_once() {
     );
     assert_eq!(
         confirmed.authority.probes,
-        vec![page("https://shop.example.com"), page("https://shop.example.com")]
+        vec![
+            page("https://shop.example.com"),
+            page("https://shop.example.com")
+        ]
     );
 
     let mut twice = decider(&["confirm", "confirm"]);

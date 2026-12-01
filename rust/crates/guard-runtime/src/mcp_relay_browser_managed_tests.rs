@@ -46,8 +46,15 @@ fn environment(switch: Option<&str>) -> BTreeMap<String, String> {
 #[test]
 fn only_the_word_managed_turns_the_mode_on() {
     assert!(managed_from(Some("managed")));
-    assert!(managed_from(Some(" Managed ")));
-    for value in [None, Some(""), Some("on"), Some("1"), Some("manage")] {
+    for value in [
+        None,
+        Some(""),
+        Some("on"),
+        Some("1"),
+        Some("manage"),
+        Some("MANAGED"),
+        Some(" managed "),
+    ] {
         assert!(!managed_from(value), "{value:?}");
     }
 }

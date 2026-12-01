@@ -27,6 +27,7 @@ const CLOSE_POLICY: u16 = 1008;
 /// The driver sent a binary message, which the protocol never uses.
 const CLOSE_UNSUPPORTED: u16 = 1003;
 const TOO_MANY_WAITING: &str = "too many commands are waiting for the browser";
+const PAGE_MOVED: &str = "the page changed while Guard decided this command; send it again";
 
 /// One relayed connection after both opening handshakes.
 pub(crate) struct Pump {
@@ -159,7 +160,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Commands forwarded and not yet answered, by id.
-type Pending = Arc<Mutex<HashMap<u64, u32>>>;
+pub(crate) type Pending = Arc<Mutex<HashMap<u64, u32>>>;
 
 impl Pump {
     /// Runs until either side closes or breaks the protocol.
@@ -246,9 +247,22 @@ fn client_loop(
                     let decision = decider.decide(&command_facts);
                     match decision {
                         RelayDecision::Forward => {
-                            note_forwarded(&command, &mut lock(tracker));
-                            *lock(pending).entry(command.id).or_insert(0) += 1;
-                            to_browser.send(&Message::Text(text))
+                            // Events kept flowing while the decision waited, so the page may have
+                            // moved. A command whose site changed is held, not sent to the new page.
+                            let still = {
+                                let mut tracker = lock(tracker);
+                                let same = facts(&command, &tracker).site == command_facts.site;
+                                if same {
+                                    note_forwarded(&command, &mut tracker);
+                                }
+                                same
+                            };
+                            if still {
+                                *lock(pending).entry(command.id).or_insert(0) += 1;
+                                to_browser.send(&Message::Text(text))
+                            } else {
+                                to_client.send(&Message::Text(hold_reply(&command, PAGE_MOVED)))
+                            }
                         }
                         RelayDecision::Hold { reason } => {
                             to_client.send(&Message::Text(hold_reply(&command, &reason)))
@@ -306,7 +320,7 @@ fn browser_loop(
 
 /// Reads what target tracking needs from one browser message. A reply only releases its slot, so
 /// a large reply (a screenshot) is not parsed when the browser writes its id first, as it does.
-fn observe(text: &str, tracker: &Mutex<Tracker>, pending: &Pending) {
+pub(crate) fn observe(text: &str, tracker: &Mutex<Tracker>, pending: &Pending) {
     if let Some(id) = leading_id(text) {
         release(pending, id);
         return;

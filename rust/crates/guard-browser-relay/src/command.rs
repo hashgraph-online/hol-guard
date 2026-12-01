@@ -5,6 +5,7 @@
 //! held command is answered with the protocol error from ADR 0017 and never forwarded.
 
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::targets::{origin, Scope, Tracker};
 
@@ -61,6 +62,13 @@ pub struct CommandFacts {
     /// The destination URL itself, for a URL-bearing command whose `url` is a string of at most
     /// [`MAX_DESTINATION_BYTES`]. The decision reads its scheme (a `javascript:` URL runs script).
     pub destination: Option<String>,
+    /// The `page.script_hashes` fact: the sorted SHA-256 inventory of the main document the
+    /// command acts on, when the command has a site and the browser reported one. A provider
+    /// fact, never a decision input. Empty for a URL-bearing command.
+    pub script_hashes: Vec<String>,
+    /// Lowercase hex SHA-256 of the command's `params` as relayed. An approval of a command that
+    /// runs script binds this, so a different script asks again.
+    pub params_digest: String,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -118,39 +126,67 @@ pub fn parse_command(text: &str) -> Result<Command, CommandError> {
 /// The facts a decision on `command` needs, from the tracker's current state.
 pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
     let url_bearing = URL_BEARING.contains(&command.method.as_str());
-    let destination = command
+    let url = command
         .params
         .get("url")
         .and_then(Value::as_str)
-        .filter(|url| url_bearing && url.len() <= MAX_DESTINATION_BYTES);
+        .filter(|_| url_bearing);
+    let destination = url.filter(|url| url.len() <= MAX_DESTINATION_BYTES);
+    let scope = Scope {
+        session_id: command.session_id.as_deref(),
+        frame_id: command.params.get("frameId").and_then(Value::as_str),
+        context_id: command
+            .params
+            .get("contextId")
+            .or_else(|| command.params.get("executionContextId"))
+            .and_then(Value::as_i64),
+    };
+    let placed = !url_bearing && !command.params.keys().any(|key| unplaced_selector(key));
     let site = if url_bearing {
-        destination.and_then(origin)
-    } else if command.params.keys().any(|key| unplaced_selector(key)) {
-        None
+        // The site comes from the whole URL, so an oversized one still names where it goes.
+        url.and_then(origin)
+    } else if placed {
+        tracker.origin(scope)
     } else {
-        tracker.origin(Scope {
-            session_id: command.session_id.as_deref(),
-            frame_id: command.params.get("frameId").and_then(Value::as_str),
-            context_id: command
-                .params
-                .get("contextId")
-                .or_else(|| command.params.get("executionContextId"))
-                .and_then(Value::as_i64),
-        })
+        None
+    };
+    let script_hashes = if placed && site.is_some() {
+        tracker.script_hashes(scope)
+    } else {
+        Vec::new()
     };
     CommandFacts {
         method: command.method.clone(),
         site,
         url_bearing,
         destination: destination.map(str::to_owned),
+        script_hashes,
+        params_digest: params_digest(&command.params),
     }
+}
+
+/// Lowercase hex SHA-256 of `params` serialized as JSON.
+pub fn params_digest(params: &Map<String, Value>) -> String {
+    let text = serde_json::to_vec(params).unwrap_or_default();
+    Sha256::digest(&text)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Updates the tracker for a command the relay forwards.
 pub fn note_forwarded(command: &Command, tracker: &mut Tracker) {
     let method = command.method.as_str();
     if method == "Page.navigate" || NAVIGATING.contains(&method) {
-        tracker.note_navigation(command.session_id.as_deref());
+        // Only `Page.navigate` declares a `frameId`; every other navigation acts on the page.
+        let frame_id = if method == "Page.navigate" {
+            command.params.get("frameId").and_then(Value::as_str)
+        } else {
+            None
+        };
+        tracker.note_navigation(command.session_id.as_deref(), frame_id);
+    } else if method == "Page.disable" {
+        tracker.note_page_disabled(command.session_id.as_deref());
     }
 }
 

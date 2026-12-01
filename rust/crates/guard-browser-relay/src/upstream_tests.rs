@@ -30,6 +30,9 @@ fn other_endpoints_are_refused() {
         ("browser.test:9222", UpstreamError::UnsupportedScheme),
         ("http://browser.test", UpstreamError::Malformed),
         ("http://browser.test:0", UpstreamError::Malformed),
+        ("http://[:]:9222", UpstreamError::Malformed),
+        ("http://[1::2::3]:9222", UpstreamError::Malformed),
+        ("http://[12345::1]:9222", UpstreamError::Malformed),
         ("http://browser.test:99999", UpstreamError::Malformed),
         ("http://user@browser.test:9222", UpstreamError::Malformed),
         (
@@ -51,4 +54,12 @@ fn other_endpoints_are_refused() {
     ] {
         assert_eq!(Upstream::parse(endpoint), Err(error), "{endpoint}");
     }
+}
+
+#[test]
+fn a_bracketed_host_is_a_real_ipv6_address() {
+    let mapped = Upstream::parse("http://[::ffff:7f00:1]:9222").unwrap();
+    assert_eq!(mapped.host(), "[::ffff:7f00:1]:9222");
+    let dotted = Upstream::parse("http://[::ffff:127.0.0.1]:9222").unwrap();
+    assert_eq!(dotted.host(), "[::ffff:127.0.0.1]:9222");
 }

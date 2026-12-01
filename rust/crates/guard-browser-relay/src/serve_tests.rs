@@ -2,9 +2,9 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -22,11 +22,29 @@ use crate::upstream::Upstream;
 
 const BLOCKED: &str = "https://bank.example.com";
 
-/// Holds every command on one site and forwards the rest.
+/// Set while a `Runtime.compileScript` decision is under way.
+static DECIDING: AtomicBool = AtomicBool::new(false);
+/// Set once the driver has seen the page move: the relay reads an event before passing it on.
+static MOVED_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// Waits until `flag` is set, for at most ten seconds.
+fn wait_for(flag: &AtomicBool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !flag.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Holds every command on one site and forwards the rest. A `Runtime.compileScript` decision
+/// waits, as one waiting on the person would, until the driver has seen the page move.
 struct HoldOneSite;
 
 impl RelayDecider for HoldOneSite {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
+        if facts.method == "Runtime.compileScript" {
+            DECIDING.store(true, Ordering::SeqCst);
+            wait_for(&MOVED_SEEN);
+        }
         if facts.site.as_deref() == Some(BLOCKED) {
             RelayDecision::Hold {
                 reason: format!("{} on a held site", facts.method),
@@ -39,6 +57,7 @@ impl RelayDecider for HoldOneSite {
 
 /// A fake browser: answers discovery, upgrades sockets, records each command's method, answers
 /// each with an empty result and reports a navigation as a committed main-frame navigation.
+/// After `Runtime.enable`, the page moves to another site on its own once a decision starts.
 struct Browser {
     address: String,
     methods: Arc<Mutex<Vec<String>>>,
@@ -87,6 +106,14 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
                 let command: Value = serde_json::from_str(&text).unwrap();
                 let method = command["method"].as_str().unwrap_or_default().to_owned();
                 seen.lock().unwrap().push(method.clone());
+                if method == "Runtime.enable" {
+                    let mut later = stream.try_clone().unwrap();
+                    std::thread::spawn(move || {
+                        wait_for(&DECIDING);
+                        let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": "https://shop.example.com/"}}});
+                        send(&mut later, &Message::Text(event.to_string()), false);
+                    });
+                }
                 if method == "Page.navigate" {
                     let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": command["params"]["url"]}}});
                     send(&mut stream, &Message::Text(event.to_string()), false);
@@ -101,7 +128,11 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
     }
 }
 
-fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>, sender: Sender) -> Option<Message> {
+pub(crate) fn read_message(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    sender: Sender,
+) -> Option<Message> {
     let mut chunk = [0_u8; 4096];
     loop {
         if let Some((frame, used)) = decode(buf, sender, 1 << 20).ok()? {
@@ -128,15 +159,20 @@ fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>, sender: Sender) -> Op
     }
 }
 
-fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
+pub(crate) fn send(stream: &mut TcpStream, message: &Message, masked: bool) {
     let mask = masked.then(|| new_mask().unwrap());
     let _ = stream.write_all(&encode(&to_frame(message), mask));
 }
 
 /// A relay for `browser`, served on its own thread: its listen address and capability prefix.
 fn relay(browser: &Browser) -> (String, String) {
+    relay_to(&format!("http://{}", browser.address))
+}
+
+/// A relay for the upstream endpoint `upstream`, as [`relay`].
+fn relay_to(upstream: &str) -> (String, String) {
     let config = RelayConfig {
-        upstream: Upstream::parse(&format!("http://{}", browser.address)).unwrap(),
+        upstream: Upstream::parse(upstream).unwrap(),
         listen_port: 0,
         upstream_header: None,
     };
@@ -164,7 +200,7 @@ fn http_get(listen: &str, path: &str) -> String {
 }
 
 /// Opens a driver socket through the relay; `None` when the upgrade is refused.
-fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
+pub(crate) fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
     let mut stream = TcpStream::connect(listen).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -266,6 +302,58 @@ fn commands_are_decided_on_their_site_and_held_ones_never_reach_the_browser() {
         *browser.methods.lock().unwrap(),
         ["Page.navigate", "Page.captureScreenshot"]
     );
+}
+
+#[test]
+fn a_command_whose_page_moved_during_the_decision_is_held() {
+    let browser = browser();
+    let (listen, prefix) = relay(&browser);
+    let (mut driver, mut buf) = open(&listen, &format!("{prefix}/devtools/page/P1")).unwrap();
+    for (id, method) in [(1, "Page.navigate"), (2, "Runtime.enable")] {
+        let reply = command(
+            &mut driver,
+            &mut buf,
+            json!({"id": id, "method": method, "params": {"url": "https://docs.example.com/"}}),
+        );
+        assert_eq!(reply, json!({"id": id, "result": {}}));
+    }
+    let compile =
+        json!({"id": 3, "method": "Runtime.compileScript", "params": {"expression": "1"}});
+    send(&mut driver, &Message::Text(compile.to_string()), true);
+    let held = loop {
+        let Some(Message::Text(text)) = read_message(&mut driver, &mut buf, Sender::Server) else {
+            panic!("the relay closed the socket");
+        };
+        let message: Value = serde_json::from_str(&text).unwrap();
+        if message["method"] == "Page.frameNavigated" {
+            MOVED_SEEN.store(true, Ordering::SeqCst);
+        } else if message["id"] == 3 {
+            break message;
+        }
+    };
+    assert_eq!(
+        held["error"]["message"],
+        "Held by HOL Guard: the page changed while Guard decided this command; send it again"
+    );
+    assert_eq!(
+        *browser.methods.lock().unwrap(),
+        ["Page.navigate", "Runtime.enable"]
+    );
+}
+
+#[test]
+fn only_the_browser_socket_the_operator_named_is_opened() {
+    let browser = browser();
+    let (listen, prefix) = relay_to(&format!("ws://{}/devtools/browser/B1", browser.address));
+    assert!(open(&listen, &format!("{prefix}/devtools/browser/B2")).is_none());
+    assert_eq!(browser.connections.load(Ordering::SeqCst), 0);
+    let (mut driver, mut buf) = open(&listen, &format!("{prefix}/devtools/browser/B1")).unwrap();
+    let reply = command(
+        &mut driver,
+        &mut buf,
+        json!({"id": 1, "method": "Browser.getVersion"}),
+    );
+    assert_eq!(reply, json!({"id": 1, "result": {}}));
 }
 
 #[test]

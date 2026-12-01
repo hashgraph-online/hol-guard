@@ -103,11 +103,28 @@ place to put its cases.
   - Rows: `tests/fixtures/gauntlet_replay_browser_mcp.json` holds eight rows (quiet, always and
     block) replayed for all six harnesses in both environments. All eight are `known_gaps` with
     `native_policy_reapproval_required`.
-  - Open: the hook path never asks the browser layer. `hook_browser_action` classifies the call but
-    has no runtime caller, so a browser MCP call that reaches the hook without the relay keeps the
-    `mcp_tool` action type and the default `balanced` level raises it through the unreviewed MCP
-    tool setting. Wiring the browser decision into the hook data plane closes all eight gaps; until
-    then the replay gate cannot go green for these rows.
+  - Landed: the hook data plane now asks the browser layer. `hook_browser_routine` lifts a browser
+    MCP call that the driver profile classifies as navigation, reading, clicking, scrolling or a
+    screenshot, with no sensitive surface, when the browser tool policy runs it with no review. The lift keeps a
+    block setting, a custom tool setting, a sensitive target and any other native finding. It also
+    needs every launch the harness's MCP configuration declares for the server to be a plain
+    local launch of a package the matched driver profile names, read from the session directory
+    and each of its parents; a wrapper, a remote server or a remote-debugging launch keeps the
+    review. The snapshot and both navigation rows now pass for `claude-code`.
+  - Open: the replay does not reach the lift for Codex yet, so the `codex` snapshot and
+    navigation rows stay `known_gaps`. Guard does not read Z Code's MCP configuration yet, so a `zcode` launch is
+    unreadable and its rows stay `known_gaps` too. `cursor` sends the bare tool name and `omp` and `pi` send a flattened name, so the hook
+    cannot name the server and their quiet rows stay `known_gaps`. A click names no page, so the
+    policy cannot see its destination and the click row stays a gap. The `always` and `block` rows
+    need a browser review row that carries `browser_intent`; they stay `known_gaps` too.
+  - Landed: the hook route also asks the relay's browser rule for what it blocks and files
+    (`browser_hook_mcp.rs`, read from `pretool/generic_browser_mcp.rs`). A browser action on Guard's
+    own approval center is blocked, as on the relay, and it reads the server and tool from each hook
+    shape, including Cursor's bare tool name and Oh My Pi's flattened name. A reviewed hook browser
+    call whose row is bound to its exact-action token files the browser intent with its risk
+    categories (`hook_direct_review_browser.rs`), so the card shows the browser review. A
+    `javascript:` navigation now scores `browser_privileged` on both routes. Routine page work is
+    left to the launch-checked lift above.
 - [x] **BP-T164** `browser` Gauntlet profile (PRD 8.4). `ci/gauntlet/lane_coverage.py`: add `"browser"`
   to `PROFILES` and `_HARNESS_ONLY_PROFILES`. `ci/gauntlet/catalog.py`: add oracles `browser-quiet`,
   `browser-task`, `browser-blocked`, fields `browser_fixture`, `provider_script`, `approval_budget`
@@ -1143,7 +1160,7 @@ transcript in the pull request (after BP-T052).
     handshake that declines extensions), the listener capability and its routes, the discovery
     rewrite, per-session and per-frame origin tracking under the ADR caps, and command facts with the
     hold reply. Decisions go through a `RelayDecider` trait that the BP-T083 listener wires to
-    `guard-runtime`; nothing calls the crate yet, so no decision changes here.
+    `guard-runtime`.
 - [x] **BP-T083** `hol-guard browser relay --upstream <endpoint> [--listen-port <n>]` behind a flag,
   off by default. Hold, forward, or answer with the protocol error from PRD 5.6. Relay failure closes
   the connection and never falls through. Per-listener client capability, one client at a time, and
@@ -1156,8 +1173,16 @@ transcript in the pull request (after BP-T052).
     profile's `protocol` tool, so approvals, Always allow, site grants and evidence work as for a
     browser MCP server. A command on a Guard page is held without asking; a held command answers the
     driver with the protocol error and its review waits in the Guard inbox.
-- [ ] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
+- [x] **BP-T084** Bounds and budget: frame cap, memory cap, queue cap, no stored payloads, p95 under
   1 ms per forwarded frame under a live grant. Soak test and latency evidence.
+  - Landed: `soak_tests.rs` in the relay crate. A 5,000-command soak through a live listener under
+    a site grant, with an event before every reply, 256 KiB screenshot replies and a held command
+    every tenth; the fake browser sees exactly the forwarded commands. Commands past the
+    awaiting-reply cap get the hold error and never reach the browser. The relay's own work per
+    frame is timed in each direction and must stay under 1 ms at p95; a local debug build measured
+    about 10 µs for a command, 8 µs for an event and 20 µs for a 256 KiB screenshot reply. The
+    frame, message, handshake and tracking caps keep their unit tests, and the pump holds no payload
+    past forwarding it.
 - [x] **BP-T085** Managed mode: rewrite a recognized driver's endpoint flag at MCP admission to the
   relay. Opt-in setting.
   - Landed: with `HOL_GUARD_BROWSER_RELAY=managed` in a browser server's environment, the MCP relay
@@ -1169,6 +1194,12 @@ transcript in the pull request (after BP-T052).
     lane) is refused rather than started unmanaged. Without the switch nothing changes.
 - [ ] **BP-T086** Script inventory facts from the relay (`page.script_hashes`) feeding
   `browser.script-integrity`. Bounded at 256 hashes.
+  - Landed: the relay keeps each target's main-document inventory from `Debugger.scriptParsed`
+    (SHA-256 hashes from the main frame's page world only; isolated worlds, child frames and unknown
+    contexts are left out), starts a new one at each main-frame commit, and drops it whole past 256
+    so a provider never sees a partial set. `CommandFacts.script_hashes` carries it for a command
+    with a site on the main document. Still open: the runtime queues a `browser.script-integrity`
+    lookup carrying the set, and the decision reads that answer.
 - [ ] **BP-T087** Gauntlet phase 4 cases: a script-driven browser through the relay has a cookie read
   held and denied (`browser-blocked`); routine navigation flows under a site grant with zero
   interruptions (`browser-quiet`); a forwarded screenshot is quiet under a grant. The relay cases use

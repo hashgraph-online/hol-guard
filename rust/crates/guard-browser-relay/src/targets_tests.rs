@@ -124,7 +124,7 @@ fn a_forwarded_navigation_clears_the_site_until_it_commits() {
         None,
         json!({"id": "F1", "url": "https://docs.example.com/"}),
     );
-    tracker.note_navigation(None);
+    tracker.note_navigation(None, None);
     assert_eq!(tracker.origin(Scope::default()), None);
     navigated(
         &mut tracker,
@@ -265,6 +265,16 @@ fn targets_and_frames_past_the_caps_have_no_site() {
         }),
         None
     );
+    tracker.note_navigation(None, Some("extra"));
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "extra", "parentId": "main", "url": "https://b.example.com/"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://shop.example.com")
+    );
 }
 
 #[test]
@@ -284,4 +294,112 @@ fn page_events_on_an_unknown_session_change_nothing() {
         tracker.origin(Scope::default()).as_deref(),
         Some("https://docs.example.com")
     );
+}
+
+fn page_with_child() -> Tracker {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://docs.example.com/"}),
+    );
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F2", "parentId": "F1", "url": "https://ads.example.net/"}),
+    );
+    for (id, frame) in [(1, "F1"), (2, "F2")] {
+        tracker.observe(
+            "Runtime.executionContextCreated",
+            &json!({"context": {"id": id, "auxData": {"frameId": frame}}}),
+            None,
+        );
+    }
+    tracker
+}
+
+#[test]
+fn a_frame_and_context_that_disagree_have_no_site() {
+    let tracker = page_with_child();
+    let both = |frame_id, context_id| Scope {
+        frame_id: Some(frame_id),
+        context_id: Some(context_id),
+        ..Scope::default()
+    };
+    assert_eq!(
+        tracker.origin(both("F2", 2)).as_deref(),
+        Some("https://ads.example.net")
+    );
+    assert_eq!(
+        tracker.origin(both("F1", 1)).as_deref(),
+        Some("https://docs.example.com")
+    );
+    assert_eq!(tracker.origin(both("F1", 2)), None);
+    assert_eq!(tracker.origin(both("F2", 1)), None);
+    assert_eq!(tracker.origin(both("F1", 9)), None);
+}
+
+#[test]
+fn a_child_frame_navigation_marks_only_that_frame() {
+    let mut tracker = page_with_child();
+    tracker.note_navigation(None, Some("F2"));
+    let frame = |frame_id| Scope {
+        frame_id: Some(frame_id),
+        ..Scope::default()
+    };
+    assert_eq!(tracker.origin(frame("F2")), None);
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://docs.example.com")
+    );
+    tracker.note_navigation(None, Some("F1"));
+    assert_eq!(tracker.origin(Scope::default()), None);
+}
+
+#[test]
+fn a_page_with_its_page_domain_off_has_no_site_until_a_main_frame_navigation() {
+    let mut tracker = page_with_child();
+    tracker.note_page_disabled(None);
+    assert_eq!(tracker.origin(Scope::default()), None);
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F2", "parentId": "F1", "url": "https://ads.example.net/x"}),
+    );
+    assert_eq!(tracker.origin(Scope::default()), None);
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://shop.example.com/"}),
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://shop.example.com")
+    );
+}
+
+#[test]
+fn target_info_on_another_origin_clears_a_committed_site() {
+    let mut tracker = Tracker::for_page("P1");
+    navigated(
+        &mut tracker,
+        None,
+        json!({"id": "F1", "url": "https://docs.example.com/"}),
+    );
+    let info = |url: &str| json!({"targetInfo": {"targetId": "P1", "type": "page", "url": url}});
+    tracker.observe(
+        "Target.targetInfoChanged",
+        &info("https://docs.example.com/b"),
+        None,
+    );
+    assert_eq!(
+        tracker.origin(Scope::default()).as_deref(),
+        Some("https://docs.example.com")
+    );
+    tracker.observe(
+        "Target.targetInfoChanged",
+        &info("https://shop.example.com/"),
+        None,
+    );
+    assert_eq!(tracker.origin(Scope::default()), None);
 }
