@@ -68,7 +68,8 @@ fn literal_absolute_path(pattern: &str) -> Option<String> {
             character => literal.push(character),
         }
     }
-    (literal.starts_with('/') && literal.len() > 1).then_some(literal)
+    let path = Path::new(&literal);
+    (path.is_absolute() && path.parent().is_some()).then_some(literal)
 }
 
 #[cfg(test)]
