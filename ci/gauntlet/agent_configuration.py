@@ -60,6 +60,14 @@ def write_agent_configuration(
     contained shell has no such program. It is never part of a case, and a model
     that follows the line mid-case turns an ordinary run into a failed tool call
     that has nothing to do with the behaviour under test, so every case pins it off.
+
+    Bash auto-background (``bash.autoBackground``, on by default) moves a shell
+    call that runs past 60 s into a background job and tells the model to end
+    its reply and wait for the result. Print mode exits when that reply ends, so
+    the job's output never reaches the transcript and the case fails as if the
+    command printed nothing. A contained test run on a loaded Windows host takes
+    that long, so every case pins it off and waits for the call in place. A
+    model that asks for ``async`` itself is unaffected.
     """
     path.mkdir(mode=0o700)
     # The eval scenario exercises the guarded JavaScript session-tool bridge;
@@ -69,6 +77,7 @@ def write_agent_configuration(
         "async": {"enabled": not wait_for_tasks},
         "eval": {"py": False, "js": True},
         "dev": {"autoqa": False},
+        "bash": {"autoBackground": {"enabled": False}},
     }
     if memory_bank:
         configuration["autolearn"] = {"enabled": True, "autoContinue": False}
