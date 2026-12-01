@@ -43,6 +43,12 @@ fn a_diff_output_option_meets_the_redirect_checks() {
     let held_in_repo = [
         "git diff --output=.git/hooks/pre-commit".to_owned(),
         "git diff --output=.gitattributes".to_owned(),
+        "git diff-tree --output=.git/hooks/post-checkout -r HEAD".to_owned(),
+        "git log -p -3 --output=.git/hooks/commit-msg -- src/main.rs".to_owned(),
+        "git diff-tree --output=.gitattributes -r HEAD".to_owned(),
+        "git diff-files --output=.gitattributes -p".to_owned(),
+        "git diff-index --output=lane.sh -r HEAD && sh lane.sh".to_owned(),
+        "git diff --cached --output=build.sh package.json && bash build.sh".to_owned(),
         format!("git diff --output={home}/.zshrc"),
         "git diff --output=~/.zshrc".to_owned(),
         "git diff --output=$HOME/.zshrc".to_owned(),
