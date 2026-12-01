@@ -38,6 +38,9 @@ fn other_polls_keep_their_review() {
         "while true; do if test -f a; then break; fi; done",
         "while true; do echo tick; sleep 1; done",
         "while true; do test -f a && break; test -f b && break; sleep 1; done",
+        // A binding after the exit runs only on passes that stay.
+        r#"while true; do t=/tmp/x/.ssh/id_rsa; test -f ready && break; t=README.md; sleep 1; done; cat "$t""#,
+        r#"while true; do if test -f ready; then break; fi; t=README.md; sleep 1; done"#,
         // A loop whose test is not a constant is the wait shape, not a poll.
         "while test -f lock; do if test -f a; then break; fi; sleep 1; done",
         // The body writes, runs work each pass, or reads a name it never bound.

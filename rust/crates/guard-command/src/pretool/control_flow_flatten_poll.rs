@@ -88,6 +88,12 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
         } else if separator != "; " {
             return None;
         } else if let Some(name) = binding(&text) {
+            // A binding after the exit runs only on passes that stay in the
+            // loop, so the flat list would read a later value than the
+            // pass that leaves.
+            if exits > 0 {
+                return None;
+            }
             parts.push((text, "; "));
             bound.push(name);
         } else if only_waits(&text) {

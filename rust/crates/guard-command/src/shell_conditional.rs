@@ -16,6 +16,8 @@
 //! redirection after it is the command's own, and a `[[` the text never
 //! closes counts for nothing. Quoted text and escaped characters are never
 //! taken, and a separator or `[[` inside quotes never opens a conditional.
+//! A `$(...)` or backtick substitution inside the test is a command of its
+//! own, so a `>` there stays that command's redirect.
 //!
 //! The same file holds the rewrite of a whole `[[ ... ]]` segment into the
 //! `[ ... ]` the model already reads.
@@ -39,6 +41,10 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
     // Operators found inside conditionals that have closed. One found in a
     // conditional the text never closes is dropped at the end.
     let mut closed = 0usize;
+    // Open `$(` substitutions and backtick spans inside a conditional. Their
+    // text is a command of its own, so a `>` there is that command's
+    // redirect, never a comparison of the test.
+    let (mut depth, mut backtick) = (0usize, false);
     let mut word = String::new();
     for (index, &character) in chars.iter().enumerate() {
         if escaped {
@@ -58,6 +64,27 @@ pub(crate) fn comparison_positions(text: &str) -> Vec<usize> {
             single = character != '\'';
             ansi &= single;
             escaped = ansi && character == '\\';
+            word.push(character);
+            continue;
+        }
+        if conditional
+            && (depth > 0
+                || backtick
+                || character == '`'
+                || (character == '(' && word.ends_with('$')))
+        {
+            match character {
+                '\\' => escaped = true,
+                '"' => double = true,
+                '\'' => {
+                    single = true;
+                    ansi = word.ends_with('$');
+                }
+                '`' if depth == 0 => backtick = !backtick,
+                '(' if !backtick => depth += 1,
+                ')' if !backtick => depth = depth.saturating_sub(1),
+                _ => {}
+            }
             word.push(character);
             continue;
         }
@@ -195,6 +222,8 @@ mod tests {
             ("[[ a < b ]] > out", "[[ a _ b ]] > out"),
             ("[[ 'a' < 'b' ]]", "[[ 'a' _ 'b' ]]"),
             ("echo 'a; b' && [[ x > y ]]", "echo 'a; b' && [[ x _ y ]]"),
+            ("[[ $(date +%s) > 5 ]]", "[[ $(date +%s) _ 5 ]]"),
+            ("[[ `date +%s` < 5 ]]", "[[ `date +%s` _ 5 ]]"),
         ] {
             assert_eq!(comparisons_as_words(text), read, "{text}");
         }
@@ -220,6 +249,13 @@ mod tests {
             // A conditional the text never closes is not one.
             "[[ a > out",
             "true; [[ a > out; cat out",
+            // A substitution in the test runs a command whose `>` writes.
+            "[[ $(printf x > /tmp/poll-out) == x ]]",
+            "[[ `printf x > /tmp/poll-out` == x ]]",
+            "[[ $(echo ')' ; printf x > out) == x ]]",
+            "[[ $(cd sub && (printf x > out)) == x ]]",
+            // A quoted `[[` is a command name, not the keyword.
+            "true & [['' a > out ]]",
         ] {
             assert_eq!(comparison_positions(text), Vec::<usize>::new(), "{text}");
         }

@@ -1195,10 +1195,17 @@ fn unquoted_literal(text: &str) -> String {
     if text.contains("<<") {
         return text.to_owned();
     }
+    // Comparisons are found on the text as the shell reads it: once quotes
+    // are removed, `[['' a > out ]]` would spell a conditional the shell
+    // never opens, since its first word is a quoted `[[` that runs as a
+    // command and `> out` writes the file.
+    let comparisons = crate::shell_conditional::comparison_positions(text);
     let mut literal = String::with_capacity(text.len());
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for character in text.chars() {
-        if single {
+    for (index, character) in text.chars().enumerate() {
+        if comparisons.contains(&index) {
+            literal.push('_');
+        } else if single {
             single = character != '\'';
             if single
                 && (character.is_ascii_alphanumeric()
@@ -1229,7 +1236,7 @@ fn unquoted_literal(text: &str) -> String {
     if single {
         return text.to_owned();
     }
-    crate::shell_conditional::comparisons_as_words(&literal)
+    literal
 }
 
 /// The text the shell runs as commands. An accepted input heredoc contributes

@@ -89,6 +89,25 @@ fn a_subshell_chain_that_only_joins_errors_is_reviewable() {
     assert_ne!(action, "block", "{command}: {code}");
 }
 
+/// A conditional's comparison is read on the text the shell sees. A quoted
+/// `[[` runs as a command, so the `>` after it still writes a file once the
+/// quotes are removed.
+#[test]
+fn a_quoted_bracket_keeps_its_redirect_after_quote_removal() {
+    for command in [
+        r#"true & [['' a > "$target" ]]"#,
+        r#"[[ $(printf x > "$target") == x ]]"#,
+    ] {
+        assert!(
+            super::moves_data(&super::unquoted_literal(command)),
+            "{command}"
+        );
+    }
+    assert!(!super::moves_data(&super::unquoted_literal(
+        "[[ 'a' > 'b' ]]"
+    )));
+}
+
 /// What each step of the xargs floor answered, for a failure message.
 fn diagnose(command: &str) -> String {
     let request = crate::CommandModelRequestV1 {
