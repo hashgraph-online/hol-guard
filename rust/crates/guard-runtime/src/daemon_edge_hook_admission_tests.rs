@@ -62,11 +62,20 @@ fn hints_are_taken_out_of_the_payload() {
 
 #[test]
 fn deadlines_stay_inside_the_admission_window() {
-    assert!((expires_at(100.0, None, true, false) - 102.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(9.0), false, false) - 103.0).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(0.0), false, false) - 100.1).abs() < 1e-9);
-    assert!((expires_at(100.0, None, true, true) - 109.75).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(2.0), false, true) - 101.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, false) - 102.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(9.0), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(0.0), false, false, false) - 100.1).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, true, false) - 109.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(2.0), false, true, false) - 101.75).abs() < 1e-9);
+}
+
+#[test]
+fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
+    // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
+    assert!((expires_at(100.0, Some(7.35), false, false, true) - 107.1).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(30.0), false, false, true) - 107.75).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
 }
 
 #[test]
