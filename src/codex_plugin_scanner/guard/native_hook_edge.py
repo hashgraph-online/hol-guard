@@ -217,6 +217,7 @@ def _encode_hook_envelope(
     local_cli_rules: Mapping[str, object] | None = None,
     observe_local_cli: bool = False,
     record_receipt: bool = False,
+    record_pre_tool_activity: bool = False,
     record_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: Sequence[str] | None = None,
@@ -261,6 +262,7 @@ def _encode_hook_envelope(
         # edge says it queued.
         envelope["record_receipt"] = True
         envelope["record_activity"] = True
+    if record_receipt or record_pre_tool_activity:
         envelope["record_pre_tool_activity"] = True
     if record_activity:
         envelope["record_activity"] = True
@@ -309,6 +311,7 @@ def review_raw_hook_native(
     observe_local_cli: bool = False,
     record_receipt: bool = False,
     record_activity: bool = False,
+    record_pre_tool_activity: bool = False,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: bool = False,
 ) -> dict[str, Any] | None:
@@ -377,6 +380,9 @@ def review_raw_hook_native(
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
     record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    record_pre_tool_activity = (
+        record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
+    )
     # Bind this call's answer to this call. Without an id of its own a review
     # can only trust the stream it borrowed to have carried one request at a
     # time; with one, an answer naming a different request -- or naming none --
@@ -419,6 +425,7 @@ def review_raw_hook_native(
         observe_local_cli=observe_local_cli,
         record_receipt=record_receipt,
         record_activity=record_activity,
+        record_pre_tool_activity=record_pre_tool_activity,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         # Cursor's route probe may name the runtime's own sink, which this
