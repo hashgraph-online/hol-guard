@@ -80,6 +80,17 @@ fn a_name_that_steers_keeps_the_failure() {
         "npm_proxy=x",
         "npm_config_cache=x",
         "npm_count=1",
+        "dis_functions=x",
+        "termcap=x",
+        "terminfo=x",
+        "zcurses_windows=x",
+        "errnos=x",
+        "keymaps=x",
+        "killring=x",
+        "langinfo=x",
+        "region_highlight=x",
+        "saliases=x",
+        "widgets=x",
     ] {
         assert_eq!(decision(&controls, command).1, FAILED, "{command}");
     }

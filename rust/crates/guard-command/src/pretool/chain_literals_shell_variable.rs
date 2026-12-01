@@ -19,8 +19,10 @@ use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
 use crate::command_compatibility::environment;
 
 /// Families that stay refused in lower case: the shell's own parameters,
-/// which zsh also spells in lower case, and npm's, which it reads in either.
-const LOWERCASE_PREFIXES: &str = "COMP EPOCH FUNC HIST NPM_ PROMPT PS RPROMPT RPS SPROMPT ZLE ZSH";
+/// which zsh also spells in lower case (`dis_functions`, `termcap`,
+/// `zcurses_windows` among them), and npm's, which it reads in either.
+const LOWERCASE_PREFIXES: &str =
+    "COMP DIS_ EPOCH FUNC HIST NPM_ PROMPT PS RPROMPT RPS SPROMPT TERMCAP TERMINFO ZCURSES_ ZLE ZSH";
 
 /// [`ordinary_name`], or a lowercase name that only shares its first letters
 /// with a family a program reads in upper case.
