@@ -18,6 +18,22 @@ means the behavior is usable through its normal entry point. A fixture-only impl
 - Run focused checks through `agent-heavy --focused -- ...` and keep toolchain failures distinct
   from test failures.
 
+## Current checkpoint
+
+The following implementation evidence is recorded without checking the end-to-end boxes below.
+
+- Resident approval-bound materialization, metadata-only resident response handling, and removal of the
+  unsupported file-descriptor sink landed in PR #9034. The public `secrets exec` entry point remains unavailable
+  until it can construct the normal approval request and provide the approval invariant's saved-decision path.
+- The origin-bound browser secret-input contract landed in PR #9061. It validates metadata only. No browser/CDP
+  driver consumes it yet.
+- The Pi continuation dependency is pinned to `cross-spawn` 7.1.0 because the repository security gate reported
+  the older transitive version as critical. This does not count as provider or browser qualification.
+- Three Guard development-test preflights were attempted at source head
+  `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. Oh My Pi, Codex, and Claude Code each stopped before inference with
+  `native_unavailable`. Keep RM-T060 through RM-T067 open until an exact matching native runtime and real model
+  turns are available.
+
 ## Phase 0. Correct the contract and public claims
 
 - [ ] **RM-T001** Add a gap inventory to the remediation PRD and link it from the original PRD. Mark the

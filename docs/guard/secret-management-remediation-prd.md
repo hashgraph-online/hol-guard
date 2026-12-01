@@ -42,6 +42,18 @@ the existing Integrations catalog. The dashboard contract test and production da
 change the unchecked resident materialization, browser input, provider resolve, device-encryption, or live-inference
 requirements above.
 
+### Verified implementation checkpoint on `origin/main`
+
+Two reviewed slices have since landed, while the end-to-end claim remains intentionally open.
+
+| Slice | Evidence | Boundary that remains |
+| --- | --- | --- |
+| Resident execution scaffold | PR #9034, merged at `d0e1052d3e107ac07673775b21593e9da28b913f`. `secret_broker::materialize` resolves only inside the resident path after approval payload validation. `ApprovedExecutionBinding` is resident-constructed. Environment and stdin are the only advertised v1 sinks. The resident response is metadata-only. | The public `hol-guard secrets exec` route still returns `secret_execution_binding_unavailable`. The execution feature is not advertised until the saved-decision path supports Allow once and Always allow. Child network isolation, provider resolution, browser delivery, and public CLI wiring remain open. |
+| Browser input contract | PR #9061, merged at `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. `BrowserSecretInputRequestV1` validates lower-case digests, HTTPS origins, optional ports, one-use state, resident-clock expiry, and bounded purpose text. | No browser driver or CDP sink consumes the contract yet. No value is resolved or injected, and no browser E2E collector is qualified. |
+| Dependency security | PR #9061 pins the Pi continuation fixture's transitive `cross-spawn` dependency to the patched `7.1.0` release. | This is a fixture supply-chain fix and does not qualify secret delivery. |
+
+The requested inference qualification was attempted against source head `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. Oh My Pi, Codex, and Claude Code all stopped at the same Guard preflight with `NativeRuntimeStatus(mode='auto', available=False, compatible=False, reason='native_unavailable')`, before a model turn. The result is unavailable evidence, never a pass. The current host's debug runtime is version-mismatched and the Gauntlet release path rejects force-mode overrides, so no harness has been qualified.
+
 ## 3. Goals
 
 1. Make a native reference usable by a local child process only after a resident-issued approval binding.

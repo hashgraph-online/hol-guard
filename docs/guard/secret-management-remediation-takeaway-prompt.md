@@ -20,6 +20,20 @@ Read first
 
 Mission
 
+Current implementation checkpoint
+
+- PR #9034 is merged. It adds a resident-only approval-bound materialization scaffold, metadata-only results,
+  and environment/stdin delivery metadata. The public `hol-guard secrets exec` command still refuses because its
+  normal approval and saved-decision path is not wired.
+- PR #9061 is merged. It adds the validated origin-bound, one-use browser secret-input contract and pins the
+  Pi continuation fixture's vulnerable transitive `cross-spawn` dependency to 7.1.0. No browser/CDP driver
+  consumes the contract yet.
+- The Vault UI slice is merged. Treat its provider preview as unavailable until a complete provider setup/read/
+  revoke/disconnect route exists.
+- A real-inference preflight was attempted at source head `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017` for Oh My Pi,
+  Codex, and Claude Code. All stopped before inference with `native_unavailable`. Preserve this as unavailable
+  evidence and continue with an exact matching runtime rather than treating it as a pass.
+
 1. Implement resident-only secret materialization for native references.
 2. Add a simple, typed, default-off external-provider contribution path.
 3. Add a first-class browser.secret_input capability for owned CDP or supported browser sessions.
