@@ -48,7 +48,7 @@ def _workflow_job(workflow: str, job_name: str, next_job_name: str | None) -> st
 
 
 def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -> None:
-    """Verify CI workflow cancels stale runs and uses precomputed affinity shards."""
+    """Verify CI workflow keeps long validations alive and uses affinity shards."""
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     payload = expand_ci_job_actions(yaml.safe_load(workflow))
     jobs = payload["jobs"]
@@ -56,8 +56,8 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     plan_action = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/actions/plan-pytest/action.yml").read_text()))
     plan_steps = plan_action["runs"]["steps"]
     collector = next(step["run"] for step in plan_steps if "build_pytest_shard_plan.py" in step.get("run", ""))
-    # Main queues its runs; PRs still cancel stale in-flight runs.
-    assert "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}" in workflow
+    # Every validation run remains available for the required aggregate.
+    assert "cancel-in-progress: false" in workflow
     assert "CI_UV_CACHE_DEPENDENCY_GLOB" in workflow
     assert "actions: read" in workflow
     assert "**/pyproject.toml" not in workflow

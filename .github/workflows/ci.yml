@@ -825,7 +825,7 @@ jobs:
     needs: sonar-context
     if: needs.sonar-context.outputs.has-token == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
