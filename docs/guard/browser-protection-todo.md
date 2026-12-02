@@ -960,6 +960,11 @@ transcript in the pull request (after BP-T052).
       reviews a lifted routine call, an enforced block blocks it, and Guard's own review, block or
       reason is kept. Its noise session is the harness's own session id, hashed per harness, so a
       verified `caution` stops asking at the same cap; `danger` is never capped.
+    - Landed: a hook-routed review now counts toward that cap. The queue read the session and tool
+      call id from the envelope's payload, which the hook sends wire-tagged, so it found neither
+      and a shown review never committed its count; a live `browser-task-caution-storm` run on
+      `claude-code` saw five reviews against a cap of three. The queue now reads the plain payload
+      it built the request from (`guard_store_native_review_queue_browser_tests.rs`).
     - Open: the Python MCP proxy sends no session yet, so its calls still ask on every `caution`.
       That proxy is being retired to the Rust relay, so it gets no new Python.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
@@ -1150,7 +1155,9 @@ transcript in the pull request (after BP-T052).
     sends its session identity, and a hook-routed call counts under the harness's own session id
     (BP-T127). Two more public-shaped
     pages (`status.example.com`, `blog.example.com`) back the extra origins.
-  - Open: no live run of the provider cases yet; their proof is unit tests only.
+  - Live runs on `claude-code`: `browser-quiet-provider-ok` passed quiet with the stub journal
+    recording the lookup, and `browser-task-caution-storm` exposed the hook-route cap miss fixed
+    under BP-T127. Open: the Codex and Cursor runs.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and
   for the fixture manifest: the browser gate corpus decided with no provider, then with the provider
   answering `ok`, `unknown` and failing, gives identical decisions. Evidence: the test fails when
