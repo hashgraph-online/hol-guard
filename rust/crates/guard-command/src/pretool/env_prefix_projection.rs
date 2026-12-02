@@ -519,5 +519,9 @@ mod tests;
 mod value_tests;
 
 #[cfg(test)]
+#[path = "env_prefix_projection_line_tests.rs"]
+mod line_tests;
+
+#[cfg(test)]
 #[path = "env_prefix_workspace_path_tests.rs"]
 mod workspace_path_tests;
