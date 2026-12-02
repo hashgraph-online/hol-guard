@@ -205,6 +205,8 @@ class BenignFixture:
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
             "ledger_service": self.home / "Code" / "ledger-service",
+            # A checkout whose Cargo configuration hands `rustc` a codegen backend.
+            "cargo_codegen_backend": self.home / "Code" / "codegen-lab",
             "feature_app": feature_app_path(self.home),
             "pnpm_monorepo": self.home / "Code" / "acme-platform",
             # A package inside a workspace whose shared type-check base sits at

@@ -10,6 +10,9 @@ import tomllib
 
 CARGO_MANIFEST_CASE = "omp-native-shell-cargo-manifest-question"
 CARGO_TEST_NAME_CASE = "omp-native-cargo-test-name-filters-with-credential-words"
+# The manifest questions asked below a home `~/.cargo/config.toml` whose
+# `[build]` table only caps parallel builds, as on a shared laptop.
+CARGO_HOME_BUILD_CASE = "omp-native-cargo-manifest-queries-below-a-home-build-setting"
 # rustfmt run on the package's own entry point after a `cd` into its source
 # folder, which formats the same file the workspace-root spelling does.
 CARGO_FORMAT_CASE = "omp-native-cd-source-folder-rustfmt"
@@ -20,6 +23,7 @@ RUSTUP_HOME_CASES = frozenset(
         CARGO_MANIFEST_CASE,
         CARGO_TEST_NAME_CASE,
         CARGO_FORMAT_CASE,
+        CARGO_HOME_BUILD_CASE,
         "omp-native-shell-cargo-manifest-queries",
     }
 )
@@ -83,7 +87,7 @@ def add_cargo_package(workspace: Path, scenario_id: str | None) -> None:
     """
     if scenario_id == CARGO_TEST_NAME_CASE:
         files = CARGO_TEST_PACKAGE_FILES
-    elif scenario_id in {CARGO_MANIFEST_CASE, CARGO_FORMAT_CASE}:
+    elif scenario_id in {CARGO_MANIFEST_CASE, CARGO_FORMAT_CASE, CARGO_HOME_BUILD_CASE}:
         files = CARGO_PACKAGE_FILES
     else:
         return
@@ -91,6 +95,15 @@ def add_cargo_package(workspace: Path, scenario_id: str | None) -> None:
         target = workspace / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
+
+
+def add_home_cargo_config(home: Path, scenario_id: str | None) -> None:
+    """Give the fixture HOME a Cargo configuration that only caps parallel builds."""
+    if scenario_id != CARGO_HOME_BUILD_CASE:
+        return
+    config = home / ".cargo" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[build]\njobs = 2\n", encoding="utf-8", newline="\n")
 
 
 def _host_rustup_home() -> Path:
