@@ -134,7 +134,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::workspace_snapshot::export_preview::FEATURE.into(),
         crate::workspace_fix::FEATURE.into(),
         crate::workspace_mcp_config::FEATURE.into(),
-        crate::secret_execute::FEATURE.into(),
         guard_plugin_telemetry::UPDATES_FEATURE.into(),
         crate::local_cli_discover::FEATURE.into(),
     ];

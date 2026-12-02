@@ -3,10 +3,10 @@
 //! The request carries the exact broker payload that was presented for
 //! approval. The resident compares that payload before consuming the approval
 //! artifact, then resolves and delivers the value without returning it.
-//! The resident advertises this capability once its approval contract is
-//! available. The public CLI remains separately gated until its orchestration
-//! path can issue the same approval artifact and preserve the Always allow
-//! invariant.
+//! The operation is intentionally not advertised in the resident feature list
+//! until the saved-decision path provides the approval invariant's Always allow
+//! choice. Keeping the implementation private prevents callers from mistaking
+//! this scaffold for a supported public route.
 
 use guard_contracts::ApprovalConsumeRequestV3;
 use guard_policy_snapshot::canonical_json_bytes;
@@ -19,7 +19,6 @@ const MAX_PROGRAM_BYTES: usize = 4096;
 const MAX_ARGS: usize = 128;
 const MAX_ARGUMENT_BYTES: usize = 4096;
 const REVIEWED_TOOL_NAME: &str = "hol-guard.secrets.exec";
-pub(crate) const FEATURE: &str = "secret-exec-v1";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
