@@ -241,8 +241,16 @@ pub(crate) fn command_shape(
     // an operand it accounted for is as bounded as one that never climbed.
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
-        // A bare private assignment starts no program.
-        if segment.executable.is_none() && cd::assigns_private(model, segment) {
+        // A bare private assignment starts no program, and neither does one
+        // that keeps the last exit status (`status=$?`), a number.
+        if segment.executable.is_none()
+            && (cd::assigns_private(model, segment)
+                || (segment.tokens.len() == 1
+                    && crate::command_compatibility::sets_ordinary_variables(segment)
+                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                        segment.text.trim(),
+                    )))
+        {
             continue;
         }
         let executable = segment.executable.as_deref()?;

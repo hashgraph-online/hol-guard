@@ -7055,6 +7055,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "test-run-keeping-its-exit-status-in-a-variable",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'print(1)' > out.log 2>&1; status=$?; tail -1 out.log; exit $status"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-json-filter-reshapes-piped-manifest",
       "fix_area": "shell",
       "harnesses": [
