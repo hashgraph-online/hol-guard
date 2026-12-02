@@ -91,6 +91,50 @@ pub(crate) fn without_clock_arithmetic(text: &str) -> String {
     out
 }
 
+/// The text with the brackets of each closed arithmetic expansion, and the
+/// operators inside it, read as blank space.
+///
+/// The word scans split at parentheses and at `|`, `&`, `<` and `>`, so in
+/// `sed -n "$((n-5)),$((n+5))p" src/main.rs` the `$` that opens the second
+/// expansion read as a command word the text builds at run time. Reading a
+/// few lines around a located line then blocked with no approval left to give
+/// it, while the same read with one expansion reached review. An arithmetic
+/// expansion prints a number and starts no program. The `$` and the names in
+/// the body stay, so an expansion standing where a program goes, or glued to
+/// a program's name as in `python$((3))`, still reads as a word built at run
+/// time, and a name the body expands is still seen where its value goes.
+/// An expansion `arithmetic_close` does not close, such as one holding a
+/// substitution or a quote, is left as written.
+pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let opens = chars[index] == '$'
+            && chars.get(index + 1) == Some(&'(')
+            && chars.get(index + 2) == Some(&'(');
+        if let Some(close) = opens
+            .then(|| crate::parser_segments::arithmetic_close(&chars, index))
+            .flatten()
+        {
+            out.push_str("$  ");
+            for &character in &chars[index + 3..close - 1] {
+                out.push(if "()|&<>".contains(character) {
+                    ' '
+                } else {
+                    character
+                });
+            }
+            out.push_str("  ");
+            index = close + 1;
+            continue;
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
 /// Whether every `$` in an arithmetic body opens a clock reading.
 fn only_clock_expansions(body: &[char]) -> bool {
     let mut index = 0;

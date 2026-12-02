@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
-pub(super) use clock::without_clock_arithmetic;
+pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -487,7 +487,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
     if !assigned.is_empty() {
-        let consumers = value_consumers(text, &assigned)?;
+        // A name in an arithmetic expansion reaches the program around it as
+        // a number, and the expansion's brackets end no statement.
+        let consumers = value_consumers(&without_arithmetic_brackets(text), &assigned)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }
