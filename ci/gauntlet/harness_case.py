@@ -498,5 +498,7 @@ def run_harness_case(
     case["assessment"] = assess_harness_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    slim_case_root(fixture.root, passed=case["assessment"].get("outcome") == "pass" and case.get("cleanup_ok") is True)
+    # A case whose daemon or resident was not verified stopped may still be using its files.
+    if case.get("cleanup_ok") is True:
+        slim_case_root(fixture.root, passed=case["assessment"].get("outcome") == "pass")
     return case

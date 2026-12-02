@@ -83,3 +83,30 @@ def test_slimming_never_follows_a_link_out_of_the_case(tmp_path: Path) -> None:
     case_disk.slim_case_root(root, passed=True)
     assert (outside / "keep.txt").read_text() == "keep"
     assert os.path.isdir(outside)
+
+
+def test_slimming_never_follows_a_linked_parent_out_of_the_case(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    (outside / "native-exec").mkdir(parents=True)
+    (outside / "native-exec" / "keep").write_text("keep")
+    (outside / "agent").mkdir()
+    (outside / "agent" / "keep").write_text("keep")
+    (outside / "notes.txt").write_text("keep")
+    root = tmp_path / "case-02"
+    root.mkdir()
+    (root / "guard-home").symlink_to(outside)
+    (root / "private-evidence").symlink_to(outside)
+    case_disk.slim_case_root(root, passed=False)
+    case_disk.slim_case_root(root, passed=True)
+    assert (outside / "native-exec" / "keep").exists()
+    assert (outside / "agent" / "keep").exists()
+    assert (outside / "notes.txt").exists()
+
+
+def test_failed_case_keeps_a_large_guard_database(tmp_path: Path) -> None:
+    root = _case_root(tmp_path)
+    (root / "guard-home" / "guard.db").write_bytes(b"d" * (case_disk.OVERSIZE_BYTES + 1))
+    (root / "guard-home" / "guard.db-wal").write_bytes(b"w" * (case_disk.OVERSIZE_BYTES + 1))
+    case_disk.slim_case_root(root, passed=False)
+    assert (root / "guard-home" / "guard.db").exists()
+    assert (root / "guard-home" / "guard.db-wal").exists()
