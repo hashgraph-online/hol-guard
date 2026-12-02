@@ -11,8 +11,8 @@
 //! Commands that run before the program have finished when it starts, so
 //! they cannot run anything it prepares. Only readers are taken, so they also
 //! write nothing the checks on the program's source and its local imports
-//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd` and
-//! Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
+//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, a
+//! `sed -n` that only prints line ranges and Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
 //! no redirect (in the raw text, not only the projection), substitution,
 //! variable, assignment or option that writes a file or starts another
 //! program. Options are read as the shell passes them, without quotes, and
@@ -262,6 +262,9 @@ fn reader(segment: &str) -> bool {
     let Some(program) = words.first().map(String::as_str) else {
         return true;
     };
+    if program == "sed" {
+        return sed_prints(segment, &words[1..]);
+    }
     // `git remote`, `git remote -v` and `git remote get-url NAME` print the
     // configured remotes and start no pager, diff driver or helper.
     if program == "git" && crate::pretool::workspace_contained::remote_listing::listing(&words[1..])
@@ -289,6 +292,24 @@ fn reader(segment: &str) -> bool {
                 && word.starts_with('-')
                 && word.contains('z'))
     })
+}
+
+/// Whether `sed` only prints line ranges, as in `sed -n '400,470p' a.py`: no
+/// `-i`, no option it does not know and a script of bounded prints, so no `w`
+/// writes a module and no `e` starts a program. The words here are split on
+/// whitespace, so a quote that spans whitespace (a script of several lines)
+/// is not read at all.
+fn sed_prints(segment: &str, arguments: &[String]) -> bool {
+    let balanced =
+        |word: &str| word.matches('\'').count() % 2 == 0 && word.matches('"').count() % 2 == 0;
+    segment.split_whitespace().all(balanced)
+        && crate::codex_output_args::parse_sed_args(arguments).is_some_and(|sed| {
+            sed.saw_print_suppression
+                && sed
+                    .scripts
+                    .iter()
+                    .all(|script| crate::codex_output_args::sed_script_is_bounded_print(script))
+        })
 }
 
 /// The payload the raw text is reviewed from. Once the readers are proved
@@ -338,6 +359,8 @@ mod tests {
             "grep -rz x pkg; python3 -",
             "git remote -v; python3 -",
             "git remote get-url origin && python3 -",
+            "sed -n '400,470p' tests/a.py; python -",
+            "git status --short; sed -n 1,20p a.py && python3 -",
         ] {
             assert!(program_after_readers(projected).is_some(), "{projected}");
         }
@@ -382,6 +405,13 @@ mod tests {
             "ls; python3 -c 'import os'",
             "ls; sh -",
             "{ ls; }; python3 -",
+            "sed -i s/a/b/ pkg/x.py; python3 -",
+            "sed -n '1p;w pkg/x.py' a.py; python3 -",
+            "sed -n '1p\nw pkg/x.py' a.py; python3 -",
+            "sed -n '1 e touch x' a.py; python3 -",
+            "sed '1p' a.py; python3 -",
+            "sed -n -f s.sed a.py; python3 -",
+            "sed -E -n 1p a.py; python3 -",
         ] {
             assert_eq!(program_after_readers(projected), None, "{projected}");
         }

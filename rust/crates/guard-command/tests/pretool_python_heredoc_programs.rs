@@ -320,6 +320,8 @@ fn a_probe_after_plain_readers_runs_in_the_workspace_sandbox() {
         format!("git log --oneline -- pkg | head -20; python3 - {body}"),
         format!("rg -n X -g '*.py' && python3 {body}"),
         format!("git diff --name-only -z; python3 - {body}"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("git status --short; sed -n '1,20p' pkg/__init__.py; python3 - {body}"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -382,6 +384,8 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
     for command in [
         // A writer before the program could change what it imports.
         format!("sed -i 's/X = 1/X = 2/' pkg/__init__.py; python3 - {body}"),
+        format!("sed -n '1p;w pkg/__init__.py' keys.py; python3 - {body}"),
+        format!("sed -n '1p\nw pkg/__init__.py' keys.py; python3 - {body}"),
         format!("cp keys.py pkg/__init__.py && python3 - {body}"),
         format!("git checkout -- pkg && python3 - {body}"),
         format!("git diff --output=pkg/__init__.py && python3 - {body}"),
