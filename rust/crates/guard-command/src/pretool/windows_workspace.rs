@@ -224,9 +224,7 @@ enum Item<'a> {
     Open {
         subshell: bool,
     },
-    Close {
-        subshell: bool,
-    },
+    Close,
 }
 
 /// The deepest group nesting a list may hold.
@@ -347,7 +345,7 @@ fn close_group(
             parent.2 = true;
         }
     }
-    found.push(Item::Close { subshell });
+    found.push(Item::Close);
     Some(true)
 }
 
@@ -358,7 +356,7 @@ fn commands(tokens: &[Token]) -> Option<Vec<(Link, &[Token])>> {
         .into_iter()
         .map(|item| match item {
             Item::Command(link, tokens) => Some((link, tokens)),
-            Item::Open { .. } | Item::Close { .. } => None,
+            Item::Open { .. } | Item::Close => None,
         })
         .collect()
 }
@@ -409,6 +407,9 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
     !(root == home || home.starts_with(root))
 }
 
+/// The directory a step runs in and the one `cd -` returns to.
+type Directories = (PathBuf, Option<PathBuf>);
+
 fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
@@ -421,7 +422,7 @@ fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> O
     let mut scope_ends: Vec<Option<usize>> = Vec::new();
     // Each open group: the directories to put back when a subshell ends and
     // the first step inside it.
-    let mut groups: Vec<(Option<(PathBuf, Option<PathBuf>)>, usize)> = Vec::new();
+    let mut groups: Vec<(Option<Directories>, usize)> = Vec::new();
     let mut runs = 0usize;
     for item in items {
         let (link, tokens) = match *item {
@@ -430,7 +431,7 @@ fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> O
                 groups.push((saved, steps.len()));
                 continue;
             }
-            Item::Close { .. } => {
+            Item::Close => {
                 let (saved, first) = groups.pop()?;
                 if let Some((directory, before)) = saved {
                     current = directory;
