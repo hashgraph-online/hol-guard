@@ -15,11 +15,12 @@
 //!   asks on every call, as a relayed call with none does.
 //! - The session counts a review only once it is shown. The floor holds the call's count under
 //!   its session, and the count is committed ([`count_shown`]) only when a provider review for
-//!   that session is queued for the user: by the direct hook, or by the daemon's queue write when
+//!   that call is queued for the user: by the direct hook, or by the daemon's queue write when
 //!   the direct hook defers to the native edge route. A review a saved decision or an
 //!   approve-once spend answers, and an approval request that re-evaluates the call, never
-//!   commit, so a review the user never saw does not use up the cap. Each evaluation in a session
-//!   drops the count an earlier one held there.
+//!   commit, so a review the user never saw does not use up the cap. A held count is keyed by the
+//!   session and the harness's tool call id, so parallel calls and other tools in the session
+//!   keep each other's counts; a call with no id shares one slot in its session.
 //! - The hook route reads the provider cache through the Guard store. It opens a store that
 //!   exists and never creates one. The floor then queues a lookup for an origin with no fresh
 //!   answer and records the decision's provider effect for the noise view, as the relay does.
@@ -46,40 +47,47 @@ use crate::provider_noise_session::{NoiseCall, MAX_SESSIONS};
 
 /// The payload fields a harness names its session in, in the order they are read.
 const SESSION_FIELDS: [&str; 2] = ["session_id", "conversation_id"];
+/// The payload fields a harness names one tool call in, in the order they are read.
+const CALL_FIELDS: [&str; 3] = ["tool_use_id", "call_id", "tool_call_id"];
 
-/// The count of the provider review each session's latest evaluation raised, held until that
-/// review is queued for the user. A count is held only for a call that names its session.
-static PENDING: Mutex<BTreeMap<String, NoiseCall>> = Mutex::new(BTreeMap::new());
+/// One held count's key: the noise session and the harness's id for the call, when it sends one.
+type Held = (String, Option<String>);
 
-/// Holds `noise` as `session`'s count, replacing what an earlier evaluation held there. `None`
-/// drops it.
-fn hold(session: Option<&str>, noise: Option<NoiseCall>) {
+/// The count of each provider review a call raised, held until that review is queued for the
+/// user. A count is held only for a call that names its session.
+static PENDING: Mutex<BTreeMap<Held, NoiseCall>> = Mutex::new(BTreeMap::new());
+
+/// Holds `noise` as the call's count, replacing what an earlier evaluation of the same call held.
+/// `None` drops it.
+fn hold(session: Option<&str>, call: Option<&str>, noise: Option<NoiseCall>) {
     let (Some(session), Ok(mut pending)) = (session, PENDING.lock()) else {
         return;
     };
-    pending.remove(session);
+    let key = (session.to_owned(), call.map(str::to_owned));
+    pending.remove(&key);
     if let Some(noise) = noise {
         while pending.len() >= MAX_SESSIONS {
             pending.pop_first();
         }
-        pending.insert(session.to_owned(), noise);
+        pending.insert(key, noise);
     }
 }
 
-/// Commits the count `session`'s latest evaluation held, once a provider review is queued for
-/// the user: `reason_code` is the queued review's. Any other review, and a session with no held
-/// count, writes nothing.
-pub(crate) fn count_shown(session: Option<&str>, reason_code: Option<&str>) {
+/// Commits the count the call held, once a provider review is queued for the user:
+/// `reason_code` is the queued review's. Any other review, and a call with no held count, writes
+/// nothing.
+pub(crate) fn count_shown(session: Option<&str>, call: Option<&str>, reason_code: Option<&str>) {
     if reason_code != Some(PROVIDER_REVIEW_SOURCE) {
         return;
     }
     let Some(session) = session else {
         return;
     };
+    let key = (session.to_owned(), call.map(str::to_owned));
     let held = PENDING
         .lock()
         .ok()
-        .and_then(|mut pending| pending.remove(session));
+        .and_then(|mut pending| pending.remove(&key));
     if let Some(noise) = held {
         noise.commit();
     }
@@ -92,7 +100,6 @@ pub(crate) fn apply_to_envelope(
     result: PreToolResultV1,
 ) -> PreToolResultV1 {
     let session = session_id(harness, &envelope.raw_payload);
-    hold(session.as_deref(), None);
     let providers = served_providers();
     if providers.is_empty() || !asked(&result) {
         return result;
@@ -118,6 +125,7 @@ pub(crate) fn apply_to_envelope(
         managed: managed.as_ref(),
         origin: &origin,
         session,
+        call_id: call_id(&envelope.raw_payload),
         now_ms: now_ms(),
     };
     with_floor(&call, result)
@@ -130,6 +138,8 @@ pub(crate) struct HookCall<'a> {
     pub(crate) managed: Option<&'a ManagedProviderSettings>,
     pub(crate) origin: &'a str,
     pub(crate) session: Option<String>,
+    /// The harness's id for this tool call, which keys its held count.
+    pub(crate) call_id: Option<String>,
     pub(crate) now_ms: u64,
 }
 
@@ -137,7 +147,8 @@ pub(crate) struct HookCall<'a> {
 /// hook writes it through [`count_shown`] once it shows the review.
 pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToolResultV1 {
     let session = call.session.as_deref();
-    hold(session, None);
+    let call_id = call.call_id.as_deref();
+    hold(session, call_id, None);
     let Some(action) = guard_action(&result.minimum_action) else {
         return result;
     };
@@ -164,7 +175,7 @@ pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToo
     });
     let raised = raise(result, &floored);
     if ActionFloor::parse(&raised.minimum_action) == Some(ActionFloor::Review) {
-        hold(session, noise);
+        hold(session, call_id, noise);
     }
     raised
 }
@@ -210,6 +221,22 @@ pub(crate) fn session_id_of(harness: &str, payload: &Map<String, Value>) -> Opti
     digest.update([0]);
     digest.update(session.as_bytes());
     Some(hex::encode(&digest.finalize()[..16]))
+}
+
+/// The harness's id for one tool call, when the payload names one.
+pub(crate) fn call_id(payload: &Value) -> Option<String> {
+    call_id_of(payload.as_object()?)
+}
+
+/// [`call_id`] for a payload already read as an object.
+pub(crate) fn call_id_of(payload: &Map<String, Value>) -> Option<String> {
+    CALL_FIELDS.iter().find_map(|field| {
+        payload
+            .get(*field)
+            .and_then(Value::as_str)
+            .filter(|call| !call.trim().is_empty())
+            .map(str::to_owned)
+    })
 }
 
 fn guard_action(action: &str) -> Option<GuardAction> {

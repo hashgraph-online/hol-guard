@@ -50,6 +50,16 @@ fn hooked(
     managed: Option<&ManagedProviderSettings>,
     result: PreToolResultV1,
 ) -> PreToolResultV1 {
+    hooked_call(connection, session, None, managed, result)
+}
+
+fn hooked_call(
+    connection: &Connection,
+    session: Option<&str>,
+    call_id: Option<&str>,
+    managed: Option<&ManagedProviderSettings>,
+    result: PreToolResultV1,
+) -> PreToolResultV1 {
     // A verified provider, whose `caution` reviews (BP-T127).
     let mut shield = provider();
     shield.verified = true;
@@ -60,6 +70,7 @@ fn hooked(
         managed,
         origin: SITE,
         session: session.map(str::to_owned),
+        call_id: call_id.map(str::to_owned),
         now_ms: NOW,
     };
     with_floor(&call, result)
@@ -127,7 +138,7 @@ fn a_hook_session_stops_asking_about_caution_at_the_cap() {
     for _ in 0..cap {
         let reviewed = on(&connection, session.as_deref(), lifted());
         assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
-        count_shown(session.as_deref(), Some(PROVIDER_REVIEW_SOURCE));
+        count_shown(session.as_deref(), None, Some(PROVIDER_REVIEW_SOURCE));
     }
     assert_eq!(on(&connection, session.as_deref(), lifted()), lifted());
     // Another session, and a call that names none, still ask.
@@ -165,7 +176,7 @@ fn a_review_the_hook_never_shows_does_not_use_up_the_cap() {
     let next = on(&connection, session.as_deref(), lifted());
     assert_eq!(next.reason_code, PROVIDER_REVIEW_SOURCE);
     // A queued review of another kind commits nothing.
-    count_shown(session.as_deref(), Some("native_mcp_tool_review"));
+    count_shown(session.as_deref(), None, Some("native_mcp_tool_review"));
     // Each shown review counts once.
     shown(&session);
     shown(&session);
@@ -180,7 +191,7 @@ fn a_review_the_hook_never_shows_does_not_use_up_the_cap() {
 }
 
 fn shown(session: &Option<String>) {
-    count_shown(session.as_deref(), Some(PROVIDER_REVIEW_SOURCE));
+    count_shown(session.as_deref(), None, Some(PROVIDER_REVIEW_SOURCE));
 }
 
 #[test]
@@ -215,6 +226,36 @@ fn a_review_the_daemon_queues_after_a_direct_defer_counts() {
         on(&connection, other.as_deref(), lifted()).minimum_action,
         "review"
     );
+}
+
+#[test]
+fn parallel_calls_in_one_session_keep_their_own_counts() {
+    let connection = connected(V::Caution);
+    let session = session_id(
+        "claude-code",
+        &json!({"session_id": "c0ffee00-0000-4000-8000-0000000000e1"}),
+    );
+    let on_call = |call: &str| {
+        hooked_call(
+            &connection,
+            session.as_deref(),
+            Some(call),
+            Some(&ManagedProviderSettings::none()),
+            lifted(),
+        )
+    };
+    let cap = guard_contracts::PROVIDER_CAUTION_REVIEWS_PER_SESSION;
+    // Calls overlap: each is evaluated before any review is shown, and each shown review counts.
+    let calls: Vec<String> = (0..cap)
+        .map(|index| format!("toolu_fixture_{index}"))
+        .collect();
+    for call in &calls {
+        assert_eq!(on_call(call).reason_code, PROVIDER_REVIEW_SOURCE);
+    }
+    for call in &calls {
+        count_shown(session.as_deref(), Some(call), Some(PROVIDER_REVIEW_SOURCE));
+    }
+    assert_eq!(on_call("toolu_fixture_next"), lifted());
 }
 
 #[test]

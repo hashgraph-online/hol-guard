@@ -205,6 +205,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             use crate::mcp_tool_policy_provider::hook;
             hook::count_shown(
                 hook::session_id_of(context.harness, context.payload).as_deref(),
+                hook::call_id_of(context.payload).as_deref(),
                 result.get("reason_code").and_then(Value::as_str),
             );
             queued

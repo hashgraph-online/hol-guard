@@ -286,9 +286,10 @@ fn evaluate_mode(
             // A review queued for the user counts against its session's provider cap, whichever
             // route queued it.
             if *committed_write && payload.get("row").is_some() {
-                let (session, reason_code) = &delegated.shown;
+                let (session, call, reason_code) = &delegated.shown;
                 crate::mcp_tool_policy_provider::hook::count_shown(
                     session.as_deref(),
+                    call.as_deref(),
                     reason_code.as_deref(),
                 );
             }
