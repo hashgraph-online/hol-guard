@@ -650,6 +650,7 @@
       "src/pretool/omp_hashline_recovery.rs",
       "src/pretool/omp_hashline_writes.rs",
       "src/pretool/omp_json_query.rs",
+      "src/pretool/omp_line_selectors.rs",
       "src/pretool/omp_read_targets.rs",
       "src/pretool/omp_tool_commands.rs",
       "src/pretool/open_quote.rs",

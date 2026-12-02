@@ -110,6 +110,16 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
         );
         std::fs::remove_file(source.join(name)).unwrap();
     }
+    // A directory named ` ~` beside a harmless home file of the same name:
+    // the split field `~/README.md` opens the workspace's own `~` directory,
+    // never the home file, and the quoted word opens ` ~/README.md`.
+    std::fs::write(home.join("README.md"), "home\n").unwrap();
+    std::fs::create_dir_all(workspace.join(" ~")).unwrap();
+    std::fs::write(workspace.join(" ~/README.md"), "notes\n").unwrap();
+    assert_eq!(super::glob_file_matches("??*/README.md", context), None);
+    assert_eq!(super::glob_file_matches(" ~/*.md", context), None);
+    std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
+    assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
 
     let _ = std::fs::remove_dir_all(&root);
 }

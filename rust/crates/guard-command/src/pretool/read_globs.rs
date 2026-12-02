@@ -222,12 +222,18 @@ fn readable_match(
 /// leading `~` before the pattern, but never expands one in a later field,
 /// so such a field keeps the review, and a field without a directory holding
 /// `=` is an `awk` assignment. Whitespace other than a space keeps the
-/// review.
+/// review, and so does a word that starts or ends with a space: the path
+/// screens trim it, so they would judge another file than the one a quoted
+/// `"$f"` opens, and a split drops it, so ` ~/x` reaches the program as a
+/// literal `~/x` the screens would read as a home path.
 fn split_fields_readable(word: &str, context: super::super::PathContext<'_>) -> bool {
     if !word.contains(char::is_whitespace) {
         return true;
     }
-    if word.contains(|character: char| character.is_whitespace() && character != ' ') {
+    if word.contains(|character: char| character.is_whitespace() && character != ' ')
+        || word.starts_with(' ')
+        || word.ends_with(' ')
+    {
         return false;
     }
     let fields = word.split(' ').filter(|field| !field.is_empty());
