@@ -13,6 +13,8 @@ use crate::provider_integration_store::{
 
 #[path = "mcp_tool_policy_provider_grant_tests.rs"]
 mod grants;
+#[path = "mcp_tool_policy_provider_hook_tests.rs"]
+mod hook;
 #[path = "mcp_tool_policy_provider_noise_tests.rs"]
 mod noise;
 #[path = "mcp_tool_policy_provider_script_tests.rs"]

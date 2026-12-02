@@ -31,6 +31,7 @@ from .browser_provider import (
     start_case_provider,
 )
 from .catalog import Scenario
+from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 
 # Three of the daemon's two-second lookup passes.
@@ -121,6 +122,9 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     provider = start_case_provider(scenario, output)
     peer = None
     try:
+        if provider is not None:
+            # The daemon stores the fixture provider's key in the fixture home's keychain.
+            stage_fixture_keychain(home)
         if scenario.cdp_relay:
             peer = CdpPeer(output / PEER_JOURNAL).start()
         fixture = stage_browser_fixture(

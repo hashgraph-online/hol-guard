@@ -40,6 +40,8 @@ use std::path::{Component, Path};
 
 #[path = "sed_append_scripts.rs"]
 mod append_scripts;
+#[path = "sed_perl_edits.rs"]
+pub(super) mod perl;
 
 const MAX_TARGETS: usize = 16;
 const MAX_SCRIPT: usize = 1024;
@@ -122,8 +124,9 @@ pub(crate) fn proven_in_place_segment(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    segment.executable.as_deref() == Some("sed")
-        && in_place_segment(segment)
+    (segment.executable.as_deref() == Some("sed") && in_place_segment(segment)
+        || perl::perl_in_place_targets(&segment.arguments).is_some()
+            && segment.executable.as_deref() == Some("perl"))
         && super::segment_proof::exact_safe_segment_with_context(model, segment, false, context)
 }
 
