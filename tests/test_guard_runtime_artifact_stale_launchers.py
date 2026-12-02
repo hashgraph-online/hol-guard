@@ -297,3 +297,28 @@ def test_a_real_zcode_cli_setting_file_is_read_though_its_manifest_omits_it(tmp_
 
     assert _FOREIGN in setting.read_text(encoding="utf-8")
     assert _launches_stale("zcode", install, context.guard_home, planned("zcode", context))
+
+
+def test_a_frozen_guard_names_its_launcher_to_a_runtime_that_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import stable_guard_cli
+
+    launcher = "/app/core/current-hol-guard"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(stable_guard_cli, "guard_cli_launcher", lambda: launcher)
+    offered: set[str] = {"native-hook-launch-scan-launcher-v1"}
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda feature: feature in offered)
+
+    assert reconciliation._scan_interpreter(Path("/g")) == {
+        "current": None,
+        "launcher": launcher,
+        "guard_home": str(Path("/g")),
+    }
+    offered.clear()
+    assert reconciliation._scan_interpreter(Path("/g")) == {"current": None, "guard_home": str(Path("/g"))}
+
+
+def test_a_source_guard_sends_no_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+
+    assert "launcher" not in reconciliation._scan_interpreter(Path("/g"))

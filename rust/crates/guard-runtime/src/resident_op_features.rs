@@ -352,6 +352,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",
     "native-hook-launch-scan-v2",
+    "native-hook-launch-scan-launcher-v1",
     "native-guard-repair-report-v1",
     "native-copilot-hook-commands-v1",
     "native-posix-processes-v1",

@@ -15,7 +15,6 @@
 //! in manifest order, and answers whether the install needs its hooks
 //! reinstalled.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -31,6 +30,10 @@ use crate::guard_store_json::dumps_default;
 
 #[path = "hook_launch_scan_bounded.rs"]
 mod bounded;
+#[path = "hook_launch_scan_pins.rs"]
+mod pins;
+
+use pins::names_stale_runtime;
 
 const COMMAND: &str = "hook-launch-scan";
 const SCHEMA: &str = "hook-launch-scan.v1";
@@ -73,6 +76,12 @@ struct Interpreter {
     /// launcher that runs the Guard package through an interpreter belongs to
     /// another install.
     current: Option<String>,
+    /// The frozen launcher this Guard writes as a bounded bridge's
+    /// `python_executable`. A frozen Core has no interpreter, so without it
+    /// the Core's own bridges read as another install's and no reinstall
+    /// could ever clear them. Older callers omit it.
+    #[serde(default)]
+    launcher: Option<String>,
     guard_home: String,
 }
 
@@ -315,7 +324,8 @@ fn scan(request: &Request) -> Value {
     let foreign_interpreter = request.interpreter.as_ref().is_some_and(|interpreter| {
         let home = posix(&interpreter.guard_home);
         let current = interpreter.current.as_deref();
-        paths().any(|path| names_foreign_interpreter(path, current, &home))
+        let launcher = interpreter.launcher.as_deref();
+        paths().any(|path| names_foreign_interpreter(path, current, launcher, &home))
     });
     json!({"stale_runtime": stale_runtime, "foreign_interpreter": foreign_interpreter})
 }
@@ -334,47 +344,16 @@ fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Whether one artifact still launches a runtime copy other than `digest`.
-fn names_stale_runtime(path: &Path, digest: &str, limit: u64) -> bool {
-    let Some(bytes) = read_prefix(path, limit) else {
-        return false;
-    };
-    runtime_pins(&String::from_utf8_lossy(&bytes))
-        .iter()
-        .any(|pin| *pin != digest)
-}
-
-/// Every digest a hook command pins: a frozen build launches its runtime from
-/// the content-addressed durable copy `native-runtime/<sha256>/hol-guard-runtime[.exe]`,
-/// and JSON configs may escape the separator. Requiring the executable name
-/// keeps a preserved user field that only names the directory from counting.
-fn runtime_pins(text: &str) -> BTreeSet<&str> {
-    static PIN: OnceLock<Regex> = OnceLock::new();
-    let pin = PIN.get_or_init(|| {
-        Regex::new(r"native-runtime[/\\]+([0-9a-f]{64})[/\\]+hol-guard-runtime(?:\.exe)?")
-            .expect("runtime pin pattern")
-    });
-    let mut pins = BTreeSet::new();
-    let mut at = 0;
-    while let Some(found) = pin.captures_at(text, at) {
-        let (Some(whole), Some(digest)) = (found.get(0), found.get(1)) else {
-            break;
-        };
-        let next = text[whole.end()..].chars().next();
-        if !next.is_some_and(|c| is_word(c) || matches!(c, '.' | '-')) {
-            pins.insert(digest.as_str());
-        }
-        // The match starts with an ASCII letter, so this is a char boundary.
-        at = whole.start() + 1;
-    }
-    pins
-}
-
 /// Whether one Guard-owned artifact launches an interpreter other than
 /// `current`. Only an invocation of Guard's own client counts: one that
 /// imports the package, or runs a worker under the Guard home. A user hook
 /// that happens to run `python -I` is left alone.
-fn names_foreign_interpreter(path: &Path, current: Option<&str>, home: &str) -> bool {
+fn names_foreign_interpreter(
+    path: &Path,
+    current: Option<&str>,
+    launcher: Option<&str>,
+    home: &str,
+) -> bool {
     let Some(bytes) = read_prefix(path, CLIENT_SCAN_MAX_BYTES) else {
         return false;
     };
@@ -384,7 +363,7 @@ fn names_foreign_interpreter(path: &Path, current: Option<&str>, home: &str) -> 
     let text = String::from_utf8_lossy(&bytes);
     if commands(&text).iter().any(|command| {
         names_foreign_client(command, current, home)
-            || bounded::names_foreign_interpreter(command, current, home)
+            || bounded::names_foreign_interpreter(command, current, launcher, home)
     }) {
         return true;
     }

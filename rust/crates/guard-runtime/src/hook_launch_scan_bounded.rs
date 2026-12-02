@@ -8,13 +8,19 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{is_other_interpreter, posix};
+use super::{is_other_interpreter, normcase, posix};
 
 const COMMAND: &str = "bounded-hook-bridge";
 
 /// Whether `command` runs the bounded bridge for this Guard home with a
-/// config whose `python_executable` is not the current interpreter.
-pub(super) fn names_foreign_interpreter(command: &str, current: Option<&str>, home: &str) -> bool {
+/// config whose `python_executable` is neither the current interpreter nor
+/// this Guard's frozen `launcher`.
+pub(super) fn names_foreign_interpreter(
+    command: &str,
+    current: Option<&str>,
+    launcher: Option<&str>,
+    home: &str,
+) -> bool {
     if !command.contains(COMMAND) || !posix(command).contains(home) {
         return false;
     }
@@ -27,7 +33,10 @@ pub(super) fn names_foreign_interpreter(command: &str, current: Option<&str>, ho
         found
             .get(1)
             .and_then(|quoted| serde_json::from_str::<String>(quoted.as_str()).ok())
-            .is_some_and(|python| is_other_interpreter(&python, current))
+            .is_some_and(|python| {
+                is_other_interpreter(&python, current)
+                    && launcher.is_none_or(|launcher| normcase(&python) != normcase(launcher))
+            })
     })
 }
 
@@ -47,25 +56,58 @@ mod tests {
         assert!(!names_foreign_interpreter(
             &command("/venv/bin/python"),
             current,
+            None,
             "/g"
         ));
         assert!(names_foreign_interpreter(
             &command("/other/bin/python"),
             current,
+            None,
             "/g"
         ));
         assert!(!names_foreign_interpreter(
             &command("/other/bin/python"),
             current,
+            None,
             "/elsewhere"
         ));
         assert!(!names_foreign_interpreter(
             &command("python"),
             current,
+            None,
             "/g"
         ));
         let user_hook =
             "/usr/bin/tool '{\"python_executable\":\"/other/bin/python\",\"g\":\"/g\"}'";
-        assert!(!names_foreign_interpreter(user_hook, current, "/g"));
+        assert!(!names_foreign_interpreter(user_hook, current, None, "/g"));
+    }
+
+    #[test]
+    fn a_frozen_cores_own_launcher_is_not_foreign() {
+        let launcher = Some("/app/core/current-hol-guard");
+        assert!(!names_foreign_interpreter(
+            &command("/app/core/current-hol-guard"),
+            None,
+            launcher,
+            "/g"
+        ));
+        assert!(names_foreign_interpreter(
+            &command("/app/core/versions/old/hol-guard"),
+            None,
+            launcher,
+            "/g"
+        ));
+        assert!(names_foreign_interpreter(
+            &command("/venv/bin/python"),
+            None,
+            launcher,
+            "/g"
+        ));
+        assert!(names_foreign_interpreter(
+            &command("/app/core/current-hol-guard"),
+            None,
+            None,
+            "/g"
+        ));
     }
 }
