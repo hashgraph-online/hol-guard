@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_adapter
+from codex_plugin_scanner.guard import native_hook_review_input as review_input_module
 from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
 
 
@@ -13,7 +13,7 @@ def test_review_input_preserves_the_resident_review_request_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        native_hook_adapter,
+        review_input_module,
         "_host_facts",
         lambda: {"tilde_home": "/tmp/home", "default_home": "/tmp/home", "cwd": "/tmp/workspace"},
     )
