@@ -329,6 +329,7 @@ pub mod pretool_package_directory_flags;
 pub mod pretool_package_script_routes;
 pub mod pretool_parent_relative_writes;
 pub mod pretool_path_lookup_program;
+pub mod pretool_perl_in_place_edits;
 pub mod pretool_pi_tools;
 pub mod pretool_pip_reads;
 pub mod pretool_piped_group_filters;

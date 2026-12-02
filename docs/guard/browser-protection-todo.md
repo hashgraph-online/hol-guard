@@ -954,8 +954,14 @@ transcript in the pull request (after BP-T052).
       provider-caused `caution` reviews in memory (`provider_noise_session.rs`) and the floor stops
       asking past `PROVIDER_CAUTION_REVIEWS_PER_SESSION`, with one quiet cap notice. `danger` is
       never capped, and a call with no session still asks.
-    - Open: the hook path and the Python MCP proxy send no session yet, so their calls still ask on
-      every `caution`. The `browser-task-caution-storm` case waits on the hook path.
+    - Landed: the hook route. A browser MCP call a harness sends through its own hook instead of
+      the relay now gets the same provider floor in the hook chain
+      (`mcp_tool_policy_provider_hook.rs`, after the browser debug-port overlay): a flagged site
+      reviews a lifted routine call, an enforced block blocks it, and Guard's own review, block or
+      reason is kept. Its noise session is the harness's own session id, hashed per harness, so a
+      verified `caution` stops asking at the same cap; `danger` is never capped.
+    - Open: the Python MCP proxy sends no session yet, so its calls still ask on every `caution`.
+      That proxy is being retired to the Rust relay, so it gets no new Python.
 - [x] **BP-T128** Lifecycle: disconnect deletes secret and cached signals; uninstall and
   forget-device flows delete all provider secrets. Tests.
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
@@ -1140,9 +1146,9 @@ transcript in the pull request (after BP-T052).
     the settings preview and apply routes, as the settings page does. The case runs the danger
     differential and also fails when Guard queued an approval row for the stopped tool.
   - Landed: `browser-task-caution-storm` (budget 3). The agent opens six flagged origins twice
-    each, so without the cap the verified fixture provider would cause six reviews. Provider
-    lookups run only on the relayed MCP path, which already sends the relay's session identity
-    (BP-T127), so the hook path needs no session of its own for this case. Two more public-shaped
+    each, so without the cap the verified fixture provider would cause six reviews. The relay
+    sends its session identity, and a hook-routed call counts under the harness's own session id
+    (BP-T127). Two more public-shaped
     pages (`status.example.com`, `blog.example.com`) back the extra origins.
   - Open: no live run of the provider cases yet; their proof is unit tests only.
 - [x] **BP-T155** No-added-prompt differential in CI (BP-T180 check 4) for every shipped manifest and

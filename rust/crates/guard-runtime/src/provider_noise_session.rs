@@ -10,7 +10,8 @@
 //!   the noise record, as before.
 //! - A call reads its session once and writes it at most once, after its last policy pass. Each
 //!   pass starts from the same counts and drops what an earlier pass kept, so a call that needs
-//!   several passes counts its review once.
+//!   several passes counts its review once. The write adds the reviews the call raised to what the
+//!   session holds then, so calls that overlap in one session each count.
 //! - Only a call the relay answers with a review writes its session: the decide path's queue,
 //!   approval-center and inline-prompt routes. A call deferred or answered otherwise, and the
 //!   re-resolves of a claim or a package spend, write nothing, so a review the user never saw
@@ -78,14 +79,6 @@ fn read_session(session: &str) -> SessionNoise {
         .unwrap_or_default()
 }
 
-fn write_session(session: &str, noise: SessionNoise) {
-    if let Ok(mut sessions) = SESSIONS.lock() {
-        sessions
-            .get_or_insert_with(Sessions::default)
-            .write(session, noise);
-    }
-}
-
 /// One call's view of its session: the counts it started from and what its latest pass left.
 #[derive(Debug)]
 pub(crate) struct NoiseCall {
@@ -146,9 +139,26 @@ impl NoiseCall {
     /// Writes what the call's last pass kept. A call whose last pass kept nothing writes nothing.
     /// It takes the call, so one call writes its session at most once.
     pub(crate) fn commit(self) {
-        let kept = self.latest.into_inner().ok().flatten();
-        if let Some(noise) = kept {
-            write_session(&self.session, noise);
+        let Some(kept) = self.latest.into_inner().ok().flatten() else {
+            return;
+        };
+        // Adds what this call raised to what the session holds now, so calls that overlap in one
+        // session each count instead of the last to finish replacing the others.
+        if let Ok(mut sessions) = SESSIONS.lock() {
+            let sessions = sessions.get_or_insert_with(Sessions::default);
+            let mut noise = sessions
+                .noise
+                .get(&self.session)
+                .cloned()
+                .unwrap_or_default();
+            for (provider_id, held) in kept {
+                let started = self.start.get(&provider_id).copied().unwrap_or_default();
+                let entry = noise.entry(provider_id).or_default();
+                let raised = held.reviews.saturating_sub(started.reviews);
+                entry.reviews = entry.reviews.saturating_add(raised);
+                entry.cap_noticed |= held.cap_noticed;
+            }
+            sessions.write(&self.session, noise);
         }
     }
 }
