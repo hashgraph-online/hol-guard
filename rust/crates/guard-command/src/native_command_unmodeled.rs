@@ -449,7 +449,9 @@ impl CompiledNativeCommandControls {
             });
         // A substitution's output becomes arguments of the command around it,
         // as the operands `xargs` reads become arguments of its program.
-        let bounded = bounded_substitutions(text).or_else(|| reviewable_substitutions(text));
+        let bounded = bounded_substitutions(text)
+            .or_else(|| reviewable_substitutions(text))
+            .or_else(|| heredoc::substitutions_after_data_heredocs(text));
         let substituted = bounded
             .as_ref()
             .is_some_and(|bounded| !bounded.receivers.is_empty());
@@ -803,7 +805,9 @@ fn reviewable_structure(
     // backtick in a process substitution's `sed` script is not taken for one
     // that runs a command.
     let plain = substitution::with_plain_backticks(&command.normalized_text);
-    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
+    let substituted = bounded_substitutions(&plain)
+        .or_else(|| reviewable_substitutions(&plain))
+        .or_else(|| heredoc::substitutions_after_data_heredocs(&plain));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {
@@ -902,6 +906,11 @@ fn reviewable_structure(
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
+                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                    })
+                })
+                .or_else(|| {
+                    heredoc::substitutions_after_data_heredocs(&looked).filter(|bounded| {
                         plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
                     })
                 })
@@ -1889,6 +1898,10 @@ mod declared_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]
 mod shell_variable_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_substitution_tests.rs"]
+mod heredoc_substitution_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted.
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {

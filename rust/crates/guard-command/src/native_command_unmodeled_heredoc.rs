@@ -96,6 +96,47 @@ pub(super) fn input_heredoc(text: &str) -> bool {
     heredoc.quoted || lines.iter().all(|body| !body.contains(['$', '`', '\\']))
 }
 
+/// The substitution read of a command whose heredocs only feed data, taken
+/// over the text with those heredocs removed.
+///
+/// `cat > notes.txt <<'EOF' … EOF` followed by `git log -1 $(git rev-parse
+/// HEAD)` reviews as either half on its own, yet together they blocked
+/// outright with no approval left to give: the substitution reader refuses
+/// any `<<`, and the redirect reader refuses any `$(`. `data_heredocs` proves
+/// each body is data handed to `cat`, or a Python program spelled in the
+/// text, and leaves the shell text around them; the substitution read then
+/// runs over that text exactly as it does over a command with no heredoc, so
+/// the programs a substitution runs and the place its output lands are judged
+/// the same way.
+///
+/// A heredoc opened inside a substitution or a process substitution feeds
+/// whatever runs there rather than the command around it, so a line that
+/// opens one after `$(`, a backtick, `<(` or `>(` keeps the refusal.
+pub(super) fn substitutions_after_data_heredocs(
+    text: &str,
+) -> Option<super::substitution::BoundedSubstitutions> {
+    if !text.contains("<<") {
+        return None;
+    }
+    let nested = text.lines().any(|line| {
+        line.split_once("<<").is_some_and(|(before, _)| {
+            before.contains("$(")
+                || before.contains(['`'])
+                || before.contains("<(")
+                || before.contains(">(")
+        })
+    });
+    if nested {
+        return None;
+    }
+    let (shell, _) = super::shapes::data_heredocs(text)?;
+    if shell.contains("<<") {
+        return None;
+    }
+    super::substitution::bounded_substitutions(&shell)
+        .or_else(|| super::substitution::reviewable_substitutions(&shell))
+}
+
 /// The text with each `$(cat <<'EOF' … EOF)` read as the `$(cat)` it is.
 ///
 /// `git commit -m "$(cat <<'EOF' … EOF)"` is how agents write a multi-line
