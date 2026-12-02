@@ -1515,8 +1515,8 @@ jobs:
           platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_providers = ["ci-contract-tests"]
-          optional_providers = set(platform_providers) | set(contract_providers)
+          contract_optional_providers = ["coverage"]
+          optional_providers = set(platform_providers) | set(contract_optional_providers)
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["coverage","ci-contract-tests","compatibility","scheduling-sensitive",
