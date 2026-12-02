@@ -220,6 +220,17 @@ pub(super) fn safe_ps_arguments(arguments: &[String]) -> bool {
             match flag {
                 'A' | 'a' | 'f' | 'x' | 'w' | 'j' | 'l' | 'c' | 'm' | 'r' | 'h' => {}
                 'e' if !cfg!(target_os = "macos") => {}
+                // procps `-C name` selects processes by command name. BSD `ps`
+                // takes `-C` alone and rejects the following word as an
+                // illegal argument, so the name must be its own word and must
+                // not read as another option there: `-Ce` or `-C -e` would
+                // print each process's environment on macOS.
+                'C' => {
+                    if index + flag.len_utf8() != flags.len() {
+                        return false;
+                    }
+                    expect_value = Some(flag);
+                }
                 'o' | 'O' | 'p' | 'q' | 'u' | 'U' | 'g' | 'G' | 't' => {
                     let rest = &flags[index + flag.len_utf8()..];
                     if rest.is_empty() {
@@ -238,6 +249,7 @@ pub(super) fn safe_ps_arguments(arguments: &[String]) -> bool {
 
 fn ps_option_value(option: char, value: &str) -> bool {
     !value.is_empty()
+        && !(option == 'C' && value.starts_with('-'))
         && value.len() <= 256
         && value.bytes().all(|byte| match option {
             'p' | 'q' => byte.is_ascii_digit() || byte == b',',
