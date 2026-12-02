@@ -16,6 +16,12 @@ def run(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, 
     return status, json.loads(capsys.readouterr().out)
 
 
+def run_human(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    status = cli.main(["guard", "extensions", *arguments])
+    captured = capsys.readouterr()
+    return status, captured.out + captured.err
+
+
 def test_secret_provider_generate_is_default_off_and_value_free(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -84,6 +90,27 @@ def test_secret_provider_validate_fails_when_native_conformance_fails(
     status, result = run(["validate", "--secret-provider", str(manifest)], capsys)
     assert status == 1
     assert result["passed"] is False
+
+
+def test_secret_provider_human_output_does_not_render_native_problem_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = tmp_path / "provider.json"
+    manifest.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(
+        extension_builder_secret_provider,
+        "_native",
+        lambda command, request, code: {
+            "ok": True,
+            "passed": False,
+            "provider_id": "provider.example",
+            "problems": ["synthetic-secret-like-value"],
+        },
+    )
+    status, output = run_human(["validate", "--secret-provider", str(manifest)], capsys)
+    assert status == 1
+    assert "synthetic-secret-like-value" not in output
+    assert "--json" in output
 
 
 def test_secret_provider_generation_rejects_metadata_that_would_break_schema(
