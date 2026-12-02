@@ -86,3 +86,23 @@ fn only_a_whole_line_string_is_decoded() {
     assert_eq!(unwrapped(r#"  "a": "b = c","#, 8).as_deref(), Some("b = c"));
     assert_eq!(unwrapped("  a = b", 2), None);
 }
+
+#[test]
+fn the_line_cap_is_checked_before_the_line_is_copied() {
+    let never = |_: &str| false;
+    // A short string line after a long earlier line is still read.
+    let earlier = format!("{}\n    \"", "y".repeat(10_000));
+    assert!(super::is_clean("abc", &earlier, "\",", never));
+    // A line over the cap is not decoded, whatever precedes the match.
+    let long = format!("    \"{}", "x".repeat(5_000));
+    assert!(!super::is_clean("abc", &long, "\",", never));
+    assert!(!super::is_clean(
+        "abc",
+        "    \"",
+        &format!("{}\",", "z".repeat(5_000)),
+        never
+    ));
+    // The look-back window starts on a character boundary.
+    let wide = format!("    \"{}", "é".repeat(3_000));
+    assert!(!super::is_clean("abc", &wide, "\",", never));
+}

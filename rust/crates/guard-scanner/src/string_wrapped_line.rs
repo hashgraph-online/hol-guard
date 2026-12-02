@@ -31,9 +31,23 @@ pub(crate) fn is_clean(
     rest_of_line: &str,
     flagged: impl Fn(&str) -> bool,
 ) -> bool {
-    let line_start = preceding.rfind(['\n', '\r']).map_or(0, |at| at + 1);
-    let line = format!("{}{matched}{rest_of_line}", &preceding[line_start..]);
-    unwrapped(&line, preceding.len() - line_start).is_some_and(|inner| !flagged(&inner))
+    // A line over the cap is never decoded, so look back no further than
+    // the cap and copy nothing when the line cannot fit.
+    let mut window = preceding.len().saturating_sub(MAX_LINE_BYTES + 1);
+    while !preceding.is_char_boundary(window) {
+        window += 1;
+    }
+    let line_start = match preceding[window..].rfind(['\n', '\r']) {
+        Some(at) => window + at + 1,
+        None if window == 0 => 0,
+        None => return false,
+    };
+    let head = &preceding[line_start..];
+    if head.len() + matched.len() + rest_of_line.len() > MAX_LINE_BYTES {
+        return false;
+    }
+    let line = format!("{head}{matched}{rest_of_line}");
+    unwrapped(&line, head.len()).is_some_and(|inner| !flagged(&inner))
 }
 
 /// The decoded text of `line` when the whole line is one string literal
