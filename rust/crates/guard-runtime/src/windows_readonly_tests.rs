@@ -358,16 +358,20 @@ fn bun_launch(profile: &str, workspace: &Path, bun: &Path) -> Vec<String> {
     .collect()
 }
 
+fn installed_bun() -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|directory| directory.join("bun.exe"))
+            .find(|candidate| candidate.is_file())
+    })
+}
+
 #[test]
 fn a_bun_test_run_launches_bun_and_not_a_node_entry() {
     // `bun test` names bun.exe itself; the Node launcher refused it as
     // "The Node.js runtime could not be resolved", so every planned Bun test
     // run exited 2 before Bun started.
-    let Some(bun) = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .map(|directory| directory.join("bun.exe"))
-            .find(|candidate| candidate.is_file())
-    }) else {
+    let Some(bun) = installed_bun() else {
         return;
     };
     let (_directory, workspace) = workspace();
@@ -386,19 +390,26 @@ fn a_bun_test_run_launches_bun_and_not_a_node_entry() {
 
 #[test]
 fn a_bun_from_the_workspace_or_another_profile_is_refused() {
+    // A real Bun image, so only the rule under test can refuse it.
+    let Some(bun) = installed_bun() else {
+        return;
+    };
     let (_directory, workspace) = workspace();
     let planted = workspace.join("bun.exe");
-    std::fs::write(&planted, b"MZ").unwrap();
+    std::fs::copy(&bun, &planted).unwrap();
     assert!(parse(&bun_launch(
         crate::windows_node_test::NODE_TEST_PROFILE,
         &workspace,
         &planted,
     ))
     .is_err());
-    assert!(parse(&bun_launch(
+    for profile in [
         crate::windows_node_build::TOOL_PROFILE,
-        &workspace,
-        &planted,
-    ))
-    .is_err());
+        crate::windows_node_test::PROFILE,
+    ] {
+        assert!(
+            parse(&bun_launch(profile, &workspace, &bun)).is_err(),
+            "{profile}"
+        );
+    }
 }

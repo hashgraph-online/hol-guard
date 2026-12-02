@@ -433,34 +433,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             workspace_writes: false,
         });
     }
-    // A Bun test run names `bun.exe` itself, with Bun's own subcommand and
-    // test files after it: there is no Node entry to stage and Bun takes no
-    // Node symlink options. It stages the install the same way a Node run
-    // does and publishes nothing.
-    if profile == Some(crate::windows_node_test::NODE_TEST_PROFILE)
-        && Path::new(executable)
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case("bun.exe"))
-    {
-        let executable =
-            crate::windows_node_test::bun_executable(Path::new(executable), &workspace)
-                .ok_or_else(invalid)?;
-        let dependencies = crate::windows_node_build::dependencies(&workspace, &cwd)?;
-        return Ok(Launch {
-            workspace,
-            cwd,
-            timeout: Duration::from_secs(timeout),
-            executable,
-            arguments: rest.iter().map(OsString::from).collect(),
-            node: true,
-            build: Some(NodeBuild {
-                dependencies,
-                outputs: Vec::new(),
-            }),
-            environment: None,
-            environment_binaries: None,
-            workspace_writes: false,
-        });
+    if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
+        return Ok(launch);
     }
     let executable = crate::windows_node_build::node_executable(Path::new(executable))?;
     let runtime = rest
@@ -700,6 +674,9 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
         }
     }
 }
+
+#[path = "windows_readonly_bun.rs"]
+mod bun;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

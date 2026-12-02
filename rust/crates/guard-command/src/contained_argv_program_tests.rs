@@ -99,6 +99,11 @@ fn node_launching_a_package_entry_is_not_also_an_inline_script() {
     let eval = json!(["bun", "-e", "console.log(1)"]);
     let kind = evaluate("contained_kind", &json!({ "command": eval })).unwrap();
     assert_eq!(kind["value"]["inline_eval"], true, "{kind}");
+    // A package path handed to the user's own script as an argument leaves
+    // the script the entry node runs, so it stays inline.
+    let script = json!(["node", "test_cli.js", "node_modules/eslint/bin/eslint.js"]);
+    let kind = evaluate("contained_kind", &json!({ "command": script })).unwrap();
+    assert_eq!(kind["value"]["inline_eval"], true, "{kind}");
 }
 
 #[test]

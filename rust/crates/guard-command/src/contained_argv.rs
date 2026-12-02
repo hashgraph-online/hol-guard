@@ -1315,6 +1315,22 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
     let bun = bun_vitest_invocation(command);
     let bun_test = bun_test_invocation(command) || bun_test_script_invocation(command);
     let entries = command.iter().skip(1).take(2);
+    let runner_entry = |entry: &str| {
+        local_vitest_entry(entry)
+            || local_jest_entry(entry)
+            || local_mocha_entry(entry)
+            || local_ava_entry(entry)
+            || local_jasmine_entry(entry)
+            || local_qunit_entry(entry)
+            || local_uvu_entry(entry)
+            || local_tape_entry(entry)
+            || local_tsd_entry(entry)
+            || local_tap_entry(entry)
+            || local_borp_entry(entry)
+            || local_poku_entry(entry)
+            || local_lab_entry(entry)
+            || local_cucumber_entry(entry)
+    };
     let vitest = !command.is_empty()
         && (matches!(
             name,
@@ -1339,23 +1355,7 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
             || bun_runner_entry_launch(command)
             || tsx_test_invocation(command)?.is_some()
             || (matches!(name, "node" | "nodejs")
-                && entries.clone().any(|v| {
-                    let entry = v.replace('\\', "/");
-                    local_vitest_entry(&entry)
-                        || local_jest_entry(&entry)
-                        || local_mocha_entry(&entry)
-                        || local_ava_entry(&entry)
-                        || local_jasmine_entry(&entry)
-                        || local_qunit_entry(&entry)
-                        || local_uvu_entry(&entry)
-                        || local_tape_entry(&entry)
-                        || local_tsd_entry(&entry)
-                        || local_tap_entry(&entry)
-                        || local_borp_entry(&entry)
-                        || local_poku_entry(&entry)
-                        || local_lab_entry(&entry)
-                        || local_cucumber_entry(&entry)
-                })));
+                && entries.clone().any(|v| runner_entry(&v.replace('\\', "/")))));
     let node_tool = bun.is_none()
         && !bun_test
         && !bun_runner_entry_launch(command)
@@ -1381,8 +1381,14 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
     // also reads as a plain workspace script, but the route reads it as the
     // runner or tool it launches and the receipt names that profile. The
     // sink plans the first kind it is given, so the runner or tool has to be
-    // the only kind here. `bun -e` keeps both: it is inline and a Bun tool.
-    let launched_entry = matches!(name, "node" | "nodejs") && (vitest || node_tool);
+    // the only kind here. Only the entry node runs counts: a package path
+    // passed as an argument to the user's own script leaves it a script.
+    // `bun -e` keeps both: it is inline and a Bun tool.
+    let launched_entry = matches!(name, "node" | "nodejs")
+        && command.get(index).is_some_and(|v| {
+            let entry = v.replace('\\', "/");
+            runner_entry(&entry) || !entry_tool(&entry).is_empty()
+        });
     // The package-test alias travels with the other kinds so the sink reads
     // every route a command can take in one answer, and an ordinary contained
     // run never pays for a second reading to learn it is not an alias.
