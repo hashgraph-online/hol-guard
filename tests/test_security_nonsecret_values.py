@@ -182,3 +182,21 @@ def test_quoted_command_substitution_literal_is_reported():
     # Pure env expansion still skipped
     content = 'password="${OPENAI_API_KEY}"\n'
     assert _first_hardcoded_secret_line(Path("src/app.py"), content) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "expected_line"),
+    [
+        ("tests/example_test.ts", "ghs_installation", None),
+        ("README.md", "ghs_installation", None),
+        ("docs/guide.md", "ghs_installation", None),
+        ("examples/install.ts", "ghs_installation", None),
+        ("src/app.ts", "ghs_installation", 1),
+        ("tests/example_test.ts", "ghs_installation-2", 1),
+        ("src/app.ts", "ghs_installation-2", 1),
+    ],
+)
+def test_installation_token_exemption_requires_exact_value_on_example_surface(path, value, expected_line):
+    """Keep the installation example exemption exact and outside production source."""
+    content = f'const TOKEN = "{value}";\n'
+    assert _first_hardcoded_secret_line(Path(path), content) == expected_line
