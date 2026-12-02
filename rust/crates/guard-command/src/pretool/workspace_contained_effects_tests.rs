@@ -192,8 +192,8 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
 /// an ignored or missing target there reaches the sandbox.
 #[test]
 fn removal_after_entering_a_directory_is_judged_where_it_runs() {
-    let root = std::env::temp_dir().join(format!("guard-ws-{}-cd-removal", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let fixture = tempfile::TempDir::new().expect("create fixture directory");
+    let root = fixture.path();
     let (home, repo) = (root.join("home"), root.join("repo"));
     let app = repo.join("app");
     for directory in [
@@ -290,7 +290,6 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
     ] {
         assert_ne!(reason(command), CONTAINED, "{command}");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// `truncate -s 0 log` empties a file the way `> log` does, and `truncate -s

@@ -38562,7 +38562,8 @@
         "command": "cd dashboard && rm -rf src && ./node_modules/.bin/vite build 2>&1 | tail -15"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-cd-then-remove-parent-folder-then-build",
@@ -38579,7 +38580,8 @@
         "command": "cd dashboard && rm -rf ../docs && ./node_modules/.bin/vite build 2>&1 | tail -15"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-cd-build-then-remove-output",
@@ -38596,7 +38598,8 @@
         "command": "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && rm -rf src"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-cd-semicolon-remove-source-folder",
@@ -38613,7 +38616,8 @@
         "command": "cd dashboard; rm -rf src"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-cd-then-remove-current-folder",
@@ -38630,7 +38634,8 @@
         "command": "cd dashboard && rm -rf ."
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "gauntlet-linked-modules-relative-bun-entry",
