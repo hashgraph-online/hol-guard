@@ -55,6 +55,9 @@ pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
     else {
         return Ok(None);
     };
+    // A value without the authenticated envelope is rejected. Re-saving a
+    // legacy record through `set` is explicit, so a read cannot reinterpret a
+    // replaced or downgraded credential as trusted plaintext.
     Ok(Some(NativeSecret::new(open_envelope(&stored, account)?)))
 }
 
@@ -68,7 +71,11 @@ pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
 pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
     validate_account(account)?;
     validate_plaintext(value)?;
+    let previous_key_id =
+        platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)?
+            .and_then(|stored| envelope_key_id(&stored));
     let envelope = seal_envelope(value, account)?;
+    let new_key_id = envelope_key_id(&envelope);
     platform_write_native_secret(
         USER_SECRET_NAMESPACE,
         account,
@@ -79,7 +86,15 @@ pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
         platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)?;
     if verified.as_deref() != Some(envelope.as_str()) {
         let _ = platform_delete_native_secret(USER_SECRET_NAMESPACE, account);
+        if let Some(key_id) = new_key_id.as_ref() {
+            let _ = platform_delete_native_secret(WRAPPING_KEY_NAMESPACE, &format!("key.{key_id}"));
+        }
         return Err("native_secret_store_write_verification_failed".to_owned());
+    }
+    if let Some(key_id) = previous_key_id {
+        if Some(key_id.as_str()) != new_key_id.as_deref() {
+            let _ = platform_delete_native_secret(WRAPPING_KEY_NAMESPACE, &format!("key.{key_id}"));
+        }
     }
     Ok(())
 }
