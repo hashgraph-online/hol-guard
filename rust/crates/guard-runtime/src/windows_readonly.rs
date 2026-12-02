@@ -430,7 +430,6 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
-        environment_interpreter: None,
             environment_interpreter: None,
             workspace_writes: false,
         });
@@ -449,7 +448,6 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
-        environment_interpreter: None,
             environment_interpreter: None,
             workspace_writes: false,
         });

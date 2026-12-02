@@ -385,7 +385,10 @@ fn a_pytest_run_starts_the_base_install_its_environment_names() {
         Some(Path::new(r"..\.venv\Scripts\python.exe"))
     );
     assert_eq!(launch.environment.as_deref(), Some(Path::new(".venv")));
-    assert_eq!(launch.arguments, vec![OsString::from("-m"), OsString::from("pytest")]);
+    assert_eq!(
+        launch.arguments,
+        vec![OsString::from("-m"), OsString::from("pytest")]
+    );
 }
 
 fn bun_launch(profile: &str, workspace: &Path, bun: &Path) -> Vec<String> {
