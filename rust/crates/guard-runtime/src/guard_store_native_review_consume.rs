@@ -126,13 +126,21 @@ pub(crate) fn instant(value: Option<&str>) -> Option<(i64, String)> {
 }
 
 pub(crate) fn consume(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    matching_decision(connection, args, "allow", true)
+    matching_decision(connection, args, "allow", Use::Spend)
 }
 
 pub(crate) fn matching_block(connection: &Connection, args: &Args) -> StoreResult<Value> {
     // A refusal cannot grant execution. Keep it for the retry window so repeated
     // attempts do not re-open the question the user has already answered.
-    matching_decision(connection, args, "block", false)
+    matching_decision(connection, args, "block", Use::Read)
+}
+
+/// Whether an Allow once for this exact request is waiting and not yet spent.
+/// It writes nothing, so a caller that can no longer deliver an answer in time
+/// leaves the approval for the retry instead of spending it on a reply the
+/// harness has stopped waiting for.
+fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    matching_decision(connection, args, "allow", Use::Peek)
 }
 
 /// `settle_native_review_reuse` — a retry's block check and, when the caller
@@ -142,8 +150,23 @@ pub(crate) fn matching_block(connection: &Connection, args: &Args) -> StoreResul
 /// A matching block always wins, so a refusal keeps answering the retry
 /// window before any allow is considered. Without `spend` it only reads, and
 /// the op runs it without the write lock.
+///
+/// With `peek` and without `spend`, an Allow once that is waiting answers
+/// `"pending"` and stays unspent. The daemon asks this way when its hook
+/// deadline has already passed: the harness has stopped waiting, so spending
+/// the approval on that reply would leave the user's next retry with nothing
+/// but a fresh review.
 pub(crate) fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    settled(connection, args, args.flag("spend")?)
+    let spend = args.flag("spend")?;
+    let settled = settled(connection, args, spend)?;
+    if settled.is_null()
+        && !spend
+        && args.flag("peek")?
+        && unspent_allow(connection, args)? == Value::Bool(true)
+    {
+        return Ok(json!("pending"));
+    }
+    Ok(settled)
 }
 
 /// `settle` with `spend` given by the caller rather than read from `args`.
@@ -233,11 +256,22 @@ fn insert_effect(
     Ok(inserted == 1)
 }
 
+/// What `matching_decision` does with a matching decision.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// Report that it matches.
+    Read,
+    /// Report whether it matches and has not been spent; write nothing.
+    Peek,
+    /// Spend it, reporting whether this call did.
+    Spend,
+}
+
 fn matching_decision(
     connection: &Connection,
     args: &Args,
     action: &str,
-    spend: bool,
+    use_: Use,
 ) -> StoreResult<Value> {
     let (harness, artifact_id, artifact_name) = (
         args.str("harness")?,
@@ -306,16 +340,24 @@ fn matching_decision(
     if !allowed || !(0..=window).contains(&elapsed) {
         return Ok(json!(false));
     }
-    if !spend {
+    if use_ == Use::Read {
         return Ok(json!(true));
+    }
+    // All equivalent decisions at this instant are spent as one capability.
+    let approved_iso = &latest[0].1;
+    if use_ == Use::Peek {
+        let spent = query_all(
+            connection,
+            "select 1 from guard_continuation_effects where effect_key = ?",
+            &[Value::from(effect_key(artifact_hash, approved_iso))],
+        )?;
+        return Ok(json!(spent.is_empty()));
     }
     let request_id = latest
         .iter()
         .filter_map(|(_, _, row)| row.get("request_id").and_then(Value::as_str))
         .min()
         .unwrap_or_default();
-    // All equivalent decisions at this instant are spent as one capability.
-    let approved_iso = &latest[0].1;
     Ok(json!(insert_effect(
         connection,
         artifact_hash,

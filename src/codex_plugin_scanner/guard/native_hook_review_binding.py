@@ -202,8 +202,14 @@ def native_review_settle(
     spend: bool,
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
+    peek: bool = False,
 ) -> str | None:
-    """Settle a native review retry through the resident-owned store facade."""
+    """Settle a native review retry through the resident-owned store facade.
+
+    With ``peek`` and no ``spend``, an approve-once allow the retry would spend
+    answers ``"pending"`` and stays unspent, so a retry that can no longer
+    deliver its answer in time leaves the approval for the next one.
+    """
 
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
@@ -227,11 +233,14 @@ def native_review_settle(
         )
     else:
         identity_args.update(artifact_hash=identity, spend=spend)
+        if peek and not spend:
+            identity_args["peek"] = True
     try:
         settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
-    return settled if settled in ("blocked", "allowed") else None
+    accepted = ("blocked", "allowed", "pending") if peek and not spend and not claimed else ("blocked", "allowed")
+    return settled if settled in accepted else None
 
 
 @overload

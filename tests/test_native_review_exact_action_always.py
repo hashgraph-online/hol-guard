@@ -760,3 +760,39 @@ def test_saved_block_wins_over_a_pending_once_approval(
     )
     assert response["policy_action"] == "block"
     assert response["approval_reuse_status"] == "blocked"
+
+
+def test_a_retry_past_its_deadline_keeps_the_once_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+
+    workspace = _wrangler_workspace(tmp_path, monkeypatch)
+    store = GuardStore(tmp_path / "guard-home")
+    calls: list[dict[str, object]] = []
+
+    def _settle(*_args: object, **kwargs: object) -> str | None:
+        calls.append(kwargs)
+        return "pending" if kwargs.get("peek") else "allowed"
+
+    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
+    # Only the settle step sees the hook deadline as passed; the steps before
+    # it run as they would on a slow host that has just run out of time.
+    monkeypatch.setattr(hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: float("inf")))
+    result, receipt = _verdict()
+    review = {
+        "harness": _HARNESS,
+        "payload": {"tool_name": "Bash", "tool_input": {"command": "cat package.json"}, "cwd": str(workspace)},
+        "native_result": result,
+        "native_receipt": receipt,
+        "workspace": workspace,
+        "guard_home": tmp_path / "guard-home",
+        "home_dir": workspace.parent / "home",
+    }
+    response = hook_native_review_approval.pause_native_pre_tool_for_approval(
+        store, **review, review_evidence=resident_review_evidence(**review), deadline=1e18
+    )
+    assert [(call["spend"], call["peek"]) for call in calls] == [(False, True)]
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
