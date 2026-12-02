@@ -781,6 +781,8 @@ ROUTE_GROUP_CASE = "route-group-directory-reads"
 ROUTE_GROUP_DIRECTORY = "app/(group)/overview"
 ROUTE_GROUP_FILE = f"{ROUTE_GROUP_DIRECTORY}/page.tsx"
 ROUTE_GROUP_TEXT = "export default function Overview() {\n  return null;\n}\n"
+ROUTE_GROUP_BRACKET_CASE = "route-group-bracket-file-reads"
+ROUTE_GROUP_BRACKET_FILE = "app/(group)/blog/[slug]/page.tsx"
 
 
 def add_route_group_directory(workspace: Path, scenario_id: str | None) -> None:
@@ -790,6 +792,13 @@ def add_route_group_directory(workspace: Path, scenario_id: str | None) -> None:
     project changes into one before it reads anything. The parentheses are
     part of the directory's name; only an unquoted one is shell syntax.
     """
+    if scenario_id == ROUTE_GROUP_BRACKET_CASE:
+        # A dynamic route inside the group: both the parentheses and the
+        # brackets are part of the path, which readers quote whole.
+        target = workspace / ROUTE_GROUP_BRACKET_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(ROUTE_GROUP_TEXT, encoding="utf-8", newline="\n")
+        return
     if scenario_id != ROUTE_GROUP_CASE:
         return
     target = workspace / ROUTE_GROUP_FILE

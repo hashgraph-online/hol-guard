@@ -115,6 +115,25 @@ pub(in crate::pretool) fn safe_literal_bracket_search_target(
     inert_bracket_class(value, context) && literal_bracket_walk(value, context)
 }
 
+/// A metadata lookup (`stat`, `file`, `du -s`) of a path whose bracket class
+/// matches nothing, such as the quoted route file
+/// `"app/(group)/items/[slug]/page.tsx"`. The program opens only the name the
+/// shell hands it, and that name is screened as the same path without
+/// brackets would be, a directory admitted when `allow_directory` says so.
+pub(in crate::pretool) fn safe_literal_bracket_metadata_target(
+    value: &str,
+    context: ReadContext<'_>,
+    allow_directory: bool,
+) -> bool {
+    inert_bracket_class(value, context)
+        && crate::pretool::read_paths::bounded_literal_bracket_target(
+            value,
+            context.home_dir,
+            context.cwd,
+            allow_directory,
+        )
+}
+
 /// A content read of a file whose bracket class matches nothing.
 ///
 /// `head -50 app/blog/[slug]/page.tsx` names one file of a Next.js route, and

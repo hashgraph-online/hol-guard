@@ -40,8 +40,8 @@ pub(in crate::pretool) use glob_search_cleared::{
 };
 pub(in crate::pretool) use literal_bracket::{
     inert_bracket_class, listable_spelling, safe_literal_bracket_listing_target,
-    safe_literal_bracket_read_target, safe_literal_bracket_search_target,
-    safe_literal_bracket_tree,
+    safe_literal_bracket_metadata_target, safe_literal_bracket_read_target,
+    safe_literal_bracket_search_target, safe_literal_bracket_tree,
 };
 use operand::checked_directory;
 pub(super) use operand::{expanded_operand, home_relative, real_allowed_directory, HAZARDS};

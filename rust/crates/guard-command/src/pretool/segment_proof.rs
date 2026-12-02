@@ -430,6 +430,21 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // Every reader learns which of its words the shell hands over as typed.
+    // A route file such as `"app/(group)/items/[slug]/page.tsx"` names one
+    // file when quoted, but the expansion matchers refuse the parentheses,
+    // so without this `sed`, `wc`, `stat` and the other readers sent the
+    // same path `cat` reads to review.
+    let segment_words;
+    let context = if context.literal_words.is_empty() {
+        segment_words = super::listing_reads::literal_words(&segment.text);
+        super::PathContext {
+            literal_words: &segment_words,
+            ..context
+        }
+    } else {
+        context
+    };
     // A native Windows program reads `\[slug\]` as separators, not escapes.
     if cfg!(windows)
         && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
@@ -930,3 +945,7 @@ fn committed_key_named_page(model: &CanonicalCommandV1, argument: &str, cwd: Opt
             || std::path::Path::new(argument).is_absolute())
         && super::search_scope_tracked::names::resolves_to_tracked_key_named_document(argument, cwd)
 }
+
+#[cfg(test)]
+#[path = "segment_proof_route_words_tests.rs"]
+mod route_words_tests;

@@ -134,6 +134,19 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             // empty pattern vanishes and `du` sizes the working directory.
             // `-H` keeps the review, because it follows a matched link to
             // whatever it names.
+            // A quoted route path such as `"app/(group)/items/[slug]"` is
+            // handed over as typed, so it names one entry, screened as the
+            // same path without brackets would be.
+            if operand.contains('[')
+                && !operand.starts_with('-')
+                && (if walks_tree {
+                    search::safe_literal_bracket_search_target(operand, context)
+                } else {
+                    search::safe_literal_bracket_metadata_target(operand, context, true)
+                })
+            {
+                return true;
+            }
             if operand.contains(['*', '?', '[']) {
                 return (index >= options_end
                     || !search::glob_matches_option_word(operand, context))
@@ -236,6 +249,7 @@ pub(super) fn safe_diff_arguments(
     [left, right].iter().all(|operand| {
         super::git_hook_files::is_null_device(operand)
             || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+            || search::safe_literal_bracket_read_target(operand, context)
             || super::chain_temporary::absent_temporary_read_target(
                 operand,
                 context.home_dir,
@@ -433,6 +447,7 @@ pub(super) fn safe_stat_arguments(arguments: &[String], context: super::PathCont
             .all(|operand| {
                 inert_format(operand)
                     || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
+                    || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || super::home_program_metadata::home_program_metadata(operand, context)
                     || super::chain_temporary::absent_temporary_read_target(
                         operand,
@@ -505,6 +520,7 @@ pub(super) fn safe_file_arguments(arguments: &[String], context: super::PathCont
         && operands.iter().all(|operand| {
             *operand != "-"
                 && (safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
+                    || search::safe_literal_bracket_metadata_target(operand, context, true)
                     || super::home_program_metadata::home_program_metadata(operand, context)
                     || super::listing_reads::absent_listing_operand(operand, context))
         })

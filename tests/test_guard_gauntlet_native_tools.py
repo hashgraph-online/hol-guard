@@ -73,6 +73,11 @@ def test_route_group_fixture_creates_both_directories_used_by_the_scenario(tmp_p
     assert (fixture.workspace / "app/(group)/pricing").is_dir()
 
 
+def test_route_group_bracket_fixture_creates_the_route_file(tmp_path) -> None:
+    fixture = create_fixture(tmp_path / "fx", scenario_id="route-group-bracket-file-reads")
+    assert (fixture.workspace / "app/(group)/blog/[slug]/page.tsx").is_file()
+
+
 def test_default_fixture_stays_minimal(tmp_path) -> None:
     fixture = create_fixture(tmp_path / "fx")
     assert not (fixture.home / ".gitconfig").exists()
