@@ -21,6 +21,9 @@
 //!   commit, so a review the user never saw does not use up the cap. A held count is keyed by the
 //!   session and the harness's tool call id, so parallel calls and other tools in the session
 //!   keep each other's counts; a call with no id shares one slot in its session.
+//! - The held call also keeps the provider signals that raised its review ([`held_signals`]), so
+//!   the queued row names the provider the way a relayed row does. Allowing that row then counts
+//!   as an allow-through of the provider's reason, which is what the card's quiet offer reads.
 //! - The hook route reads the provider cache through the Guard store. It opens a store that
 //!   exists and never creates one. The floor then queues a lookup for an origin with no fresh
 //!   answer and records the decision's provider effect for the noise view, as the relay does.
@@ -53,24 +56,59 @@ const CALL_FIELDS: [&str; 3] = ["tool_use_id", "call_id", "tool_call_id"];
 /// One held count's key: the noise session and the harness's id for the call, when it sends one.
 type Held = (String, Option<String>);
 
-/// The count of each provider review a call raised, held until that review is queued for the
-/// user. A count is held only for a call that names its session.
-static PENDING: Mutex<BTreeMap<Held, NoiseCall>> = Mutex::new(BTreeMap::new());
+/// What a call's provider review left until it is queued: the session count to commit and the
+/// provider signals that raised it.
+struct HeldReview {
+    noise: Option<NoiseCall>,
+    signals: Vec<String>,
+}
 
-/// Holds `noise` as the call's count, replacing what an earlier evaluation of the same call held.
+/// The provider review each call raised, held until that review is queued for the user. A review
+/// is held only for a call that names its session.
+static PENDING: Mutex<BTreeMap<Held, HeldReview>> = Mutex::new(BTreeMap::new());
+
+/// Holds `review` for the call, replacing what an earlier evaluation of the same call held.
 /// `None` drops it.
-fn hold(session: Option<&str>, call: Option<&str>, noise: Option<NoiseCall>) {
+fn hold(session: Option<&str>, call: Option<&str>, review: Option<HeldReview>) {
     let (Some(session), Ok(mut pending)) = (session, PENDING.lock()) else {
         return;
     };
     let key = (session.to_owned(), call.map(str::to_owned));
     pending.remove(&key);
-    if let Some(noise) = noise {
+    if let Some(review) = review {
         while pending.len() >= MAX_SESSIONS {
             pending.pop_first();
         }
-        pending.insert(key, noise);
+        pending.insert(key, review);
     }
+}
+
+/// Holds `signals` for a call as its floor would, for a queue test that has no provider store.
+#[cfg(test)]
+pub(crate) fn hold_signals_for_test(session: &str, call: Option<&str>, signals: Vec<String>) {
+    hold(
+        Some(session),
+        call,
+        Some(HeldReview {
+            noise: None,
+            signals,
+        }),
+    );
+}
+
+/// The provider signals (`provider-integration-review:<provider id>`) behind the review the call
+/// holds, for the queued row's `risk_signals`. Empty for a call that holds none. Reading them
+/// leaves the held review in place for [`count_shown`].
+pub(crate) fn held_signals(session: Option<&str>, call: Option<&str>) -> Vec<String> {
+    let Some(session) = session else {
+        return Vec::new();
+    };
+    let key = (session.to_owned(), call.map(str::to_owned));
+    PENDING
+        .lock()
+        .ok()
+        .and_then(|pending| pending.get(&key).map(|held| held.signals.clone()))
+        .unwrap_or_default()
 }
 
 /// Commits the count the call held, once a provider review is queued for the user:
@@ -88,7 +126,7 @@ pub(crate) fn count_shown(session: Option<&str>, call: Option<&str>, reason_code
         .lock()
         .ok()
         .and_then(|mut pending| pending.remove(&key));
-    if let Some(noise) = held {
+    if let Some(noise) = held.and_then(|held| held.noise) {
         noise.commit();
     }
 }
@@ -173,9 +211,15 @@ pub(crate) fn with_floor(call: &HookCall<'_>, result: PreToolResultV1) -> PreToo
         },
         noise: noise.as_ref(),
     });
+    let signals: Vec<String> = floored
+        .signals
+        .iter()
+        .filter(|signal| signal.starts_with("provider-integration-"))
+        .cloned()
+        .collect();
     let raised = raise(result, &floored);
     if ActionFloor::parse(&raised.minimum_action) == Some(ActionFloor::Review) {
-        hold(session, call_id, noise);
+        hold(session, call_id, Some(HeldReview { noise, signals }));
     }
     raised
 }

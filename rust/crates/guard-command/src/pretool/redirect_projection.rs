@@ -91,6 +91,24 @@ pub(super) fn project(
     raw: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<RedirectProjection> {
+    looped_reads(raw, context).or_else(|| project_text(raw, context))
+}
+
+/// A loop over plain words whose body reads each word through a redirect,
+/// `for f in a b; do wc -l < $f; done`, is the list it writes out,
+/// `wc -l < a; wc -l < b`, and each `<` there names one file. The loop
+/// itself names none, so its own text never projects. Only a projection
+/// that writes nothing is kept: a loop that writes keeps the answer the
+/// construct had.
+fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
+    if !raw.contains('<') {
+        return None;
+    }
+    let unrolled = crate::pretool::for_loop_unroll::unroll_at(raw, None)?;
+    project_text(&unrolled, context).filter(|projection| !projection.writes_file)
+}
+
+fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
@@ -110,7 +128,7 @@ pub(super) fn project(
     let mut stdin_separated = false;
     // The single file a plain `< path` redirect reads, and where the command
     // it feeds starts in `out`.
-    let mut input_source: Option<(String, usize)> = None;
+    let mut input_sources: Vec<(String, usize)> = Vec::new();
     let mut input_site = input::InputSite::new();
     let mut removed = substituted.is_some();
     let mut targets: Vec<String> = Vec::new();
@@ -225,7 +243,7 @@ pub(super) fn project(
             }
             '<' => {
                 let site = (&input_site, separated, saw_stdin_data);
-                index = input::remove(&chars, index, &mut out, site, &mut input_source)?;
+                index = input::remove(&chars, index, &mut out, site, &mut input_sources)?;
                 removed = true;
                 continue;
             }
@@ -260,10 +278,7 @@ pub(super) fn project(
         command
     };
     // `cmd < file` is `cat file | cmd`; see [`input`].
-    let command = match &input_source {
-        Some((source, at)) => input::splice(&out, command, source, *at)?,
-        None => command,
-    };
+    let command = input::splice(&out, command, &input_sources)?;
     let command = relative_saved_reads(command, &targets, context.cwd);
     let model = projected_model(&command)?;
     // An earlier segment could create a symlink before the shell opens a
@@ -337,9 +352,9 @@ pub(super) fn project(
         command,
         inert_sinks: !writes_file
             && !saw_stdin_data
-            && input_source.is_none()
+            && input_sources.is_empty()
             && substituted.is_none(),
-        reads_input: !writes_file && (input_source.is_some() || substituted.is_some()),
+        reads_input: !writes_file && (!input_sources.is_empty() || substituted.is_some()),
         writes_file,
         bounded_writes,
         git_chain,

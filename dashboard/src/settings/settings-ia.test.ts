@@ -39,6 +39,12 @@ assert(
 );
 assert(isLocalSettingsTabKey("notifications"), "notifications should be a valid tab key");
 assert(isLocalSettingsTabKey("rules"), "protection rules should be a valid tab key");
+assert(isLocalSettingsTabKey("browser"), "browser should be a valid tab key");
+assert(
+  localSettingsNavItems.findIndex((item) => item.key === "browser")
+    === localSettingsNavItems.findIndex((item) => item.key === "rules") + 1,
+  "browser settings should follow protection rules",
+);
 assert(isLocalSettingsTabKey("apps"), "per-app protection should be a valid tab key");
 assert(!isLocalSettingsTabKey("risk"), "legacy fine-tuning should not remain a separate tab");
 assert(!isLocalSettingsTabKey("defaults"), "legacy fallback rules should not remain a separate tab");

@@ -7,6 +7,9 @@ use super::forms::{
 use super::{merge, rebase, start};
 use crate::CommandSegmentV1;
 
+#[path = "git_local_writes_bisect.rs"]
+pub(super) mod bisect;
+
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
 pub(super) const COMMIT_HOOKS: &[&str] = &[
     "pre-commit",
@@ -60,6 +63,7 @@ pub(super) fn write_hooks(
         ("merge", rest) => merge::merge(rest).then_some(merge::HOOKS),
         ("cherry-pick", rest) => merge::cherry_pick(rest).then_some(merge::HOOKS),
         ("rebase", rest) => (rebase::resume(rest) || rebase::start(rest)).then_some(rebase::HOOKS),
+        ("bisect", rest) => return bisect::step(rest),
         ("stash", [action, rest @ ..]) if *action == "list" => {
             stash_list(rest).then_some(LIST_HOOKS)
         }

@@ -27,6 +27,7 @@ fn capacity_counts_under_the_adapter_an_alias_names() {
     assert_eq!(capacity_harness("oh-my-pi"), "omp");
     assert_eq!(capacity_harness("zai-zcode"), "zcode");
     assert_eq!(capacity_harness("paseo"), "paseo");
+    assert_eq!(capacity_harness("qodercli"), "qoder");
     assert_eq!(capacity_harness("claude_code"), "other");
     assert_eq!(capacity_harness(""), "other");
 }

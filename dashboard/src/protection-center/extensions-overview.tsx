@@ -52,7 +52,7 @@ import {
   ConnectorDiscoveryNotice,
   PaidCatalogRow,
 } from "./extensions-catalog-rows";
-import { BrowserAreaHeaderLink, IntegrationsHeaderLink } from "../integrations/integrations-header-link";
+import { BrowserAreaHeaderLink } from "../integrations/integrations-header-link";
 
 export function ExtensionsOverview(props: {
   catalogExtensions: readonly ExtensionCatalogSummary[];
@@ -297,7 +297,6 @@ export function ExtensionsOverview(props: {
         description="Choose an Extension to review its permissions and effective protection."
         actions={
           <>
-          <IntegrationsHeaderLink />
           <BrowserAreaHeaderLink />
           <a
             className="guard-extensions-chip"

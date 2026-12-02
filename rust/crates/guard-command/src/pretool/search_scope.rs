@@ -42,8 +42,11 @@ pub(super) fn harness_search_scope_proven(
     cwd: Option<&str>,
 ) -> bool {
     match (harness, tool) {
-        ("claude-code", Some("Grep")) => claude_grep_directory_scope_proven(payload, home_dir, cwd),
-        ("claude-code", Some("Glob")) => claude_glob_scope_proven(payload, home_dir, cwd),
+        // Qoder sends Claude Code's `Grep` and `Glob` with the same inputs.
+        ("claude-code" | "qoder", Some("Grep")) => {
+            claude_grep_directory_scope_proven(payload, home_dir, cwd)
+        }
+        ("claude-code" | "qoder", Some("Glob")) => claude_glob_scope_proven(payload, home_dir, cwd),
         ("grok", Some("Grep" | "grep")) => grok_grep_directory_scope_proven(payload, home_dir, cwd),
         ("cursor", Some("Grep")) => cursor_grep_directory_scope_proven(payload, home_dir, cwd),
         _ => false,

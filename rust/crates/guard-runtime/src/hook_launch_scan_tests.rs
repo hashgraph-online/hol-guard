@@ -27,7 +27,7 @@ fn artifact(bytes: impl AsRef<[u8]>) -> Artifact {
 }
 
 fn foreign(text: &str, current: &str) -> bool {
-    names_foreign_interpreter(&artifact(text).path, Some(current), HOME)
+    names_foreign_interpreter(&artifact(text).path, Some(current), &[], HOME)
 }
 
 fn stale(text: &str, digest: &str) -> bool {
@@ -201,11 +201,13 @@ fn a_binary_or_missing_file_is_not_foreign() {
     assert!(!names_foreign_interpreter(
         &binary.path,
         Some(CURRENT),
+        &[],
         HOME
     ));
     assert!(!names_foreign_interpreter(
         &binary.path.with_file_name("absent"),
         Some(CURRENT),
+        &[],
         HOME
     ));
 }
@@ -215,7 +217,7 @@ fn a_frozen_guard_owns_no_python_launcher() {
     let argv = json!([WINDOWS_PYTHON, "-I", "-s", "-m", "codex_plugin_scanner.cli"]);
     let text = artifact(config(&json!({"command": argv})));
 
-    assert!(names_foreign_interpreter(&text.path, None, HOME));
+    assert!(names_foreign_interpreter(&text.path, None, &[], HOME));
 }
 
 #[test]
@@ -447,3 +449,6 @@ fn a_batch_with_too_many_installs_is_refused() {
         .collect();
     assert!(run_command(request(json!(many)).as_slice()).is_err());
 }
+
+#[path = "hook_launch_scan_launcher_tests.rs"]
+mod launcher;

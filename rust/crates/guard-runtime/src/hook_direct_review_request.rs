@@ -349,7 +349,7 @@ pub(super) fn finish(
         "transport": null,
         "publisher": null,
         "risk_summary": reason,
-        "risk_signals": [],
+        "risk_signals": browser::review_signals(input.harness, input.payload, result),
         "artifact_label": null,
         "source_label": null,
         "trigger_summary": null,
@@ -570,7 +570,7 @@ fn truthy(value: &Value) -> bool {
 }
 
 #[path = "hook_direct_review_browser.rs"]
-mod browser;
+pub(crate) mod browser;
 
 #[cfg(test)]
 #[path = "hook_direct_review_request_tests.rs"]

@@ -5,6 +5,7 @@ import {
   HiMiniCircleStack,
   HiMiniCloud,
   HiMiniBeaker,
+  HiMiniGlobeAlt,
   HiMiniLockClosed,
   HiMiniShieldCheck,
   HiMiniSquares2X2,
@@ -16,6 +17,7 @@ export type LocalSettingsTabKey =
   | "approval"
   | "notifications"
   | "rules"
+  | "browser"
   | "maintenance"
   | "cloud-actions"
   | "experimental";
@@ -55,6 +57,7 @@ const ICON_APPS = <HiMiniSquares2X2 className="h-4 w-4" aria-hidden="true" />;
 const ICON_APPROVAL = <HiMiniLockClosed className="h-4 w-4" aria-hidden="true" />;
 const ICON_NOTIFICATIONS = <HiMiniBellAlert className="h-4 w-4" aria-hidden="true" />;
 const ICON_RISK = <HiMiniAdjustmentsHorizontal className="h-4 w-4" aria-hidden="true" />;
+const ICON_BROWSER = <HiMiniGlobeAlt className="h-4 w-4" aria-hidden="true" />;
 const ICON_MAINTENANCE = <HiMiniCircleStack className="h-4 w-4" aria-hidden="true" />;
 const ICON_CLOUD_ACTIONS = <HiMiniCloud className="h-4 w-4" aria-hidden="true" />;
 const ICON_EXPERIMENTAL = <HiMiniBeaker className="h-4 w-4" aria-hidden="true" />;
@@ -117,6 +120,14 @@ export const localSettingsNavItems: readonly LocalSettingsNavItem[] = [
     icon: ICON_MAINTENANCE,
   },
   {
+    key: "browser",
+    label: "Browser",
+    mobileLabel: "Browser",
+    summary: "Security providers and the browser tools Guard has a profile for.",
+    group: "local",
+    icon: ICON_BROWSER,
+  },
+  {
     key: "cloud-actions",
     label: "Cloud actions",
     mobileLabel: "Cloud",
@@ -137,6 +148,7 @@ export const localSettingsTabLabels: Record<LocalSettingsTabKey, string> = {
   approval: "Approval gate",
   notifications: "Notifications",
   rules: "Protection rules",
+  browser: "Browser",
   maintenance: "Data & repair",
   "cloud-actions": "Cloud actions",
   experimental: "Experimental features",
@@ -149,6 +161,7 @@ export function isLocalSettingsTabKey(value: string): value is LocalSettingsTabK
     || value === "approval"
     || value === "notifications"
     || value === "rules"
+    || value === "browser"
     || value === "maintenance"
     || value === "cloud-actions"
     || value === "experimental"

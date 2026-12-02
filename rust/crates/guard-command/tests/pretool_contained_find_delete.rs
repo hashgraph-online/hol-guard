@@ -146,14 +146,70 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     assert_ne!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
     std::fs::remove_dir_all(repository.join("lib")).unwrap();
     assert_eq!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
-    // `find` walks into a nested repository and a submodule, whose files the
-    // workspace listing does not show.
+    // `find` walks into a nested repository, whose files the workspace
+    // listing does not show. Its own Git answers for them: an untracked file
+    // in a cache folder it does not ignore is kept work.
+    let nested = repository.join("nested");
     git(&home, &repository, &["init", "--quiet", "nested"]);
+    std::fs::create_dir_all(nested.join("__pycache__")).unwrap();
+    std::fs::write(nested.join("__pycache__/notes.txt"), "keep\n").unwrap();
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     // Even one the workspace ignores.
     std::fs::write(repository.join(".gitignore"), "__pycache__/\nnested/\n").unwrap();
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
-    std::fs::remove_dir_all(repository.join("nested")).unwrap();
+    // Once its own rules ignore the cache, the walk takes nothing it keeps.
+    std::fs::write(nested.join(".gitignore"), "__pycache__/\n").unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Its configuration must start no program, as the workspace's must not.
+    git(&home, &nested, &["config", "core.fsmonitor", "true"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    git(&home, &nested, &["config", "--unset", "core.fsmonitor"]);
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // A repository inside the nested one is not proved.
+    git(&home, &nested, &["init", "--quiet", "deeper"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(nested.join("deeper")).unwrap();
+    // A repository whose `.git` is a gitfile, as a linked worktree's is, is
+    // proved the same way.
+    let separate = root.join("separate-git-dir");
+    git(
+        &home,
+        &repository,
+        &[
+            "init",
+            "--quiet",
+            "--separate-git-dir",
+            separate.to_str().unwrap(),
+            "linked",
+        ],
+    );
+    assert!(repository.join("linked/.git").is_file());
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::create_dir_all(repository.join("linked/__pycache__")).unwrap();
+    std::fs::write(repository.join("linked/__pycache__/notes.txt"), "keep\n").unwrap();
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("linked")).unwrap();
+    // A repository inside a cache-named folder the workspace ignores is
+    // removed with that folder, so its own clean listing proves nothing.
+    let cached = repository.join("pkg/__pycache__/project");
+    std::fs::create_dir_all(&cached).unwrap();
+    git(&home, &cached, &["init", "--quiet"]);
+    std::fs::write(cached.join("app.py"), "VALUE = 1\n").unwrap();
+    git(&home, &cached, &["add", "app.py"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(&cached).unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // More nested repositories than the proof checks keep the review.
+    for index in 0..5 {
+        git(
+            &home,
+            &repository,
+            &["init", "--quiet", &format!("many/{index}")],
+        );
+    }
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("many")).unwrap();
+    std::fs::remove_dir_all(&nested).unwrap();
     // An ignored folder that is no repository is fine.
     std::fs::create_dir_all(repository.join("nested/__pycache__")).unwrap();
     std::fs::write(repository.join("nested/__pycache__/m.pyc"), "x").unwrap();
