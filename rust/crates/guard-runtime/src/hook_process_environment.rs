@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// `_HOOK_ENVIRONMENT_KEYS` (`codex_hook_launch_runtime.py:30-52`): the only
 /// base-env keys forwarded to a contained hook process. `LC_*` is a prefix
 /// allowlist on top.
-pub(super) const HOOK_ENVIRONMENT_KEYS: [&str; 20] = [
+pub(super) const HOOK_ENVIRONMENT_KEYS: [&str; 21] = [
     "CODEX_HOME",
     "COMSPEC",
     "HOME",
@@ -23,6 +23,9 @@ pub(super) const HOOK_ENVIRONMENT_KEYS: [&str; 20] = [
     "HOL_GUARD_TEST_MODE",
     "HOL_GUARD_NATIVE_DIAGNOSTIC",
     "HOL_GUARD_RESIDENT_TEST_SEAMS",
+    // The loopback provider stub a Gauntlet case serves; the resident accepts only a loopback
+    // origin with a port, and only for fixture provider ids (`fixture_origin.rs`).
+    "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN",
     "LANG",
     "PATH",
     "PATHEXT",

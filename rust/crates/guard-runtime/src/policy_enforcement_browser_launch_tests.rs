@@ -27,7 +27,8 @@ impl Fixture {
 
     fn launches(&self, harness: &str, cwd: Option<&str>) -> bool {
         set_test_home(Some(self.home.path().to_path_buf()));
-        let found = server_launches(harness, LaunchLookup::Server("playwright"), cwd).is_some();
+        let found =
+            server_launches(harness, LaunchLookup::Server("playwright"), cwd, None).is_some();
         set_test_home(None);
         found
     }
@@ -147,7 +148,7 @@ fn packages(
         std::fs::write(path, config.to_string()).expect("config");
     }
     set_test_home(Some(home.path().to_path_buf()));
-    let found = server_launches(harness, lookup, session.to_str());
+    let found = server_launches(harness, lookup, session.to_str(), None);
     set_test_home(None);
     found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
 }
@@ -271,6 +272,7 @@ fn zcode_packages(files: &[(&str, Value)]) -> Option<Vec<String>> {
         "zcode",
         LaunchLookup::Server("playwright"),
         session.to_str(),
+        None,
     );
     set_test_home(None);
     found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
@@ -324,7 +326,36 @@ fn zcode_reads_its_desktop_cli_and_project_server_tables() {
         "zcode",
         LaunchLookup::Server("playwright"),
         session.to_str(),
+        None,
     );
     set_test_home(None);
     assert!(found.is_none());
+}
+
+#[test]
+fn the_home_the_hook_reports_wins_over_the_resident_home() {
+    // The resident can run with another HOME than the harness, for example when the Desktop app
+    // started it. The launch is read from the harness's own home, which the hook reports.
+    // The session sits outside both homes, so neither is read as a project layer.
+    let fixture = Fixture::new(&plain());
+    let elsewhere = tempfile::tempdir().expect("session");
+    let session = elsewhere.path().to_str().expect("printable").to_owned();
+    let resident = tempfile::tempdir().expect("resident home");
+    let reported = fixture.home.path().to_str().expect("printable");
+    for harness in ["claude-code", "codex"] {
+        set_test_home(Some(resident.path().to_path_buf()));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_hook = server_launches(harness, lookup, Some(&session), Some(reported));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_resident = server_launches(harness, lookup, Some(&session), None);
+        let lookup = LaunchLookup::Server("playwright");
+        let relative = server_launches(harness, lookup, Some(&session), Some("home"));
+        set_test_home(None);
+        assert!(from_hook.is_some(), "{harness}");
+        assert!(from_resident.is_none(), "{harness}");
+        assert!(
+            relative.is_none(),
+            "{harness}: a relative home is not a home"
+        );
+    }
 }
