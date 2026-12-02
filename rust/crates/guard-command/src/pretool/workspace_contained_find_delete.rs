@@ -237,10 +237,10 @@ fn is_cache_name(name: &str) -> bool {
 /// A marker (including a gitfile or a link), or uncertainty reading it,
 /// prevents treating independently owned files as generated workspace data.
 fn repository_marker(directory: &Path) -> bool {
-    match std::fs::symlink_metadata(directory.join(".git")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        _ => true,
-    }
+    !matches!(
+        std::fs::symlink_metadata(directory.join(".git")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
 }
 
 /// Inspect folded untracked directories without following links. Share the
