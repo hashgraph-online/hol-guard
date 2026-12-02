@@ -1,5 +1,7 @@
 #[path = "command_sequences.rs"]
 mod command_sequences;
+#[path = "date_arguments.rs"]
+mod date_arguments;
 #[path = "entered_directory.rs"]
 mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
@@ -19,7 +21,7 @@ pub(super) use super::read_paths::{
     bounded_omp_selector_requires_review, bounded_read_target, bounded_structured_file_read_target,
     missing_read_target, safe_read_target, verified_path_context,
 };
-pub(super) use super::safe_scalar::{safe_date_arguments, safe_sleep_arguments};
+pub(super) use super::safe_scalar::safe_sleep_arguments;
 pub(crate) use super::safe_writes::plan_note_write_sources;
 pub(super) use super::safe_writes::{
     bounded_native_file_write_target, bounded_structured_file_write_target,
@@ -30,6 +32,7 @@ pub(super) use command_sequences::{
     and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
     leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
+pub(super) use date_arguments::safe_date_arguments;
 pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
 pub(super) use jq_arguments::{
     jq_filter_position, safe_jq_file_arguments, safe_jq_piped_arguments, safe_jq_stdin_arguments,

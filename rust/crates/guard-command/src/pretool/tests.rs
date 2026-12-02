@@ -513,6 +513,7 @@ fn allows_bounded_exact_commands() {
         "date -R",
         "date -I",
         "date -d @0",
+        "date -d tomorrow",
         "date --rfc-2822",
         "date --rfc-3339=seconds",
         "pwd; date +%H:%M:%S",
@@ -587,7 +588,6 @@ fn reviews_date_mutations_and_unbounded_file_reads() {
         "date --set=tomorrow",
         "date +%s +%N",
         "date -f timestamps.txt",
-        "date -d tomorrow",
         "git remote add origin example",
         // Without `-n` Git opens the connection to the remote, which is a
         // different question than a read of the local configuration.

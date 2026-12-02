@@ -408,6 +408,7 @@
       "src/pretool/ci_workflow_writes.rs",
       "src/pretool/ci_workflow_shell.rs",
       "src/pretool/data_heredocs.rs",
+      "src/pretool/date_arguments.rs",
       "src/pretool/dd_reads.rs",
       "src/pretool/decompress_reads.rs",
       "src/pretool/digest_check_list.rs",

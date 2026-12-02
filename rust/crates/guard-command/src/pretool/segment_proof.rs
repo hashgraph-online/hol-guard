@@ -603,7 +603,7 @@ pub(super) fn exact_safe_segment_with_context(
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
         "rustc" => super::rust_toolchain::safe_version_probe(&segment.arguments, context),
-        "date" => safe_reads::safe_date_arguments(&segment.arguments),
+        "date" => safe_reads::safe_date_arguments(&segment.arguments, context),
         "sleep" => safe_reads::safe_sleep_arguments(&segment.arguments),
         "uptime" => segment.arguments.is_empty(),
         "printenv" => super::safe_scalar::safe_printenv_arguments(&segment.arguments),
