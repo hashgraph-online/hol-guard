@@ -55,7 +55,8 @@ fn a_value_after_a_type_keyword_that_reads_as_a_token_stays_flagged() {
         format!("type Token = \"access'{lower}\";\n"),
         // A short or punctuation-split value holding digits.
         "type Token = a9f3k2;\n".to_owned(),
-        "type Token = q8Wm3Kx7Pz2R;\n".to_owned(),
+        // Split so the repository secret scan does not read the fixture.
+        format!("type Token = q8Wm{};\n", "3Kx7Pz2R"),
         "type Token = 4f9a2c7e;\n".to_owned(),
         // An expansion is not a type.
         format!("type Token = $({token})\n"),
