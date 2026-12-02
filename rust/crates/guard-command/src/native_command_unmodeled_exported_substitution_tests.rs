@@ -37,6 +37,13 @@ fn an_exported_name_the_owned_program_reads_keeps_its_block() {
         "export BASH_ENV=$(cat env.txt); gh pr list",
         "export API_TOKEN=$(cat t.txt); gh pr list",
         "export http_proxy=$(cat p.txt); gh pr list",
+        // A compiler, a package manager's setting in either case, and an
+        // append, which a standalone scratch name would let through.
+        "export CC=$(cat cc.txt); gh pr list",
+        "export yarn_registry=$(cat r.txt); gh pr list",
+        "export npm_config_registry=$(cat r.txt); gh pr list",
+        "export GOFLAGS=$(cat f.txt); gh pr list",
+        "export PATH+=$(cat p.txt); gh pr list",
         // A second export of a steering name beside a plain one.
         "export X=$(date); export GH_REPO=$(cat repo.txt); gh pr list",
         // The output still runs as a program.

@@ -352,6 +352,12 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                     exported = true;
                     exported_ordinary &= name.is_some_and(exported_name_is_ordinary);
                 }
+            } else if words.iter().any(|word| word == "export") && word.contains('=') {
+                // `export PATH+=$(cat p.txt)`: a word that is no plain
+                // assignment makes the builtin its receiver, and the value
+                // still reaches every later program.
+                exported = true;
+                exported_ordinary = false;
             }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
@@ -404,6 +410,12 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                     exported = true;
                     exported_ordinary &= name.is_some_and(exported_name_is_ordinary);
                 }
+            } else if words.iter().any(|word| word == "export") && word.contains('=') {
+                // `export PATH+=$(cat p.txt)`: a word that is no plain
+                // assignment makes the builtin its receiver, and the value
+                // still reaches every later program.
+                exported = true;
+                exported_ordinary = false;
             }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
@@ -525,8 +537,15 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
 /// later program: a plain name such as `VERSION` or `SDKROOT`, never one a
 /// program reads to choose its code, configuration, host, credentials or
 /// trust anchor (`PATH`, `LD_PRELOAD`, `GH_REPO`, `PGHOST`, `KUBECONFIG`).
+///
+/// The name must pass both the environment-prefix name test and the ordinary
+/// setting test: the export reaches every later program as a prefix would,
+/// and the value is hidden output, so no endpoint, trust anchor or tool
+/// family name passes either. A lowercase scratch name is not enough; it is
+/// only safe while nothing exports it.
 fn exported_name_is_ordinary(name: &str) -> bool {
-    crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
+    crate::pretool::reviewable_setting_name(name)
+        && crate::command_compatibility::environment::ordinary_setting_name(name)
 }
 
 /// Whether another word of the same simple command follows the position.

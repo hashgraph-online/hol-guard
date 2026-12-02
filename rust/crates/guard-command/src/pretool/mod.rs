@@ -398,11 +398,11 @@ mod package_scripts_disabled;
 pub use package_scripts_disabled::{held_command_installs, no_script_install_command};
 
 pub use directory_targets::inherited_session;
-pub use generic::bindable_setting;
 pub use generic::evaluate_pre_tool_envelope_with_context;
 pub use generic::evaluate_pre_tool_envelope_with_execution_context;
 pub use generic::evaluate_pre_tool_envelope_with_extensions;
 pub use generic::prompt_asks_for_local_secrets;
+pub use generic::{bindable_setting, reviewable_setting_name};
 pub use generic::{
     bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
 };

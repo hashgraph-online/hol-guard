@@ -278,10 +278,16 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
     if inert_tool_setting(name, value) {
         return true;
     }
-    let upper = name.to_ascii_uppercase();
-    if upper == "NODE_PATH" {
+    if name.eq_ignore_ascii_case("NODE_PATH") {
         return trusted_node_path(value, context);
     }
+    reviewable_name(name)
+}
+
+/// The name half of [`reviewable_assignment`]: no lookup, loading, tool
+/// family, proxy or credential name, whatever value it carries.
+fn reviewable_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
     name.len() <= MAX_SETTING_CHARS
         && !UNREVIEWABLE_NAMES.contains(&upper.as_str())
         && !UNREVIEWABLE_PREFIXES
@@ -292,6 +298,14 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
             .iter()
             .any(|marker| upper.contains(marker))
         && !code_loading_name(&upper)
+}
+
+/// Whether an environment prefix could carry a setting of this name into a
+/// review, judged by the name alone because the value is not in the text:
+/// a plain identifier that passes [`reviewable_assignment`]'s name test. No
+/// value can make a name pass here, as the closed value lists can there.
+pub fn reviewable_setting_name(name: &str) -> bool {
+    assignment_name_shape(name) && !name.eq_ignore_ascii_case("NODE_PATH") && reviewable_name(name)
 }
 
 /// Whether `NAME=value` is a setting a one-time approval may bind by its
