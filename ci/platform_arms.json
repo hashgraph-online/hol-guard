@@ -219,19 +219,19 @@
    "body": "5c14a37d30fd"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "No owner or writer check is ported for a checksum list, so the list cannot be shown to stay as the screen read it. `shasum -c LIST` keeps its review on Windows, which is the closed answer.",
+   "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which walks owner and writer access from the profile down to the list. This arm covers platforms Guard does not ship for and returns false, so `shasum -c LIST` keeps its review there.",
    "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
    "item": "fn steady(_path: &Path, _metadata: &std::fs::Metadata) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "a638843eb5d7"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The non-Unix arm cannot prove ownership and write permissions along the original checksum-list path. Returning false keeps the checksum verification under review; the existing non-Unix steady arm also returns false. No Windows allowance is introduced.",
+   "verdict": "other-platform",
+   "note": "Windows takes its own `#[cfg(windows)]` arm, which refuses a reparse point among the written path's ancestors. This arm covers platforms Guard does not ship for and returns false, so the checksum verification keeps its review there.",
    "file": "rust/crates/guard-command/src/pretool/digest_check_list.rs",
    "item": "fn written_path_closed(_written: &Path) -> bool",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "1e33d24bf245"
   },
   {
@@ -371,12 +371,12 @@
    "body": "762f6d16e9cf"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "Off Unix a path with a `..` step keeps its review: Windows resolves `..` lexically before the canonical path does, so the physical resolution this proof checks is not the one the program would follow. The arm only refuses, and the Unix-only test pins the relief to Unix.",
+   "verdict": "windows-equivalent",
+   "note": "Off Unix a `..` path is accepted only when the lexically joined path equals its own canonical spelling once the verbatim prefix is stripped. Windows resolves `..` by name, so that equality shows no junction, symbolic link, short name or case change sits on the way and the name-resolved path is the physical one. A `~` path with `..` is still refused everywhere, and the Windows-only sibling-checkout test keeps `../.ssh` listings and redirects under review.",
    "file": "rust/crates/guard-command/src/pretool/hidden_listing.rs",
-   "item": "fn repository_hidden_directory -- cfg! expression",
+   "item": "fn repository_hidden_canonical -- cfg! expression",
    "cfg": "unix",
-   "body": "a3d6fea5efb5"
+   "body": "a02f921d6ad9"
   },
   {
    "verdict": "windows-permissive",
@@ -571,6 +571,22 @@
    "body": "ba557e2f2b75"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Plain open on Windows. Windows named pipes live in their own namespace, not in a searched tree, so a path under a workspace cannot make the open wait on a writer; callers classify the opened file type themselves on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "pub(crate) fn open_without_waiting(path: impl AsRef<Path>) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "4bc02095695d"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Check-then-open instead of a non-blocking open. Windows named pipes live in their own namespace, not in a searched tree, so the open cannot wait on a writer; the metadata check follows symlinks as the Unix open does and keeps only a regular file. The type check after the open in open_regular runs on both platforms.",
+   "file": "rust/crates/guard-command/src/pretool/regular_file.rs",
+   "item": "fn open_nonblocking(path: &Path) -> io::Result<File>",
+   "cfg": "not(unix)",
+   "body": "11bfe17cac2a"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows has no owner or group-write bits to walk; the Windows temporary-copy screen in safe_writes.rs keeps deciding these copies on its own, so this arm adds no check there and changes nothing on Windows.",
    "file": "rust/crates/guard-command/src/pretool/safe_copies.rs",
@@ -721,14 +737,6 @@
    "note": "Checks only that the leaf is not a symlink. The Unix arm walks the chain of parents with a hop bound, so an aliasing component above the destination is not caught here. Junctions report as symlinks to `file_type`, so the leaf check does hold for them.",
    "cfg": "not(unix)",
    "body": "9b9d25eda431"
-  },
-  {
-   "file": "rust/crates/guard-command/src/pretool/worktree_writes.rs",
-   "item": "fn open_git_metadata(path: &Path) -> Option<std::fs::File>",
-   "verdict": "windows-equivalent",
-   "note": "Check-then-open instead of `O_NOFOLLOW`: the metadata probe rejects a reparse point and the open follows. A swap between the two is a narrow race inside a directory the account owns.",
-   "cfg": "not(unix)",
-   "body": "b307c1f8a5a3"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
@@ -1556,10 +1564,10 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Output-filter matchers run only on Unix, as before the move: the Python sink found no root-owned `/usr/bin/grep` or `/bin/grep` and no owner-only `rg` in the Unix install directories on Windows, so every matcher stage answered as a missing program. The Windows arm keeps that answer, `hol-guard: <program>: not found` with status 127, pinned by `a_missing_matcher_exits_as_a_missing_program`, which is not `cfg(unix)`-gated and so runs in the Windows test job.",
+   "note": "Output-filter matchers run on Unix from the root-owned system tools and on Windows from the GNU tools Git for Windows installs under Program Files (`contained_output_match_windows.rs`, a real implementation outside this gate's `unix` predicates). This arm is left only for platforms that are neither, and answers every stage as a missing program, `hol-guard: <program>: not found` with status 127. On Windows the same answer still covers a tool Git does not ship, pinned by `a_missing_matcher_exits_as_a_missing_program` and `a_tool_git_does_not_ship_stays_missing`, which run in the Windows test job.",
    "file": "rust/crates/guard-runtime/src/contained_output_match.rs",
    "item": "fn matched(_input: &[u8], program: &str, _arguments: &[String]) -> Option<(Vec<u8>, Vec<u8>, i32)>",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "2c5228df1c67"
   },
   {
@@ -2804,11 +2812,11 @@
   },
   {
    "verdict": "windows-equivalent",
-   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, the planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `windows_script_ops` answers the two package-script reads (`node_tool_route_resolved`, `package_test_command`) from the nearest manifest, the same reading the Unix planner makes. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
+   "note": "The `linux_*` operations and `process_ceiling` are answered before this block on every platform. Inside it, off Unix only `contained_argv`, `vite_output`, `node_build_output`, `normalized_command` and, on Windows, the planners answer: inline scripts and pytest get a read-only AppContainer plan (`windows_readonly`, `windows_pytest`), `windows_node_build` stages Node tools into a private copy, running checking tools under `node-tool-readonly-v1` and Vite builds under `node-build-output-v1`, which publishes the declared output directories back after a clean exit, and `windows_node_test` stages a direct Node test-runner run (Vitest, Jest, Mocha and the rest of the shared runner table) under `vitest-readonly-v1` and a direct `node --test` run (`prepare_node`) under `node-test-readonly-v1`, both publishing nothing back. `windows_script_ops` answers the two package-script reads (`node_tool_route_resolved`, `package_test_command`) from the nearest manifest, the same reading the Unix planner makes. `windows_workspace` reads a command list of `cd` steps and local tool runs, the same list the pre-tool hook admitted, and plans each run under `workspace-contained-v1`, which copies the run's changes back to the workspace after it ends. `prepare_git` answers `git_restricted_sandbox_unavailable`, as the Python planner always has off Unix, so protected Git never starts there. Any other operation here, and every one on a non-Windows platform without the Unix backend, answers `pytest_restricted_sandbox_unavailable` and nothing is started.",
    "file": "rust/crates/guard-runtime/src/restricted_pytest_op.rs",
    "item": "fn evaluate -- non-Unix block",
    "cfg": "not(unix)",
-   "body": "e5b792d2e066"
+   "body": "cd28f8ae9d76"
   },
   {
    "verdict": "windows-equivalent",

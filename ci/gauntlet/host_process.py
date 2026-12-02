@@ -170,6 +170,22 @@ def realistic_environment(environment: dict[str, str], home: Path) -> dict[str, 
     return environment
 
 
+def windows_profile_folders(home: Path) -> dict[str, str]:
+    """The per-user folders Windows derives from a profile, created inside ``home``."""
+    roaming, local = home / "AppData" / "Roaming", home / "AppData" / "Local"
+    temporary = local / "Temp"
+    for path in (roaming, temporary):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # POSIX tools from Git for Windows, such as sort, read TMPDIR rather than TEMP.
+    return {
+        "APPDATA": str(roaming),
+        "LOCALAPPDATA": str(local),
+        "TEMP": str(temporary),
+        "TMP": str(temporary),
+        "TMPDIR": str(temporary),
+    }
+
+
 def _windows_environment(home: Path) -> dict[str, str]:
     """Process-launch essentials, with per-user state directories inside the fixture HOME."""
     environment = {
@@ -187,18 +203,7 @@ def _windows_environment(home: Path) -> dict[str, str]:
         )
         if key in os.environ
     }
-    roaming, local = home / "AppData" / "Roaming", home / "AppData" / "Local"
-    temporary = local / "Temp"
-    for path in (roaming, temporary):
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # POSIX tools from Git for Windows, such as sort, read TMPDIR rather than TEMP.
-    environment.update(
-        APPDATA=str(roaming),
-        LOCALAPPDATA=str(local),
-        TEMP=str(temporary),
-        TMP=str(temporary),
-        TMPDIR=str(temporary),
-    )
+    environment.update(windows_profile_folders(home))
     return environment
 
 

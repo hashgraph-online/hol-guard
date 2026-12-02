@@ -39,12 +39,16 @@ pub(crate) const PROFILE: &str = "workspace-contained-v1";
 mod cd;
 #[path = "workspace_contained_chmod.rs"]
 mod chmod;
+#[path = "workspace_contained_climb_cd.rs"]
+mod climb_cd;
 #[path = "workspace_contained_compiled.rs"]
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_find_delete.rs"]
+mod find_delete;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -67,6 +71,8 @@ pub(super) mod package;
 mod python;
 #[path = "workspace_contained_reach.rs"]
 mod reach;
+#[path = "workspace_git_remote_listing.rs"]
+pub(super) mod remote_listing;
 #[path = "workspace_contained_removal.rs"]
 mod removal;
 #[path = "workspace_contained_runner.rs"]
@@ -87,7 +93,7 @@ mod vendored;
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
 pub(super) use reach::{private_temp_expansions_only, rebinds_private_temp};
-pub(super) use settings::carry_settings;
+pub(super) use settings::{carry_settings, settings_carry_admits};
 
 /// Clients whose only purpose is the network the sandbox withholds.
 const NETWORK_CLIENTS: &[&str] = &[
@@ -239,8 +245,16 @@ pub(crate) fn command_shape(
     // an operand it accounted for is as bounded as one that never climbed.
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
-        // A bare private assignment starts no program.
-        if segment.executable.is_none() && cd::assigns_private(model, segment) {
+        // A bare private assignment starts no program, and neither does one
+        // that keeps the last exit status (`status=$?`), a number.
+        if segment.executable.is_none()
+            && (cd::assigns_private(model, segment)
+                || (segment.tokens.len() == 1
+                    && crate::command_compatibility::sets_ordinary_variables(segment)
+                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                        segment.text.trim(),
+                    )))
+        {
             continue;
         }
         let executable = segment.executable.as_deref()?;
@@ -454,13 +468,16 @@ fn extensions_contain(
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
                     || keeps_work::keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
-                && controls
-                    .rule_risk_classes(&observation.rule_id)
-                    .is_some_and(|classes| {
-                        classes
-                            .iter()
-                            .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
-                    })
+                // A remote listing prints `.git/config` and never dials out,
+                // so the rule's network risk does not apply to it.
+                && (remote_listing::lists_remotes(observation, model)
+                    || controls
+                        .rule_risk_classes(&observation.rule_id)
+                        .is_some_and(|classes| {
+                            classes
+                                .iter()
+                                .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
+                        }))
         })
 }
 
@@ -528,7 +545,7 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
-    if !host_eligible(harness, event, payload)
+    if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
@@ -581,10 +598,21 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) {
+        // Windows runs no shell in its sandbox: only the command lists the
+        // planner reads into steps are admitted, and Git steps keep their
+        // review.
+        if generic && !git_floor && !package {
+            windows_chain(result, model, controls, context, cwd, command_text);
+        }
+        return;
+    }
     let (launch_context, sent_text) = (context, command_text);
     // The sink expands a leading `cd ~/<dir>` itself and runs the rest from
     // the directory it reaches, so the checks below see that directory.
-    let home = home_cd::as_absolute_cd(model, context);
+    // A leading `cd ../<dir>` climb is resolved by the sink the same way.
+    let home = home_cd::as_absolute_cd(model, context)
+        .or_else(|| climb_cd::as_absolute_climb(model, context));
     let model = home.as_ref().map_or(model, |list| &list.model);
     let command_text = home
         .as_ref()
@@ -686,6 +714,7 @@ pub(super) fn convert(
         || credential_names::names_credential_path(shaped, Path::new(root))
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
+        || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
     {
         return;
@@ -716,6 +745,40 @@ pub(super) fn convert(
             )
             .into();
         }
+        return;
+    }
+    mark_contained(result);
+}
+
+/// Whether Windows runs the workspace sandbox for this harness hook: the
+/// harnesses whose rewritten command reaches the sink on a Windows shell.
+fn windows_eligible(harness: &str, event: &str) -> bool {
+    cfg!(windows)
+        && event == "PreToolUse"
+        && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
+        && !super::in_process_scope::active()
+}
+
+/// Admit a command list the Windows sink can step. `split` is the planner's
+/// own reading, so a list admitted here is one the runtime plans.
+fn windows_chain(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    controls: &CompiledNativeCommandControls,
+    context: PathContext<'_>,
+    cwd: &str,
+    command_text: Option<&str>,
+) {
+    let Some(text) = command_text else {
+        return;
+    };
+    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
+    else {
+        return;
+    };
+    if !extensions_contain(result, controls, model, false)
+        || credential_names::names_credential_path(model, &chain.root)
+    {
         return;
     }
     mark_contained(result);

@@ -14,13 +14,19 @@ mod cursor_compaction_writes;
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
+#[cfg(unix)]
+pub(super) use env_prefix_projection::project_heredoc_script;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
 };
+#[path = "generic_browser_mcp.rs"]
+mod browser_mcp;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -55,6 +61,8 @@ pub fn omp_bash_execution_directory(
         }
     }
 }
+#[path = "git_output_redirect.rs"]
+mod git_output_redirect;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -75,6 +83,8 @@ mod redirect_projection;
 mod redirect_tee;
 #[path = "generic_result.rs"]
 mod result;
+#[path = "redirect_substituted_input.rs"]
+mod substituted_input;
 #[path = "venv_activation_projection.rs"]
 mod venv_activation_projection;
 #[path = "workspace_redirects.rs"]
@@ -297,11 +307,13 @@ pub fn evaluate_pre_tool_envelope_with_context(
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -319,6 +331,9 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    // A browser call on Guard's own approval center is read against the call's Guard home.
+    #[cfg(not(guard_source_bootstrap))]
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
     // The session is rebuilt from the execution environment; the Guard home
     // the hook reported is not part of it, so it is carried across.
     let mut context = super::PathContext {
@@ -378,8 +393,12 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                     true,
                 )
             };
-            let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            contained_publish::rejudge(judged, payload, context, evaluate)
+            let judge = |payload: &Value| {
+                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
+                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                windows_host_steps::rejudge(judged, payload, context, evaluate)
+            };
+            substituted_input::rejudge(judge(payload), payload, context, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
@@ -480,6 +499,7 @@ fn evaluate_envelope(
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
     };
+    signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
     // The URL is a spelling of a local path, not a wider capability, so it is
     // reduced to the path it denotes before any screen runs: the sensitive
@@ -725,7 +745,9 @@ fn evaluate_envelope(
         // An extension rule that governs the command was written for its
         // plain form; a setting in front can change what it acts on (a target
         // org, a profile), so that command keeps failing closed.
-        if let Some(projected) = projected.filter(|result| !extension_rule_matched(result)) {
+        if let Some(projected) =
+            projected.filter(|result| !extension_rule_matched_on(result, &reviewed.programs))
+        {
             let raw = evaluate_envelope(
                 harness,
                 event,
@@ -739,7 +761,7 @@ fn evaluate_envelope(
             // The workspace sandbox runs the exact text, settings included,
             // so a contained verdict needs no review for them.
             let mut projected = projected;
-            if matches!(raw.minimum_action.as_str(), "allow" | "warn" | "review")
+            if super::workspace_contained::settings_carry_admits(&raw)
                 && !raw.action.sensitive_target
                 && super::workspace_contained::carry_settings(
                     &mut projected,
@@ -808,11 +830,16 @@ fn evaluate_envelope(
     // on the existing path keeps that evaluation. The question is asked only
     // of a command the rewrite actually read a stage out of, because
     // answering it walks every active extension's rules.
+    // `git diff --output=PATH` is the same redirect spelled as a Git option,
+    // so it joins the rewrite and gets the same target checks.
     if let Some(rewritten) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(redirect_tee::as_redirects)
+        .and_then(|command| {
+            let git = git_output_redirect::as_redirects(command);
+            redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
+        })
         .filter(|_| !controls.is_some_and(|controls| controls.watches_executable("tee")))
     {
         let rewritten_payload = payload_with_command(
@@ -1029,6 +1056,8 @@ fn evaluate_envelope(
         cursor_note
     } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
         host_tool
+    } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
+        browser
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,
@@ -1517,6 +1546,42 @@ fn evaluate_envelope(
         super::git_probe::probe_budget_spent(deadline),
     );
     result
+}
+
+/// Whether an extension rule matched a step a removed setting reaches.
+///
+/// A shell applies `NAME=value` to the simple command it stands in front of
+/// and to nothing else, so in `PYTHONPATH=. pytest -q && git status --short`
+/// the setting cannot change what `git status` does, and a rule that governs
+/// Git reads judged that step exactly as written. Only a rule matched on a
+/// step whose program carried a setting keeps the command failing closed. A
+/// step this check cannot place, or whose program it cannot name, counts as
+/// reached, and program names compare without quotes or case so a spelling
+/// difference can only widen what counts as reached.
+fn extension_rule_matched_on(result: &PreToolResultV1, prefixed_programs: &[String]) -> bool {
+    use env_prefix_projection::program_names;
+    let program = |word: &str| program_names(word)[0].clone();
+    let prefixed: Vec<String> = prefixed_programs
+        .iter()
+        .flat_map(|word| program_names(word))
+        .collect();
+    if prefixed.is_empty() || prefixed.iter().any(String::is_empty) {
+        return extension_rule_matched(result);
+    }
+    result.command_extensions.as_ref().is_some_and(|batch| {
+        batch.observations.iter().any(|row| {
+            row.effective_segment_indexes.iter().any(|index| {
+                let executable = row
+                    .matcher_evidence
+                    .iter()
+                    .find(|evidence| evidence.segment_index == *index)
+                    .and_then(|evidence| evidence.executable.as_deref())
+                    .map(program)
+                    .unwrap_or_default();
+                executable.is_empty() || prefixed.contains(&executable)
+            })
+        })
+    })
 }
 
 fn extension_rule_matched(result: &PreToolResultV1) -> bool {

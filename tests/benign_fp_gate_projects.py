@@ -16,7 +16,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from ci.gauntlet.realism_fixtures import activate_script
+from ci.gauntlet.realism_venv import activate_script
 
 # A source file the parent repository commits before any worktree exists, so
 # the shapes that read a file's history have history to read. Every other file

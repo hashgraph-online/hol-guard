@@ -70,7 +70,7 @@ pub(crate) fn project_naming_files(raw: &str) -> Option<(String, bool)> {
 /// The projection of `raw` with, for each byte of the projection, the index of the raw
 /// character it came from. Bytes the projection inserts take the index of the
 /// redirect they replace.
-fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
+pub(crate) fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
     project_scan(raw).map(|(projected, map, _, _)| (projected, map))
 }
 
@@ -268,15 +268,35 @@ pub(super) fn contained(
     // local module it imports, or opens a system file the sandbox still lets
     // it read, or reaches past the workspace in a way the sandbox does not
     // take away, keeps the review of the text as sent.
-    if crate::pretool::script_content::fed::text_needs_withheld(command, context)
-        || crate::pretool::script_content::text_names_system_file(command, context)
-        || crate::pretool::script_content::text_spells_destructive_git(command, context)
-        || crate::pretool::literal_secrets::holds_literal_secret(command)
-        || crate::pretool::hook_neutering::neuters_git_hooks(command)
-    {
+    // The scans read no wrapper, so a Python program behind `timeout` is
+    // scanned as it reads without one, too.
+    let peeled = crate::native_command_controls::without_python_timeouts(command);
+    let withheld = |text: &str| {
+        crate::pretool::script_content::fed::text_needs_withheld(text, context)
+            || crate::pretool::script_content::text_names_system_file(text, context)
+            || crate::pretool::script_content::text_spells_destructive_git(text, context)
+            || crate::pretool::literal_secrets::holds_literal_secret(text)
+            || crate::pretool::hook_neutering::neuters_git_hooks(text)
+    };
+    if withheld(command) || (peeled != command && withheld(&peeled)) {
         return None;
     }
     let direct = super::redirect_projection::project(command, context);
+    if direct.as_ref().is_some_and(|projection| {
+        input::spelled_read_allowed(
+            harness,
+            event,
+            payload,
+            command,
+            projection,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    }) {
+        return None;
+    }
     // A later read of a written file spelled from the root names what the
     // projection's relative spelling names, so both earn the same floor.
     let projected_text = match &direct {
@@ -385,15 +405,21 @@ fn stays_offline(projected: &str, single: bool) -> bool {
             };
             match crate::pretool::executable_basename(executable) {
                 "gh" | "curl" | "kubectl" => true,
-                "git" => any(&[
-                    "fetch",
-                    "pull",
-                    "push",
-                    "ls-remote",
-                    "clone",
-                    "remote",
-                    "submodule",
-                ]),
+                // `git remote -v` and `git remote get-url` print the
+                // configuration; only the other remote verbs dial out.
+                "git" => {
+                    any(&[
+                        "fetch",
+                        "pull",
+                        "push",
+                        "ls-remote",
+                        "clone",
+                        "remote",
+                        "submodule",
+                    ]) && !crate::pretool::workspace_contained::remote_listing::listing(
+                        &segment.arguments,
+                    )
+                }
                 "npm" | "pnpm" | "yarn" | "bun" => any(&[
                     "view", "info", "show", "v", "outdated", "search", "ping", "whoami", "audit",
                 ]),
@@ -508,6 +534,8 @@ fn literal_target(target: &str) -> bool {
 
 #[path = "workspace_redirects_cd.rs"]
 mod cd;
+#[path = "workspace_redirects_input.rs"]
+mod input;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
 #[cfg(test)]

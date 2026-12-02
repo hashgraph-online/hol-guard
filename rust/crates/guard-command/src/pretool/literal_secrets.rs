@@ -30,6 +30,8 @@ mod oauth;
 mod pairs;
 #[path = "literal_secret_strong.rs"]
 mod strong;
+#[path = "literal_secret_tail.rs"]
+mod tail;
 #[path = "literal_secret_value.rs"]
 mod value;
 
@@ -254,6 +256,7 @@ fn holds_spelled_secret(text: &str) -> bool {
         || oauth::holds_oauth_credential(text)
         || bare::holds_bare_secret(text)
         || code::holds_code_secret(text)
+        || tail::holds_tail_secret(text)
 }
 
 /// The rows a patch adds: a Codex `apply_patch` body in `command`, or an Oh

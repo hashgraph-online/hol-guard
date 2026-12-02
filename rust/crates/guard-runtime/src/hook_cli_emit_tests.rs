@@ -96,6 +96,66 @@ fn muse_cli_prints_a_deny_and_stays_silent_on_allow() {
 }
 
 #[test]
+fn qoder_cli_denies_every_review_tier_it_cannot_ask_about() {
+    // Qoder honors allow/deny only and cannot ask in chat, so a review-tier
+    // verdict must deny and open the approval center. The "ask"/"block" words
+    // other harnesses read would be ignored here and let the call through.
+    for (event, response, top_level) in [
+        (
+            "PreToolUse",
+            r#"{"policy_action":"review","reason":"needs approval"}"#,
+            false,
+        ),
+        (
+            "PreToolUse",
+            r#"{"policy_action":"require-reapproval","reason":"again"}"#,
+            false,
+        ),
+        (
+            "PreToolUse",
+            r#"{"policy_action":"sandbox-required","reason":"sandbox"}"#,
+            false,
+        ),
+        (
+            "PreToolUse",
+            r#"{"policy_action":"review","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
+            false,
+        ),
+        (
+            "UserPromptSubmit",
+            r#"{"policy_action":"review","decision":"block","reason":"x"}"#,
+            true,
+        ),
+    ] {
+        let document = cli_hook_emit_document("qoder", event, response, None, false)
+            .unwrap_or_else(|| panic!("no qoder document for {response}"));
+        assert_eq!(document["exit_code"], 0, "{response}");
+        assert_eq!(document["stderr"], "", "{response}");
+        let wire: Value =
+            serde_json::from_str(document["stdout"].as_str().expect("stdout")).expect("qoder JSON");
+        let decision = if top_level {
+            wire["decision"].as_str()
+        } else {
+            wire["hookSpecificOutput"]["permissionDecision"].as_str()
+        };
+        assert_eq!(decision, Some("deny"), "{response}");
+    }
+
+    let allowed = cli_hook_emit_document(
+        "qoder",
+        "PreToolUse",
+        r#"{"policy_action":"allow","reason":"ok"}"#,
+        None,
+        false,
+    )
+    .expect("qoder allow");
+    let wire: Value =
+        serde_json::from_str(allowed["stdout"].as_str().expect("stdout")).expect("allow JSON");
+    assert_eq!(wire["hookSpecificOutput"]["permissionDecision"], "allow");
+    assert_eq!(allowed["exit_code"], 0);
+}
+
+#[test]
 fn hermes_cli_keeps_the_resident_verdict_and_exit_status() {
     for response in [
         r#"{}"#,

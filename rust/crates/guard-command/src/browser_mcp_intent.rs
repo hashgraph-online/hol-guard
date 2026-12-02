@@ -108,7 +108,7 @@ fn scalar_text(value: Option<&Value>) -> Cow<'_, str> {
     }
 }
 
-fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
+pub(crate) fn is_browser_server(artifact: &BrowserMcpArtifactV1) -> bool {
     let server = scalar_text(artifact.metadata.get("server_name"));
     let mut combined = String::with_capacity(server.len() + artifact.name.len() + 1);
     combined.extend(server.chars().flat_map(char::to_lowercase));

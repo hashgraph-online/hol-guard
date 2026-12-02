@@ -296,6 +296,9 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A workspace-contained launch: every change the run made in the private
+    /// copy is published back to the workspace afterwards.
+    workspace_writes: bool,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -336,11 +339,15 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // writable private snapshot. Only the build profile publishes anything
     // back from it, so only the build profile declares an output; a tool that
     // reports declares none and leaves the live workspace untouched.
+    let workspace_writes = profile == Some(crate::windows_workspace::PROFILE);
     let (build, node, publishes, pytest) = match profile {
         None => (false, false, false, false),
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),
+        // A workspace-contained run stages like a build and declares no output:
+        // the whole copy is compared with the workspace when the run ends.
+        Some(crate::windows_workspace::PROFILE) => (true, true, false, false),
         // A test run stages the same way a reporting tool does and publishes
         // nothing: snapshots, coverage and caches stay in the private copy.
         Some(profile)
@@ -385,6 +392,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: Some(environment),
             environment_binaries: Some(binaries),
+            workspace_writes: false,
         });
     }
     if node && !build {
@@ -405,6 +413,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            workspace_writes: false,
         });
     }
     if !build {
@@ -421,7 +430,11 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            workspace_writes: false,
         });
+    }
+    if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
+        return Ok(launch);
     }
     let executable = crate::windows_node_build::node_executable(Path::new(executable))?;
     let runtime = rest
@@ -465,6 +478,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }),
         environment: None,
         environment_binaries: None,
+        workspace_writes,
     })
 }
 
@@ -595,6 +609,12 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            workspace_writes: launch.workspace_writes.then_some(
+                guard_contained_process::WorkspaceWrites {
+                    max_entries: MAX_ENTRIES,
+                    max_bytes: MAX_BYTES,
+                },
+            ),
         });
     let output = guard_contained_process::run_readonly_snapshot(
         guard_contained_process::ReadonlySnapshotRun {
@@ -654,6 +674,9 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
         }
     }
 }
+
+#[path = "windows_readonly_bun.rs"]
+mod bun;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

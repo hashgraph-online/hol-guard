@@ -23,9 +23,10 @@ path outside the conservative fast set escalates to full.
 # branch name, never used as a diff anchor.
 Lanes
 -----
-- ``data``: extension listing/catalog metadata (including icons) and portable
-  test fixtures. Authored command/MCP policies, descriptors, manifests, and
-  schemas carry protection authority and always require the full lane.
+- ``data``: root release documentation, extension listing/catalog metadata
+  (including icons), and portable test fixtures. Authored command/MCP policies,
+  descriptors, manifests, and schemas carry protection authority and always
+  require the full lane.
 - ``full``: everything else, including deletions and mixed data/code diffs.
 """
 
@@ -54,11 +55,18 @@ LANE_FULL = "full"
 # Do not classify policy sources from their JSON contents or import PR code:
 # new/unknown contribution directories must fail closed.
 _DATA_GLOBS = (
+    re.compile(r"^CHANGELOG\.md$"),
     re.compile(r"^contributions/extension-listings/[^/]+\.json$"),
     re.compile(r"^tests/fixtures/command-source-.*\.v1\.json$"),
     re.compile(r"^tests/fixtures/extension-listings/[^/]+\.json$"),
     re.compile(r"^tests/fixtures/mcp-server-.*\.v1\.json$"),
 )
+
+# CI contract tests execute in the Python coverage matrix and do not alter
+# shipped platform binaries. They can skip the slower Windows/macOS runtime
+# jobs while retaining the complete Python suite. Any product, Rust, workflow,
+# dependency, or unknown path keeps platform validation enabled.
+_PLATFORM_REUSABLE_GLOBS = (re.compile(r"^tests/test_ci_[^/]+\.py$"),)
 
 # Paths that ALWAYS escalate to full even inside an otherwise-data diff, because
 # they carry security/trust/activation semantics a data lane must not shortcut.
@@ -99,6 +107,7 @@ class Plan:
     head: str = ""
     lanes: list[str] = field(default_factory=list)
     data_only: bool = False
+    platform_required: bool = True
     escalate_reason: str = ""
     changed: list[str] = field(default_factory=list)
 
@@ -113,6 +122,10 @@ def _escalates(path: str) -> str:
         if pattern.match(path):
             return pattern.pattern
     return ""
+
+
+def _platform_reusable(path: str) -> bool:
+    return any(pattern.match(path) for pattern in _PLATFORM_REUSABLE_GLOBS)
 
 
 
@@ -152,10 +165,12 @@ def plan(base: str, head: str, *, root: Path) -> Plan:
         if reason or not _is_data_path(path):
             result.lanes = [LANE_FULL]
             result.data_only = False
+            result.platform_required = not all(_platform_reusable(candidate) for candidate in files)
             result.escalate_reason = reason or f"non-data path: {path}"
             return result
     result.lanes = [LANE_DATA]
     result.data_only = True
+    result.platform_required = False
     return result
 
 

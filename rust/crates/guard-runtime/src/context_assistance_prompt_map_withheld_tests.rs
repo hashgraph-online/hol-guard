@@ -192,7 +192,10 @@ return _detect_program_name()\n",
     );
     assert!(!map.contains("stream.current"), "{map}");
     assert!(!map.contains("utils._detect_program_name(path"), "{map}");
+    // A patch would show the kept-out line's text, so Codex gets none.
+    assert!(!map.contains("*** Begin Patch"), "{map}");
     if !cfg!(windows) {
+        let map = super::super::project_tests::app_map(home.path(), &root, prompt, "omp").unwrap();
         let command = (map.lines()).find(|line| line.contains("perl")).unwrap();
         assert!(command.contains("tests/test_utils.py"), "{map}");
     }

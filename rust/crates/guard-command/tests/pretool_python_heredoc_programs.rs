@@ -46,6 +46,14 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
             "\"\"\"Tools.\n\n.. [1] See the guide.\n\"\"\"\n\ndef chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 1.0\n    \"\"\"\n    return it\n",
         ),
         ("docpath", "\"\"\"/home/user/.aws/credentials\"\"\"\n"),
+        (
+            "doctested",
+            "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
+        ),
+        (
+            "docreader",
+            "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        ),
     ] {
         std::fs::write(project.join(format!("pkg/{name}.py")), source).unwrap();
     }
@@ -161,10 +169,24 @@ fn a_probe_whose_modules_document_themselves_runs_in_the_workspace_sandbox() {
     let (root, _cleanup) = checkout("documented");
     for command in [
         "python3 - <<'PY'\nfrom pkg import documented\nprint(documented.chunked([1]))\nPY",
+        "python3 - <<'PY'\nfrom pkg import doctested\nprint(doctested.take(1, [5]))\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY",
         "python3 - <<'EOF'\ndef chunk(items):\n    \"\"\"Split items into one batch.\n\n    .. note:: see the guide\n    \"\"\"\n    return [items]\n\nprint(chunk([1, 2]))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_probe_whose_module_prints_its_own_docstring_keeps_its_review() {
+    let (root, _cleanup) = checkout("docreader");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import docreader\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!(action, "review", "{command}: {reason}");
     }
 }
 
@@ -298,6 +320,8 @@ fn a_probe_after_plain_readers_runs_in_the_workspace_sandbox() {
         format!("git log --oneline -- pkg | head -20; python3 - {body}"),
         format!("rg -n X -g '*.py' && python3 {body}"),
         format!("git diff --name-only -z; python3 - {body}"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("git status --short; sed -n '1,20p' pkg/__init__.py; python3 - {body}"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -317,6 +341,10 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
         format!("python3 - {body}\nprintf 'done\\n'"),
         format!("python3 - {body}\necho ok"),
         format!("python3 - {body}\nwc -l pkg/__init__.py; head -5 pkg/__init__.py"),
+        // A backslash the shell keeps, as in a ripgrep pattern.
+        format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("python3 - {body}\nsed -n '1,20p' pkg/__init__.py"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -332,10 +360,15 @@ fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
         format!("python3 - {body}\ngit status --short"),
         format!("python3 - {body}\ngit diff"),
         format!("python3 - {body}\nls > pkg/__init__.py"),
+        format!("python3 - {body}\nsed -n '1p;w pkg/__init__.py' keys.py"),
+        format!("python3 - {body}\nsed -i 's/1/2/' pkg/__init__.py"),
         format!("python3 - {body}\nbash pkg/run.sh"),
         format!("python3 - {body}\nrg --pre ./run X pkg"),
         format!("python3 - {body} || ls"),
         format!("python3 - {body}\nls $HOME"),
+        // A backslash the shell reads as an escape keeps the chain's bar.
+        format!("python3 - {body}\nrg \"X\\$HOME\" pkg"),
+        format!("python3 - {body}\nrg \"X\\\" > pkg/__init__.py \\\"\" pkg"),
         // Readers do not admit what the program itself would not.
         "python3 - <<'PY'\nimport pkg.remote\nPY\nls".to_string(),
         "python3 - <<'PY'\nimport pkg.stopper\nPY\nls".to_string(),
@@ -355,6 +388,8 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
     for command in [
         // A writer before the program could change what it imports.
         format!("sed -i 's/X = 1/X = 2/' pkg/__init__.py; python3 - {body}"),
+        format!("sed -n '1p;w pkg/__init__.py' keys.py; python3 - {body}"),
+        format!("sed -n '1p\nw pkg/__init__.py' keys.py; python3 - {body}"),
         format!("cp keys.py pkg/__init__.py && python3 - {body}"),
         format!("git checkout -- pkg && python3 - {body}"),
         format!("git diff --output=pkg/__init__.py && python3 - {body}"),
@@ -382,5 +417,51 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
             action != "allow" && action != "sandbox-required",
             "{command}: {action}"
         );
+    }
+}
+
+#[test]
+fn a_probe_behind_a_bare_timeout_or_unbuffered_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("timeout");
+    for command in [
+        "python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 30 python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
+        "timeout 30s python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 2m python -I -u <<'EOF'\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_timeout_prefix_never_changes_what_a_probe_is_held_for() {
+    let (root, _cleanup) = checkout("timeout-misfits");
+    for body in [
+        "import urllib.request\nprint(urllib.request.urlopen('https://example.invalid'))",
+        "import os\nprint(open(os.path.expanduser('~/.aws/credentials')).read())",
+        "print(open('/etc/passwd').read())",
+        "import keys",
+        "from pkg import remote",
+        "# -*- coding: utf-7 -*-\nimport json",
+    ] {
+        let plain = outcome(&root, &format!("python3 - <<'EOF'\n{body}\nEOF"));
+        assert!(
+            plain.0 != "allow" && plain.0 != "sandbox-required",
+            "{body}: {}",
+            plain.0
+        );
+        for prefix in [
+            "timeout 30 python3 -",
+            "timeout 5s python3 -u -",
+            "python3 -u -",
+        ] {
+            let command = format!("{prefix} <<'EOF'\n{body}\nEOF");
+            let (action, _) = outcome(&root, &command);
+            assert!(
+                action != "allow" && action != "sandbox-required",
+                "{command}: {action}"
+            );
+        }
     }
 }

@@ -48,12 +48,14 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-relabelled-command",
         "approved-retry-unbindable-command",
         "approved-retry-gh-substitution-pull-request-state",
+        "approved-retry-gh-handed-branch-by-substitution-and-xargs",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-script-revision-argument",
+        "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
         "approved-retry-substitution-value-for-loop-read",
@@ -75,6 +77,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
+        "browser-approval-danger-always-exact",
         "browser-approval-site-hour",
         "browser-approval-block-site",
         "browser-relayed-approval-link",
@@ -112,6 +115,14 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # under `subprocess_action: review` shows up as a second approval.
     assert by_id["approved-retry-waited-command"].commands == ("ls -1",)
     assert by_id["approved-retry-unbindable-command"].commands == ("git status --short",)
+    # gh handed a branch name by a substitution, a saved value or `xargs` was
+    # refused outright, while the same names read by a `while read` loop were
+    # reviewed.
+    assert by_id["approved-retry-gh-handed-branch-by-substitution-and-xargs"].commands == (
+        'gh pr view "$(git branch --show-current)" --json state -q .state; '
+        'b=$(git branch --show-current); gh pr checks "$b"; '
+        "git branch --show-current | xargs gh pr checks",
+    )
     assert by_id["approved-retry-env-prefixed-command"].commands == ("LC_ALL=C ls -la",)
     assert by_id["approved-retry-reworded-command"].commands == ()
     # Claude Code's Bash tool carries a `description` label the model rewords on
@@ -133,6 +144,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # The row it now queues is what the lane proves can be approved and retried.
     assert by_id["approved-retry-script-revision-argument"].commands == (
         "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)",
+    )
+    # The same script run with `-euo pipefail` or `-x` in front of it was
+    # refused outright, while `bash scripts/show-revision.sh` was reviewed.
+    assert by_id["approved-retry-script-run-with-shell-options"].commands == (
+        "bash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture",
     )
     # A loop that keeps each folder's branch and drops git's error with
     # `2>/dev/null` was refused outright, while the same loop without the

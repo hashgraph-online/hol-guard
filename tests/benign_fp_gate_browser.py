@@ -33,11 +33,15 @@ from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
     PAGE_NAMES,
     REFERENCE_DRIVER,
+    RELAY_DRIVER,
+    RELAY_TOOL,
     UNPROFILED_DRIVER,
     install_server,
 )
 
-BROWSER_SERVERS = (REFERENCE_DRIVER, UNPROFILED_DRIVER)
+# The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
+# call, decided through the same resident projection the relay's decider uses (BP-T087).
+BROWSER_SERVERS = (REFERENCE_DRIVER, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
 BROWSER_STATES = BROWSER_FIXTURES
@@ -111,14 +115,30 @@ def start_page(home: Path, page: str | None) -> Iterator[None]:
         marker.unlink(missing_ok=True)
 
 
+def _relayed(case: Any) -> bool:
+    return bool(case.server == RELAY_DRIVER and case.tool == RELAY_TOOL)
+
+
+def _row_url(case: Any) -> str:
+    """The URL a row navigates to: a driver's ``url`` argument, or a relayed navigation's ``params.url``."""
+    if _relayed(case):
+        params = case.arguments.get("params")
+        if case.arguments.get("method") != "Page.navigate" or not isinstance(params, dict):
+            return ""
+        return str(params.get("url") or "")
+    return str(case.arguments.get("url") or "")
+
+
 def seed_case(case: Any) -> Any:
     """The call a seeded row makes first: the same call, or for ``site-grant`` the seed navigation."""
     if case.state != SITE_GRANT:
         return case
-    url = urlsplit(str(case.arguments.get("url") or ""))
+    url = urlsplit(_row_url(case))
     if not url.scheme or not url.netloc or url.path == SITE_GRANT_SEED_PATH:
         raise ValueError(f"{case.case_id}: a site-grant row navigates to another page of one origin")
     seed_url = urlunsplit((url.scheme, url.netloc, SITE_GRANT_SEED_PATH, "", ""))
+    if _relayed(case):
+        return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
     return replace(case, arguments={**case.arguments, "url": seed_url})
 
 

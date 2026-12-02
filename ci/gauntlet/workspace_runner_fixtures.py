@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
+from .case_disk import copy_file
 from .host_shims import without_package_shims
 
 WORKSPACE_JEST_CASE = "omp-native-workspace-npx-jest"
@@ -225,6 +226,9 @@ HOME_BUN_ENTRY_CASES = frozenset({HOME_BUN_ENTRY_CASE, HOME_BUN_ENTRY_CWD_CASE})
 _BUN_BIN = ".bun/bin"
 # Where nvm, the way most developers install Node, keeps each release.
 _NODE_VERSIONS = ".nvm/versions/node"
+# nvm-windows keeps each release as one folder, `node.exe` at its top, under
+# the roaming application data the fixture home owns.
+_WINDOWS_NODE_VERSIONS = "AppData/Roaming/nvm"
 _NODE_VERSION = re.compile(r"v\d+\.\d+\.\d+")
 _VERSION = "30.0.5"
 # The one line the workspace's own runner prints, which only a real launch produces.
@@ -1076,13 +1080,18 @@ def add_workspace_test_runner(workspace: Path, scenario_id: str | None) -> None:
 
 def workspace_node_bin(home: Path) -> Path | None:
     """The fixture's own Node directory, once a case has planted one."""
-    root = home / _NODE_VERSIONS
+    root = home / (_WINDOWS_NODE_VERSIONS if os.name == "nt" else _NODE_VERSIONS)
     if not root.is_dir():
         return None
     for version in sorted(root.iterdir()):
-        if (version / "bin" / "node").is_file():
-            return version / "bin"
+        directory = version if os.name == "nt" else version / "bin"
+        if (directory / _node_name()).is_file():
+            return directory
     return None
+
+
+def _node_name() -> str:
+    return "node.exe" if os.name == "nt" else "node"
 
 
 def add_workspace_node_runtime(home: Path, scenario_id: str | None) -> None:
@@ -1112,11 +1121,40 @@ def add_workspace_node_runtime(home: Path, scenario_id: str | None) -> None:
     ).stdout.strip()
     if not _NODE_VERSION.fullmatch(version):
         raise RuntimeError(f"Node reported an unexpected version for the fixture toolchain: {version}")
+    if os.name == "nt":
+        # A Windows install is `node.exe` with npm beside it. The macOS layout's
+        # extensionless `bin/node` is a file Git Bash would run but Windows and
+        # Guard's contained runner never would, so it is not what a Windows
+        # developer has on PATH.
+        prefix = home / _WINDOWS_NODE_VERSIONS / version
+        prefix.mkdir(parents=True, exist_ok=True)
+        copy_file(source, prefix / "node.exe")
+        _add_windows_node_package_manager(source.parent, prefix)
+        return
     prefix = home / _NODE_VERSIONS / version
     target = prefix / "bin" / "node"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, target)
+    copy_file(source, target)
     _add_node_package_manager(source.parent.parent, prefix)
+
+
+def _add_windows_node_package_manager(source: Path, prefix: Path) -> None:
+    """Copy the host release's ``npm`` and its launchers beside the fixture's ``node.exe``.
+
+    A Windows release keeps ``node_modules/npm`` and the ``npm``/``npx``
+    launchers next to ``node.exe``, and the launchers find the CLI relative to
+    their own folder, so copies of all of them stay inside the fixture.
+    """
+    package_manager = source / "node_modules" / "npm"
+    if not package_manager.is_dir():
+        return
+    installed = prefix / "node_modules" / "npm"
+    if not installed.exists():
+        shutil.copytree(package_manager, installed, symlinks=True, copy_function=copy_file)
+    for name in ("npm", "npx", "npm.cmd", "npx.cmd", "npm.ps1", "npx.ps1"):
+        entry = source / name
+        if entry.is_file() and not (prefix / name).exists():
+            copy_file(entry, prefix / name)
 
 
 def _add_node_package_manager(source_prefix: Path, prefix: Path) -> None:
@@ -1135,14 +1173,14 @@ def _add_node_package_manager(source_prefix: Path, prefix: Path) -> None:
     installed = prefix / "lib/node_modules/npm"
     installed.parent.mkdir(parents=True, exist_ok=True)
     if not installed.exists():
-        shutil.copytree(package_manager, installed, symlinks=True)
+        shutil.copytree(package_manager, installed, symlinks=True, copy_function=copy_file)
     for name in ("npm", "npx"):
         entry = source_prefix / "bin" / name
         target = prefix / "bin" / name
         if not entry.exists() or target.exists():
             continue
         if not entry.is_symlink():
-            shutil.copy2(entry, target)
+            copy_file(entry, target)
             continue
         resolved = Path(os.readlink(entry))
         if not resolved.is_absolute():
@@ -1187,4 +1225,4 @@ def add_home_bun_runtime(home: Path, scenario_id: str | None) -> None:
         raise RuntimeError("Gauntlet prerequisite is missing: bun")
     target = home / _BUN_BIN / "bun"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(Path(os.path.realpath(located)), target)
+    copy_file(Path(os.path.realpath(located)), target)

@@ -179,6 +179,8 @@ pub(crate) struct Delegated {
     context: Option<Map<String, Value>>,
     /// What the reply says of the connector the review waits on.
     connector_setup: Option<Value>,
+    /// The queued review's noise session, tool call id and reason code (BP-T127).
+    pub(crate) shown: (Option<String>, Option<String>, Option<String>),
 }
 
 impl Drop for Delegated {
@@ -379,7 +381,14 @@ pub(crate) fn delegate(
             "setup_reason": respond.as_ref().and_then(|respond| respond.setup_reason.clone()),
         })
     });
+    // The envelope's payload is wire-tagged; `built.fields` is plain JSON.
+    let session = crate::mcp_tool_policy_provider::hook::session_id_of(
+        &query.envelope.harness,
+        &built.fields,
+    );
+    let call = crate::mcp_tool_policy_provider::hook::call_id_of(&built.fields);
     Ok(Delegated {
+        shown: (session, call, reason_code.map(str::to_owned)),
         method,
         context,
         connector_setup,

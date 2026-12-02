@@ -410,11 +410,11 @@ fn bracket_value(value: &str) -> bool {
 /// the loop is written.
 ///
 /// The body reads the loop variable unquoted, so each name the pattern matches
-/// has to be a single field once the shell splits it. The proofs that expand
-/// the pattern own that rule: `read_globs` admits a match only when its name
-/// holds no whitespace, and refuses a match of a directoryless pattern that
-/// begins with `-` or holds the `name=value` an operand would read as an
-/// assignment rather than as a file. Those proofs read the pattern the body
+/// is split into fields once more. The proofs that expand the pattern own that
+/// rule: `read_globs` admits a match holding a space only when every field it
+/// splits into is a read of its own, and refuses a match of a directoryless
+/// pattern that begins with `-` or holds the `name=value` an operand would
+/// read as an assignment rather than as a file. Those proofs read the pattern the body
 /// is handed, so the body has to read the loop variable as a whole word of
 /// its own; `references_stand_alone` holds it to that.
 fn pattern_value(value: &str) -> bool {

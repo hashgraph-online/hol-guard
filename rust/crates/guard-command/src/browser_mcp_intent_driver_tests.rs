@@ -98,3 +98,38 @@ fn browsermcp_runs_a_command_script_as_privileged() {
     .unwrap();
     assert_eq!(navigate.intent, BrowserIntentV1::Navigation);
 }
+
+#[test]
+fn a_server_attached_to_a_running_browser_reads_as_a_shared_profile() {
+    let facts = |args: Value| {
+        let artifact = BrowserMcpArtifactV1 {
+            name: "navigate_page".to_owned(),
+            command: Some("navigate_page".to_owned()),
+            metadata: json!({"server_name": "chrome-devtools", "args": args})
+                .as_object()
+                .cloned()
+                .unwrap(),
+        };
+        browser_risk_facts(&artifact, &json!({"url": "https://example.com/"})).expect("browser")
+    };
+    for args in [
+        json!(["chrome-devtools-mcp", "--browserUrl=http://127.0.0.1:9222"]),
+        json!(["chrome-devtools-mcp", "--isolated", "--autoConnect"]),
+        json!([
+            "@playwright/mcp",
+            "--isolated",
+            "--cdp-endpoint=http://localhost:9222"
+        ]),
+        json!(["@playwright/mcp", "--extension"]),
+    ] {
+        let found = facts(args.clone());
+        assert!(found.shared_profile, "{args}");
+        assert!(found.debugging_or_shared_launch, "{args}");
+    }
+    let fresh = facts(json!(["chrome-devtools-mcp", "--isolated"]));
+    assert_eq!(
+        fresh.profile,
+        guard_contracts::BrowserProfileModeV1::Isolated
+    );
+    assert!(!fresh.shared_profile);
+}

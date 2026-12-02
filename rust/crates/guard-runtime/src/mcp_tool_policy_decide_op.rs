@@ -96,6 +96,7 @@ fn decide_pass(
         catalog,
         provider_store: provider_store.as_ref(),
         page_url: None,
+        page_script_hashes: &[],
     };
     match evaluate_pass(
         &ctx,

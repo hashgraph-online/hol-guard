@@ -174,6 +174,11 @@ const BUILD_OUTPUT_DOT_DIRECTORIES: &[&str] = &[
     ".turbo",
 ];
 
+/// Whether `lowered` names a build output directory a framework regenerates.
+pub(in crate::pretool) fn build_output_dot_directory(lowered: &str) -> bool {
+    BUILD_OUTPUT_DOT_DIRECTORIES.contains(&lowered)
+}
+
 /// Tool caches installed packages keep inside `node_modules`. Only that
 /// parent makes them cache directories; the same name elsewhere stays reviewed.
 const NODE_MODULES_DOT_DIRECTORIES: &[&str] = &[".cache", ".vite", ".vite-temp"];

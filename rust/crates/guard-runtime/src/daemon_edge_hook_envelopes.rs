@@ -126,7 +126,9 @@ pub(super) fn policy_wait_outlived_deadline(refused: &Value, remaining_seconds: 
 
 /// The message a capacity refusal carries. A retry usually succeeds once a
 /// cold start or a burst has passed; one that keeps failing points at a
-/// daemon that needs repair, so each message names the command for that.
+/// daemon that needs repair, so each message names the command for the user
+/// to run: repair from an agent's own shell is itself held, and the agent
+/// re-plans around it.
 ///
 /// The command names the refusing daemon's Guard home whenever it is not
 /// known to be `<home_dir>/.hol-guard`, quoted for the shell: a bare
@@ -147,7 +149,7 @@ pub(super) fn capacity_reason(code: &str, guard_home: &Path, home_dir: &str) -> 
     } else {
         "HOL Guard is safely queueing the maximum local review workload."
     };
-    format!("{cause} Retry this action; if it keeps failing, run `{command}`.")
+    format!("{cause} Retry this action; if it keeps failing, ask the user to run `{command}`.")
 }
 
 /// The harness's answer when the hook worker could not review the hook:

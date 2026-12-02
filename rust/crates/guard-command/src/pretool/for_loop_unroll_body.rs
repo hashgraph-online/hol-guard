@@ -26,7 +26,29 @@ pub(crate) fn body_items<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, false)
+    body_items_at(text, name, terminators, 0, Mode::Substitute)
+}
+
+/// How a reader treats the references and substitutions in a list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The caller puts a word of its own where the loop variable stood.
+    Substitute,
+    /// The caller writes the loop variable back as a `$NAME` expansion.
+    Rewrite,
+    /// A list that binds no name keeps each plain `$( … )` as written.
+    KeepSubstitutions,
+}
+
+/// [`body_items`] for a list that binds no name and keeps a plain `$( … )`
+/// (plain words, nothing expanded inside) as written. A poll binds the value
+/// it reads with one: `t=$(date +%s)`. Other readers leave substitutions out
+/// of their grammar.
+pub(crate) fn body_items_keeping_substitutions<'a>(
+    text: &'a str,
+    terminators: &[&'static str],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -40,7 +62,7 @@ pub(crate) fn body_items_rewriting_references<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, true)
+    body_items_at(text, name, terminators, 0, Mode::Rewrite)
 }
 
 /// How deep a subshell group may nest inside a command list. A group holds a
@@ -56,7 +78,7 @@ fn body_items_at<'a>(
     name: &str,
     terminators: &[&'static str],
     depth: usize,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<CommandList<'a>> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut items: Vec<(String, &'static str)> = Vec::new();
@@ -181,13 +203,8 @@ fn body_items_at<'a>(
                 && depth < MAX_GROUP_DEPTH
                 && rest[1..].starts_with([' ', '\t', '\n']) =>
             {
-                let (inner, _, after) = body_items_at(
-                    &text[byte + 1..],
-                    name,
-                    &["}"],
-                    depth + 1,
-                    rewrites_references,
-                )?;
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -219,13 +236,8 @@ fn body_items_at<'a>(
             // subshell, and arithmetic assigns without an `=` sign. It is not
             // a command list, so it keeps its review.
             '(' if command_position && depth < MAX_GROUP_DEPTH && !rest.starts_with("((") => {
-                let (inner, _, after) = body_items_at(
-                    &text[byte + 1..],
-                    name,
-                    &[")"],
-                    depth + 1,
-                    rewrites_references,
-                )?;
+                let (inner, _, after) =
+                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()
@@ -311,13 +323,7 @@ fn body_items_at<'a>(
                             item.push('\\');
                             item.push(escaped);
                         }
-                        '$' => item.push_str(&reference(
-                            &chars,
-                            &mut i,
-                            name,
-                            argument,
-                            rewrites_references,
-                        )?),
+                        '$' => item.push_str(&reference(&chars, &mut i, name, argument, mode)?),
                         other => item.push(other),
                     }
                 }
@@ -328,13 +334,7 @@ fn body_items_at<'a>(
             '$' => {
                 let argument = !command_position && !redirect_target;
                 i += 1;
-                item.push_str(&reference(
-                    &chars,
-                    &mut i,
-                    name,
-                    argument,
-                    rewrites_references,
-                )?);
+                item.push_str(&reference(&chars, &mut i, name, argument, mode)?);
                 at_word_start = false;
                 command_position = false;
                 redirect_target = false;
@@ -483,13 +483,13 @@ fn reference(
     i: &mut usize,
     name: &str,
     argument: bool,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<String> {
     if !argument {
         return None;
     }
     if chars.get(*i).is_some_and(|(_, c)| *c == '(') {
-        return plain_substitution(chars, i, name, rewrites_references);
+        return plain_substitution(chars, i, name, mode);
     }
     let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
     if braced {
@@ -534,7 +534,7 @@ fn reference(
     // and fails the name comparison -- so only it is checked. A caller that
     // substitutes a word of its own keeps the gluing it was given, so the
     // check is its caller's to ask for.
-    if rewrites_references
+    if mode == Mode::Rewrite
         && braced
         && chars
             .get(*i)
@@ -554,13 +554,18 @@ fn reference(
 /// once the word is in place. Only plain words are taken: no quote, escape,
 /// pattern, operator, nested expansion, arithmetic or other name, and the
 /// reference never names the command. Anything else keeps the loop reviewed.
+///
+/// A list that binds no name (an empty `name`) keeps a substitution only for a
+/// caller that reads with [`Mode::KeepSubstitutions`]. It is written back as
+/// it stood, as [`reference`] does for a plain `$NAME`, so the flat list runs
+/// the same command the construct ran. Such a substitution may expand nothing.
 fn plain_substitution(
     chars: &[(usize, char)],
     i: &mut usize,
     name: &str,
-    rewrites_references: bool,
+    mode: Mode,
 ) -> Option<String> {
-    if name.is_empty() || rewrites_references {
+    if mode == Mode::Rewrite || (name.is_empty() && mode != Mode::KeepSubstitutions) {
         return None;
     }
     *i += 1;
@@ -573,6 +578,7 @@ fn plain_substitution(
         *i += 1;
         match c {
             ')' => break,
+            '$' if name.is_empty() => return None,
             '$' => {
                 let braced = chars.get(*i).is_some_and(|(_, c)| *c == '{');
                 if braced {

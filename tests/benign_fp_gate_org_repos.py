@@ -157,6 +157,7 @@ def write_ignore_rule_repos(home: Path) -> None:
             # Plain source globs cannot reach it; an explicit -g "**" can.
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
+    write_credential_named_source_repo(home)
 
 
 def write_test_key_repo(home: Path) -> None:
@@ -170,3 +171,24 @@ def write_test_key_repo(home: Path) -> None:
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "ui-kit base", home=home)
+
+
+# Source files named for what they handle: a scanner for leaked values, a
+# password-reset helper and an API key form. Each name carries a credential
+# word, none holds a credential, and none sits in a credential folder.
+CREDENTIAL_NAMED_SOURCES = {
+    "README.md": "# scanner-kit\n",
+    "src/scanner/literal_secrets.rs": "pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+    "src/scanner/url_secrets.rs": "pub fn strip(url: &str) -> &str {\n    url\n}\n",
+    "src/billing/password_reset.py": "def reset(user):\n    return user\n",
+    "web/src/api-key-form.tsx": "export const ApiKeyForm = () => null;\n",
+}
+
+
+def write_credential_named_source_repo(home: Path) -> None:
+    repository = home / "Code" / "scanner-kit"
+    for relative, text in CREDENTIAL_NAMED_SOURCES.items():
+        _write(repository / relative, text)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "scanner-kit base", home=home)

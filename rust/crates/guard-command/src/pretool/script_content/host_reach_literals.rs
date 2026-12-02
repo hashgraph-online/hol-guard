@@ -19,7 +19,9 @@ fn escaped_char(chars: &mut Peekable<Chars<'_>>, count: usize, radix: u32) -> Op
 
 /// The value Python gives a string literal's body. `None` when an escape
 /// names a character the scan does not resolve (`\N{...}`) or is malformed.
-pub(super) fn literal_value(body: &str, raw: bool) -> Option<String> {
+/// A bytes literal has no `\N`, `\u` or `\U` escape: Python keeps the
+/// backslash and the letter as they are.
+pub(super) fn literal_value(body: &str, raw: bool, bytes: bool) -> Option<String> {
     if raw || !body.contains('\\') {
         return Some(body.to_owned());
     }
@@ -35,6 +37,10 @@ pub(super) fn literal_value(body: &str, raw: bool) -> Option<String> {
             break;
         };
         match escape {
+            'N' | 'u' | 'U' if bytes => {
+                value.push('\\');
+                value.push(escape);
+            }
             '\n' => {}
             '\\' | '\'' | '"' => value.push(escape),
             'n' => value.push('\n'),

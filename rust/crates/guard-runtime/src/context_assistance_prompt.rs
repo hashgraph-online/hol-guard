@@ -13,7 +13,7 @@ use crate::context_assistance_prompt_words::marked_terms;
 use crate::context_assistance_savings as savings;
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::GuardHookEnvelopeV2;
-use lookup::{anchored, lookup, points_nowhere, quote_unshown, truncated, Miss, Request};
+use lookup::{lookup, pointed, quote_unshown, truncated, Miss, Request};
 use names::held_names;
 use seen::{Session, Span};
 use serde_json::Value;
@@ -66,13 +66,14 @@ const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
 /// instead, and Cline's hook worker passes it on as `contextModification`.
 /// Pi and Oh My Pi take it only when their extension asks for it.
-const PROMPT_CONTEXT_APPS: [&str; 7] = [
+const PROMPT_CONTEXT_APPS: [&str; 8] = [
     "claude-code",
     "codex",
     "devin",
     "muse",
     "zcode",
     "kimi",
+    "qoder",
     "cline",
 ];
 const HEADER: &str = "HOL Guard CIGAR found code in this project that matches this request. \
@@ -365,6 +366,7 @@ fn attach(
                 prompt,
                 changed.is_some(),
                 &earlier,
+                Path::new(cwd),
                 deadline,
             )
         })
@@ -376,10 +378,10 @@ fn attach(
         add_context(response, &context.text);
         return;
     }
-    // With nothing mapped, excerpts ranked on plain words alone ("keep
-    // going", "so is it fixed?") are a guess: mostly a README or changelog.
-    // They need the prompt to name a file, a quoted phrase or code by name.
-    if !anchored(prompt) || points_nowhere(prompt, &root, &searched.quoting, searched.complete) {
+    // With nothing mapped, plain words ("so is it fixed?") pick a README in
+    // code: need a named file, quote or code name, unless all are documents.
+    let quoting = (searched.quoting.as_slice(), searched.complete);
+    if !pointed(prompt, &root, quoting, &found, &words) {
         return;
     }
     // An excerpt holding only the quoted text is still about the request.

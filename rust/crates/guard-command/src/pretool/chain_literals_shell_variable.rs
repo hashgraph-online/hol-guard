@@ -1,0 +1,77 @@
+//! A lowercase shell variable that only shares its first letters with a
+//! tool's environment family.
+//!
+//! [`super::ordinary_name`] refuses every name that starts like a family a
+//! tool reads from its environment (`NODE_`, `PYTHON`, `GIT`, `GO`, ...), and
+//! compares in upper case so zsh's tied lowercase arrays (`path`, `fpath`)
+//! match too. That also refused `node_major`, `python_version`, `git_sha`
+//! and `bash_out`, so `node_major=1` on its own line failed the evaluation
+//! with no approval to give, while `x=1` was allowed.
+//!
+//! A standalone assignment is not exported, and the programs in those
+//! families read upper-case names. A lowercase name is therefore ordinary
+//! unless it is a name the shell keeps for itself (`path`, `prompt`,
+//! `histchars`, `psvar`, `zsh_eval_context`, compared in upper case against
+//! the same lists), a family a program does read in lower case (npm reads
+//! `npm_config_*`), or a name that marks a credential or a proxy.
+
+use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
+use crate::command_compatibility::environment;
+
+/// Families that stay refused in lower case: the shell's own parameters,
+/// which zsh also spells in lower case (`dis_functions`, `termcap`,
+/// `zcurses_windows` among them), and npm's, which it reads in either.
+const LOWERCASE_PREFIXES: &str =
+    "COMP DIS_ EPOCH FUNC HIST NPM_ PROMPT PS RPROMPT RPS SPROMPT TERMCAP TERMINFO ZCURSES_ ZLE ZSH";
+
+/// [`ordinary_name`], or a lowercase name that only shares its first letters
+/// with a family a program reads in upper case.
+pub(crate) fn ordinary_shell_variable(name: &str) -> bool {
+    ordinary_name(name) || lowercase_ordinary_name(name)
+}
+
+/// The name of a standalone assignment, such as `node_major=1`, that steers
+/// nothing: [`environment::ordinary_setting_name`], or a lowercase name
+/// [`ordinary_shell_variable`] accepts.
+pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
+    environment::ordinary_setting_name(name) || lowercase_ordinary_name(name)
+}
+
+/// `status=$?` or `rc="$?"`: one assignment that keeps the previous step's
+/// exit status, a number from 0 to 255, as agents write in `pytest > out.log
+/// 2>&1; status=$?; tail out.log; exit $status`. A number steers nothing, so
+/// the name only has to be an ordinary one, or `status`, which zsh keeps the
+/// exit status in and refuses to assign (the step then fails and sets
+/// nothing).
+pub(crate) fn saves_exit_status(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, value)| {
+        matches!(value, "$?" | "\"$?\"") && (name == "status" || ordinary_variable_setting(name))
+    })
+}
+
+/// A lowercase name outside the shell's own names and the lowercase families.
+/// Every family that can redirect what runs (lookup, loading, configuration,
+/// home, credentials, the trust anchor and the endpoint) keeps its signal in
+/// either case, so `node_path`, `pythonpath` and `node_options` stay refused.
+fn lowercase_ordinary_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    name.len() <= 64
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && name
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_lowercase())
+        && !listed(SPECIAL_NAMES, &upper)
+        && !LOWERCASE_PREFIXES
+            .split_ascii_whitespace()
+            .any(|prefix| upper.starts_with(prefix))
+        && !CREDENTIAL_MARKERS
+            .split_ascii_whitespace()
+            .any(|marker| upper.contains(marker))
+        && !environment::trust_anchor_environment_name(name)
+        && !environment::endpoint_steering_environment_name(name)
+        && !environment::credential_routing_environment_name(name)
+        && !environment::code_or_redirect_environment_name(name)
+}

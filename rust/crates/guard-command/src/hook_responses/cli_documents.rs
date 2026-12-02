@@ -75,7 +75,7 @@ fn permission_decision(action: &str, canonical: &str) -> Option<&'static str> {
     match action {
         "block" | "sandbox-required" => Some("deny"),
         "review" | "require-reapproval" => Some(
-            if matches!(canonical, "codex" | "kimi" | "grok" | "devin") {
+            if matches!(canonical, "codex" | "kimi" | "grok" | "devin" | "qoder") {
                 "deny"
             } else {
                 "ask"

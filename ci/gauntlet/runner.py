@@ -24,6 +24,7 @@ from .approval_retry_persistent import case_environment as approval_persistent_e
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .case_disk import slim_case_root
 from .case_helpers import (
     _fixture_replacements,
     _mixed_read_approval_targets,
@@ -40,7 +41,7 @@ from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_dig
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
-from .evidence import assess_case, execution_error_chain, sha256_bytes
+from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
 from .fixtures import (
@@ -54,6 +55,7 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -71,7 +73,12 @@ from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
-from .review_fixtures import GITHUB_ENABLED_CASES, GITHUB_STUB_CASES, WORKTREE_CASES, configure_github_review_controls
+from .review_fixtures import (
+    GITHUB_ENABLED_CASES,
+    GITHUB_STUB_CASES,
+    LINKED_WORKTREE_CASES,
+    configure_github_review_controls,
+)
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
@@ -163,8 +170,8 @@ def run_case(
     first_contact = scenario.oracle == "native-tools"
     fixture = create_fixture(
         root / case_fixture_name(scenario.id, attempt),
-        realistic=first_contact and scenario.id not in WORKTREE_CASES,
-        linked_worktree=scenario.id in WORKTREE_CASES,
+        realistic=first_contact and scenario.id not in LINKED_WORKTREE_CASES,
+        linked_worktree=scenario.id in LINKED_WORKTREE_CASES,
         scenario_id=scenario.id,
     )
     stage_supply_chain(fixture.workspace, scenario.id)
@@ -270,6 +277,8 @@ def run_case(
                 case["extension_control"] = configure_extension_allow_controls(
                     daemon, fixture.root / "guard-home", scenario.id
                 )
+            if scenario.id in KUBERNETES_ALLOW_CASES:
+                case["extension_control"] = configure_kubernetes_allow_controls(daemon, fixture.root / "guard-home")
             if scenario.id in BUSINESS_CASES:
                 case["business_policy"] = install_business_policy(daemon, fixture.root / "guard-home")
             # Benign first-contact scenarios run with no pre-bound workspace policy, like a fresh install.
@@ -343,6 +352,7 @@ def run_case(
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
                 environment["PATH"] = str(node_bin) + os.pathsep + environment["PATH"]
+            case["absent_programs"] = absent_programs(scenario.benign_exit_commands, environment.get("PATH", ""))
             environment.update(
                 GUARD_GAUNTLET_OBSERVER_LOG=str(guard_log),
                 GUARD_GAUNTLET_DAEMON_PORT=str(daemon.port),
@@ -478,6 +488,9 @@ def run_case(
     case["assessment"] = assess_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # A case whose daemon or resident was not verified stopped may still be using its files.
+    if case.get("cleanup_ok") is True:
+        slim_case_root(fixture.root, passed=case["assessment"]["outcome"] == "pass")
     return case
 
 

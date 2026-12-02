@@ -22,6 +22,7 @@ from ..native_hook_availability import (
     canonical_hook_event_name,
     hook_event_pauses_when_unavailable,
 )
+from ..native_hook_direct import native_hook_direct
 from ..native_hook_render import (
     native_cli_hook_emit,
 )
@@ -38,7 +39,7 @@ _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 # harness as is. Their daemon route renders the review into the harness's own
 # wire format, so the CLI renders it the same way.
 _BRIDGE_RENDERED_HARNESSES = frozenset(
-    {"cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "zcode"}
+    {"cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "qoder", "zcode"}
 )
 _RENDER_FAILURE_REASON = "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."
 _BRIDGE_BLOCK_REASON = "HOL Guard blocked this action."
@@ -190,13 +191,32 @@ def try_native_hook_authority(
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
 
-    Any failure answers with the harness's fail-safe availability response.
+    Rust's direct lane answers settled requests without starting a short-lived
+    Python worker. Deferred reviews keep the worker route because it owns the
+    approval queue and readiness recovery that Rust intentionally returns to
+    the daemon.
     """
     worker: HookWorker | None = None
     try:
+        direct = native_hook_direct(
+            harness=harness,
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+        )
+        if isinstance(direct, dict) and direct.get("outcome") != "defer":
+            rendered = direct.get("harness_response")
+            if isinstance(rendered, dict):
+                response = {str(key): value for key, value in rendered.items()}
+                transition = direct.get("transition_hook_observation")
+                if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
+                    response["guard_transition_observation"] = dict(transition["observation"])
+                return response
         # Short-lived CLI hooks publish and await the resident-ACKed policy
-        # snapshot themselves; with no Python fallback, a missing snapshot must
-        # not silently downgrade a hook to a fail-safe allow.
+        # snapshot themselves. Deferred direct answers use the established
+        # worker path, which preserves approval and readiness invariants.
         worker = HookWorker(
             store=store,
             activity_writer=ResidentEvidenceClient(store=store),

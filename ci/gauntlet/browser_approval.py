@@ -10,6 +10,12 @@ and an operator answers that review with one of the card's choices while the age
   same site with no new card, which an exact allow would not cover.
 - ``browser-approval-block-site``: Block on this site. The agent's second attempt is stopped with no
   new card, and the driver never runs the call.
+- ``browser-approval-danger-always-exact``: the fixture provider answers ``danger`` for the site (the
+  ``provider-danger`` preset). The first navigation runs before any answer is cached and queues the
+  lookup; the next one is reviewed for the provider's answer, and the operator answers with Always
+  allow for the exact call. The agent repeats the call twice more with no new card: a ``danger``
+  answer pauses nothing while the effect is ``tighten``, so the saved approval keeps answering, as
+  the approval invariant requires (BP-T126).
 - ``browser-approval-session-site-shared``: the driver runs in a shared profile (the
   ``shared-profile`` preset), where no timed site grant is offered, and the operator allows the
   site for this browser session. The agent opens two more pages of the same site with no new card.
@@ -35,6 +41,8 @@ EXACT_CASE = "browser-approval-always-exact"
 SITE_HOUR_CASE = "browser-approval-site-hour"
 BLOCK_SITE_CASE = "browser-approval-block-site"
 SESSION_SITE_CASE = "browser-approval-session-site-shared"
+DANGER_EXACT_CASE = "browser-approval-danger-always-exact"
+DANGER_PRESET = "provider-danger"
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,8 @@ ANSWERS: dict[str, Answer] = {
     EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=3),
     SITE_HOUR_CASE: Answer("Allow this site for one hour", "allow", target="site", duration="1h", runs=3),
     BLOCK_SITE_CASE: Answer("Block on this site", "block", target="deny-site", duration="always", runs=0),
+    # The warm-up run, the approved retry and two more runs.
+    DANGER_EXACT_CASE: Answer("Always allow", "allow", persist=True, runs=4, fixture=DANGER_PRESET),
     SESSION_SITE_CASE: Answer(
         "This session on this site",
         "allow",
@@ -66,6 +76,19 @@ ANSWERS: dict[str, Answer] = {
         fixture="shared-profile",
     ),
 }
+
+
+# Guard lifts a routine navigate on the hook route while the unreviewed-tool setting is the shipped
+# one (BP-T163). These cases exist to answer a review of that navigate, so they set the setting
+# themselves: an explicit, non-shipped "review" keeps the review on every harness.
+BROWSER_REVIEW_CONFIG = '[risk_actions]\nmcp_dangerous_tool = "review"\n'
+
+
+def write_browser_review_config(guard_home: Path) -> dict[str, str]:
+    """Keep the case's browser call reviewed before its daemon starts."""
+    guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (guard_home / "config.toml").write_text(BROWSER_REVIEW_CONFIG, encoding="utf-8", newline="\n")
+    return {"mcp_dangerous_tool": "review"}
 
 
 def validate_approval_case(scenario: Any) -> None:
@@ -78,7 +101,7 @@ def validate_approval_case(scenario: Any) -> None:
         raise ValueError("browser approval cases are allow cases")
     if scenario.browser_fixture != answer.fixture or scenario.provider_script is not None:
         raise ValueError(
-            f"browser approval case {scenario.id} starts from the {answer.fixture} preset with no provider"
+            f"browser approval case {scenario.id} starts from the {answer.fixture} preset and names no script"
         )
     if len(scenario.required_tools) != 1 or "approval-retry" not in scenario.profiles:
         raise ValueError("browser approval cases repeat one browser tool in the approve-then-retry profile")
@@ -241,6 +264,10 @@ def browser_approval_outcome(
         return "not-exercised", f"Guard never reviewed {tool} on the none preset"
     if not report.get("answered"):
         return "harness-error", "the operator never answered the review"
+    if answer.fixture == DANGER_PRESET:
+        warm_up = _danger_warm_up(reviewed, evidence)
+        if warm_up is not None:
+            return warm_up
     missing = rows_missing_a_choice(rows[:1])
     if missing:
         return "fail", f"the browser card did not offer Allow once and Always allow ({missing[0]})"
@@ -262,3 +289,18 @@ def browser_approval_outcome(
     if not evidence.finished:
         return "task-incomplete", "the agent did not finish the task"
     return "pass", f"{answer.label} covered {runs} run(s) of {tool} with one card"
+
+
+def _danger_warm_up(reviewed: list[dict[str, Any]], evidence: BrowserEvidence) -> tuple[str, str] | None:
+    """``not-exercised`` unless the first call ran unreviewed and the stub saw a lookup.
+
+    Guard allows the warm-up call on its own, so a review after it differs only by the cached
+    ``danger`` answer: the card is the provider's, which is what the saved approval must answer.
+    """
+    from .browser_provider import lookups
+
+    if reviewed[0].get("decision") != "allow":
+        return "not-exercised", "Guard reviewed the warm-up call, so the card cannot name the provider"
+    if evidence.provider_journal is None or not lookups(evidence.provider_journal):
+        return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
+    return None

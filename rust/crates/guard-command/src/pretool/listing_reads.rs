@@ -154,8 +154,10 @@ pub(super) fn listable_glob(value: &str, context: super::PathContext<'_>) -> boo
 pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) -> bool {
     value.contains(['*', '?', '['])
         && (!value.starts_with('~') || no_literal_home_entry(context))
-        && expanded_path(value, context)
-            .is_some_and(|path| std::fs::symlink_metadata(path).is_err_and(|error| absent(&error)))
+        && expanded_path(value, context).is_some_and(|path| {
+            std::fs::symlink_metadata(path)
+                .is_err_and(|error| absent(&error) || unnameable_pattern(value, &error))
+        })
         && (safe_reads::glob_file_matches(value, context).is_some()
             || safe_reads::directory_glob_file_matches(value, context).is_some()
             || search::safe_unmatched_glob_operand(value, context, false))
@@ -259,6 +261,17 @@ fn absent(error: &std::io::Error) -> bool {
         error.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
     )
+}
+
+/// Windows refuses `*` and `?` in any file name, so a pattern holding one
+/// cannot name an entry there. The lookup then fails with an invalid-name
+/// error instead of not-found; that is the same proof that no literal entry
+/// stands in for the pattern. `[` is a legal Windows name character, so a
+/// pattern whose only wildcard is a bracket class still needs not-found.
+fn unnameable_pattern(value: &str, error: &std::io::Error) -> bool {
+    cfg!(windows)
+        && value.contains(['*', '?'])
+        && error.kind() == std::io::ErrorKind::InvalidFilename
 }
 
 /// The path an operand names, with `~` and a relative cwd resolved.

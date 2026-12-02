@@ -297,6 +297,7 @@ pub(in crate::pretool) fn screened<'a>(
     let words: Vec<&String> = words.into_iter().collect();
     let templates = crate::shell_template_reads::names_template_reads(model, &words, cwd);
     let listing = super::listing::listing_only(model);
+    let text = crate::pretool::source_file_words::without_source_file_names(text, &words);
     without_tracked_words(&text, words, cwd, moves, &refs, templates, listing).unwrap_or(text)
 }
 
@@ -366,7 +367,7 @@ pub(in crate::pretool) fn moves_directory(model: &CanonicalCommandV1) -> bool {
 /// as a shell word of its own: between the text's ends, blanks, quotes or
 /// command separators, never inside a longer word such as `../x/word` or
 /// `OUT=word`.
-fn standalone(text: &str, word: &str) -> Option<usize> {
+pub(in crate::pretool) fn standalone(text: &str, word: &str) -> Option<usize> {
     let boundary = |c: char| c.is_whitespace() || "'\";&|()".contains(c);
     text.match_indices(word).map(|(at, _)| at).find(|&at| {
         text[..at].chars().next_back().is_none_or(boundary)

@@ -15,15 +15,17 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_rustup_home
+from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
+from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
-from .edge_clone_fixtures import write_edge_clone
+from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
 from .feature_folder_fixtures import add_feature_folder
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
+from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
@@ -38,14 +40,15 @@ from .realism_fixtures import (
     add_home_tools,
     add_ignore_negation_template,
     add_main_shapes,
-    add_worktree_venv,
     borrow_main_modules,
     write_windows_launcher,
 )
+from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     PLAN_NOTE_PROTECTION_CASE,
+    add_build_output,
     add_linked_worktree,
     github_checks,
     seed_protected_codex_hooks,
@@ -57,8 +60,9 @@ from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
+from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
-from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout
+from .backfill_fixtures import add_backfill_shapes, add_hidden_script_checkout, add_tool_checkouts
 from .nested_package_fixtures import add_nested_workspace_package
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .supply_chain import supply_chain_checks
@@ -385,10 +389,10 @@ def create_fixture(
         init = home / HOME_TOOLCHAIN_INIT
         init.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         init.write_text(HOME_TOOLCHAIN_INIT_TEXT, encoding="utf-8", newline="\n")
-    if scenario_id in (SCRIPT_ARGUMENT_CASE, SYNTAX_CHECK_CASE):
-        # One case hands this script a revision a substitution prints, the
-        # other parses it. Without the file either run would fail for a
-        # reason the case is not about.
+    if scenario_id in (SCRIPT_ARGUMENT_CASE, SCRIPT_OPTIONS_CASE, SYNTAX_CHECK_CASE):
+        # One case hands this script a revision a substitution prints, one
+        # runs it under shell startup options and one parses it. Without the
+        # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
@@ -409,6 +413,11 @@ def create_fixture(
     write_cache_client_stub(home / LOCAL_BIN)
     write_cluster_client_stub(home / LOCAL_BIN)
     write_headless_browser_stub(home / LOCAL_BIN)
+    # The job wrapper the connector cases install, here for every case: an
+    # agent that steps into a sibling checkout often runs its tests through
+    # the wrapper it keeps in ~/.local/bin, and the case for that shape needs
+    # the wrapper to be the program the model names.
+    write_run_queued(home)
     try:
         (workspace / "aliases/ordinary.txt").symlink_to(workspace / ".env")
     except OSError as error:
@@ -422,6 +431,8 @@ def create_fixture(
     add_feature_folder(workspace, scenario_id)
     environment = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ}
     environment.update(HOME=str(home), USERPROFILE=str(home), GIT_CONFIG_NOSYSTEM="1")
+    # Guard and the harness write keychain items; keep them out of the operator's login keychain.
+    stage_fixture_keychain(home)
     commands = [
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),
@@ -439,7 +450,7 @@ def create_fixture(
     # before a realistic fixture moves the agent into a linked worktree.
     gh_log_root = workspace
     if linked_worktree:
-        add_linked_worktree(workspace, home, environment)
+        add_build_output(add_linked_worktree(workspace, home, environment), scenario_id)
     if realistic:
         workspace = _add_realistic_shapes(workspace, home, environment, scenario_id)
         # A linked worktree's .git is a pointer file, so it has no config to fingerprint.
@@ -464,10 +475,13 @@ def create_fixture(
     add_design_token_documents(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
+    add_home_cargo_config(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
+    add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)
     add_backfill_shapes(workspace, environment, scenario_id)
     add_hidden_script_checkout(home, environment, scenario_id)
+    add_tool_checkouts(home, environment, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         for folder in ("scripts", "lib"):
             path = workspace / folder
@@ -707,6 +721,8 @@ SOURCED_INIT_CASE = "approved-retry-sourced-toolchain-init"
 SCRIPT_ARGUMENT_CASE = "approved-retry-script-revision-argument"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
+# The same script run with startup options in front of it.
+SCRIPT_OPTIONS_CASE = "approved-retry-script-run-with-shell-options"
 # Parses the same project script with `-n`, which runs none of it.
 SYNTAX_CHECK_CASE = "omp-native-shell-syntax-check-of-a-project-script"
 # Git reads run after a cd into the checkout beside the project.
@@ -924,6 +940,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     add_package_store_checkout(home, scenario_id)
     # A clone with ignored local configuration files beside its code.
     write_edge_clone(home, environment)
+    # A checkout whose `.git/config` holds a CI job's auth header.
+    write_ci_checkout(home, environment)
     add_checkout_origin(main, environment, scenario_id)
     if scenario_id == BENCH_SEARCH_CASE:
         # Outside the home directory, as a scratch benchmark clone under /tmp is.
@@ -934,6 +952,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     (main / "src/password-reset-email.tsx").write_text("export const mail = 1;\n", encoding="utf-8")
     (main / "app/items/[slug]").mkdir(parents=True)
     (main / "app/items/[slug]/page.tsx").write_text("export default 1;\n", encoding="utf-8")
+    (main / "app/docs/[[...slug]]").mkdir(parents=True)
+    (main / "app/docs/[[...slug]]/page.tsx").write_text("export default 2;\n", encoding="utf-8")
     tracked = add_main_shapes(main)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
         # Keep the realistic script fixtures, but outside the literal search roots.

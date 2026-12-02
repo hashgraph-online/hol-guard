@@ -46,6 +46,7 @@ def _write(root: Path, rel: str, body: str = "x") -> None:
 @pytest.mark.parametrize(
     "path",
     [
+        "CHANGELOG.md",
         "contributions/extension-listings/mcp.filesystem.json",
         "contributions/extension-listings/command.foo.json",
         "tests/fixtures/extension-listings/mcp.filesystem.json",
@@ -215,6 +216,29 @@ def test_listing_typechange_escalates(repo: Path) -> None:
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
+
+
+def test_ci_contract_test_change_reuses_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_ci_cache_contract.py", "updated")
+    head = _commit(repo, "ci contract test change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+
+
+def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    _write(repo, "src/product.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_ci_cache_contract.py", "updated")
+    _write(repo, "src/product.py", "updated")
+    head = _commit(repo, "mixed product change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
 
 
 def test_policy_renamed_to_listing_escalates(repo: Path) -> None:

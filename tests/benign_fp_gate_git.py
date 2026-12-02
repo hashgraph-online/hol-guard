@@ -57,6 +57,15 @@ def _session_worktree(org: Path, home: Path) -> None:
     _git(portal, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
     _git(portal, "branch", "feat/discovery-review", home=home)
+    # A branch that tracks names with non-ASCII letters beside the sources a
+    # session reads from a new worktree of it; no such name can fold into an
+    # ASCII one on a case-insensitive filesystem.
+    _git(portal, "switch", "--quiet", "-c", "docs/menu-names", home=home)
+    _write(portal / "scripts" / "caf\u00e9.ts", "export const menu = 1;\n")
+    _write(portal / "scripts" / "\u65e5\u672c.ts", "export const notes = 2;\n")
+    _git(portal, "add", "-A", home=home)
+    _git(portal, "commit", "--quiet", "-m", "menu names", home=home)
+    _git(portal, "switch", "--quiet", "-", home=home)
     # A branch fetched from origin but never checked out, which `git worktree add
     # <path> <name>` creates locally tracking origin.
     _git(portal, "update-ref", "refs/remotes/origin/feat/remote-only-review", "HEAD", home=home)
@@ -72,6 +81,14 @@ def _session_worktree(org: Path, home: Path) -> None:
     worktree = org.parent / "app-portal-fix"
     _git(portal, "worktree", "add", "--quiet", "-b", "fix/report-lane", str(worktree), home=home)
     _git(home, "clone", "--quiet", str(portal), str(org.parent / "app-portal-clone"), home=home)
+    # A second linked worktree whose framework build output a session reads
+    # and sizes from the main checkout, beside hidden notes that stay reviewed.
+    build = home / "review-worktree"
+    _git(portal, "worktree", "add", "--quiet", "-b", "perf/cwv", str(build), home=home)
+    _write(build / ".next" / "BUILD_ID", "aB3_x-9QzK1\n")
+    _write(build / ".next" / "build-manifest.json", '{"pages": {}}\n')
+    _write(build / ".next" / "static" / "chunks" / "main.js", "console.log(1);\n")
+    _write(build / ".private" / "notes.md", "# Notes\nSynthetic notes.\n")
     _write(worktree / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '7d');\n")
     _git(worktree, "commit", "--quiet", "-am", "widen report window", home=home)
     # The lane this worktree left before it came back, so ``-`` names a
@@ -87,6 +104,11 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(worktree / "vitest.config.ts", "export default { test: { environment: 'node' } };\n")
     # The one test file a session names when it runs a single case from here.
     _write(worktree / "src" / "index.test.ts", "import { test } from 'vitest';\ntest('report window', () => {});\n")
+    # Two names the Gauntlet workspace carries as well: one with spaces, which
+    # an unquoted loop variable splits into words, and one with a non-ASCII
+    # letter, which a `?` matches as one character or two bytes by locale.
+    _write(worktree / "src" / "path with spaces.ts", "export const spaced = 1;\n")
+    _write(worktree / "src" / "caf\u00e9.ts", "export const accented = 2;\n")
     # The worktree deliberately has no ``node_modules``. Cases link the main
     # checkout's tree in here and then list the worktree, which is what a
     # session does to skip a second install; if the directory were already
@@ -125,6 +147,33 @@ def _stopped_rebase(org: Path, home: Path, name: str, *options: str) -> None:
     _git(worktree, "rev-parse", "--verify", "--quiet", "REBASE_HEAD", home=home)
     _write(worktree / "README.md", "# resolved\n")
     _git(worktree, "add", "README.md", home=home)
+
+
+def _tool_checkouts(home: Path) -> None:
+    """Checkouts tools keep in their own hidden home directories.
+
+    A test harness caches a repository under ``~/.cache``, a plugin manager
+    clones under ``~/.local/share`` and a shell framework is itself the
+    checkout. Agents read the committed files of all three.
+    """
+    # Laid out one entry per line, as a checked-in catalog is, and past the
+    # small-document budget so the whole-file scan reads it.
+    catalog = '{\n  "scenarios": [\n' + ",\n".join(['    {"id": "case"}'] * 20_000) + "\n  ]\n}\n"
+    checkouts = {
+        home / ".cache" / "suite-runner" / "trusted-main": {
+            "ci/suite/scenarios.json": catalog,
+            "ci/suite/README.md": "# Suite\n",
+            "src/lib.rs": "pub fn run() {}\n",
+        },
+        home / ".local" / "share" / "editor" / "lazy" / "outline": {"lua/outline/init.lua": "return {}\n"},
+        home / ".shellkit": {"shellkit.sh": "echo ready\n", "lib/prompt.sh": "PS1='> '\n"},
+    }
+    for repository, files in checkouts.items():
+        for name, contents in files.items():
+            _write(repository / name, contents)
+        _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+        _git(repository, "add", "-A", home=home)
+        _git(repository, "commit", "--quiet", "-m", "tool checkout", home=home)
 
 
 def signed_checkout_include(home: Path) -> str:

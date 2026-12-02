@@ -66,19 +66,28 @@ fn an_unquoted_route_root_needs_the_working_directory_proven_too() {
         "export {};\n",
     );
     write(project.join("id_ed25519"), "fixture\n");
-    // The quote map shows the word quoted, so it stays the one root.
+    // Quoted or escaped, the word is no pattern, so it stays the one root.
+    // Bash 5.0 also matches an escaped word as a pattern, but that pattern
+    // names only the folder itself, which is there.
+    for command in [
+        "grep -rn foo 'app/api/groups/[slug]'",
+        r"grep -rn foo app/api/groups/\[slug\]",
+    ] {
+        assert_decision(&project, &layout.home, command, true);
+    }
+    // Unquoted, the screen cannot rule out `nullglob` dropping the word and
+    // leaving `grep -r` to walk the key file beside it.
     assert_decision(
         &project,
         &layout.home,
-        "grep -rn foo 'app/api/groups/[slug]'",
-        true,
-    );
-    // Unquoted or escaped, the screen cannot rule out `nullglob` dropping the
-    // word and leaving `grep -r` to walk the key file beside it.
-    for command in [
         "grep -rln foo app/api/groups/[slug]",
-        r"grep -rn foo app/api/groups/\[slug\]",
-    ] {
-        assert_decision(&project, &layout.home, command, false);
-    }
+        false,
+    );
+    // An escaped folder that is not there could be dropped the same way.
+    assert_decision(
+        &project,
+        &layout.home,
+        r"grep -rn foo app/api/teams/\[slug\]",
+        false,
+    );
 }

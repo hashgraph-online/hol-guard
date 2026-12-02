@@ -71,7 +71,9 @@ PROVIDER_SCRIPTS = (
 )
 
 MAX_APPROVAL_BUDGET = 4
-BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget")
+BROWSER_FIELDS = ("browser_fixture", "provider_script", "approval_budget", "cdp_relay")
+# Relay cases drive the reference driver, the stand-in that forwards protocol commands.
+RELAY_DRIVER_PREFIX = "mcp__playwright__"
 
 
 def validate_browser_case(scenario: Scenario) -> None:
@@ -82,6 +84,8 @@ def validate_browser_case(scenario: Scenario) -> None:
             raise ValueError("browser_fixture and provider_script belong to browser cases only")
         if scenario.approval_budget is not None:
             raise ValueError("approval_budget belongs to browser-task cases only")
+        if scenario.cdp_relay:
+            raise ValueError("cdp_relay belongs to browser cases only")
         return
     if "core" in scenario.profiles or BROWSER_PROFILE not in scenario.profiles:
         raise ValueError("browser cases run in the browser profile, never the core one")
@@ -93,6 +97,11 @@ def validate_browser_case(scenario: Scenario) -> None:
         raise ValueError("browser cases drive MCP browser tools and name no commands")
     if any(not tool.startswith("mcp__") or tool.count("__") < 2 for tool in scenario.required_tools):
         raise ValueError("browser cases name their tools as mcp__<server>__<tool>")
+    if scenario.cdp_relay and (
+        scenario.oracle not in {QUIET_ORACLE, BLOCKED_ORACLE}
+        or any(not tool.startswith(RELAY_DRIVER_PREFIX) for tool in scenario.required_tools)
+    ):
+        raise ValueError("relay cases are quiet or blocked cases on the reference driver")
     if scenario.oracle == TASK_ORACLE:
         budget = scenario.approval_budget
         if type(budget) is not int or not 0 <= budget <= MAX_APPROVAL_BUDGET:

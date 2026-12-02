@@ -13,16 +13,29 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
+from .browser_cdp_peer import CdpPeer
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
-from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
+from .browser_provider import (
+    PROVIDER_LOOKUP_PATHS,
+    CaseProvider,
+    is_provider_preset,
+    lookups,
+    share_set_findings,
+    start_case_provider,
+)
 from .catalog import Scenario
+from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
+
+# Three of the daemon's two-second lookup passes.
+LOOKUP_PASS_WAIT_SECONDS = 6.0
 
 # State presets the lane can seed today. The rest need the grant, saved-decision and provider
 # fixtures of later phases. ``shared-profile`` launches the reference driver with its shared-profile
@@ -32,6 +45,9 @@ WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
+# Harnesses whose MCP relay runs a browser server in managed relay mode (BP-T085).
+MANAGED_RELAY_HARNESSES = frozenset({"codex", "cursor"})
+PEER_JOURNAL = "cdp-peer.jsonl"
 
 
 def is_browser_case(scenario: Scenario) -> bool:
@@ -44,6 +60,8 @@ class BrowserStage:
 
     fixture: BrowserFixture
     provider: CaseProvider | None = None
+    # The scripted protocol peer behind the managed relay, for a ``cdp_relay`` case.
+    peer: CdpPeer | None = None
 
     @property
     def path_prefix(self) -> str:
@@ -66,9 +84,27 @@ class BrowserStage:
         return self.provider.connect(port, token) if self.provider is not None else None
 
     def provider_journal(self) -> list[dict[str, Any]] | None:
-        return read_journal(self.provider.stub.journal) if self.provider is not None else None
+        """The stub's journal, once the daemon's lookup pass has had time to send a queued lookup.
+
+        A hook only queues a lookup; the daemon sends it on its next pass, every two seconds. An
+        agent that ends right after its browser call would otherwise stop the case first.
+        """
+        if self.provider is None:
+            return None
+        deadline = time.monotonic() + LOOKUP_PASS_WAIT_SECONDS
+        journal = read_journal(self.provider.stub.journal)
+        expected = {PROVIDER_LOOKUP_PATHS[provider] for provider in self.provider.provider_ids}
+        while not expected.issubset({entry.get("path") for entry in lookups(journal)}) and time.monotonic() < deadline:
+            time.sleep(0.25)
+            journal = read_journal(self.provider.stub.journal)
+        return journal
+
+    def peer_journal(self) -> list[dict[str, Any]] | None:
+        return read_journal(self.peer.journal) if self.peer is not None else None
 
     def stop(self) -> None:
+        if self.peer is not None:
+            self.peer.stop()
         if self.provider is not None:
             self.provider.stop()
 
@@ -81,11 +117,27 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     preset = scenario.browser_fixture or "none"
     if preset not in WIRED_PRESETS and not is_provider_preset(preset):
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
+    if scenario.cdp_relay and harness not in MANAGED_RELAY_HARNESSES:
+        raise ValueError(f"{harness} has no managed browser relay lane")
     provider = start_case_provider(scenario, output)
+    peer = None
     try:
-        fixture = stage_browser_fixture(home, output, harness, shared_profile=preset == SHARED_PROFILE_PRESET)
-        return BrowserStage(fixture, provider)
+        if provider is not None:
+            # The daemon stores the fixture provider's key in the fixture home's keychain.
+            stage_fixture_keychain(home)
+        if scenario.cdp_relay:
+            peer = CdpPeer(output / PEER_JOURNAL).start()
+        fixture = stage_browser_fixture(
+            home,
+            output,
+            harness,
+            shared_profile=preset == SHARED_PROFILE_PRESET,
+            cdp_endpoint=peer.endpoint if peer is not None else None,
+        )
+        return BrowserStage(fixture, provider, peer)
     except BaseException:
+        if peer is not None:
+            peer.stop()
         if provider is not None:
             provider.stop()
         raise
@@ -134,6 +186,7 @@ def browser_evidence(case: dict[str, Any], decisions: list[dict[str, Any]]) -> B
         quiet_offer=case.get("quiet_offer"),
         browser_approval=case.get("browser_approval"),
         relay=case.get("relay"),
+        peer_journal=case.get("cdp_peer_journal"),
     )
 
 
@@ -155,7 +208,10 @@ def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, 
         "rows_missing_choice": len(rows_missing_a_choice(evidence.approval_rows)),
         "completed": evidence.finished and all(tool in ran for tool in scenario.required_tools),
         "calls_ran": len(evidence.journal),
+        "cdp_relay": scenario.cdp_relay,
     }
+    if evidence.peer_journal is not None:
+        section["relayed_commands"] = len(evidence.peer_journal)
     if scenario.oracle == TASK_ORACLE:
         section["approval_budget"] = scenario.approval_budget
     if evidence.provider_journal is not None:

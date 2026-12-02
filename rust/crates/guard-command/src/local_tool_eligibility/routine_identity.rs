@@ -33,7 +33,9 @@ pub(super) fn read_bounded_text(path: &PyPath) -> Option<String> {
     if fs::metadata(path.to_string()).ok()?.len() > MAX_PACKAGE_JSON_BYTES {
         return None;
     }
-    let text = String::from_utf8(fs::read(path.to_string()).ok()?).ok()?;
+    let text =
+        String::from_utf8(crate::pretool::regular_file::read_regular(path.to_string()).ok()?)
+            .ok()?;
     Some(text.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
@@ -266,7 +268,7 @@ mod tree_walk {
     }
 
     fn file_sha256(path: &Path) -> Outcome<String> {
-        let mut file = fs::File::open(path).map_err(|_| Abort)?;
+        let mut file = crate::pretool::regular_file::open_regular(path).map_err(|_| Abort)?;
         let mut hasher = Sha256::new();
         let mut buffer = vec![0_u8; 64 * 1024];
         loop {

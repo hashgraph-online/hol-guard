@@ -17,7 +17,7 @@ use super::contained_wrapper_plan::{ContainedOutput, ContainedWrapperCore};
 use std::path::{Component, Path, PathBuf};
 
 /// A lexed word (`false`) or operator (`true`).
-type Token = (String, bool);
+pub(in crate::pretool) type Token = (String, bool);
 
 /// Characters that end a word and lex as an operator run.
 const OPERATOR: &str = "();<>|&\n";
@@ -178,8 +178,19 @@ pub(super) fn peel(
         // `cd` that stays inside the workspace; elsewhere that text stays
         // whole and the sandbox runs it, which is the stronger route.
         let peeled_inside = peels_relative_inside && !sequenced && quiet.is_none() && within;
+        // A `cd ../<dir>` climb from a session directory spelled as it
+        // resolves, into a repository outside the workspace, reaches the
+        // directory it spells: the classifier checks its absolute spelling
+        // (`workspace_contained::climb_cd`). The native sink passes no `cwd`:
+        // the request it runs is bound to a hook `cwd` equal to its
+        // workspace, so the climb is read from the directory `base` names.
+        let climb = !within
+            && root.is_some()
+            && super::directory_targets::sibling::climbed(&target_text, base)
+                .is_some_and(|climbed| climbed == directory);
         if !target.is_absolute()
             && !peeled_inside
+            && !climb
             && (within || root.as_deref() != Some(directory.as_path()))
         {
             return Err("relative cd target");
@@ -326,7 +337,7 @@ pub(super) fn peel(
 /// `resolve` strips it, which would leave every peeled directory reading as
 /// outside the workspace it is in. A prefix the caller spelled is left alone,
 /// as `resolve` leaves it.
-fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
+pub(in crate::pretool) fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
     let _ = spelled;
     #[cfg(windows)]
     let resolved = PathBuf::from(
@@ -343,7 +354,7 @@ fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
 
 /// Output passed through untouched, which a merge, a chain or a status label
 /// then describes.
-fn passthrough() -> ContainedOutput {
+pub(in crate::pretool) fn passthrough() -> ContainedOutput {
     ContainedOutput {
         kind: "all",
         count: 0,
@@ -357,7 +368,7 @@ fn passthrough() -> ContainedOutput {
     }
 }
 
-fn word(token: &Token) -> &str {
+pub(in crate::pretool) fn word(token: &Token) -> &str {
     if token.1 {
         ""
     } else {
@@ -365,7 +376,7 @@ fn word(token: &Token) -> &str {
     }
 }
 
-fn operator(token: &Token) -> Option<&str> {
+pub(in crate::pretool) fn operator(token: &Token) -> Option<&str> {
     token.1.then_some(token.0.as_str())
 }
 
@@ -378,7 +389,10 @@ fn operator(token: &Token) -> Option<&str> {
 /// the receipt would leave that receipt unredeemable and send the run to the
 /// sandbox whole. Admission stays with the classifier, which still needs a
 /// repository for every other route.
-fn sibling_root(directory: &Path, home_dir: Option<&str>) -> Option<PathBuf> {
+pub(in crate::pretool) fn sibling_root(
+    directory: &Path,
+    home_dir: Option<&str>,
+) -> Option<PathBuf> {
     contained_wrapper::project_root(
         directory,
         home_dir?,
@@ -392,7 +406,7 @@ fn sibling_root(directory: &Path, home_dir: Option<&str>) -> Option<PathBuf> {
 ///
 /// Quoted text is never an operator, so `'|'` or `'print(1)'` stay plain
 /// words.
-fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
+pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
     let characters: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
     let mut word: Option<String> = None;
@@ -461,7 +475,7 @@ fn lex(command: &str) -> Result<(Vec<Token>, bool), &'static str> {
                 return Err("unsupported escape");
             }
             if PRESERVE_UNQUOTED_BACKSLASH
-                && !crate::command_tokens::backslash_escapes_operator(&characters, index)
+                && !crate::command_tokens::windows_backslash_escapes(&characters, index)
             {
                 word.get_or_insert_with(String::new).push(character);
                 index += 1;
@@ -528,7 +542,7 @@ fn shlex_join<'a>(values: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// The stages after a core's first `|`, or a refusal for any other shape.
-fn filter_chain(tokens: &[Token]) -> Result<Vec<Vec<String>>, &'static str> {
+pub(in crate::pretool) fn filter_chain(tokens: &[Token]) -> Result<Vec<Vec<String>>, &'static str> {
     let mut stages: Vec<Vec<String>> = vec![Vec::new()];
     for token in tokens {
         match operator(token) {
@@ -720,9 +734,10 @@ fn lexical(path: &Path) -> PathBuf {
 /// through any number of readers of standard input whose options name no
 /// file, which is what lets a pipeline the peel has no grammar for still run
 /// in the root the `cd` named: an ordinary `| cut` or `| sort` reads as the
-/// same work as `| head`. A list keeps the narrower grammar, because a filter
-/// there bounds only the command it follows while the rest of the list still
-/// runs.
+/// same work as `| head`. In a list each command may pipe through as many
+/// such readers as a lone pipeline's peel reads (`MAX_FILTERS`). Each one is
+/// screened on its own and written back after the command it followed, so
+/// `ls | sort | tail -2; which ls` reads the same as `ls | tail -2; which ls`.
 fn joined_list(tokens: &[Token]) -> Option<String> {
     let lone = !tokens.iter().any(list_separator);
     let mut rejoined = String::new();
@@ -740,7 +755,7 @@ fn joined_list(tokens: &[Token]) -> Option<String> {
         let mut filters = 0usize;
         for stage in stages {
             filters += 1;
-            if !lone && filters > 1 {
+            if !lone && filters > output_filters::MAX_FILTERS {
                 return None;
             }
             rejoined.push_str(" | ");
@@ -818,7 +833,7 @@ fn plain_words(tokens: &[Token]) -> Option<String> {
 ///
 /// Both lex as one operator token followed, for the quiet form, by the path,
 /// so the digit can never have been a word the program was given.
-fn stderr_redirect(tokens: &[Token]) -> (&[Token], Option<&'static str>) {
+pub(in crate::pretool) fn stderr_redirect(tokens: &[Token]) -> (&[Token], Option<&'static str>) {
     if let Some((last, rest)) = tokens.split_last() {
         if operator(last) == Some("2>&1") {
             return (rest, Some("2>&1"));

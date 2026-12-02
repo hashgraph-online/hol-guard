@@ -60,6 +60,27 @@ fn a_lifecycle_event_carries_no_verdict() {
     assert_eq!(body["reason_code"], WORKER_UNAVAILABLE_CODE);
 }
 
+/// Time a hook spent waiting on the resident's direct lane comes off the
+/// client's hint. On a Windows test machine a cold resident held the first
+/// prompt for the lane's whole second, the review then took a fresh 2.85 s
+/// deadline, and the extension had aborted at 3.1 s.
+#[test]
+fn the_direct_lane_wait_comes_off_the_clients_hint() {
+    let spent = Duration::from_millis(1_000);
+    assert_eq!(hint_after(Some(3.1), spent), Some(3.1 - 1.0));
+    assert_eq!(hint_after(Some(0.5), spent), Some(0.0));
+    assert_eq!(hint_after(None, spent), None);
+    assert_eq!(hint_after(Some(3.1), Duration::ZERO), Some(3.1));
+    let now = 100.0;
+    let fresh = expires_at(now, Some(3.1), false, true, false);
+    let after = expires_at(now, hint_after(Some(3.1), spent), false, true, false);
+    assert!(fresh - after >= 0.999, "{fresh} {after}");
+    // The review's deadline, direct lane included, now ends inside the
+    // client's 3.1 s instead of a full second past it.
+    assert!(1.0 + (after - now) <= 3.1 + 1e-9, "{after}");
+    assert!(1.0 + (fresh - now) > 3.1, "{fresh}");
+}
+
 /// A step left unanswered once the hook's deadline and grace were spent ran
 /// out of time, and says so; one that failed with time still left is a worker
 /// fault. Under host load the first read "could not complete the native hook
@@ -87,6 +108,12 @@ fn an_unanswered_step_names_the_deadline_only_once_it_is_spent() {
     );
     assert!(reason.contains("within the hook deadline"), "{reason}");
     assert!(reason.contains("Retry this action"), "{reason}");
+    // Repair needs the user's terminal; an agent that runs it itself is held
+    // and re-plans.
+    assert!(
+        reason.contains("ask the user to run `hol-guard repair`"),
+        "{reason}"
+    );
     let body = fail_safe(
         "claude-code",
         "PreToolUse",
@@ -140,6 +167,12 @@ fn a_capacity_refusal_names_a_recovery_command() {
     ] {
         let reason = capacity_reason(code, Path::new("/home/dev/.hol-guard"), "/home/dev");
         assert!(reason.contains("Retry this action"), "{reason}");
+        // Repair needs the user's terminal; an agent that runs it itself is held
+        // and re-plans.
+        assert!(
+            reason.contains("ask the user to run `hol-guard repair`"),
+            "{reason}"
+        );
         assert!(reason.ends_with("run `hol-guard repair`."), "{reason}");
     }
 }
@@ -279,6 +312,8 @@ fn natively_refuses(harness: &str, family: &str, body: &Value) -> bool {
         ("pre_tool", _) => output["permissionDecision"] == "deny",
         ("permission" | "prompt", "copilot") => body["behavior"] == "deny",
         ("permission", _) => output["decision"]["behavior"] == "deny",
+        // Qoder honors only allow/deny, so its prompt gate refuses with deny.
+        ("prompt", "qoder") => body["decision"] == "deny",
         ("prompt", _) => body["decision"] == "block",
         _ => false,
     }

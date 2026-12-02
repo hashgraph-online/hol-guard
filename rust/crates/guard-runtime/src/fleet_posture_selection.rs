@@ -15,7 +15,7 @@ use crate::runner_authority_op::ERR_INVALID;
 
 const MAX_NAME_CHARS: usize = 200;
 
-pub(super) const HARNESS_IDS: [&str; 18] = [
+pub(super) const HARNESS_IDS: [&str; 19] = [
     "antigravity",
     "claude-code",
     "cline",
@@ -33,6 +33,7 @@ pub(super) const HARNESS_IDS: [&str; 18] = [
     "opencode",
     "paseo",
     "pi",
+    "qoder",
     "zcode",
 ];
 

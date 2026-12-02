@@ -251,7 +251,7 @@ fn read_object(path: &Path) -> Option<Map<String, Value>> {
     if !metadata.is_file() || metadata.len() > MAX_PROJECT_FILE_BYTES {
         return None;
     }
-    match serde_json::from_slice(&std::fs::read(path).ok()?).ok()? {
+    match serde_json::from_slice(&crate::pretool::regular_file::read_regular(path).ok()?).ok()? {
         Value::Object(object) => Some(object),
         _ => None,
     }

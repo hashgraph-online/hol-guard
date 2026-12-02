@@ -102,6 +102,9 @@ pub struct NoiseLedger {
     /// covers its subject and version like a review raised here, without counting against the
     /// session cap.
     allowed: BTreeSet<(String, String, u64)>,
+    /// Reviews earlier calls of this session raised, by provider. They count toward the session
+    /// cap only: they cover no subject.
+    earlier: BTreeMap<String, u32>,
 }
 
 impl NoiseLedger {
@@ -124,11 +127,31 @@ impl NoiseLedger {
         ));
     }
 
+    /// Notes what earlier calls of this session left for `provider_id`: the `caution` reviews they
+    /// raised and whether its session-cap notice already showed. The reviews count toward the
+    /// session cap and cover no subject, so a review the user did not allow through still asks
+    /// again until the cap is reached.
+    pub fn restore_session(&mut self, provider_id: &str, earlier_reviews: u32, capped: bool) {
+        if earlier_reviews > 0 {
+            self.earlier.insert(provider_id.to_owned(), earlier_reviews);
+        }
+        if capped {
+            self.capped.insert(provider_id.to_owned());
+        }
+    }
+
     /// Provider-caused `caution` reviews raised for `provider_id` this session.
     pub fn caution_reviews(&self, provider_id: &str) -> u32 {
+        let earlier = self.earlier.get(provider_id).copied().unwrap_or(0);
         self.reviewed
             .get(provider_id)
-            .map_or(0, |subjects| subjects.values().sum())
+            .map_or(0, |subjects| subjects.values().sum::<u32>())
+            .saturating_add(earlier)
+    }
+
+    /// Whether `provider_id` reached the session cap and its notice already showed.
+    pub fn cap_noticed(&self, provider_id: &str) -> bool {
+        self.capped.contains(provider_id)
     }
 
     /// Decide what `signal` may do and record it.

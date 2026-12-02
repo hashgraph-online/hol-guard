@@ -347,6 +347,42 @@ def environment_overlay(kind: str, home: Path) -> dict[str, str]:
 _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@example.invalid\n"
 
 
+def write_mcp_launches(home: Path) -> None:
+    """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
+    in Cursor's and Oh My Pi's user ``mcp.json``, and under ``mcp.servers`` in Z Code's user
+    ``config.json``.
+
+    The hook lifts a routine browser call only for a server whose plain launch it can read, so a
+    replayed call needs the same declaration a real install has.
+    """
+    servers = {}
+    toml = []
+    for server, launch in MCP_LAUNCH.items():
+        command, *args = launch.split()
+        servers[server] = {"type": "stdio", "command": command, "args": args, "env": {}}
+        toml.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    for config_dir in (home / ".cursor", home / ".omp" / "agent"):
+        config_dir.mkdir(parents=True, exist_ok=True)
+        (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    zcode = home / ".zcode" / "cli"
+    zcode.mkdir(parents=True, exist_ok=True)
+    zcode_config = zcode / "config.json"
+    # Z Code's file also holds the hooks Guard installs, so the servers are added to it.
+    settings = json.loads(zcode_config.read_text(encoding="utf-8")) if zcode_config.exists() else {}
+    settings.setdefault("mcp", {}).setdefault("servers", {}).update(servers)
+    zcode_config.write_text(json.dumps(settings), encoding="utf-8")
+    codex = home / ".codex"
+    codex.mkdir(parents=True, exist_ok=True)
+    config = codex / "config.toml"
+    existing = config.read_text(encoding="utf-8") if config.exists() else ""
+    # The gate fixture already declares its stand-in under the same server name; a second table of
+    # that name would make the file unreadable TOML, so the replayed launch replaces it.
+    for server in MCP_LAUNCH:
+        existing = re.sub(rf"(?m)^\[mcp_servers\.{re.escape(server)}\]\n(?:(?!\[).*\n?)*", "", existing)
+    config.write_text(existing.rstrip("\n") + "\n\n" + "\n".join(toml), encoding="utf-8")
+
+
 def write_global_gitconfig(kind: str, home: Path) -> None:
     """Identity only for clean; the Gauntlet's LFS, gpg and hooksPath settings for realistic.
 

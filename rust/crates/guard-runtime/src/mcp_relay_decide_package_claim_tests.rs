@@ -66,6 +66,7 @@ fn resolved(artifact_hash: Option<&str>) -> Resolved {
         connector_setup: None,
         mode: "enforce".to_owned(),
         redaction_level: Some("full".to_owned()),
+        noise: None,
     }
 }
 

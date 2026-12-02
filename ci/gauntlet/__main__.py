@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--work-parent",
         type=Path,
-        help="Parent for the short per-attempt fixture work directories (default /tmp/hol-guard-gauntlet-<uid>/w)",
+        help="Parent for per-attempt fixture work dirs (default ~/hol-guard-gauntlet-work); not in a hidden folder",
     )
     qualify.add_argument(
         "--wheel", type=Path, help="Prebuilt native wheel; required on hosts other than macOS and Linux x86_64"

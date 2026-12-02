@@ -64,6 +64,8 @@ mod heredoc;
 mod heredoc_lead;
 #[path = "native_command_unmodeled_home.rs"]
 mod home;
+#[path = "native_command_unmodeled_kubernetes.rs"]
+mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
 #[path = "native_command_unmodeled_operands.rs"]
@@ -74,10 +76,14 @@ mod quotes;
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
 mod shapes;
+#[path = "native_command_unmodeled_stdin_python.rs"]
+mod stdin_python;
 #[path = "native_command_substituted_producers.rs"]
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
+#[path = "native_command_unmodeled_version_query.rs"]
+mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
@@ -89,8 +95,9 @@ use link_makers::creates_links;
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
+pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
-pub(crate) use shapes::{python_is_builtin_only, python_stdin};
+pub(crate) use stdin_python::{python_stdin, without_python_timeouts};
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
 
@@ -246,8 +253,7 @@ impl CompiledNativeCommandControls {
         // |"` read its own operand as a command position holding a parameter,
         // and the markdown row an ordinary release note greps for blocked
         // outright with no approval left to give it.
-        let looked =
-            substitution::without_escaped_backticks(&without_lookups(&command.normalized_text));
+        let looked = substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
         let text = &looked;
         let heredocs = data_heredocs(text);
         let shell = match &heredocs {
@@ -260,7 +266,10 @@ impl CompiledNativeCommandControls {
         let bare = without_plain_awk(&without_redirections(&shell));
         let shell = without_plain_awk(&shell);
         let shell = shell.as_str();
-        let interpreted = named_words(&joined_quotes(&bare));
+        // `$(node --version)` prints one line and runs nothing else, so the
+        // interpreter scans read it as the word it prints.
+        let unversioned = version_query::without_version_queries(&bare);
+        let interpreted = named_words(&joined_quotes(&unversioned));
         // The words that can name a program this text runs. An interpreter's
         // name in an operand position runs nothing: `rg env src` searches for
         // the word, the way `rg bar src` always has, and reading the operand
@@ -268,7 +277,7 @@ impl CompiledNativeCommandControls {
         // A double-quoted `"$HOME/..."` is a fixed path, so it is read as one
         // when telling operands from programs.
         let commanded = named_words(&joined_quotes(&text_in_command_positions(
-            &xargs::with_fixed_home(&bare),
+            &xargs::with_fixed_home(&unversioned),
         )));
         // `source FILE` runs the file's words in this shell, so the file names
         // the programs the command can run. Reading it bounds those owners the
@@ -301,7 +310,16 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
-            || synthesizes_program(&unquoted_literal(shell), sourced_bounded)
+            // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
+            // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
+            // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
+            // while the `~` spelling reached review.
+            || synthesizes_program(
+                &unquoted_literal(&xargs::with_fixed_home(
+                    &substitution::without_clock_arithmetic(shell),
+                )),
+                sourced_bounded,
+            )
         {
             return None;
         }
@@ -438,32 +456,51 @@ impl CompiledNativeCommandControls {
                     .cloned()
                     .collect()
             });
+        // A substitution's output becomes arguments of the command around it,
+        // as the operands `xargs` reads become arguments of its program.
+        // The heredoc read gets the text before backticks were flattened: a
+        // body under an unquoted delimiter expands a backtick even inside
+        // quotes, which are plain characters there.
+        let bounded = bounded_substitutions(text)
+            .or_else(|| reviewable_substitutions(text))
+            .or_else(|| {
+                heredoc::substitutions_after_data_heredocs(&without_lookups(
+                    &command.normalized_text,
+                ))
+            });
+        let substituted = bounded
+            .as_ref()
+            .is_some_and(|bounded| !bounded.receivers.is_empty());
+        // An exported value is not an argument the review card shows in
+        // place: it reaches every later program through its environment,
+        // where a contributed program reads settings such as the host or
+        // repository it acts on. A contributed owner of one of those
+        // programs keeps the evaluation failure.
+        if bounded.as_ref().is_some_and(|bounded| {
+            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+        }) {
+            return None;
+        }
         // An active external command source that owns a program named here,
         // or whose names are unknown, judges arguments this text does not
         // hold, so the evaluation failure stays. Those extensions are
-        // inactive until enabled. A pipe such as `cat list.txt | xargs rm -f`,
-        // and a `find . -exec rm -f {} \;`, keep the review their built-in
-        // owner gives them. A literal input redirect is not read yet.
-        if delegated.is_some() && self.external_source_names_a_program(&named) {
-            return None;
-        }
-        // A substitution's output becomes arguments of the command around it.
-        // A contributed extension that owns that receiving command judges
-        // words this text does not hold, so `gh pr view "$(cat id)"` keeps the
-        // evaluation failure, as `xargs gh` does.
+        // inactive until enabled.
         //
-        // The command a substitution runs is different: every word of
-        // `echo "$(gh pr view 12 --json state)"` is in this text, and `gh` is
-        // among the names the floor below reads, so the owner's strongest
-        // rule floor applies to it exactly as it does to a loop body. Refusing
-        // it left a block with no approval to give, while a blocked
-        // permission still blocks through that floor.
-        if bounded_substitutions(text)
-            .or_else(|| reviewable_substitutions(text))
-            .is_some_and(|bounded| self.contributed_owner_names_a_program(&bounded.receivers))
-        {
+        // Any other owner of the receiving program reviews it at its
+        // strongest floor below, which is never less than review and is a
+        // block when the user turned one of its permissions off. That is
+        // what `while read id; do gh pr view $id; done < ids.txt` has always
+        // reached with the same unseen words, while `gh pr view "$(cat id)"`
+        // and `cat ids.txt | xargs gh pr view` blocked outright with no
+        // approval left to give.
+        if (delegated.is_some() || substituted) && self.external_source_names_a_program(&named) {
             return None;
         }
+        // Every program this text runs is spelled in `bare`: nothing is read
+        // from a file or handed to an interpreter, `xargs` or `-exec`.
+        let spelled_out = !sources_files
+            && delegated.is_none()
+            && !INTERPRETERS.iter().any(|name| commanded.contains(*name));
         let mut floor = "review";
         for &index in self.candidate_index.extension_indices() {
             let extension = &self.program.extensions[index];
@@ -472,22 +509,11 @@ impl CompiledNativeCommandControls {
             let owns = extension_names
                 .as_ref()
                 .is_none_or(|names| names.is_empty() || !names.is_disjoint(&named));
-            if !owns {
+            if !owns
+                || spelled_out
+                    && kubernetes::secret_read_out_of_reach(&extension.extension_id, &bare)
+            {
                 continue;
-            }
-            // A contributed extension with a known program list is not read
-            // through when that list includes the program `xargs` or a
-            // `find -exec` names. `gh` is one, so `xargs gh pr merge` stays an
-            // evaluation failure. An unknown or empty name set is not that
-            // list: treating it as one refused `xargs rm` along with every
-            // other unmodeled command. The required owner of `rm` still
-            // reviews it.
-            if !extension.required {
-                if let (Some(programs), Some(names)) = (&delegated, &extension_names) {
-                    if !names.is_empty() && !names.is_disjoint(programs) {
-                        return None;
-                    }
-                }
             }
             if rank(self.extension_floor(index)) > rank(floor) {
                 floor = self.extension_floor(index);
@@ -499,8 +525,7 @@ impl CompiledNativeCommandControls {
     /// An active extension that is not required lists a program in
     /// `programs`. When some of its rules can match without naming a known
     /// program, the programs it declares and its other rules name still
-    /// count, so `agi-memory sync $(echo dedupe)` keeps the failure. An
-    /// extension that names none of them is not an owner here.
+    /// count. An extension that names none of them is not an owner here.
     fn contributed_owner_names_a_program(&self, programs: &BTreeSet<String>) -> bool {
         self.candidate_index
             .extension_indices()
@@ -795,8 +820,11 @@ fn reviewable_structure(
     // as the plain characters they spell first (see `quotes`), so a quoted
     // backtick in a process substitution's `sed` script is not taken for one
     // that runs a command.
-    let plain = substitution::without_escaped_backticks(&command.normalized_text);
-    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
+    let plain = substitution::with_plain_backticks(&command.normalized_text);
+    let substituted = bounded_substitutions(&plain)
+        .or_else(|| reviewable_substitutions(&plain))
+        // Not `plain`: quotes in a heredoc body do not hide a backtick.
+        .or_else(|| heredoc::substitutions_after_data_heredocs(&command.normalized_text));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {
@@ -891,10 +919,20 @@ fn reviewable_structure(
         // command it runs is named in its text (see `substitution`).
         Some("command_substitution_not_yet_supported") => {
             let looked =
-                substitution::without_escaped_backticks(&without_lookups(&command.normalized_text));
+                substitution::with_plain_backticks(&without_lookups(&command.normalized_text));
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
+                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                    })
+                })
+                .or_else(|| {
+                    // Not `looked`: quotes in a heredoc body do not hide a
+                    // backtick.
+                    heredoc::substitutions_after_data_heredocs(&without_lookups(
+                        &command.normalized_text,
+                    ))
+                    .filter(|bounded| {
                         plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
                     })
                 })
@@ -1041,7 +1079,10 @@ fn moves_data(literal: &str) -> bool {
         || pieces_leading_words(
             command_pieces(literal)
                 .into_iter()
-                .filter(|piece| !declares_substituted_output(piece))
+                .filter(|piece| {
+                    !declares_substituted_output(piece)
+                        && !export_settings::exports_literal_settings(piece)
+                })
                 .collect(),
         )
         .any(|(word, standalone)| {
@@ -1095,7 +1136,9 @@ fn declares_substituted_output(piece: &str) -> bool {
 fn keeps_substituted_output(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         value.trim_matches('"') == substitution::OUTPUT
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
     })
 }
 
@@ -1140,6 +1183,7 @@ fn plain_sequence(text: &str) -> bool {
 /// runs.
 fn interpreter_free(text: &str) -> bool {
     let bare = without_plain_awk(&without_redirections(&shell_text(text)));
+    let bare = version_query::without_version_queries(&bare);
     let commanded = named_words(&joined_quotes(&text_in_command_positions(&bare)));
     // `trap` and `.` run text they are handed, as the interpreters do.
     !INTERPRETERS
@@ -1196,10 +1240,17 @@ fn unquoted_literal(text: &str) -> String {
     if text.contains("<<") {
         return text.to_owned();
     }
+    // Comparisons are found on the text as the shell reads it: once quotes
+    // are removed, `[['' a > out ]]` would spell a conditional the shell
+    // never opens, since its first word is a quoted `[[` that runs as a
+    // command and `> out` writes the file.
+    let comparisons = crate::shell_conditional::comparison_positions(text);
     let mut literal = String::with_capacity(text.len());
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for character in text.chars() {
-        if single {
+    for (index, character) in text.chars().enumerate() {
+        if comparisons.contains(&index) {
+            literal.push('_');
+        } else if single {
             single = character != '\'';
             if single
                 && (character.is_ascii_alphanumeric()
@@ -1209,7 +1260,16 @@ fn unquoted_literal(text: &str) -> String {
             }
         } else if escaped {
             escaped = false;
-            literal.push(character);
+            // Outside double quotes `\>` and `\<` are the characters
+            // themselves, the way `test` and `[` compare strings, and never a
+            // redirect. Text a later program evaluates again, such as `eval`
+            // or `ssh`, names that program and is floored by it.
+            if !double && matches!(character, '<' | '>') {
+                literal.pop();
+                literal.push('_');
+            } else {
+                literal.push(character);
+            }
         } else if character == '\'' && !double {
             single = true;
         } else {
@@ -1745,9 +1805,10 @@ fn saves_job_pid(word: &str) -> bool {
                 ) && !name.starts_with("LD_")
                     && !name.starts_with("DYLD_")
             }
-            "$?" => {
-                name == "status" || crate::pretool::generic::chain_literals::ordinary_name(name)
-            }
+            "$?" => name == "status"
+                || crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                    name,
+                ),
             _ => false,
         })
 }
@@ -1806,9 +1867,20 @@ mod sourced_tests;
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
 
+#[path = "native_command_unmodeled_export_settings.rs"]
+mod export_settings;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_export_redirect_tests.rs"]
+mod export_redirect_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
+mod env_prefix_line_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
@@ -1837,6 +1909,10 @@ mod operands_tests;
 mod expansion_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_clock_tests.rs"]
+mod clock_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_tree_group_tests.rs"]
 mod tree_group_tests;
 
@@ -1858,6 +1934,18 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_shell_variable_tests.rs"]
+mod shell_variable_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_substitution_tests.rs"]
+mod heredoc_substitution_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_home_program_tests.rs"]
+mod home_program_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted.
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {

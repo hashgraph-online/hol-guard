@@ -27,6 +27,9 @@ const MAX_TOOLCHAIN_FILE_BYTES: u64 = 4096;
 const TOOLCHAIN_KEYS: [&str; 4] = ["channel", "components", "targets", "profile"];
 const MAX_CARGO_CONFIG_BYTES: u64 = 64 * 1024;
 
+#[path = "rust_toolchain_build.rs"]
+mod build_table;
+
 pub(super) fn safe_version_probe(arguments: &[String], context: super::PathContext<'_>) -> bool {
     matches!(arguments, [flag] if matches!(flag.as_str(), "--version" | "-V"))
         && proxy_selects_official_toolchain(context)
@@ -298,7 +301,7 @@ fn rustup_settings(home: &Path) -> RustupSettings {
         Err(error) if error.kind() == ErrorKind::NotFound => return RustupSettings::Absent,
         _ => return RustupSettings::Unproven,
     }
-    let Ok(contents) = fs::read_to_string(&path) else {
+    let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
         return RustupSettings::Unproven;
     };
     let Ok(settings) = contents.parse::<toml::Table>() else {
@@ -421,13 +424,17 @@ fn directory_config_inert(directory: &Path, tables: &[&str]) -> bool {
         if !metadata.is_file() || metadata.len() > MAX_CARGO_CONFIG_BYTES {
             return false;
         }
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return false;
         };
         let Ok(table) = contents.parse::<toml::Table>() else {
             return false;
         };
-        if tables.iter().any(|name| table.contains_key(*name)) {
+        if tables.iter().any(|name| match (*name, table.get(*name)) {
+            (_, None) => false,
+            ("build", Some(build)) => !build_table::build_table_inert(build),
+            (_, Some(_)) => true,
+        }) {
             return false;
         }
         // `[env]` sets variables for the processes Cargo starts, and the
@@ -478,7 +485,7 @@ fn nearest_toolchain(directory: &Path) -> Lookup {
         if !metadata.is_file() || metadata.len() > MAX_TOOLCHAIN_FILE_BYTES {
             return Lookup::Unsafe;
         }
-        let Ok(contents) = fs::read_to_string(&path) else {
+        let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(&path) else {
             return Lookup::Unsafe;
         };
         if !inert_toolchain(&contents) {

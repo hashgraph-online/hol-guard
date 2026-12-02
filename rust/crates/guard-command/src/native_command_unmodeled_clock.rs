@@ -1,0 +1,163 @@
+//! Arithmetic over the clock's seconds.
+//!
+//! `$(( $(date +%s) - start ))` is how agents time a step. Arithmetic
+//! evaluates the text a substitution prints, and a subscript in that text,
+//! `a[$(cmd)]`, runs the command it names, so a substitution inside `$(( ))`
+//! is refused unless its output is known before it runs. A clock reading
+//! whose format holds only the seconds and nanoseconds directives prints
+//! digits and nothing else (or, where `%N` is unsupported, the letter `N`,
+//! which arithmetic reads as an unset name), so the arithmetic around it
+//! evaluates a number the way `$((count + 1))` does.
+
+/// The index of the second `)` closing the `$((` at `start`, read as
+/// [`crate::parser_segments::arithmetic_close`] reads it once each
+/// substitution inside is a [`clock_reading`].
+pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usize> {
+    let mut replaced = Vec::with_capacity(chars.len() - start);
+    let mut origin = Vec::with_capacity(chars.len() - start);
+    let mut read_a_clock = false;
+    // Parentheses open outside the clock readings. The scan ends where the
+    // arithmetic at `start` closes, so a later substitution in the same text
+    // is read by the scan that reaches it, not refused here.
+    let mut depth = 0usize;
+    let mut index = start;
+    while let Some(&character) = chars.get(index) {
+        let opens = character == '$'
+            && chars.get(index + 1) == Some(&'(')
+            && chars.get(index + 2) != Some(&'(');
+        if opens && index > start {
+            let close = chars[index + 2..]
+                .iter()
+                .position(|value| *value == ')')
+                .map(|offset| index + 2 + offset)?;
+            let inner: String = chars[index + 2..close].iter().collect();
+            if !clock_reading(&inner) {
+                return None;
+            }
+            read_a_clock = true;
+            replaced.push('1');
+            origin.push(close);
+            index = close + 1;
+            continue;
+        }
+        replaced.push(character);
+        origin.push(index);
+        index += 1;
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !read_a_clock {
+        return None;
+    }
+    let close = crate::parser_segments::arithmetic_close(&replaced, 0)?;
+    origin.get(close).copied()
+}
+
+/// The text with each arithmetic over the clock read as the number it prints.
+///
+/// The word scans split at parentheses, so the `$(` that opens the clock
+/// reading in `$(( $(date +%s) + 60 ))` read as a command word the text builds
+/// at run time. An arithmetic whose only expansions are clock readings prints
+/// a number, so it is read as one. Any other `$` inside keeps the span as
+/// written.
+pub(crate) fn without_clock_arithmetic(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let opens = chars[index] == '$'
+            && chars.get(index + 1) == Some(&'(')
+            && chars.get(index + 2) == Some(&'(');
+        if opens && crate::parser_segments::arithmetic_close(&chars, index).is_none() {
+            if let Some(close) = clock_arithmetic_close(&chars, index)
+                .filter(|close| only_clock_expansions(&chars[index + 3..*close]))
+            {
+                out.push('1');
+                index = close + 1;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
+/// Whether every `$` in an arithmetic body opens a clock reading.
+fn only_clock_expansions(body: &[char]) -> bool {
+    let mut index = 0;
+    while index < body.len() {
+        match body[index] {
+            '`' => return false,
+            '$' => {
+                if body.get(index + 1) != Some(&'(') || body.get(index + 2) == Some(&'(') {
+                    return false;
+                }
+                let Some(close) = body[index..].iter().position(|value| *value == ')') else {
+                    return false;
+                };
+                let inner: String = body[index + 2..index + close].iter().collect();
+                if !clock_reading(&inner) {
+                    return false;
+                }
+                index += close + 1;
+            }
+            _ => index += 1,
+        }
+    }
+    true
+}
+
+/// `date +%s`, `date -u +%s` or `date +%s%3N`: the `date` program with at
+/// most `-u` and one format made only of `%s`, `%N` and `%<digit>N`.
+///
+/// Words are separated by spaces only: a newline or other separator ends the
+/// `date` command and starts another the shell runs after it.
+fn clock_reading(inner: &str) -> bool {
+    if inner.contains(|value: char| value.is_whitespace() && value != ' ') {
+        return false;
+    }
+    let mut words = inner.split(' ').filter(|word| !word.is_empty());
+    if words.next() != Some("date") {
+        return false;
+    }
+    let mut format = words.next();
+    if format == Some("-u") {
+        format = words.next();
+    }
+    words.next().is_none()
+        && format
+            .and_then(|word| word.strip_prefix('+'))
+            .is_some_and(digit_directives)
+}
+
+fn digit_directives(format: &str) -> bool {
+    let mut rest = format;
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        let Some(directive) = rest.strip_prefix('%') else {
+            return false;
+        };
+        rest = if let Some(after) = directive.strip_prefix(['s', 'N']) {
+            after
+        } else if let Some(after) = directive
+            .strip_prefix(|value: char| value.is_ascii_digit())
+            .and_then(|after| after.strip_prefix('N'))
+        {
+            after
+        } else {
+            return false;
+        };
+    }
+    true
+}

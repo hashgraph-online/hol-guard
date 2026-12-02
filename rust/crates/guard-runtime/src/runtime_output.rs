@@ -222,6 +222,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "resident-client-stream",
     "resident-health",
     "resident-prewarm",
+    "resident-recover",
     "resident-reset-restart-budget",
     "resident-stop",
     "restricted-linux-launch",

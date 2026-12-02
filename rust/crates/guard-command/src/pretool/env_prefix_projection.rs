@@ -9,6 +9,10 @@
 use crate::cloud_scrub_shell::{shell_tokens, ShellToken};
 use crate::pretool::PathContext;
 
+#[path = "env_prefix_git_isolation.rs"]
+mod git_isolation;
+#[path = "env_prefix_heredoc.rs"]
+mod heredoc;
 #[path = "env_prefix_leading.rs"]
 mod leading;
 #[path = "env_prefix_reviewed.rs"]
@@ -21,8 +25,9 @@ mod settings;
 mod values;
 #[path = "env_prefix_words.rs"]
 mod words;
+pub(super) use git_isolation::project_git_config_isolation;
 pub(super) use leading::{code_loading_setting, credential_setting, substituted_setting};
-pub(super) use reviewed::join_reviewed;
+pub(super) use reviewed::{join_reviewed, program_names};
 pub use settings::bindable_setting;
 use settings::{inert_assignment, inert_unset, ordinary_project_setting};
 pub(super) use values::removes_values;
@@ -138,12 +143,28 @@ pub(super) struct ReviewedProjection {
     pub(super) setting: String,
     /// Whether every such setting is data the read-only profiles drop.
     pub(super) data_only: bool,
+    /// The program word of each simple command that carried such a setting.
+    pub(super) programs: Vec<String>,
 }
 
 /// The command with every inert environment prefix removed, or `None` when
 /// there is nothing to remove or any prefix might change execution.
 pub(super) fn project(command: &str, context: PathContext<'_>) -> Option<String> {
     project_with(command, None, context)
+}
+
+/// [`project`] for a heredoc script alone: one first line whose settings
+/// sit in front of the program fed the body. The sandbox re-derives its shape
+/// from the raw text, and only this projection reads the first line apart
+/// from the body, so it is the one the sandbox must repeat to plan what the
+/// decision sent it.
+#[cfg(unix)]
+pub(in crate::pretool) fn project_heredoc_script(
+    command: &str,
+    context: PathContext<'_>,
+) -> Option<String> {
+    heredoc::split(command)?;
+    project(command, context)
 }
 
 /// The command with its literal environment prefixes removed when at least
@@ -159,6 +180,7 @@ pub(super) fn project_reviewed(
         command,
         setting: settings.first?,
         data_only: settings.data_only,
+        programs: settings.programs,
     })
 }
 
@@ -177,11 +199,17 @@ fn project_with(
     mut setting: Option<&mut reviewed::Reviewed>,
     context: PathContext<'_>,
 ) -> Option<String> {
-    if command.len() > MAX_PROJECTED_CHARS || command.contains(['\n', '\r', '\0']) {
+    if command.len() > MAX_PROJECTED_CHARS || command.contains(['\r', '\0']) {
         return None;
     }
+    // One heredoc opened on the first line, with nothing after its closing
+    // line, is read on that line alone and its body is kept byte for byte.
+    if let Some((head, body)) = heredoc::split(command) {
+        return project_with(head, setting, context).map(|head| format!("{head}{body}"));
+    }
     let chars: Vec<char> = command.chars().collect();
-    let tokens = open_subshells(&chars, shell_tokens(&chars)?);
+    let scan = heredoc::line_breaks_as_separators(&chars)?;
+    let tokens = open_subshells(&scan, shell_tokens(&scan)?);
     let mut removed = vec![false; tokens.len()];
     let mut index = 0usize;
     let mut command_start = true;
@@ -303,6 +331,7 @@ fn strip_prefixes(
 ) -> Option<usize> {
     let mut stripped = false;
     let mut required = Vec::new();
+    let recorded_before = setting.as_deref().map_or(0, |reviewed| reviewed.recorded);
     // A bare `exec` hands the shell's process to the command that follows, so
     // the program the rest of the words run, and the arguments it runs with,
     // are the ones the bare spelling runs. Read past it so a setting behind it
@@ -391,6 +420,10 @@ fn strip_prefixes(
     // own it is the command the caller wrote, and nothing here has read it.
     if let (Some(at), true) = (launcher, stripped) {
         removed[at] = true;
+    }
+    if let Some(reviewed) = setting.filter(|reviewed| reviewed.recorded > recorded_before) {
+        let words = tokens[index..].iter().take_while(|token| !token.is_control);
+        reviewed.reached(words.map(|token| token.value.as_str()));
     }
     Some(index)
 }
@@ -486,41 +519,9 @@ mod tests;
 mod value_tests;
 
 #[cfg(test)]
+#[path = "env_prefix_projection_line_tests.rs"]
+mod line_tests;
+
+#[cfg(test)]
 #[path = "env_prefix_workspace_path_tests.rs"]
 mod workspace_path_tests;
-
-/// Settings that only remove Git configuration sources. Isolating the global
-/// and system files leaves a subset of the configuration the unexported
-/// command sees, so a read proven helper-free without them stays helper-free.
-const GIT_CONFIG_ISOLATION: [(&str, &str); 3] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_SYSTEM", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-];
-
-/// The command after leading `export NAME=value...;` statements that set only
-/// [`GIT_CONFIG_ISOLATION`] values. The caller accepts the remainder's verdict
-/// only when it allows, never to lower a review or block.
-pub(super) fn project_git_config_isolation(command: &str) -> Option<String> {
-    let mut rest = command.trim_start();
-    let mut stripped = false;
-    while let Some(after) = rest.strip_prefix("export ") {
-        let end = after.find([';', '&', '\n', '|', '(', ')', '<', '>', '`', '$'])?;
-        let (assignments, tail) = after.split_at(end);
-        let tail = tail.strip_prefix(';').or_else(|| tail.strip_prefix("&&"))?;
-        let mut count = 0;
-        for token in assignments.split_whitespace() {
-            let (name, value) = token.split_once('=')?;
-            if !GIT_CONFIG_ISOLATION.contains(&(name, value)) {
-                return None;
-            }
-            count += 1;
-        }
-        if count == 0 {
-            return None;
-        }
-        stripped = true;
-        rest = tail.trim_start();
-    }
-    (stripped && !rest.is_empty()).then(|| rest.to_owned())
-}

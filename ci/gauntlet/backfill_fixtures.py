@@ -18,10 +18,22 @@ REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
+CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # `cat` of a one-off script kept as a dotfile in a checkout beside the project.
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
 HIDDEN_SCRIPT_CHECKOUT = ("Code", "acme-platform")
+# Reads of committed files in checkouts tools keep in hidden home folders.
+TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
+# Each checkout below the fixture home and the files it commits.
+TOOL_CHECKOUTS = {
+    (".cache", "suite-runner", "trusted-main"): {
+        "ci/suite/scenarios.json": '{\n  "scenarios": [\n    {"id": "first-run"},\n    {"id": "second-run"}\n  ]\n}\n',
+        "ci/suite/README.md": "# Suite\n\nScenario catalog for the runner.\n",
+    },
+    (".shellkit",): {"shellkit.sh": "echo shellkit ready\n"},
+    (".local", "share", "editor", "lazy", "outline"): {"lua/outline/init.lua": "return { name = 'outline' }\n"},
+}
 
 _REPORT_SCRIPT = (
     "import json\n"
@@ -72,6 +84,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "runner/README.md": b"Test runner notes. Retries are set in the runner settings.\n",
             "runner/.config/nextest.toml": b"[profile.default]\nretries = 2\n",
         }
+    if scenario_id == CREDENTIAL_NAMED_SOURCE_CASE:
+        # Code named for what it handles; no file holds a credential.
+        return {
+            "src/scanner/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+            "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
+            "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
+        }
     return {}
 
 
@@ -96,6 +115,19 @@ def add_hidden_script_checkout(home: Path, environment: dict[str, str], scenario
     (checkout / "README.md").write_text("# acme-platform\n", encoding="utf-8", newline="\n")
     (checkout / ".repair-stage.py").write_text("def main():\n    return 0\n", encoding="utf-8", newline="\n")
     _commit(checkout, environment, ["README.md", ".repair-stage.py"], ("init", "--quiet"))
+
+
+def add_tool_checkouts(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
+    """Commit the checkouts a test runner, a shell framework and a plugin manager keep below the home."""
+    if scenario_id != TOOL_CHECKOUT_CASE:
+        return
+    for parts, files in TOOL_CHECKOUTS.items():
+        checkout = home.joinpath(*parts)
+        for relative, text in files.items():
+            target = checkout / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8", newline="\n")
+        _commit(checkout, environment, list(files), ("init", "--quiet"))
 
 
 def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_id: str | None) -> None:

@@ -320,7 +320,7 @@ fn drive_prefix(path: &str) -> usize {
 /// drive path spelled `C:\Users\dev` would lex as `C:Usersdev`. Windows
 /// accepts the forward-slash spelling of the same directory, and that
 /// spelling survives the lexer unchanged.
-fn host_spelling(path: &str) -> String {
+pub(super) fn host_spelling(path: &str) -> String {
     if drive_prefix(path) == 0 {
         return path.to_owned();
     }
@@ -354,7 +354,7 @@ fn literal_directory(cwd: &str) -> bool {
 /// or expands, with no `..` to climb out of what it names. A drive-qualified
 /// path is absolute only where the host reads it that way, so a POSIX host
 /// still refuses `a:/b`, which names a relative directory there.
-fn literal_path(path: &str) -> bool {
+pub(super) fn literal_path(path: &str) -> bool {
     let root = drive_prefix(path);
     let body = &path[root..];
     body.starts_with('/')
@@ -610,7 +610,7 @@ fn small_file(path: &Path) -> Option<String> {
     if !metadata.is_file() || metadata.len() > MAX_GIT_FILE_BYTES {
         return None;
     }
-    std::fs::read_to_string(path).ok()
+    crate::pretool::regular_file::read_regular_to_string(path).ok()
 }
 
 /// The text with every use outside single quotes and escapes replaced, the

@@ -69,7 +69,7 @@ const STEERING_MARKERS: &str =
 /// no part of a name programs read to choose what they run.
 pub(crate) fn plain_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    super::super::ordinary_name(name)
+    super::super::shell_variable::ordinary_shell_variable(name)
         && (!name.bytes().any(|byte| byte.is_ascii_uppercase())
             || !STEERING_MARKERS
                 .split_ascii_whitespace()

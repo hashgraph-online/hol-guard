@@ -216,13 +216,14 @@ pub(super) fn workspace_js_dependency_version(
 ) -> Option<String> {
     let dependency_name = local_executable_package_alias(package_name);
     for root in node_resolution_roots(workspace, effective_cwd) {
-        let payload: Value = match std::fs::read_to_string(root.join("package.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-        {
-            Some(payload) => payload,
-            None => continue,
-        };
+        let payload: Value =
+            match crate::pretool::regular_file::read_regular_to_string(root.join("package.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+            {
+                Some(payload) => payload,
+                None => continue,
+            };
         let Some(map) = payload.as_object() else {
             continue;
         };

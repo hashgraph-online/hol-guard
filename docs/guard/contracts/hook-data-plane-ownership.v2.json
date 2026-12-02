@@ -28,6 +28,7 @@
   "opencode",
   "paseo",
   "pi",
+  "qoder",
   "zcode"
  ],
  "supported_events": [
@@ -102,6 +103,10 @@
   "pi": {
    "pre_tool_use": "installed_canonical",
    "post_tool_use": "installed_canonical_source_ref"
+  },
+  "qoder": {
+   "pre_tool_use": "installed_cli_bridge",
+   "post_tool_use": "installed_cli_bridge"
   },
   "zcode": {
    "pre_tool_use": "installed_canonical",
@@ -679,7 +684,8 @@
     "rust/crates/guard-runtime-windows-process/**",
     "rust/crates/guard-google-identity/**",
     "rust/crates/guard-yanez-pulse/**",
-    "rust/crates/guard-provider-integrations/**"
+    "rust/crates/guard-provider-integrations/**",
+    "rust/crates/guard-browser-relay/**"
    ],
    "current": "PostToolUse output extraction, source validation, secure reads, identity, hashing, equivalence, scanning, OS-bound containment primitives, and bounded fixed-endpoint HTTPS Google signing-key retrieval and registered code exchange with native identity verification and private credential retention, and fixed-endpoint HTTPS Yanez Pulse receipt retrieval with native verification of the Yanez and approver signatures",
    "target": "all decision-critical hook content and source I/O"

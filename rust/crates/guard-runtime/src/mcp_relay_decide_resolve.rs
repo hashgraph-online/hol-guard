@@ -89,8 +89,15 @@ fn resolve_saved(
         guard_home: &request.guard_home,
         controls: admitted.snapshot.command_extensions.as_ref(),
     };
-    let page_url = request.browser_page.as_ref().map(|page| page.url.as_str());
-    let mut decision = run_policy(&subject, saved, connection, &catalog, page_url)?;
+    let (page_url, page_scripts) = page_facts(request);
+    let (mut decision, noise) = run_policy(
+        &subject,
+        saved,
+        connection,
+        &catalog,
+        page_url,
+        page_scripts,
+    )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
         &decision,
@@ -168,6 +175,7 @@ fn resolve_saved(
             redaction_level: admitted
                 .redaction_level(view.receipt_redaction_level.as_deref())
                 .map(str::to_owned),
+            noise,
         },
         packaged,
     ))
@@ -217,4 +225,14 @@ pub(super) fn provider_catalog_hash(
         return Err(IDENTITY_FAILED);
     }
     provider::authority_hash(connection)
+}
+
+/// The page facts a decide reads: the page's URL, and its script hashes. BP-T086: script hashes
+/// count only on a page the probe confirmed just before this decide.
+pub(super) fn page_facts(request: &McpRelayDecideRequestV1) -> (Option<&str>, &[String]) {
+    let page = request.browser_page.as_ref();
+    let scripts = page
+        .filter(|page| page.confirmed)
+        .map_or(&[][..], |page| page.script_hashes.as_slice());
+    (page.map(|page| page.url.as_str()), scripts)
 }

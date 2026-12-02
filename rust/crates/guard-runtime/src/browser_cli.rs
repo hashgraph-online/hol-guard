@@ -11,7 +11,9 @@ use std::io::Write;
 
 use serde_json::{json, Map, Value};
 
-use crate::{browser_explain_command, browser_report_prompt_command, browser_state_cli};
+use crate::{
+    browser_explain_command, browser_relay_cli, browser_report_prompt_command, browser_state_cli,
+};
 
 #[path = "browser_cli_args.rs"]
 mod args;
@@ -46,6 +48,9 @@ fn failure(code: &str, message: &str) -> Failure {
 pub(crate) fn run(argv: &[String]) -> i32 {
     if state_command(argv) {
         return browser_state_cli::run(argv);
+    }
+    if browser_relay_cli::is_relay(argv) {
+        return browser_relay_cli::run(argv);
     }
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();

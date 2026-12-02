@@ -47,7 +47,7 @@ pub(super) fn unrecognised(extra: Value) -> Map<String, Value> {
     call
 }
 
-fn query(payload: Value) -> Value {
+pub(super) fn query(payload: Value) -> Value {
     json!({
         "envelope": {
             "harness": "claude-code",

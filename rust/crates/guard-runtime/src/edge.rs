@@ -139,6 +139,7 @@ fn canonical_harness(value: &str) -> Result<String, String> {
         "zai" | "z-code" | "zai-zcode" => "zcode",
         "devin-cli" | "cognition-devin" => "devin",
         "muse-code" => "muse",
+        "qoder-cli" | "qodercli" => "qoder",
         _ => normalized.as_str(),
     };
     if !canonical
@@ -165,6 +166,7 @@ fn canonical_harness(value: &str) -> Result<String, String> {
             | "openclaw"
             | "opencode"
             | "pi"
+            | "qoder"
             | "zcode"
     ) {
         return Err("native_hook_harness_unsupported".to_owned());

@@ -1,0 +1,160 @@
+//! BP-T163: a browser MCP call that reaches the hook without the relay gets the browser decision.
+//!
+//! The relay decides a browser MCP call through the driver profiles and the shipped browser
+//! policy, which let routine page work (navigate, read, click, scroll, screenshot) run with no
+//! card. A harness that calls the same tool through its hook instead sent it to the generic
+//! unreviewed-MCP-tool review, so a snapshot of a local page asked for approval on one route and
+//! not on the other. [`routine_browser_call`] asks the same profile and policy
+//! (`guard_command::hook_adapter_browser::hook_browser_routine`); the caller then lifts only the
+//! generic MCP review. A user's block setting, a custom tool setting, a sensitive target and
+//! every other floor still apply. So does a setting of the user's own for unreviewed MCP tools
+//! (`mcp_dangerous_tool`): the lift applies only while that setting is the shipped default for
+//! the posture or security level, as the relay gives routine page work its allow only when the
+//! user set nothing ([`shipped_mcp_tool_setting`]). The hook lifts only a server whose launch it
+//! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
+//! shared-profile or remote-debugging launch keeps its review as on the relay.
+
+use super::browser_launch::server_launches;
+use guard_command::hook_adapter_browser::hook_browser_routine;
+use guard_command::hook_adapter_envelope::EnvelopeRequest;
+use guard_command::hook_adapter_paths::PathEnv;
+use guard_command::hook_adapter_value::parse_python_json;
+use std::collections::BTreeMap;
+
+use super::AdmittedPolicySnapshot;
+use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
+use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
+use guard_policy_snapshot::EffectiveNativePolicyV3;
+use serde_json::Value;
+
+const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
+
+/// The reason code a hook browser call the shipped browser policy allows is reported with.
+pub(super) const BROWSER_ROUTINE_REASON: &str = "native_browser_routine";
+const BROWSER_ROUTINE_TEXT: &str =
+    "A driver profile classified this browser call as routine page work, and Guard's browser policy runs it without a review.";
+
+/// Whether `payload` is a routine browser MCP call the shipped browser policy allows. A payload
+/// the hook adapter cannot read is not. The launch lookup reads the payload's `cwd`, or
+/// `session_cwd` (the hook envelope's directory) when the payload names none, and the harness's
+/// user configuration below `home_dir`, the home the hook reports.
+pub(super) fn routine_browser_call(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    let Ok(parsed) = parse_python_json(&payload.to_string()) else {
+        return false;
+    };
+    let Some(map) = parsed.as_map() else {
+        return false;
+    };
+    let request = EnvelopeRequest {
+        harness,
+        event_name: event,
+        payload: map,
+        workspace: None,
+        home_dir: None,
+        devin_project_dir: None,
+        env: PathEnv::default(),
+    };
+    let cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|cwd| !cwd.trim().is_empty())
+        .or(session_cwd);
+    hook_browser_routine(&request, |server| {
+        server_launches(harness, server, cwd, home_dir)
+    })
+    .unwrap_or(false)
+}
+
+/// Whether a completed call is a routine browser call whose output the browser decision lets
+/// through, as [`routine_browser_call`] let the call itself run: no custom setting for the tool,
+/// the shipped unreviewed-tool setting, and a routine call to a server launched as the harness's
+/// MCP configuration declares. The output scan's own findings still apply.
+pub(super) fn routine_browser_output(
+    snapshot: &AdmittedPolicySnapshot,
+    request: &NativeHookRequestV1,
+    harness: &str,
+    tool: &str,
+) -> bool {
+    guard_policy_snapshot::observed_mcp_tool_action(
+        &snapshot.effective_policy.mcp_tool_actions,
+        harness,
+        tool,
+    )
+    .is_none()
+        && shipped_mcp_tool_setting(
+            &snapshot.effective_policy,
+            snapshot.compiled.harness_risk_actions.get(harness),
+        )
+        && routine_browser_call(
+            &request.payload,
+            &request.harness,
+            &request.event_name,
+            request.cwd.as_deref(),
+            Some(request.home_dir.as_str()),
+        )
+}
+
+/// Whether the unreviewed-MCP-tool setting, global and for `harness_risks` (this harness's
+/// own settings), is the shipped default for the snapshot's posture or security level. A value
+/// the user chose instead, such as `review` where the default is `require-reapproval`, is the
+/// user's own review choice and keeps the generic MCP review on the hook, as on the relay.
+pub(super) fn shipped_mcp_tool_setting(
+    policy: &EffectiveNativePolicyV3,
+    harness_risks: Option<&BTreeMap<String, String>>,
+) -> bool {
+    let level = security_level_risk_actions(&policy.security_level);
+    let posture = posture_risk_actions(&policy.protection_posture);
+    let shipped = |action: &String| {
+        level.get(MCP_TOOL_RISK) == Some(action)
+            || posture
+                .as_ref()
+                .is_some_and(|table| table.get(MCP_TOOL_RISK) == Some(action))
+    };
+    policy.risk_actions.get(MCP_TOOL_RISK).is_none_or(shipped)
+        && harness_risks
+            .and_then(|map| map.get(MCP_TOOL_RISK))
+            .is_none_or(shipped)
+}
+
+/// Whether the command extensions found nothing that keeps a routine browser call reviewed.
+/// Cursor's `beforeMCPExecution` carries the server's launch line as its command, and the
+/// package extension records the permission that line would need. That launch is the one the
+/// lift checks against the harness's MCP configuration, so a command permission record (one
+/// that names no MCP tool) with no uncertainty is no finding for a Cursor MCP call. A record for
+/// an MCP tool is an extension's own tool setting and keeps the review, as do any control
+/// observation, uncertainty, evaluation error, or a permission record on another harness.
+pub(super) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
+    result.command_extensions.as_ref().is_none_or(|evidence| {
+        evidence.evaluation_error.is_none()
+            && evidence.binding.uncertainty_count == 0
+            && evidence.observations.is_empty()
+            && (evidence.permission_observations.is_empty()
+                || (result.action.harness == "cursor"
+                    && evidence.permission_observations.iter().all(|permission| {
+                        permission.mcp_tool.is_none() && permission.uncertainty_reasons.is_empty()
+                    })))
+    })
+}
+
+/// Whether the native result is the generic MCP review (or an allow) that a routine browser call
+/// replaces. Any other native finding keeps its own decision.
+pub(super) fn liftable(result: &PreToolResultV1) -> bool {
+    result.minimum_action == "allow"
+        || (result.minimum_action == "review" && result.reason_code == "native_mcp_tool_review")
+}
+
+/// Record the browser decision on `result`.
+pub(super) fn lift(result: &mut PreToolResultV1) {
+    result.minimum_action = "allow".into();
+    result.policy_action = "allow".into();
+    result.decision = "allow".into();
+    result.explicitly_benign = true;
+    result.reason_code = BROWSER_ROUTINE_REASON.into();
+    result.reason = BROWSER_ROUTINE_TEXT.into();
+}

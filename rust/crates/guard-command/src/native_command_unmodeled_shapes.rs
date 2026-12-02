@@ -2,22 +2,8 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
+use super::stdin_python::heredoc_python;
 use super::SHELL_PREFIXES;
-
-/// Interpreters whose standard-input program is a heredoc this module reads.
-/// `-I` only takes away what Python would otherwise load: the `PYTHON*`
-/// environment, the user's site directory and the current directory on the
-/// import path.
-const HEREDOC_PYTHON: &[&str] = &[
-    "python",
-    "python3",
-    "python -",
-    "python3 -",
-    "python -I",
-    "python3 -I",
-    "python -I -",
-    "python3 -I -",
-];
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no
@@ -43,13 +29,6 @@ const PYTHON_UNBOUNDED: &[&str] = &[
     "memoryview",
     "type(",
 ];
-
-/// Whether `command`, the whole simple command a heredoc feeds, is Python
-/// reading its program from standard input. With no script operand Python
-/// reads it from standard input whether or not it is named as `-`.
-pub(crate) fn python_stdin(command: &str) -> bool {
-    HEREDOC_PYTHON.contains(&command)
-}
 
 /// Whether Python reads the program as the bytes the heredoc spells. A
 /// coding declaration on either of the first two lines can re-decode the
@@ -131,9 +110,15 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         let delimiter = after[..end].trim_matches(['\'', '"']);
         let mut rest = &after[end..];
         if quoted {
-            rest = rest.strip_prefix(['\'', '"'])?;
+            rest = rest.strip_prefix(after.chars().next()?)?;
         }
-        if delimiter.is_empty() || rest.contains("<<") {
+        // `<<'E'O` closes on `EO`, not `E`: a delimiter word that goes on
+        // past the part read here would end the body somewhere else.
+        let ends_word = rest
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || ";&|<>)".contains(c));
+        if delimiter.is_empty() || !ends_word || rest.contains("<<") {
             return None;
         }
         let mut body = Vec::new();
@@ -162,7 +147,7 @@ pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         // approves this exact program. Refusing every body with an `import`
         // blocked ordinary edit scripts outright, with no approval left to
         // give them, while the same program passed with `-c` was reviewed.
-        let read = HEREDOC_PYTHON.contains(&command) && python_reads_as_spelled(&body);
+        let read = heredoc_python(command) && python_reads_as_spelled(&body);
         // Any other program may do more than read its input.
         if !read && command.split_whitespace().next() != Some("cat") {
             return None;

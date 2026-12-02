@@ -50,6 +50,7 @@ output/playwright/
 .vscode/
 .cursor/
 .codex/
+.qoder/
 *.swp
 *.swo
 

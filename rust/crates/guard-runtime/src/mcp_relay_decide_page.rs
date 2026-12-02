@@ -23,7 +23,25 @@ use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::effect_decision::GuardAction;
+use serde::Deserialize;
 use serde_json::{Map, Value};
+
+/// The page a relayed browser session is on, as its driver last reported it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserPageV1 {
+    pub(crate) url: String,
+    /// Read from the page probe just before this decide.
+    #[serde(default)]
+    pub(crate) confirmed: bool,
+    /// On a site other than the one a grant last covered (`mcp_relay_browser_page.rs`).
+    #[serde(default)]
+    pub(crate) left_granted_site: bool,
+    /// BP-T086: the SHA-256 hashes of the scripts the confirmed page's main document loaded, as
+    /// the protocol relay inventoried them. Empty when unknown.
+    #[serde(default)]
+    pub(crate) script_hashes: Vec<String>,
+}
 
 /// The decision source of an allow a temporary grant gave.
 const GRANT_SOURCE: &str = "temporary-mcp-grant";
