@@ -3,6 +3,7 @@ import {
   HiMiniCheckCircle,
   HiMiniClipboardDocument,
   HiMiniCloud,
+  HiMiniArrowTopRightOnSquare,
   HiMiniCommandLine,
   HiMiniInformationCircle,
   HiMiniKey,
@@ -77,7 +78,7 @@ const formatDate = (value: string) => {
 };
 
 export function VaultWorkspace({
-  onNavigate: _onNavigate,
+  onNavigate,
 }: VaultWorkspaceProps) {
   const [references, setReferences] = useState<SecretReference[]>([]);
   const [open, setOpen] = useState(false);
@@ -228,7 +229,7 @@ export function VaultWorkspace({
       <WorkspacePageHeader
         eyebrow="Secure access"
         title="Vault"
-        description="Keep credentials on this device and share reviewed references with agents."
+        description="Store API keys and tokens in your computer's keychain, so agents work with a name instead of the key itself."
         actions={
           <ActionButton ref={headerActionRef} type="button" onClick={start}>
             <HiMiniPlus className="h-4 w-4" aria-hidden="true" /> Add secret
@@ -245,12 +246,15 @@ export function VaultWorkspace({
         <BrandHeroBadge tone="setup">
           Native vault · private by default
         </BrandHeroBadge>
-        <h2 className="max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">
-          Store credentials locally. Share only references.
+        <h2 className="max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+          Keep API keys where your agents can't read them.
         </h2>
         <p className="max-w-2xl text-sm leading-6 text-white/75 sm:text-base">
-          Guard keeps values in the operating system secure store. Agents
-          receive a bounded reference only after review.
+          Coding agents can open <code className="font-mono">.env</code>{" "}
+          files, read pasted chat messages, and see command arguments. Vault
+          moves each key into your operating system's keychain and gives it a
+          name, so the key itself stays out of your projects and
+          conversations.
         </p>
         <div className="flex flex-wrap gap-3">
           <button
@@ -270,101 +274,116 @@ export function VaultWorkspace({
         <BrandHeroFacts
           facts={[
             `${references.length} saved reference${references.length === 1 ? "" : "s"}`,
-            "Values stay on this device",
-            "Review before delivery",
+            "Stored in your OS keychain",
+            "Values never shown on this page",
           ]}
         />
       </BrandHero>
       <section className="overflow-hidden rounded-2xl border border-brand-blue/20 bg-brand-blue/[0.04]">
-        <div className="flex flex-col gap-5 p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-blue shadow-sm">
-              <HiMiniCommandLine className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <SectionLabel>Quick import</SectionLabel>
-              <h2 className="mt-2 text-xl font-semibold tracking-tight text-brand-dark">
-                Bring in a local <code className="font-mono text-brand-blue">.env</code> file
-              </h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents.
-              </p>
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700">
-                  {importCommand}
-                </code>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setImportCopyError(false);
-                    try {
-                      await navigator.clipboard.writeText(importCommand);
-                      setImportCopied(true);
-                      window.setTimeout(() => setImportCopied(false), 1800);
-                    } catch {
-                      setImportCopied(false);
-                      setImportCopyError(true);
-                    }
-                  }}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1"
+        <div className="flex flex-col gap-5 p-5 sm:p-7">
+          <SectionLabel>Quick import</SectionLabel>
+          <h2 className="text-xl font-semibold tracking-tight text-brand-dark">
+            Bring in a local <code className="font-mono text-brand-blue">.env</code> file
+          </h2>
+          <p className="max-w-3xl text-sm leading-6 text-slate-600">
+            Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700">
+              {importCommand}
+            </code>
+            <button
+              type="button"
+              onClick={async () => {
+                setImportCopyError(false);
+                try {
+                  await navigator.clipboard.writeText(importCommand);
+                  setImportCopied(true);
+                  window.setTimeout(() => setImportCopied(false), 1800);
+                } catch {
+                  setImportCopied(false);
+                  setImportCopyError(true);
+                }
+              }}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1"
+            >
+              {importCopied ? "Copied" : "Copy command"}
+            </button>
+          </div>
+          {importCopyError ? (
+            <p className="text-xs text-red-700" role="alert">
+              Copy unavailable. Select the command manually.
+            </p>
+          ) : null}
+          <p className="text-xs leading-5 text-slate-500">
+            Values never enter the command, clipboard, prompts, dashboard state, or network requests.
+          </p>
+        </div>
+      </section>
+      <section
+        aria-labelledby="vault-why-title"
+        className="rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7"
+      >
+        <SectionLabel>Why set it up</SectionLabel>
+        <h2
+          id="vault-why-title"
+          className="mt-2 max-w-2xl text-balance text-2xl font-semibold tracking-tight text-brand-dark"
+        >
+          A key an agent can read is a key it can leak.
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+          Agents copy what they read into logs, commits, and tool calls. The
+          safest key is one that never enters their context.
+        </p>
+        <div className="mt-6 grid gap-6 border-t border-brand-dark/10 pt-6 md:grid-cols-2 md:gap-10">
+          <div>
+            <h3 className="text-sm font-semibold text-brand-dark">
+              Without Vault
+            </h3>
+            <ul className="mt-3 space-y-3">
+              {[
+                "Keys sit in .env files that any agent in the project can open.",
+                "A key pasted into chat stays in the transcript.",
+                "Keys passed as command arguments show up in shell history and process lists.",
+              ].map((text) => (
+                <li
+                  key={text}
+                  className="flex gap-3 text-sm leading-6 text-slate-600"
                 >
-                  <HiMiniClipboardDocument className="h-4 w-4" aria-hidden="true" />
-                  {importCopied ? "Copied" : "Copy command"}
-                </button>
-              </div>
-              {importCopyError ? (
-                <p className="mt-2 text-xs text-red-700" role="alert">
-                  Copy unavailable. Select the command manually.
-                </p>
-              ) : null}
-              <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-slate-500">
-                <HiMiniInformationCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-blue" aria-hidden="true" />
-                Use a path you choose locally. Values are never placed in the command, clipboard, prompts, or network requests.
-              </p>
-            </div>
+                  <HiMiniXMark
+                    className="mt-1 h-4 w-4 shrink-0 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  {text}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-brand-dark">
+              With Vault
+            </h3>
+            <ul className="mt-3 space-y-3">
+              {[
+                "The key lives in macOS Keychain, Windows Credential Manager, or Linux Secret Service.",
+                "Guard asks for the value in your terminal with hidden input. This dashboard never receives it.",
+                "Projects and agents refer to the key by its guard-secret:// name, which never contains the value.",
+              ].map((text) => (
+                <li
+                  key={text}
+                  className="flex gap-3 text-sm leading-6 text-slate-600"
+                >
+                  <HiMiniCheckCircle
+                    className="mt-1 h-4 w-4 shrink-0 text-brand-blue"
+                    aria-hidden="true"
+                  />
+                  {text}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </section>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          [
-            "Saved references",
-            String(references.length),
-            "Safe metadata only",
-            HiMiniLockClosed,
-          ],
-          [
-            "Storage boundary",
-            "Native",
-            "Checked when saving",
-            HiMiniShieldCheck,
-          ],
-          [
-            "Delivery",
-            "Reviewed",
-            "Agents receive a bounded sink",
-            HiMiniCheckCircle,
-          ],
-        ].map(([label, value, detail, Icon]) => (
-          <div
-            key={String(label)}
-            className="flex items-start gap-3 rounded-xl border border-brand-dark/10 bg-white p-4"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-1 text-brand-blue">
-              <Icon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
-                {label}
-              </p>
-              <p className="mt-1 text-lg font-semibold text-brand-dark">
-                {value}
-              </p>
-              <p className="text-xs text-slate-500">{detail}</p>
-            </div>
-          </div>
-        ))}
-      </div>
       <section
         id="how-it-works"
         className="rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7"
@@ -373,20 +392,32 @@ export function VaultWorkspace({
           <div className="max-w-xl">
             <SectionLabel>How it works</SectionLabel>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-dark">
-              Three steps, from file to reviewed reference.
+              Move a key into Vault in three steps.
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              The dashboard remembers labels only. Guard reads local values and
-              keeps delivery behind review.
+              This page only remembers the name. The value goes straight from
+              your terminal into the keychain.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3 lg:max-w-2xl">
+          <ol className="grid gap-4 sm:grid-cols-3 lg:max-w-2xl">
             {[
-              ["01", "Name", "Choose a stable reference."],
-              ["02", "Save", "Run Guard's hidden prompt."],
-              ["03", "Review", "Deliver only after approval."],
+              [
+                "01",
+                "Name it",
+                "Pick a name such as github-token. Use the scope to group keys by project.",
+              ],
+              [
+                "02",
+                "Save the value",
+                "Run the command Guard gives you. It asks for the key without echoing it and writes it to the keychain.",
+              ],
+              [
+                "03",
+                "Use the name",
+                "Put the guard-secret:// name in project settings or prompts instead of the key.",
+              ],
             ].map(([number, title, text]) => (
-              <div key={number} className="border-l border-brand-dark/15 pl-4">
+              <li key={number} className="border-l border-brand-dark/15 pl-4">
                 <span className="font-mono text-xs font-semibold text-brand-blue">
                   {number}
                 </span>
@@ -394,9 +425,26 @@ export function VaultWorkspace({
                   {title}
                 </p>
                 <p className="mt-1 text-xs leading-5 text-slate-500">{text}</p>
-              </div>
+              </li>
             ))}
-          </div>
+          </ol>
+        </div>
+        <div className="mt-6 flex items-start gap-3 rounded-xl bg-surface-1 p-4 text-sm leading-6 text-slate-600">
+          <HiMiniInformationCircle
+            className="mt-0.5 h-5 w-5 shrink-0 text-brand-attention"
+            aria-hidden="true"
+          />
+          <p>
+            <span className="font-semibold text-brand-dark">
+              Available now:
+            </span>{" "}
+            saving, replacing, and deleting keys in the keychain.{" "}
+            <span className="font-semibold text-brand-dark">
+              Coming next:
+            </span>{" "}
+            running a command with a saved key filled in after you approve it,
+            so the agent gets the result but never the key.
+          </p>
         </div>
       </section>
       <section className="overflow-hidden rounded-2xl border border-brand-dark/10 bg-white">
@@ -407,8 +455,8 @@ export function VaultWorkspace({
               Saved secret references
             </h2>
             <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
-              These labels point to values in the native store. Secret values
-              never enter this dashboard.
+              Each name points to a value in your keychain. The values
+              themselves never reach this dashboard.
             </p>
           </div>
           <Badge>
@@ -482,11 +530,12 @@ export function VaultWorkspace({
             </div>
             <div>
               <h3 className="text-lg font-semibold text-brand-dark">
-                Start with one safe reference.
+                No keys in Vault yet.
               </h3>
               <p className="mt-1 max-w-xl text-sm leading-6 text-slate-500">
-                Give the label a name, run the native prompt, then confirm it
-                here. Add more references whenever an integration needs them.
+                Start with the key your agents need most, such as a GitHub or
+                cloud API token. Name it here, save the value in your terminal,
+                then confirm.
               </p>
               <button
                 type="button"
@@ -508,23 +557,71 @@ export function VaultWorkspace({
           </p>
         ) : null}
       </section>
-      <section className="flex flex-col gap-4 rounded-2xl border border-dashed border-brand-dark/20 bg-surface-1/70 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="flex items-start gap-3">
-          <HiMiniCloud
-            className="mt-0.5 h-5 w-5 shrink-0 text-brand-attention"
-            aria-hidden="true"
-          />
+      <section className="overflow-hidden rounded-2xl border border-brand-dark/10 bg-white">
+        <div className="flex flex-col gap-4 border-b border-brand-dark/10 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
           <div>
-            <h2 className="text-sm font-semibold text-brand-dark">
-              External provider connections
+            <SectionLabel>Provider connections</SectionLabel>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-dark">
+              Plan a trusted vault connection.
             </h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-              Optional connections can be enabled by a local administrator after
-              review. They remain unavailable by default.
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+              External provider connections are not available yet. When they
+              ship, they will stay off until a local administrator enables a
+              reviewed connection.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("/extensions/integrations")}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
+          >
+            Browse provider integrations
+            <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-        <Badge tone="warning">Coming later</Badge>
+        <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-7">
+          <article className="rounded-xl border border-brand-dark/10 bg-surface-1/60 p-5">
+            <div className="flex items-start justify-between gap-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-brand-blue">
+                <HiMiniCloud className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <Badge tone="warning">Not yet available</Badge>
+            </div>
+            <h3 className="mt-5 text-base font-semibold text-brand-dark">
+              External vault providers
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Browse provider contributions and review their declared scope,
+              connection model, and bounded read capability.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate("/extensions/integrations")}
+              className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand-blue hover:bg-white hover:text-brand-dark"
+            >
+              Open provider catalog
+              <HiMiniArrowTopRightOnSquare className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </article>
+          <article className="rounded-xl border border-dashed border-brand-dark/20 bg-white p-5">
+            <div className="flex items-start justify-between gap-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue">
+                <HiMiniShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <Badge>Contribution guide</Badge>
+            </div>
+            <h3 className="mt-5 text-base font-semibold text-brand-dark">
+              Build an integration
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              Provider authors can ship a typed manifest, synthetic conformance
+              fixture, and setup guide without handling agent prompts.
+            </p>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+              Disabled by default · resident delivery only
+            </p>
+          </article>
+        </div>
       </section>
       {open ? (
         <div
