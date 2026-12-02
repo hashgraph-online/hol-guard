@@ -34,7 +34,7 @@ Current implementation checkpoint
   egress isolation, or real agent inference.
 - The Vault UI slice is merged. Treat its provider preview as unavailable until a complete provider setup/read/
   revoke/disconnect route exists.
-- A real-inference preflight was attempted at source head `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017` for Oh My Pi,
+- A real-inference preflight was reattempted at source head `1d89faf9cb384209b155f38436ffa07a20bdc7ee` for Oh My Pi,
   Codex, and Claude Code. All stopped before inference with `native_unavailable`. Preserve this as unavailable
   evidence and continue with an exact matching runtime rather than treating it as a pass.
 

@@ -29,8 +29,8 @@ The following implementation evidence is recorded without checking the end-to-en
   driver consumes it yet.
 - The Pi continuation dependency is pinned to `cross-spawn` 7.1.0 because the repository security gate reported
   the older transitive version as critical. This does not count as provider or browser qualification.
-- Three Guard development-test preflights were attempted at source head
-  `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. Oh My Pi, Codex, and Claude Code each stopped before inference with
+- Three Guard development-test preflights were reattempted at source head
+  `1d89faf9cb384209b155f38436ffa07a20bdc7ee`. Oh My Pi, Codex, and Claude Code each stopped before inference with
   `native_unavailable`. Keep RM-T060 through RM-T067 open until an exact matching native runtime and real model
   turns are available.
 - PR #9161 merged the native device-protection slice at
