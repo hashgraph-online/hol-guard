@@ -105,6 +105,19 @@ fn a_hidden_search_over_committed_dotfiles_runs_in_the_sandbox() {
             "{command}"
         );
     }
+    // ripgrep follows a link and searches a file named as an operand, ignored
+    // or not; the walk reads neither.
+    std::os::unix::fs::symlink(repository.join(".venv"), repository.join("lnk")).unwrap();
+    for command in [
+        "rg -n --hidden --glob '!.git' TOKEN lnk",
+        "rg -n --hidden --glob '!.git' TOKEN .venv/lib/site.py",
+    ] {
+        assert_ne!(
+            verdict(&home, &repository, command).1,
+            CONTAINED,
+            "{command}"
+        );
+    }
 
     // An untracked hidden file may be a local secret.
     write(&repository, ".env.local", "API_TOKEN=local\n");

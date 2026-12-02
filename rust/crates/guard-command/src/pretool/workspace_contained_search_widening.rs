@@ -228,12 +228,12 @@ fn segment_widens(arguments: &[String], cwd: &Path, moved: bool) -> bool {
     } else {
         positionals.get(1..).unwrap_or(&[])
     };
-    // ripgrep follows a symbolic link named on the command line, but the
-    // hidden-file walk does not, so it cannot vouch for what such a root holds.
+    // ripgrep follows a symbolic link named on the command line and searches
+    // a file named there whatever ignores it, but the hidden-file walk reads
+    // only directories, so it vouches for no other operand.
     if hidden
         && paths.iter().any(|operand| {
-            std::fs::symlink_metadata(cwd.join(operand))
-                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            !std::fs::symlink_metadata(cwd.join(operand)).is_ok_and(|metadata| metadata.is_dir())
         })
     {
         return true;
