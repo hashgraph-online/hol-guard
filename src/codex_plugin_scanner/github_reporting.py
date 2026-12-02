@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 from .github_request import REQUEST_TIMEOUT_SECONDS, github_request_json
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, max_severity
-from .universal_result import build_universal_result
+from .universal_result import _parse_timestamp, build_universal_result
 
 PR_COMMENT_MARKER = "<!-- hol-guard-pr-comment -->"
 VALID_PR_COMMENT_MODES = frozenset({"auto", "always", "off"})
@@ -94,14 +94,6 @@ def build_scan_quality_signals(
         evidence_age=evidence_age,
         first_remediation=first_remediation,
     )
-
-
-def _parse_timestamp(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
 
 def _format_evidence_age(collected_at: datetime | None, now: datetime) -> str:
@@ -198,6 +190,7 @@ def build_scan_pr_comment_body(
     raw_score: int | None = None,
     effective_score: int | None = None,
     source_revision: str | None = None,
+    now: datetime | None = None,
 ) -> str:
     guard_status = "pass" if policy_pass else "blocked"
     severity = max_severity(result.findings)
@@ -208,6 +201,7 @@ def build_scan_pr_comment_body(
         raw_score=raw_score,
         effective_score=effective_score,
         source_revision=source_revision,
+        now=now,
     )
     lines = [
         PR_COMMENT_MARKER,

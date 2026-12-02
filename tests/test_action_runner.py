@@ -581,6 +581,7 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
         max_findings_to_render=5,
         raw_score=80,
         effective_score=70,
+        now=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
 
     assert "- Score delta: `-10` points" in body

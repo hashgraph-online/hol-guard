@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -574,6 +575,7 @@ def main() -> int:
             raw_score=raw_result.score,
             effective_score=result.score,
             source_revision=github_sha or None,
+                    now=datetime.now(timezone.utc),
         )
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
