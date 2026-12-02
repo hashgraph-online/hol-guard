@@ -3,8 +3,8 @@
 //! `date` prints a time; it changes the clock only when given a new time to
 //! set. BSD `date` sets it from a bare operand (`date 0101 1200`) or from
 //! `-f FORMAT NEW_DATE`, unless `-j` says not to; GNU `date` sets it with
-//! `-s`. Everything else picks which time to print and how: `-r SECONDS` or
-//! `-r FILE` (the file's last modification), `-v -1d` (an adjustment), `-z`
+//! `-s`. Everything else picks which time to print and how: BSD `-r SECONDS`
+//! or `-r FILE` (the file's last modification), `-v -1d` (an adjustment), `-z`
 //! and `-I` (zone and ISO form), and GNU `-d TEXT`. These were refused as if
 //! they set the clock, so `date -r 1795951429` or `date -v-1d +%F` needed
 //! approval.
@@ -12,7 +12,8 @@
 //! A new-time operand and `-f` stay refused unless `-j` is also given; GNU
 //! `date` rejects `-j` before it reads anything, so GNU `-f FILE` never
 //! reads its file here. The file `-r` stats must pass the same read proof
-//! as `ls`. Text values must not expand, cannot name a zone file by path,
+//! as `ls`, and a number there needs a working directory with no entry of
+//! that name, since GNU `date` reads it as a file. Text values must not expand, cannot name a zone file by path,
 //! and cannot carry a `TZ=` prefix that loads one.
 
 use super::super::PathContext;
@@ -59,26 +60,20 @@ pub(in super::super) fn safe_date_arguments(
     reading.new_dates <= 1 && (!sets_clock || reading.no_set)
 }
 
-/// Whether `date` with `arguments` names a file whose modification time it
-/// prints, through `-r FILE` or `--reference=FILE`. Such a step reads a
-/// path, so it is neither path-free nor independent of the working
-/// directory.
+/// Whether `date` with `arguments` may name a file whose modification time
+/// it prints, through `-r` or `--reference`. GNU `date` reads even a number
+/// there as a file name, so such a step reads a path, or needs the working
+/// directory to show there is none, and is neither path-free nor
+/// independent of the working directory.
 pub(in super::super) fn date_reads_file(arguments: &[String]) -> bool {
     let mut words = arguments.iter().map(String::as_str);
     while let Some(word) = words.next() {
-        let value = match word {
-            "-r" => words.next(),
-            "--reference" => return true,
-            _ if word.starts_with("--reference=") => return true,
-            _ if word.starts_with("-r") => word.strip_prefix("-r"),
+        match word {
             "-d" | "--date" | "-v" | "-z" | "-f" => {
                 words.next();
-                continue;
             }
-            _ => continue,
-        };
-        if value.is_none_or(|value| !epoch_seconds(value)) {
-            return true;
+            _ if word.starts_with("-r") || word.starts_with("--reference") => return true,
+            _ => {}
         }
     }
     false
@@ -151,11 +146,25 @@ fn expands(value: &str) -> bool {
     value.starts_with('~') || value.contains(['{', '}', '*', '?', '[', ']'])
 }
 
-/// A `-r` value: seconds since the epoch, or a file whose modification
-/// time is printed.
+/// A `-r` or `--reference` value: seconds since the epoch, or a file whose
+/// modification time is printed. BSD `date -r` reads digits as seconds, but
+/// GNU `date` reads every value as a file, `123` and `0x1F` included, so a
+/// number passes only while the working directory holds no entry of that
+/// name: `date` then either prints that time or reports a missing file. Any
+/// other value must pass the read proof.
 fn reference_value(value: &str, context: PathContext<'_>) -> bool {
-    epoch_seconds(value)
-        || (!value.starts_with('-') && super::command_read_target(value, context, true))
+    if epoch_seconds(value) {
+        return names_no_entry(value, context);
+    }
+    !value.starts_with('-') && super::command_read_target(value, context, true)
+}
+
+/// Whether the working directory holds nothing named `value`.
+fn names_no_entry(value: &str, context: PathContext<'_>) -> bool {
+    context.cwd.is_some_and(|cwd| {
+        std::fs::symlink_metadata(std::path::Path::new(cwd).join(value))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    })
 }
 
 /// Seconds as BSD `date -r` reads them: decimal, octal or hexadecimal.

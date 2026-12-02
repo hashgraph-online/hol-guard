@@ -115,9 +115,46 @@ fn a_file_reference_takes_the_working_directory_proof() {
     ] {
         assert_ne!(action(command), "allow", "{command}");
     }
-    for command in ["date -u +%F", "date -r 1795951429"] {
-        assert_eq!(action_without_context(command), "allow", "{command}");
+    assert_eq!(action_without_context("date -u +%F"), "allow");
+    // GNU `date` reads a number after `-r` as a file name too, so it needs a
+    // working directory that holds no entry of that name.
+    assert_ne!(action_without_context("date -r 1795951429"), "allow");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_number_naming_an_entry_is_read_as_that_file() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/pretool-date-numeric-reference")
+        .join(format!("cwd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    for name in ["1795951429", "0x1F"] {
+        let link = dir.join(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(dir.join(".git/missing-secret"), &link).unwrap();
     }
+    let action_in = |command: &str| {
+        let request = CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".to_owned(),
+            transport: "shell_string".to_owned(),
+            extraction_provenance: "guard-shell".to_owned(),
+        };
+        let dir = dir.to_str().unwrap();
+        evaluate_pre_tool_with_context(&request, Some(dir), Some(dir))
+            .map_or_else(|error| error, |decision| decision.minimum_action)
+    };
+    for command in [
+        "date -r 1795951429",
+        "date -r1795951429 +%s",
+        "date --reference=1795951429 +%s",
+        "date --reference 0x1F",
+        "date -r 0x1F",
+    ] {
+        assert_ne!(action_in(command), "allow", "{command}");
+    }
+    assert_eq!(action_in("date -r 1700000000 +%F"), "allow");
 }
 
 #[test]
@@ -130,17 +167,13 @@ fn file_references_are_told_apart_from_epoch_seconds() {
         "--reference x",
         "-u -r src",
         "-r",
+        "-r 1795951429",
+        "-r0x1F",
+        "--reference=0",
     ] {
         assert!(date_reads_file(&words(text)), "{text}");
     }
-    for text in [
-        "-r 1795951429",
-        "-r0x1F",
-        "-u +%F",
-        "-d -r",
-        "-v -1d",
-        "+%s",
-    ] {
+    for text in ["-u +%F", "-d -r", "-v -1d", "+%s"] {
         assert!(!date_reads_file(&words(text)), "{text}");
     }
 }
