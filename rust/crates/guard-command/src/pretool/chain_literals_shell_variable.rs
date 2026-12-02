@@ -45,8 +45,7 @@ pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
 /// nothing).
 pub(crate) fn saves_exit_status(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, value)| {
-        matches!(value, "$?" | "\"$?\"" | "${?}" | "\"${?}\"")
-            && (name == "status" || ordinary_variable_setting(name))
+        matches!(value, "$?" | "\"$?\"") && (name == "status" || ordinary_variable_setting(name))
     })
 }
 
