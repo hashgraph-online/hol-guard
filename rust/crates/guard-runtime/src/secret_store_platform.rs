@@ -4,6 +4,8 @@
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use serde_json::Value;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -17,7 +19,6 @@ pub(crate) const USER_SECRET_NAMESPACE: &str = "org.hashgraphonline.hol-guard.us
 pub(crate) const MAX_SECRET_BYTES: usize = 16 * 1024;
 const ENVELOPE_VERSION: &str = "guard-secret-envelope.v1";
 const WRAPPING_KEY_NAMESPACE: &str = "org.hashgraphonline.hol-guard.user-secrets-key.v1";
-const WRAPPING_KEY_ACCOUNT: &str = "installation";
 const WRAPPING_KEY_BYTES: usize = 32;
 const ENVELOPE_STORAGE_BYTES: usize = 64 * 1024;
 const NONCE_BYTES: usize = 12;
@@ -54,18 +55,7 @@ pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
     else {
         return Ok(None);
     };
-    match open_envelope(&stored, account)? {
-        Some(value) => Ok(Some(NativeSecret::new(value))),
-        None => {
-            // Values written before the envelope was introduced are migrated on
-            // first read. The plaintext exists only in the bounded resident
-            // scope, and the rewrite fails closed if the platform store is
-            // unavailable.
-            validate_plaintext(&stored)?;
-            write(account, &stored)?;
-            Ok(Some(NativeSecret::new(stored)))
-        }
-    }
+    Ok(Some(NativeSecret::new(open_envelope(&stored, account)?)))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -94,10 +84,27 @@ pub(crate) fn write(account: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub(crate) fn write(account: &str, _value: &str) -> Result<(), String> {
+    validate_account(account)?;
+    Err("native_secret_store_unavailable".to_owned())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) fn delete(account: &str) -> Result<(), String> {
     validate_account(account)?;
-    platform_delete_native_secret(USER_SECRET_NAMESPACE, account)
+    let stored =
+        platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)?;
+    let result = platform_delete_native_secret(USER_SECRET_NAMESPACE, account);
+    if result.is_ok() {
+        if let Some(stored) = stored {
+            if let Some(key_id) = envelope_key_id(&stored) {
+                let _ =
+                    platform_delete_native_secret(WRAPPING_KEY_NAMESPACE, &format!("key.{key_id}"));
+            }
+        }
+    }
+    result
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -114,32 +121,23 @@ fn validate_plaintext(value: &str) -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-fn wrapping_key() -> Result<Zeroizing<Vec<u8>>, String> {
-    let existing = platform_read_native_secret(
-        WRAPPING_KEY_NAMESPACE,
-        WRAPPING_KEY_ACCOUNT,
-        WRAPPING_KEY_BYTES * 2,
-    )?;
-    if let Some(encoded) = existing {
-        return decode_wrapping_key(&encoded);
-    }
+fn new_wrapping_key() -> Result<(String, Zeroizing<Vec<u8>>), String> {
     let mut candidate = Zeroizing::new(vec![0_u8; WRAPPING_KEY_BYTES]);
     getrandom::fill(&mut candidate)
         .map_err(|_| "native_secret_store_entropy_unavailable".to_owned())?;
+    let key_id = key_id_for(&candidate);
+    let account = format!("key.{key_id}");
     let encoded = hex::encode(&*candidate);
     platform_write_native_secret(
         WRAPPING_KEY_NAMESPACE,
-        WRAPPING_KEY_ACCOUNT,
+        &account,
         &encoded,
         WRAPPING_KEY_BYTES * 2,
     )?;
-    let persisted = platform_read_native_secret(
-        WRAPPING_KEY_NAMESPACE,
-        WRAPPING_KEY_ACCOUNT,
-        WRAPPING_KEY_BYTES * 2,
-    )?
-    .ok_or_else(|| "native_secret_store_unavailable".to_owned())?;
-    decode_wrapping_key(&persisted)
+    let persisted =
+        platform_read_native_secret(WRAPPING_KEY_NAMESPACE, &account, WRAPPING_KEY_BYTES * 2)?
+            .ok_or_else(|| "native_secret_store_unavailable".to_owned())?;
+    Ok((key_id, decode_wrapping_key(&persisted)?))
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -153,12 +151,17 @@ fn decode_wrapping_key(encoded: &str) -> Result<Zeroizing<Vec<u8>>, String> {
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn seal_envelope(value: &str, account: &str) -> Result<String, String> {
-    let key = wrapping_key()?;
-    seal_envelope_with_key(value, account, &key)
+    let (key_id, key) = new_wrapping_key()?;
+    seal_envelope_with_key(value, account, &key_id, &key)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-fn seal_envelope_with_key(value: &str, account: &str, key_bytes: &[u8]) -> Result<String, String> {
+fn seal_envelope_with_key(
+    value: &str,
+    account: &str,
+    key_id: &str,
+    key_bytes: &[u8],
+) -> Result<String, String> {
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes)
         .map_err(|_| "native_secret_store_crypto_unavailable".to_owned())?;
     let key = LessSafeKey::new(unbound);
@@ -171,6 +174,7 @@ fn seal_envelope_with_key(value: &str, account: &str, key_bytes: &[u8]) -> Resul
         .map_err(|_| "native_secret_store_crypto_unavailable".to_owned())?;
     serde_json::to_string(&serde_json::json!({
         "version": ENVELOPE_VERSION,
+        "key_id": key_id,
         "nonce": hex::encode(nonce_bytes),
         "ciphertext": hex::encode(ciphertext),
     }))
@@ -178,22 +182,34 @@ fn seal_envelope_with_key(value: &str, account: &str, key_bytes: &[u8]) -> Resul
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-fn open_envelope(stored: &str, account: &str) -> Result<Option<String>, String> {
-    let key = wrapping_key()?;
-    open_envelope_with_key(stored, account, &key)
+fn open_envelope(stored: &str, account: &str) -> Result<String, String> {
+    let key_id = envelope_key_id(stored).ok_or_else(|| "native_secret_store_invalid".to_owned())?;
+    let key = platform_read_native_secret(
+        WRAPPING_KEY_NAMESPACE,
+        &format!("key.{key_id}"),
+        WRAPPING_KEY_BYTES * 2,
+    )?
+    .ok_or_else(|| "native_secret_store_integrity_failed".to_owned())?;
+    let key = decode_wrapping_key(&key)?;
+    open_envelope_with_key(stored, account, &key_id, &key)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn open_envelope_with_key(
     stored: &str,
     account: &str,
+    key_id: &str,
     key_bytes: &[u8],
-) -> Result<Option<String>, String> {
-    let Ok(payload) = serde_json::from_str::<Value>(stored) else {
-        return Ok(None);
-    };
+) -> Result<String, String> {
+    let payload = serde_json::from_str::<Value>(stored)
+        .map_err(|_| "native_secret_store_integrity_failed".to_owned())?;
     if payload.get("version").and_then(Value::as_str) != Some(ENVELOPE_VERSION) {
-        return Ok(None);
+        return Err("native_secret_store_integrity_failed".to_owned());
+    }
+    if payload.get("key_id").and_then(Value::as_str) != Some(key_id)
+        || key_id_for(key_bytes) != key_id
+    {
+        return Err("native_secret_store_integrity_failed".to_owned());
     }
     let nonce_hex = payload
         .get("nonce")
@@ -220,7 +236,25 @@ fn open_envelope_with_key(
     let value =
         String::from_utf8(value.to_vec()).map_err(|_| "native_secret_store_invalid".to_owned())?;
     validate_plaintext(&value)?;
-    Ok(Some(value))
+    Ok(value)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn envelope_key_id(stored: &str) -> Option<String> {
+    serde_json::from_str::<Value>(stored)
+        .ok()?
+        .get("key_id")
+        .and_then(Value::as_str)
+        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .map(str::to_owned)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+fn key_id_for(key_bytes: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"hol-guard-secret-key-v1\0");
+    digest.update(key_bytes);
+    hex::encode(digest.finalize())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
@@ -267,20 +301,43 @@ mod tests {
     #[test]
     fn envelope_round_trip_is_authenticated_and_account_bound() {
         let key = [7_u8; WRAPPING_KEY_BYTES];
-        let stored = seal_envelope_with_key("fixture-value-7", "ref.digest", &key).unwrap();
+        let key_id = key_id_for(&key);
+        let stored =
+            seal_envelope_with_key("fixture-value-7", "ref.digest", &key_id, &key).unwrap();
         assert_eq!(
-            open_envelope_with_key(&stored, "ref.digest", &key).unwrap(),
-            Some("fixture-value-7".to_owned())
+            open_envelope_with_key(&stored, "ref.digest", &key_id, &key).unwrap(),
+            "fixture-value-7"
         );
         assert_eq!(
-            open_envelope_with_key(&stored, "other.digest", &key).unwrap_err(),
+            open_envelope_with_key(&stored, "other.digest", &key_id, &key).unwrap_err(),
             "native_secret_store_integrity_failed"
         );
         let mut tampered: Value = serde_json::from_str(&stored).unwrap();
         tampered["ciphertext"] = Value::String("00".to_owned());
         let tampered = serde_json::to_string(&tampered).unwrap();
         assert_eq!(
-            open_envelope_with_key(&tampered, "ref.digest", &key).unwrap_err(),
+            open_envelope_with_key(&tampered, "ref.digest", &key_id, &key).unwrap_err(),
+            "native_secret_store_integrity_failed"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn legacy_and_unknown_envelopes_fail_closed() {
+        let key = [7_u8; WRAPPING_KEY_BYTES];
+        let key_id = key_id_for(&key);
+        assert_eq!(
+            open_envelope_with_key("fixture-value-7", "ref.digest", &key_id, &key).unwrap_err(),
+            "native_secret_store_integrity_failed"
+        );
+        let mut unknown: Value = serde_json::from_str(
+            &seal_envelope_with_key("fixture-value-7", "ref.digest", &key_id, &key).unwrap(),
+        )
+        .unwrap();
+        unknown["version"] = Value::String("guard-secret-envelope.v2".to_owned());
+        let unknown = serde_json::to_string(&unknown).unwrap();
+        assert_eq!(
+            open_envelope_with_key(&unknown, "ref.digest", &key_id, &key).unwrap_err(),
             "native_secret_store_integrity_failed"
         );
     }
