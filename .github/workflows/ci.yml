@@ -7,11 +7,6 @@ on:
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
-    inputs:
-      pr_number:
-        description: "Open pull request number to validate"
-        required: true
-        type: string
 
 permissions:
   actions: read
@@ -38,6 +33,7 @@ env:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  queue: max
   # Queue every run so a long native validation cannot be canceled while
   # another workflow is updating the same pull request.
   cancel-in-progress: false
@@ -52,7 +48,7 @@ jobs:
   # required` aggregate; nothing is skipped in shadow mode.
   plan:
     name: plan
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -70,7 +66,7 @@ jobs:
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
       - name: Extract trusted planner from the base revision
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         # The merge-commit checkout is PR-controlled, so a contribution could
         # rewrite scripts/ci/plan_changes.py to emit data_only=true (CWE-807).
         # Resolve the strict merge parent, then execute the planner files from
@@ -79,11 +75,6 @@ jobs:
         # emit a conservative full plan without running the untrusted copy.
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            printf '{"base":"","head":"%s","lanes":["full"],"data_only":false,"escalate_reason":"explicit-pr-validation","changed":[]}' "$GITHUB_SHA" > ci-plan.json
-            echo "PLAN_READY=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
           if [ "${{ github.event_name }}" = "push" ]; then
             # Push runs post-merge main code, which is trusted by review. The
             # base is the push's before-SHA (server-side, not contributor input).
@@ -130,7 +121,7 @@ jobs:
           fi
       - name: Fallback plan for a planner-introducing PR
         id: plan_fallback
-        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && env.PLAN_READY == '1'
+        if: github.event_name == 'pull_request' && env.PLAN_READY == '1'
         run: |
           cat ci-plan.json
           echo "lanes=full" >> "$GITHUB_OUTPUT"

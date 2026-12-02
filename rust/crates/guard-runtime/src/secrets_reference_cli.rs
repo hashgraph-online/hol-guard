@@ -371,15 +371,23 @@ fn import_env(path: &Path, scope: &str) -> Value {
     let mut written: Vec<(String, Option<String>)> = Vec::with_capacity(prepared.len());
     for (key, _reference, account, value, previous) in &prepared {
         if secret_store_platform::write(account, value).is_err() {
+            let mut recovery_failed = Vec::new();
+            let mut restore =
+                |restore_account: &str, restore_value: &Option<String>, label: &str| {
+                    let result = match restore_value {
+                        Some(previous) => secret_store_platform::write(restore_account, previous),
+                        None => secret_store_platform::delete(restore_account),
+                    };
+                    if result.is_err() {
+                        recovery_failed.push(label.to_owned());
+                    }
+                };
+            restore(account, previous, key);
             for (written_account, written_previous) in written.iter().rev() {
-                match written_previous {
-                    Some(previous) => {
-                        let _ = secret_store_platform::write(written_account, previous);
-                    }
-                    None => {
-                        let _ = secret_store_platform::delete(written_account);
-                    }
-                }
+                restore(written_account, written_previous, written_account);
+            }
+            if !recovery_failed.is_empty() {
+                return json!({"ok": false, "error": "env_import_partial", "failed_key": key, "recovery_failed": recovery_failed});
             }
             return json!({"ok": false, "error": "env_import_failed", "failed_key": key});
         }
@@ -397,14 +405,37 @@ fn parse_env_value(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let value = match trimmed.as_bytes() {
-        [quote, .., last] if (*quote == b'\'' || *quote == b'"') && quote == last => {
-            &trimmed[1..trimmed.len() - 1]
+    let value = if matches!(trimmed.as_bytes().first(), Some(b'\'' | b'"')) {
+        let quote = trimmed.as_bytes()[0] as char;
+        let mut decoded = String::new();
+        let mut escaped = false;
+        let mut closing = None;
+        for (index, character) in trimmed[1..].char_indices() {
+            if escaped {
+                decoded.push(character);
+                escaped = false;
+            } else if character == '\\' && quote == '"' {
+                escaped = true;
+            } else if character == quote {
+                closing = Some(index + 1);
+                break;
+            } else {
+                decoded.push(character);
+            }
         }
-        [first, ..] if *first == b'\'' || *first == b'"' => return None,
-        _ => trimmed
+        let Some(closing) = closing else {
+            return None;
+        };
+        let rest = trimmed[closing + 1..].trim_start();
+        if !(rest.is_empty() || rest.starts_with('#')) {
+            return None;
+        }
+        decoded
+    } else {
+        trimmed
             .split_once(" #")
-            .map_or(trimmed, |(value, _)| value.trim_end()),
+            .map_or(trimmed, |(value, _)| value.trim_end())
+            .to_owned()
     };
     if value.is_empty()
         || value.len() > secret_store_platform::MAX_SECRET_BYTES
@@ -412,7 +443,7 @@ fn parse_env_value(raw: &str) -> Option<String> {
     {
         return None;
     }
-    Some(value.to_owned())
+    Some(value)
 }
 
 /// The `secret-exec` request an `exec` command names.

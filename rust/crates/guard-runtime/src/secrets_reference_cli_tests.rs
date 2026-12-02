@@ -74,6 +74,18 @@ fn dotenv_values_keep_quoted_hashes_and_drop_unquoted_comments() {
         parse_env_value("\"value # kept\""),
         Some("value # kept".to_owned())
     );
+    assert_eq!(
+        parse_env_value("\"value\" # note"),
+        Some("value".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"a\\\"b\" # note"),
+        Some("a\"b".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"value\" # \"x\""),
+        Some("value".to_owned())
+    );
     assert_eq!(parse_env_value("'value'"), Some("value".to_owned()));
     assert_eq!(parse_env_value("\"unmatched"), None);
 }
