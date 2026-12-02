@@ -72,6 +72,21 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         "Y=1 | true; H=${Y}; for f in a b; do cp $f $H/; done",
         "true | Y=1; H=${Y}; for f in a b; do cp $f $H/; done",
         "Y=1 & H=${Y}; for f in a b; do cp $f $H/; done",
+        // An assignment the shell may skip, or makes in a child, binds
+        // nothing: the side of `&&` or `||` that may not run, a conditional or
+        // loop body, and a group or list that is piped or backgrounded.
+        "false && Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true || Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "if false; then Y=dest; fi; H=${Y}; for f in a b; do cp $f $H/; done",
+        "if true; then :; else Y=dest; fi; H=${Y}; for f in a b; do cp $f $H/; done",
+        "for i in; do Y=dest; done; H=${Y}; for f in a b; do cp $f $H/; done",
+        "while false; do Y=dest; done; H=${Y}; for f in a b; do cp $f $H/; done",
+        "{ Y=1; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
+        "if true; then Y=1; fi | cat; H=${Y}; for f in a b; do cp $f $H/; done",
+        "for i in a; do Y=1; done & H=${Y}; for f in a b; do cp $f $H/; done",
+        "Y=1 && true & H=${Y}; for f in a b; do cp $f $H/; done",
+        // A loop variable is bound inside its body only, which may not run.
+        "for Y in; do :; done; H=${Y}; for f in a b; do cp $f $H/; done",
         // A quoted brace in a default does not end the expansion, so the
         // copy after it stays in the text the scans read rather than inside a
         // quote the rewrite opened.
@@ -85,16 +100,15 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
     }
 }
 
-/// An assignment the shell running the copy makes binds the name, whether it
-/// stands alone, follows `&&` or `||`, or opens a loop or conditional body.
+/// An assignment the shell running the copy always makes binds the name: a
+/// statement of its own at the top level of the text, on one line or several.
 #[test]
 fn a_copy_of_a_name_this_shell_sets_reaches_review() {
     let controls = controls(github("enabled", None), false);
     for command in [
         "Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
-        "true && Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
-        "false || Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
-        "if true; then Y=dest; fi; H=${Y}; for f in a b; do cp $f $H/; done",
+        "Y=dest\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "cd src; Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");

@@ -190,9 +190,18 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
     })
 }
 
-/// The names the text binds in this shell, each with the byte offset of the
-/// word that binds it: a `for` or `select` loop variable, and each assignment
-/// of a statement that holds only assignments.
+/// The names the text is sure to have bound in this shell, each with the byte
+/// range of the text that sees the binding.
+///
+/// A `for` or `select` loop variable is bound inside its own body only: the
+/// body may run zero times, so the text after the loop may still read an
+/// inherited value. An assignment binds from its word to the end of the text
+/// only when it is a statement of its own that the shell always runs: at the
+/// top level of the text, not inside a conditional, loop, brace group or
+/// subshell, and between two plain statement separators, so it is neither the
+/// skippable side of `&&` or `||` nor part of a pipeline or a backgrounded
+/// list. `false && Y=dest; H=${Y}` or `for i in; do Y=dest; done; H=${Y}`
+/// still copies a value the text never spells.
 ///
 /// `pieces` are the commands of `literal` as `command_pieces` splits them,
 /// slices of `literal` itself. An assignment in front of a program binds the
@@ -201,25 +210,36 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
 pub(super) fn names_the_text_binds<'text>(
     literal: &'text str,
     pieces: &[&'text str],
-) -> Vec<(&'text str, usize)> {
+) -> Vec<(&'text str, usize, usize)> {
     let offset = |word: &str| word.as_ptr() as usize - literal.as_ptr() as usize;
     let mut names = Vec::new();
-    for piece in pieces {
+    let mut depth = 0usize;
+    for (index, piece) in pieces.iter().enumerate() {
+        let words: Vec<&str> = piece.split_whitespace().collect();
+        let top_level = depth == 0;
+        depth = next_depth(depth, &words);
         if !runs_in_this_shell(literal, piece) {
             continue;
         }
-        let words: Vec<&str> = piece
-            .split_whitespace()
+        let body: Vec<&str> = words
+            .iter()
+            .copied()
             .skip_while(|word| BINDING_KEYWORDS.contains(word))
             .collect();
-        match words.as_slice() {
+        match body.as_slice() {
             [keyword, name, ..] if matches!(*keyword, "for" | "select") => {
-                names.push((*name, offset(name)));
+                if let Some(close) = loop_close(&pieces[index + 1..]) {
+                    names.push((*name, offset(name), offset(close)));
+                }
             }
-            words if words.iter().all(|word| super::is_assignment(word)) => {
-                for word in words {
+            body if top_level
+                && body.len() == words.len()
+                && body.iter().all(|word| super::is_assignment(word))
+                && stands_alone(literal, piece) =>
+            {
+                for word in body {
                     if let Some((name, _)) = word.split_once('=') {
-                        names.push((name, offset(word)));
+                        names.push((name, offset(word), literal.len()));
                     }
                 }
             }
@@ -233,6 +253,66 @@ pub(super) fn names_the_text_binds<'text>(
 /// `builtin` and `nohup` are left out: each runs the next word as a program,
 /// so `command Y=1` binds nothing.
 const BINDING_KEYWORDS: &[&str] = &["do", "then", "else", "elif", "while", "until", "if", "!"];
+
+/// Words that open a compound command whose body the shell may skip.
+const OPENERS: &[&str] = &["if", "while", "until", "for", "select", "case", "{"];
+
+/// Words that close one.
+const CLOSERS: &[&str] = &["fi", "done", "esac", "}"];
+
+/// The compound depth after a piece whose words are `words`: each opener in
+/// its leading keywords adds one, and a closer in command position takes one
+/// away. A keyword spelled as an argument, as in `echo done`, changes nothing.
+fn next_depth(depth: usize, words: &[&str]) -> usize {
+    let mut depth = depth;
+    for word in words {
+        if OPENERS.contains(word) {
+            depth += 1;
+        } else if CLOSERS.contains(word) {
+            depth = depth.saturating_sub(1);
+        } else if !BINDING_KEYWORDS.contains(word) {
+            break;
+        }
+    }
+    depth
+}
+
+/// The `done` that closes the loop whose header precedes `rest`, or `None`
+/// when the text never closes it.
+fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
+    let mut depth = 1usize;
+    for piece in rest {
+        let words: Vec<&str> = piece.split_whitespace().collect();
+        for word in &words {
+            if OPENERS.contains(word) {
+                depth += 1;
+            } else if CLOSERS.contains(word) {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(word);
+                }
+            } else if !BINDING_KEYWORDS.contains(word) {
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// Whether `piece`, a slice of `literal`, is a whole statement: the text
+/// before it ends at a `;` or a line break, or is empty, and the text after it
+/// starts with one or is empty. `&&`, `||`, `|` and `&` on either side leave
+/// it out.
+fn stands_alone(literal: &str, piece: &str) -> bool {
+    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
+    let before = literal[..start].trim_end_matches([' ', '\t']);
+    let after = literal[start + piece.len()..].trim_start_matches([' ', '\t']);
+    let opened = before.is_empty() || before.ends_with([';', '\n']) && !before.ends_with(";;");
+    let closed = after.is_empty()
+        || after.starts_with('\n')
+        || after.starts_with(';') && !after.starts_with(";;") && !after.starts_with(";&");
+    opened && closed
+}
 
 /// Whether `piece`, a slice of `literal`, runs in the shell that runs the rest
 /// of the text: not inside a subshell's parentheses, and not as one side of a
@@ -270,18 +350,18 @@ fn runs_in_this_shell(literal: &str, piece: &str) -> bool {
     depth == 0 && !piped_into && !piped_or_backgrounded
 }
 
-/// The names in `bindings` bound by a word that starts before `word`, a slice
-/// of the same text.
+/// The names in `bindings` whose range holds `word`, a slice of the same
+/// text: bound by a word before it, and still in scope where it stands.
 pub(super) fn bound_before<'text>(
-    bindings: &[(&'text str, usize)],
+    bindings: &[(&'text str, usize, usize)],
     literal: &str,
     word: &str,
 ) -> BTreeSet<&'text str> {
     let at = word.as_ptr() as usize - literal.as_ptr() as usize;
     bindings
         .iter()
-        .filter(|(_, offset)| *offset < at)
-        .map(|(name, _)| *name)
+        .filter(|(_, start, end)| *start < at && at < *end)
+        .map(|(name, _, _)| *name)
         .collect()
 }
 
