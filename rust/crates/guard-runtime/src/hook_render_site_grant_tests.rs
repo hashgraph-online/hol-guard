@@ -34,17 +34,19 @@ fn inputs(url: &str, reason_code: &str) -> Object {
     }))
 }
 
-/// The plain site selector: driver and origin, no session or path.
+/// The `session-site` selector, the only grant a hook call reaches.
 fn site_selector(selectors: &[String]) -> String {
-    selectors
+    let grants: Vec<&String> = selectors
         .iter()
-        .find(|selector| {
+        .filter(|selector| {
             selector
                 .rsplit_once(":site:")
-                .is_some_and(|(head, tail)| !tail.contains(':') && !head.contains(":session:"))
+                .is_some_and(|(_, tail)| !tail.contains(':'))
         })
-        .expect("a reviewed navigation offers the site selector")
-        .clone()
+        .collect();
+    assert_eq!(grants.len(), 1, "{grants:?}");
+    assert!(grants[0].contains(":session:"), "{grants:?}");
+    grants[0].clone()
 }
 
 fn lookup_request(store: &Path) -> PolicyDecisionLookupRequestV1 {
@@ -168,4 +170,29 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
         grant("allow", "approval-gate")
     )
     .is_none());
+    // A saved site deny outranks the grant, and an unreadable deny keeps the review.
+    assert!(!wanted.deny.is_empty());
+    let deny = wanted.deny[0].clone();
+    let denied = {
+        let (site, deny) = (site.clone(), deny.clone());
+        move |request: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+            let id = request.artifact_id.clone().unwrap();
+            Ok(if id == deny {
+                found(&id, "block", "approval-gate")
+            } else if id == site {
+                found(&id, "allow", "approval-gate")
+            } else {
+                json!({"decision": null})
+            })
+        }
+    };
+    assert!(answer(&mut lookup, &verdict, &wanted, denied).is_none());
+    let unreadable_deny = move |request: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+        let id = request.artifact_id.clone().unwrap();
+        if id == deny {
+            return Err("unreadable".to_owned());
+        }
+        Ok(found(&id, "allow", "approval-gate"))
+    };
+    assert!(answer(&mut lookup, &verdict, &wanted, unreadable_deny).is_none());
 }

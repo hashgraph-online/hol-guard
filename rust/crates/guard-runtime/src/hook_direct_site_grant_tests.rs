@@ -46,6 +46,36 @@ fn save_grant(connection: &Connection, selector: &str) {
     sign_decision(connection, connection.last_insert_rowid());
 }
 
+/// The `session-site` selector, the only grant a hook call reaches: a hook names
+/// no launch command, so the browser may be the user's own.
+fn session_site(selectors: &SiteSelectors) -> String {
+    let grants: Vec<&String> = selectors
+        .iter()
+        .filter(|selector| {
+            selector
+                .rsplit_once(":site:")
+                .is_some_and(|(_, tail)| !tail.contains(':'))
+        })
+        .collect();
+    assert_eq!(grants.len(), 1, "{grants:?}");
+    assert!(grants[0].contains(":session:"), "{grants:?}");
+    grants[0].clone()
+}
+
+/// A signed approval-gate block saved for a site deny `selector`.
+fn save_deny(connection: &Connection, selector: &str) {
+    connection
+        .execute(
+            "insert into policy_decisions
+             (harness, scope, artifact_id, action, artifact_hash, source, created_at, updated_at,
+              expires_at)
+             values (?1, 'artifact', ?2, 'block', null, 'approval-gate', ?3, ?3, null)",
+            params![HARNESS, selector, SIGNED_AT],
+        )
+        .unwrap();
+    sign_decision(connection, connection.last_insert_rowid());
+}
+
 struct Call {
     payload: Map<String, Value>,
     home: String,
@@ -82,15 +112,7 @@ fn a_site_grant_answers_a_hook_review_on_its_site() {
     };
     let result = review(BROWSER_REVIEW_CODE);
     let seeded = selectors(&context(&seed, &bound), &result);
-    let site = seeded
-        .iter()
-        .find(|selector| {
-            selector
-                .rsplit_once(":site:")
-                .is_some_and(|(head, tail)| !tail.contains(':') && !head.contains(":session:"))
-        })
-        .expect("a reviewed navigation offers the site selector")
-        .clone();
+    let site = session_site(&seeded);
     // No grant yet: the review stands and nothing is looked up.
     assert_eq!(
         answer(&context(&seed, &bound), &connection, &result, &seeded).unwrap(),
@@ -124,6 +146,73 @@ fn a_site_grant_answers_a_hook_review_on_its_site() {
     assert!(!other.contains(&site));
     assert_eq!(
         answer(&context(&elsewhere, &bound), &connection, &result, &other).unwrap(),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn another_harness_session_is_not_covered_by_the_grant() {
+    let (path, connection) = local_store("site-grant-session");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = super::super::tests::workspace("site-grant-session");
+    let bound = binding();
+    let result = review(BROWSER_REVIEW_CODE);
+    let seed = Call {
+        payload: navigation("https://docs.example.test/guide/getting-started"),
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let site = session_site(&selectors(&context(&seed, &bound), &result));
+    save_grant(&connection, &site);
+    let mut payload = navigation("https://docs.example.test/reference/api");
+    payload.insert("session_id".to_owned(), json!("another-site-grant-session"));
+    let other = Call {
+        payload,
+        home: home.clone(),
+        workspace: workspace.clone(),
+    };
+    let wanted = selectors(&context(&other, &bound), &result);
+    assert!(!wanted.contains(&site));
+    assert_eq!(
+        answer(&context(&other, &bound), &connection, &result, &wanted).unwrap(),
+        None
+    );
+    // A call that names no session reaches no grant.
+    let mut payload = navigation("https://docs.example.test/reference/api");
+    payload.remove("session_id");
+    let unnamed = Call {
+        payload,
+        home,
+        workspace,
+    };
+    assert!(selectors(&context(&unnamed, &bound), &result).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_site_deny_outranks_the_site_grant() {
+    let (path, connection) = local_store("site-grant-deny");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = super::super::tests::workspace("site-grant-deny");
+    let bound = binding();
+    let result = review(BROWSER_REVIEW_CODE);
+    let call = Call {
+        payload: navigation("https://docs.example.test/reference/api"),
+        home,
+        workspace,
+    };
+    let wanted = selectors(&context(&call, &bound), &result);
+    save_grant(&connection, &session_site(&wanted));
+    assert!(
+        answer(&context(&call, &bound), &connection, &result, &wanted)
+            .unwrap()
+            .is_some()
+    );
+    assert!(!wanted.deny.is_empty());
+    save_deny(&connection, &wanted.deny[0]);
+    assert_eq!(
+        answer(&context(&call, &bound), &connection, &result, &wanted).unwrap(),
         None
     );
 }

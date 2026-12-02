@@ -58,7 +58,7 @@ pub(super) fn answer(
     // leaves standing (BP-T065).
     let site = match check {
         Check::Action { .. } => site_grant::selectors(harness, inputs, home),
-        Check::Command(_) => Vec::new(),
+        Check::Command(_) => Default::default(),
     };
     let Some(evidence) = inputs.get("evidence") else {
         let needed = match check {
@@ -104,8 +104,14 @@ pub(super) fn answer(
                         .filter(|(_, status)| !unresolved_project || *status == "blocked")
                 })
                 .map(|exact| {
+                    // A site grant only allows, so it answers nothing while the project's
+                    // portable restrictions cannot be read.
                     exact.or_else(|| {
-                        site_grant::answer(&mut lookup, verdict, &site, evaluate_lookup)
+                        (!unresolved_project)
+                            .then(|| {
+                                site_grant::answer(&mut lookup, verdict, &site, evaluate_lookup)
+                            })
+                            .flatten()
                     })
                 })
         }

@@ -14,22 +14,24 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
-use crate::hook_direct::saved_decision::site_grant::{covers, granted, site_selectors};
+use crate::hook_direct::saved_decision::site_grant::{
+    blocks, covers, granted, site_selectors, SiteSelectors,
+};
 use crate::local_store_read::open_read_only_cached;
 
 /// The site selectors the hook in `inputs` may be answered under, most specific first.
-pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> Vec<String> {
+pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> SiteSelectors {
     let (Some(payload), Some(review)) = (
         inputs.get("payload").and_then(Value::as_object),
         inputs.get("review").and_then(Value::as_object),
     ) else {
-        return Vec::new();
+        return SiteSelectors::default();
     };
     site_selectors(harness, payload, guard_home, review)
 }
 
-/// Whether a decision is saved under any of `selectors`. An unreadable store reads as none, so
-/// the review stands.
+/// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
+/// review stands.
 pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
     let Ok(Some(connection)) = open_read_only_cached(store) else {
         return false;
@@ -47,14 +49,23 @@ pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
     })
 }
 
-/// `verdict` allowed when a site grant covers one of `selectors`, or `None`.
+/// `verdict` allowed when a site grant covers one of `selectors`, or `None`. A block saved for
+/// the call's site, or a deny lookup that fails, leaves the review standing.
 pub(super) fn answer(
     lookup: &mut PolicyDecisionLookupRequestV1,
     verdict: &Object,
-    selectors: &[String],
+    selectors: &SiteSelectors,
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
-    for selector in selectors {
+    for selector in &selectors.deny {
+        lookup.artifact_id = Some(selector.clone());
+        lookup.artifact_hash = None;
+        match evaluate(lookup) {
+            Ok(found) if !blocks(&found, selector) => {}
+            _ => return None,
+        }
+    }
+    for selector in &selectors.grant {
         lookup.artifact_id = Some(selector.clone());
         lookup.artifact_hash = None;
         let Ok(found) = evaluate(lookup) else {

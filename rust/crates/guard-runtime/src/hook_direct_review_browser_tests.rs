@@ -19,8 +19,14 @@ fn a_reviewed_browser_call_files_its_intent_and_categories() {
         "tool_input": {"element": "Search the docs", "ref": "e2", "text": "install"},
     }));
     let intent = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
-    assert_eq!(intent["risk_categories"], json!(["browser_interaction"]));
+    // A hook names no launch command, so the browser may be the user's own.
+    assert_eq!(
+        intent["risk_categories"],
+        json!(["browser_interaction", "browser_shared_profile"])
+    );
     assert_eq!(intent["mcp_server_name"], json!("playwright"));
+    // No session in the payload: the intent names none.
+    assert!(intent.get("session_ref_digest").is_none());
 }
 
 #[test]
