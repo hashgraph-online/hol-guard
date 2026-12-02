@@ -1,4 +1,5 @@
-//! `find . -name '*.pyc' -delete` clears stale bytecode before a test run.
+//! `find . -name '*.pyc' -delete` (or `-exec rm -rf {} +` over `__pycache__`)
+//! clears stale bytecode before a test run.
 //!
 //! The removal is the one `rm -f` of each file makes, so it runs in the
 //! workspace sandbox instead of stopping for review. A walk that can reach
@@ -49,6 +50,12 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         "find pkg -name '*.pyc' -delete",
         "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete",
         "git status --short && find . -name '*.pyc' -delete && git status --short",
+        // `-exec rm` over the same names, recursive only for cache directories.
+        "find . -type d -name __pycache__ -exec rm -rf {} +",
+        "find . -name __pycache__ -type d -exec rm -rf {} +",
+        "find . -name '*.pyc' -exec rm -f {} +",
+        "find . -name '*.pyc' -exec rm {} \\;",
+        "find . -type d -name .pytest_cache -exec rm -r {} +",
     ] {
         assert_eq!(
             verdict(&home, &repository, command),
@@ -71,6 +78,12 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         "find .. -name '*.pyc' -delete",
         "find ~ -name '*.pyc' -delete",
         "find -L . -name '*.pyc' -delete",
+        "find linked -type d -name __pycache__ -exec rm -rf {} +",
+        "find . -exec rm -rf {} +",
+        "find . -name '*.py' -exec rm -f {} +",
+        "find . -name '*.pyc' -exec rm -rf {} +",
+        "find . -name '*.pyc' -exec rm -f {} + -exec rm -rf pkg \\;",
+        "find / -type d -name __pycache__ -exec rm -rf {} +",
     ] {
         assert_ne!(
             verdict(&home, &repository, command).1,

@@ -321,6 +321,7 @@
       "src/parser_brace_command.rs",
       "src/parser_env_prefix.rs",
       "src/parser_executables.rs",
+      "src/parser_find_removal.rs",
       "src/parser_launchers.rs",
       "src/parser_segment_cd.rs",
       "src/parser_segment_shapes.rs",
