@@ -72,11 +72,11 @@ pub(crate) fn is_type_alias(matched: &str, preceding: &str, rest_of_line: &str) 
 
 /// Whether the right-hand side of the alias reads as a type.
 ///
-/// One pass from the left reads each quote: `'a` followed by anything but a
-/// closing quote is a Rust lifetime, and every other quote opens a literal
-/// that must close on the line and read as a short lowercase word. Reading
-/// quotes in order keeps a lifetime-shaped piece inside a literal part of
-/// that literal.
+/// One pass from the left reads each quote. A quote that closes on the line
+/// around a short lowercase word is a literal (`'access-token'`). Otherwise
+/// `'a` followed by anything but a closing quote is a Rust lifetime, and any
+/// other quote fails. Reading quotes in order keeps a lifetime-shaped piece
+/// inside a literal part of that literal.
 fn reads_as_type(value: &str) -> bool {
     if value.is_empty() || value.contains(['`', '$', '\\']) {
         return false;
@@ -94,7 +94,12 @@ fn reads_as_type(value: &str) -> bool {
         let name_end = (index + 1..chars.len())
             .find(|&at| !(chars[at].is_ascii_alphanumeric() || chars[at] == '_'))
             .unwrap_or(chars.len());
+        let close = (index + 1..chars.len()).find(|&at| chars[at] == character);
+        let literal = close.is_some_and(|close| {
+            LITERAL_WORD.is_match(&chars[index..=close].iter().collect::<String>())
+        });
         let lifetime = character == '\''
+            && !literal
             && chars
                 .get(index + 1)
                 .is_some_and(|next| next.is_ascii_lowercase() || *next == '_')
@@ -104,16 +109,15 @@ fn reads_as_type(value: &str) -> bool {
             index = name_end;
             continue;
         }
-        let Some(close) = (index + 1..chars.len()).find(|&at| chars[at] == character) else {
+        let Some(close) = close.filter(|_| literal) else {
             return false;
         };
-        let literal: String = chars[index..=close].iter().collect();
-        if !LITERAL_WORD.is_match(&literal) {
-            return false;
-        }
         outside.push(' ');
         index = close + 1;
     }
+    // A function type's arrow (`Fn() -> String`, `() -> String`) is type
+    // syntax; a bare `-`, `+` or `/` is not.
+    let outside = outside.replace("->", " ");
     outside.chars().all(|character| {
         character.is_ascii_alphanumeric()
             || character.is_ascii_whitespace()

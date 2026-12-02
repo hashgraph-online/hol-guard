@@ -23,6 +23,11 @@ fn a_type_alias_named_for_what_it_carries_is_not_a_credential() {
         "type TokenKind = \"access\" | \"refresh\";\n",
         "export type TokenKind = 'access' | 'refresh';\n",
         "type Width = u8 | i128 | Int32 | float64;\n",
+        "type Token = Box<dyn Fn() -> String>;\n",
+        "typealias Token = () -> String\n",
+        "export type TokenKind = 'access-token' | 'refresh-token';\n",
+        "type TokenKind = \"access-token\" | \"refresh-token\";\n",
+        "pub type Token<'a> = HashMap<&'a str, &'a str>;\n",
         "pub type Hashes<'a> = HashMap<&'a str, &'static [u8]>;\n",
         "declare type Credential = Record<string, unknown>;\n",
         "typealias Token = String\n",
@@ -58,6 +63,9 @@ fn a_value_after_a_type_keyword_that_reads_as_a_token_stays_flagged() {
         // Split so the repository secret scan does not read the fixture.
         format!("type Token = q8Wm{};\n", "3Kx7Pz2R"),
         "type Token = 4f9a2c7e;\n".to_owned(),
+        // A bare minus, plus or slash is no type syntax.
+        format!("type Token = a-{lower};\n"),
+        format!("type Token = {lower}+x;\n"),
         // An expansion is not a type.
         format!("type Token = $({token})\n"),
     ] {
