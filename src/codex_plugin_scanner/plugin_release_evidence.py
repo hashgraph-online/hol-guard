@@ -110,7 +110,7 @@ def _count(value: object) -> int:
 
 
 def _validated_score_dimensions(
-    score_dimensions: Mapping[str, Mapping[str, object]] | None,
+    score_dimensions: Mapping[str, object] | None,
 ) -> dict[str, dict[str, int | str]] | None:
     return validate_score_dimensions(score_dimensions)
 
@@ -203,7 +203,7 @@ def build_plugin_release_evidence(
     visibility: Visibility,
     generated_at: datetime | None = None,
     weighted_score: int | None = None,
-    score_dimensions: Mapping[str, Mapping[str, object]] | None = None,
+    score_dimensions: Mapping[str, object] | None = None,
 ) -> PluginReleaseEvidence:
     """Builds evidence from the scanner outputs and ``hol-guard plugin check --json``."""
 

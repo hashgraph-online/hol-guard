@@ -50,9 +50,9 @@ def _optional_int_env(name: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
-def _scanner_score_evidence() -> tuple[int | None, Mapping[str, Mapping[str, object]] | None]:
+def _scanner_score_evidence() -> tuple[int | None, Mapping[str, object] | None]:
     weighted_score = _optional_int_env("WEIGHTED_SCORE")
-    dimensions: Mapping[str, Mapping[str, object]] | None = None
+    dimensions: Mapping[str, object] | None = None
     scanner_path = _env("SCANNER_JSON_PATH")
     if not scanner_path:
         return weighted_score, dimensions
@@ -75,11 +75,11 @@ def _scanner_score_evidence() -> tuple[int | None, Mapping[str, Mapping[str, obj
         weighted_score = candidate_weighted_score
     score_dimensions = decision.get("scoreDimensions")
     if isinstance(score_dimensions, Mapping):
-        candidate_dimensions: dict[str, Mapping[str, object]] = {}
+        candidate_dimensions: dict[str, object] = {}
         for key, value in score_dimensions.items():
-            if isinstance(key, str) and isinstance(value, Mapping):
+            if isinstance(key, str):
                 candidate_dimensions[key] = value
-        dimensions = candidate_dimensions or None
+        dimensions = candidate_dimensions
     return weighted_score, dimensions
 
 

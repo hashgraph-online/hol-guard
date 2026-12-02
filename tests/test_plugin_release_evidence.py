@@ -19,6 +19,7 @@ from codex_plugin_scanner.plugin_release_evidence import (
     plugin_release_evidence_sha256,
 )
 from codex_plugin_scanner.plugin_release_registration import oidc_audience
+from codex_plugin_scanner.plugin_release_runner import _scanner_score_evidence
 from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -256,6 +257,23 @@ def test_evidence_rejects_noncanonical_score_dimensions(
     dimensions = _dimensions()
     mutate(dimensions)
 
+    with pytest.raises(ValueError, match="score_dimensions"):
+        _build(score_dimensions=dimensions)
+
+
+@pytest.mark.parametrize("malformed", [{}, {"securityBehavior": "invalid"}])
+def test_runner_preserves_malformed_breakdowns_for_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    malformed: dict[str, object],
+) -> None:
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(json.dumps({"universal": {"decision": {"scoreDimensions": malformed}}}), encoding="utf-8")
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    _, dimensions = _scanner_score_evidence()
+
+    assert dimensions == malformed
     with pytest.raises(ValueError, match="score_dimensions"):
         _build(score_dimensions=dimensions)
 
