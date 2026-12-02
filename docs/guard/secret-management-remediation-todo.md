@@ -33,6 +33,11 @@ The following implementation evidence is recorded without checking the end-to-en
   `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017`. Oh My Pi, Codex, and Claude Code each stopped before inference with
   `native_unavailable`. Keep RM-T060 through RM-T067 open until an exact matching native runtime and real model
   turns are available.
+- PR #9161 merged the native device-protection slice at
+  `ea37f7d9c08cf1dbe7a86ace583d88580e8adcfd`. Native records now use an authenticated AES-256-GCM envelope,
+  a separate OS-protected key item, account-bound associated data, fail-closed handling for legacy or damaged
+  records, and bounded Windows credential chunks. Keep RM-T010 through RM-T016 open until platform access-state,
+  rotation, deletion, crash, and installed-runtime evidence cover every supported platform.
 
 ## Phase 0. Correct the contract and public claims
 
@@ -49,9 +54,9 @@ The following implementation evidence is recorded without checking the end-to-en
 
 ## Phase 1. Device-protected storage
 
-- [ ] **RM-T010** Implement a per-install random data-encryption key and an OS-protected wrapping key.
-  Store only the wrapped key and AEAD ciphertext. Add schema version, nonce, key generation, and bound
-  associated data.
+- [ ] **RM-T010** Qualify the native envelope implementation across supported platforms. Each write must use a
+  fresh random data-encryption key stored as a separate OS-protected credential item, with only the AEAD
+  ciphertext, schema version, key id, nonce, and bound associated data in the record.
 - [ ] **RM-T011** Define macOS Keychain access classes and optional user-presence policy. Use a Secure
   Enclave key only for wrapping or cryptographic operations. Test locked, denied, cancelled, and deleted
   item states.
@@ -61,8 +66,8 @@ The following implementation evidence is recorded without checking the end-to-en
   locked collection, or denied prompt. Do not introduce a plaintext or silent file fallback.
 - [ ] **RM-T014** Add zeroizing value wrappers and redaction tests for errors, tracing, panic paths,
   `Debug`, child cleanup, and failed provider requests.
-- [ ] **RM-T015** Add key rotation, delete verification, stale ciphertext rejection, and crash-recovery
-  tests. Prove old wrapping generations cannot decrypt new records without an explicit migration.
+- [ ] **RM-T015** Add platform tests for per-write key rotation, delete verification, stale ciphertext
+  rejection, orphan-key cleanup, and crash recovery. Prove an old key cannot decrypt a new record.
 - [ ] **RM-T016** Re-evaluate whether the current approval-enrollment backend is an acceptable user-secret
   boundary. If it is retained, document its independent storage scope and access policy. Otherwise add a
   dedicated backend before enabling production reads.

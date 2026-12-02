@@ -27,6 +27,11 @@ Current implementation checkpoint
   driver consumes the contract yet.
 - PR #9067 is merged. It pins the Pi continuation fixture's vulnerable transitive `cross-spawn` dependency to
   7.1.0.
+- PR #9161 is merged at `ea37f7d9c08cf1dbe7a86ace583d88580e8adcfd`. Native secret records now use an
+  authenticated AES-256-GCM envelope, a fresh per-write data key stored in a separate OS credential item,
+  account-bound associated data, fail-closed legacy/tamper handling, and bounded Windows credential chunks.
+  This is a storage-protection slice. It does not qualify native execution, provider reads, browser input,
+  egress isolation, or real agent inference.
 - The Vault UI slice is merged. Treat its provider preview as unavailable until a complete provider setup/read/
   revoke/disconnect route exists.
 - A real-inference preflight was attempted at source head `549d3fdd0cc17bcc210e0a651a7d2772a7c9e017` for Oh My Pi,
@@ -53,8 +58,9 @@ Non-negotiable security contract
 - External providers are disabled until locally enabled and can only tighten a Guard decision.
 - Provider manifests cannot execute scripts, choose arbitrary binaries, follow redirects, use wildcard hosts,
   put credentials in URLs, or change policy.
-- Native storage has no plaintext or silent file fallback. Use a random data-encryption key, a platform-
-  protected wrapping key, AEAD ciphertext, associated data, zeroization, rotation, and deletion verification.
+- Native storage has no plaintext or silent file fallback. Use a fresh random data-encryption key per write,
+  store that key as a separate platform-protected credential item, use AEAD ciphertext and associated data,
+  zeroize resident values, rotate keys on writes, and verify deletion.
 - Environment, stdin, and file-descriptor sinks must all have the same binding, timeout, cancellation, cleanup,
   and output-redaction guarantees. Remove a sink from the public contract if it is not implemented.
 - Child processes are network-disabled by default. Any reviewed network destination goes through a Guard-owned
