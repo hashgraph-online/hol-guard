@@ -179,7 +179,11 @@ class ResidentEvidenceClient:
         )
         runtime = native_runtime_status()
         identity = runtime.identity
-        activity_kind = {_PRE_TOOL_FEATURE: "pre_tool", _POST_TOOL_FEATURE: "post_tool"}.get(required_feature)
+        activity_kind = {
+            _PRE_TOOL_FEATURE: "pre_tool",
+            _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+            _POST_TOOL_FEATURE: "post_tool",
+        }.get(required_feature)
         if (
             response is None
             and activity_kind is not None

@@ -21,7 +21,11 @@ from ..resident_evidence_dispatch import run_resident_evidence
 from .hook_native_review_approval import (
     pause_native_pre_tool_for_approval,
 )
-from .hook_worker_native_evidence import _record_native_pre_activity, _record_unavailable_native
+from .hook_worker_native_evidence import (
+    _record_native_pre_activity,
+    _record_unavailable_native,
+    final_pre_tool_handoff_supported,
+)
 from .hook_worker_native_review import (
     CONTROL_BINDING_REFRESH_ERRORS,
     SNAPSHOT_NOT_CURRENT_ERROR,
@@ -302,6 +306,7 @@ class HookWorkerNativeMixin:
             and not defer_accepted_recording
             and callable(submit)
             and edge.get("receipt_recorded") is not True
+            and not final_pre_tool_handoff_supported(self)
         ):
             # Ordered in front of this hook's activity row, which links to the
             # receipt by its decision id. An edge that queued it says so.

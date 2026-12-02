@@ -281,7 +281,7 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
             "payload": {"tool_name": "Bash"},
             "response": {"policy_action": "warn", "prompted": False},
             "settled": True,
-            "receipt": None,
+            "receipt": {"decision_id": "decision-1"},
             "receipt_id": "decision-1",
         }
     ]

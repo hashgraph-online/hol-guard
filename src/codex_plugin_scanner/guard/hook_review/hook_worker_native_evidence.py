@@ -20,6 +20,11 @@ if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
 
+def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
+    writer = getattr(host, "activity_writer", None)
+    return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
+
+
 def _record_native_pre_activity(
     host: _HookWorkerNativeHost,
     harness: str,
@@ -53,18 +58,24 @@ def _record_native_pre_activity(
                         payload=payload,
                         response=response,
                         settled=True,
-                        receipt=None,
+                        receipt=receipt,
                         receipt_id=receipt_id,
                     )
-                except ResidentEvidenceUnavailableError:
-                    if callable(submit):
-                        submit(
-                            harness=harness,
-                            payload=payload,
-                            response=response,
-                            settled=True,
-                            receipt_id=receipt_id,
-                        )
+                except ResidentEvidenceUnavailableError as error:
+                    if error.reason != "resident_evidence_client_final_pre_tool_feature_missing" or not callable(
+                        submit
+                    ):
+                        raise
+                    queue_receipt = getattr(host.activity_writer, "submit_native_decision_receipt", None)
+                    if receipt is not None and callable(queue_receipt):
+                        queue_receipt(receipt=receipt)
+                    submit(
+                        harness=harness,
+                        payload=payload,
+                        response=response,
+                        settled=True,
+                        receipt_id=receipt_id,
+                    )
 
             run_resident_evidence(
                 host,
