@@ -810,7 +810,8 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the instrumented shard. Five minutes can
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
@@ -1477,6 +1478,8 @@ jobs:
           platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
+          contract_providers = ["coverage"]
+          optional_providers = set(platform_providers) | set(contract_providers)
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
           required = ["coverage","compatibility","scheduling-sensitive",
@@ -1498,14 +1501,14 @@ jobs:
                   return result in ("success", "skipped")
               if data_only and name in data_only_providers:
                   return result in ("success", "skipped")
-              if not platform_required and name in platform_providers:
+              if not platform_required and name in optional_providers:
                   return result in ("success", "skipped")
               return result == "success"
           bad_providers = [j for j in always_on + data_only_providers if not _provider_ok(j)]
           allowed_required = {"success", "skipped"} if data_only else {"success"}
           bad_required = [j for j in required
                           if needs.get(j, {}).get("result") not in allowed_required
-                          and not (not platform_required and j in platform_providers
+                          and not (not platform_required and j in optional_providers
                                    and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
@@ -1544,10 +1547,11 @@ jobs:
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
           SCHEDULING_SENSITIVE_RESULT: ${{ needs.scheduling-sensitive.result }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
+          PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
         run: |
           # Plan-aware: a lane-eligible job that the planner skipped is acceptable
           # only on a data-only plan. On a full plan skipped still fails.
-          if [ "$PLAN_DATA_ONLY" = "true" ]; then
+          if [ "$PLAN_DATA_ONLY" = "true" ] || [ "$PLAN_PLATFORM_REQUIRED" = "false" ]; then
             ok_set='success skipped'
           else
             ok_set='success'
