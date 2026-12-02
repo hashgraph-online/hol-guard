@@ -1,5 +1,5 @@
 {
-  "_comment": "Coverage gaps of shipped browser driver profiles that the benign gate cannot close yet: the driver stand-in serves only the recorded tool list, so a tool or verb outside it has no row. test_browser_driver_gate_coverage fails on a gap missing from this file and on an entry that is no longer a gap.",
+  "_comment": "Coverage gaps of shipped browser driver profiles that the benign gate cannot close yet: the driver stand-in serves only the recorded tool list, so a tool or verb outside it has no row. A routine verb that carries no URL also waits for the hook to know the page origin (BP-T062) before a site grant covers it. test_browser_driver_gate_coverage fails on a gap missing from this file and on an entry that is no longer a gap.",
   "profiles": {
     "browser.browser-use": {
       "missing_tools": [
@@ -390,6 +390,7 @@
       "verb_gaps": [
         "Attach: no allow row under a grant",
         "Attach: no row that is not allow",
+        "Click: no allow row under a grant",
         "CookieRead: no allow row under a grant",
         "CookieRead: no row that is not allow",
         "CookieWrite: no allow row under a grant",
@@ -398,10 +399,15 @@
         "Download: no row that is not allow",
         "Intercept: no allow row under a grant",
         "Intercept: no row that is not allow",
+        "Key: no allow row under a grant",
+        "Read: no allow row under a grant",
+        "Screenshot: no allow row under a grant",
+        "Select: no allow row under a grant",
         "StorageRead: no allow row under a grant",
         "StorageRead: no row that is not allow",
         "StorageWrite: no allow row under a grant",
-        "StorageWrite: no row that is not allow"
+        "StorageWrite: no row that is not allow",
+        "Type: no allow row under a grant"
       ]
     },
     "browser.puppeteer-mcp": {
