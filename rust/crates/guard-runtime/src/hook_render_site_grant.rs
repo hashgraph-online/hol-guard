@@ -1,0 +1,72 @@
+//! BP-T065 on the daemon's hook path. A hook the direct lane leaves to the daemon reaches the
+//! saved-approval step here, so a site grant answers the browser review there as it does on the
+//! direct lane (`hook_direct_site_grant.rs`) and on the relay.
+//!
+//! The host passes the hook payload and the edge's review with the exact-action check. The
+//! resident derives the site selectors itself, so the host cannot name a selector, and only an
+//! allow the approval gate saved for exactly that selector covers the call. A lookup that fails
+//! keeps the review: a grant only ever quiets a review.
+
+use std::path::Path;
+
+use guard_command::hook_responses::Object;
+use guard_contracts::PolicyDecisionLookupRequestV1;
+use rusqlite::{params, OptionalExtension};
+use serde_json::Value;
+
+use crate::hook_direct::saved_decision::site_grant::{covers, granted, site_selectors};
+use crate::local_store_read::open_read_only_cached;
+
+/// The site selectors the hook in `inputs` may be answered under, most specific first.
+pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> Vec<String> {
+    let (Some(payload), Some(review)) = (
+        inputs.get("payload").and_then(Value::as_object),
+        inputs.get("review").and_then(Value::as_object),
+    ) else {
+        return Vec::new();
+    };
+    site_selectors(harness, payload, guard_home, review)
+}
+
+/// Whether a decision is saved under any of `selectors`. An unreadable store reads as none, so
+/// the review stands.
+pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
+    let Ok(Some(connection)) = open_read_only_cached(store) else {
+        return false;
+    };
+    selectors.iter().any(|selector| {
+        connection
+            .query_row(
+                "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \
+                 and artifact_id = ?2 limit 1",
+                params![harness, selector],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|row| row.is_some())
+    })
+}
+
+/// `verdict` allowed when a site grant covers one of `selectors`, or `None`.
+pub(super) fn answer(
+    lookup: &mut PolicyDecisionLookupRequestV1,
+    verdict: &Object,
+    selectors: &[String],
+    evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
+) -> Option<(Object, &'static str)> {
+    for selector in selectors {
+        lookup.artifact_id = Some(selector.clone());
+        lookup.artifact_hash = None;
+        let Ok(found) = evaluate(lookup) else {
+            continue;
+        };
+        if covers(&found, selector) {
+            return Some((granted(verdict), "accepted"));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[path = "hook_render_site_grant_tests.rs"]
+mod tests;

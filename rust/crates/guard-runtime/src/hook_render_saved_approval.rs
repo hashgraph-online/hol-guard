@@ -54,12 +54,19 @@ pub(super) fn answer(
     let Some(check) = check else {
         return Ok(document(None, false));
     };
+    // A site grant answers the edge's browser review the exact-action check
+    // leaves standing (BP-T065).
+    let site = match check {
+        Check::Action { .. } => site_grant::selectors(harness, inputs, home),
+        Check::Command(_) => Vec::new(),
+    };
     let Some(evidence) = inputs.get("evidence") else {
         let needed = match check {
             Check::Action { artifact, token } => {
                 // An inconclusive probe leaves the existing review in
                 // place. A failed lookup after a match is a saved block.
                 decision_exists(&store_path, harness, artifact, token).unwrap_or(false)
+                    || site_grant::saved(&store_path, harness, &site)
             }
             Check::Command(_) => true,
         };
@@ -89,12 +96,18 @@ pub(super) fn answer(
         Check::Action { artifact, token } => {
             lookup.artifact_id = Some(artifact.to_owned());
             lookup.artifact_hash = Some(token.to_owned());
-            evaluate_lookup(&lookup).map(|lookup| {
-                // An inconclusive project lookup keeps local blocks. Any
-                // saved allow leaves the original review pending.
-                saved_verdict(verdict, &lookup, artifact, token)
-                    .filter(|(_, status)| !unresolved_project || *status == "blocked")
-            })
+            evaluate_lookup(&lookup)
+                .map(|found| {
+                    // An inconclusive project lookup keeps local blocks. Any
+                    // saved allow leaves the original review pending.
+                    saved_verdict(verdict, &found, artifact, token)
+                        .filter(|(_, status)| !unresolved_project || *status == "blocked")
+                })
+                .map(|exact| {
+                    exact.or_else(|| {
+                        site_grant::answer(&mut lookup, verdict, &site, evaluate_lookup)
+                    })
+                })
         }
         Check::Command(_) if unresolved_project => return Ok(unreadable(harness, verdict, &check)),
         Check::Command(command) => command_block(harness, verdict, command, lookup),
@@ -108,6 +121,9 @@ pub(super) fn answer(
         Err(_) => Ok(unreadable(harness, verdict, &check)),
     }
 }
+
+#[path = "hook_render_site_grant.rs"]
+mod site_grant;
 
 fn evaluate_lookup(request: &PolicyDecisionLookupRequestV1) -> Result<Value, String> {
     evaluate(with_bundle_identities(request)?.as_ref())

@@ -436,7 +436,7 @@ mod store;
 mod lookup;
 
 #[path = "hook_direct_site_grant.rs"]
-mod site_grant;
+pub(crate) mod site_grant;
 
 #[path = "hook_direct_saved_exact_command.rs"]
 mod exact_command;

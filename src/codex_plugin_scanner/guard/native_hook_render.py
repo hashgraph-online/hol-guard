@@ -285,17 +285,15 @@ def native_saved_decision_response(
     native_result: Mapping[str, object],
     workspace: Path | None,
     deadline: float | None = None,
+    payload: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None:
     if token is None:
         return None
-    return _saved_approval_response(
-        store,
-        harness,
-        native_result,
-        workspace,
-        deadline,
-        {"check": "action", "artifact_id": artifact_id, "token": token},
-    )
+    selector: dict[str, object] = {"check": "action", "artifact_id": artifact_id, "token": token}
+    if payload is not None and native_result.get("reason_code") == "native_mcp_tool_review":
+        # The resident derives a site grant's selectors from the hook itself (BP-T065).
+        selector.update(payload=dict(payload), review=dict(native_result))
+    return _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
 
 
 def native_exact_command_block_response(

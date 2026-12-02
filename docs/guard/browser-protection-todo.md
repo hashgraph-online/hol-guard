@@ -692,6 +692,9 @@ transcript in the pull request (after BP-T052).
       plain browser MCP review that a saved exact decision left standing is allowed when the
       approval gate saved an allow for one of the call's site selectors. A review another layer
       raised (a provider, the network or debug-port overlays, a runtime finding) keeps asking.
+    - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
+      saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
+      itself and honors only the approval gate's allow for one of them.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

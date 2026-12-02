@@ -17,7 +17,7 @@ use super::{lookup, render, Context, HookDirectDefer};
 use crate::browser_grant_scope::site_grant_selectors;
 use guard_command::hook_responses::Object;
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// The edge's review of a browser MCP call no other layer has raised.
 const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
@@ -28,17 +28,24 @@ const GRANT_REASON: &str = "A site approval you gave covers this routine browser
 /// grant cannot answer. It opens the store to record the driver, so it runs before the read
 /// snapshot the lookup takes.
 pub(super) fn selectors(context: &Context<'_>, result: &Object) -> Vec<String> {
+    site_selectors(context.harness, context.payload, context.guard_home, result)
+}
+
+/// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
+pub(crate) fn site_selectors(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    result: &Object,
+) -> Vec<String> {
     let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
         && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
         && super::overridable(result);
     if !reviewed {
         return Vec::new();
     }
-    let Some(intent) = super::review_request::browser::browser_intent(
-        context.harness,
-        context.payload,
-        context.guard_home,
-    ) else {
+    let Some(intent) = super::review_request::browser::browser_intent(harness, payload, guard_home)
+    else {
         return Vec::new();
     };
     let risks: Vec<String> = intent
@@ -53,6 +60,17 @@ pub(super) fn selectors(context: &Context<'_>, result: &Object) -> Vec<String> {
         })
         .unwrap_or_default();
     site_grant_selectors(&intent, &risks)
+}
+
+/// `result` allowed by a site grant.
+pub(crate) fn granted(result: &Object) -> Object {
+    let mut allowed = result.clone();
+    for key in ["decision", "minimum_action", "policy_action"] {
+        allowed.insert(key.to_owned(), json!("allow"));
+    }
+    allowed.insert("reason_code".to_owned(), json!(GRANT_REASON_CODE));
+    allowed.insert("reason".to_owned(), json!(GRANT_REASON));
+    allowed
 }
 
 /// The accepted response when a site grant covers the call, or `None`.
@@ -76,13 +94,7 @@ pub(super) fn answer(
         if !covers(&found, selector) {
             continue;
         }
-        let mut allowed = result.clone();
-        for key in ["decision", "minimum_action", "policy_action"] {
-            allowed.insert(key.to_owned(), json!("allow"));
-        }
-        allowed.insert("reason_code".to_owned(), json!(GRANT_REASON_CODE));
-        allowed.insert("reason".to_owned(), json!(GRANT_REASON));
-        return render(context.harness, &allowed, "accepted")
+        return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);
     }
@@ -90,7 +102,7 @@ pub(super) fn answer(
 }
 
 /// Whether `lookup` found the approval gate's allow saved for exactly `selector`.
-pub(super) fn covers(lookup: &Value, selector: &str) -> bool {
+pub(crate) fn covers(lookup: &Value, selector: &str) -> bool {
     if super::truthy(lookup.get("ignored_local_integrity")) {
         return false;
     }

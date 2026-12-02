@@ -1,0 +1,171 @@
+use super::*;
+use guard_contracts::POLICY_DECISION_LOOKUP_REQUEST_SCHEMA;
+use rusqlite::Connection;
+use serde_json::json;
+
+const HARNESS: &str = "claude-code";
+
+fn object(value: Value) -> Object {
+    value.as_object().unwrap().clone()
+}
+
+fn review(reason_code: &str) -> Value {
+    json!({
+        "decision": "ask",
+        "minimum_action": "review",
+        "policy_action": "review",
+        "reason_code": reason_code,
+        "reason": "Review this browser action.",
+        "action": {"action_type": "mcp_tool", "event": "PreToolUse"},
+    })
+}
+
+fn inputs(url: &str, reason_code: &str) -> Object {
+    object(json!({
+        "check": "action",
+        "payload": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "render-site-grant-session",
+            "tool_use_id": "render-site-grant-call",
+            "tool_name": "mcp__playwright__browser_navigate",
+            "tool_input": {"url": url},
+        },
+        "review": review(reason_code),
+    }))
+}
+
+/// The plain site selector: driver and origin, no session or path.
+fn site_selector(selectors: &[String]) -> String {
+    selectors
+        .iter()
+        .find(|selector| {
+            selector
+                .rsplit_once(":site:")
+                .is_some_and(|(head, tail)| !tail.contains(':') && !head.contains(":session:"))
+        })
+        .expect("a reviewed navigation offers the site selector")
+        .clone()
+}
+
+fn lookup_request(store: &Path) -> PolicyDecisionLookupRequestV1 {
+    crate::strict_json::from_value(json!({
+        "schema": POLICY_DECISION_LOOKUP_REQUEST_SCHEMA,
+        "store_path": store.to_str().unwrap(),
+        "guard_home": store.parent().unwrap().to_str().unwrap(),
+        "harness": HARNESS,
+        "now": "2026-01-01T00:00:00+00:00",
+        "consume_one_shot": false,
+    }))
+    .unwrap()
+}
+
+fn found(artifact_id: &str, action: &str, source: &str) -> Value {
+    json!({"decision": {"scope": "artifact", "artifact_id": artifact_id, "action": action, "source": source}})
+}
+
+#[test]
+fn only_the_browser_review_a_payload_names_offers_site_selectors() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().to_str().unwrap();
+    let url = "https://docs.example.test/guide/getting-started";
+    assert!(!selectors(HARNESS, &inputs(url, "native_mcp_tool_review"), home).is_empty());
+    for code in ["provider-integration-review", "native_browser_debug_port"] {
+        assert!(
+            selectors(HARNESS, &inputs(url, code), home).is_empty(),
+            "{code}"
+        );
+    }
+    let mut no_payload = inputs(url, "native_mcp_tool_review");
+    no_payload.remove("payload");
+    assert!(selectors(HARNESS, &no_payload, home).is_empty());
+    let mut no_review = inputs(url, "native_mcp_tool_review");
+    no_review.remove("review");
+    assert!(selectors(HARNESS, &no_review, home).is_empty());
+}
+
+#[test]
+fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("guard.db");
+    let connection = Connection::open(&store).unwrap();
+    connection
+        .execute_batch(
+            "create table policy_decisions (harness text, scope text, artifact_id text, \
+             artifact_hash text)",
+        )
+        .unwrap();
+    let wanted = vec!["browser-grant:site:a".to_owned()];
+    assert!(!saved(&store, HARNESS, &wanted));
+    connection
+        .execute(
+            "insert into policy_decisions values (?1, 'artifact', 'browser-grant:site:a', null)",
+            params![HARNESS],
+        )
+        .unwrap();
+    assert!(saved(&store, HARNESS, &wanted));
+    assert!(!saved(
+        &store,
+        HARNESS,
+        &["browser-grant:site:b".to_owned()]
+    ));
+    assert!(!saved(&store, "codex", &wanted));
+    assert!(!saved(&home.path().join("missing.db"), HARNESS, &wanted));
+}
+
+#[test]
+fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().to_str().unwrap();
+    let url = "https://docs.example.test/reference/api";
+    let wanted = selectors(HARNESS, &inputs(url, "native_mcp_tool_review"), guard_home);
+    let site = site_selector(&wanted);
+    let verdict = object(review("native_mcp_tool_review"));
+    let mut lookup = lookup_request(&home.path().join("guard.db"));
+    let grant = |action: &'static str, source: &'static str| {
+        let site = site.clone();
+        move |request: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+            assert_eq!(request.artifact_hash, None);
+            let id = request.artifact_id.clone().unwrap();
+            Ok(if id == site {
+                found(&id, action, source)
+            } else {
+                json!({"decision": null})
+            })
+        }
+    };
+    let (allowed, status) = answer(
+        &mut lookup,
+        &verdict,
+        &wanted,
+        grant("allow", "approval-gate"),
+    )
+    .expect("the site grant answers the review");
+    assert_eq!(status, "accepted");
+    assert_eq!(allowed["decision"], json!("allow"));
+    assert_eq!(allowed["reason_code"], json!("temporary-mcp-grant"));
+    assert!(answer(
+        &mut lookup,
+        &verdict,
+        &wanted,
+        grant("block", "approval-gate")
+    )
+    .is_none());
+    assert!(answer(&mut lookup, &verdict, &wanted, grant("allow", "cloud-sync")).is_none());
+    // A failed lookup keeps the review.
+    let failing = |_: &PolicyDecisionLookupRequestV1| Err::<Value, String>("unreadable".to_owned());
+    assert!(answer(&mut lookup, &verdict, &wanted, failing).is_none());
+    // Another site's grant does not cover it.
+    let elsewhere = selectors(
+        HARNESS,
+        &inputs("https://other.example.test/", "native_mcp_tool_review"),
+        guard_home,
+    );
+    assert!(!elsewhere.contains(&site));
+    assert!(answer(
+        &mut lookup,
+        &verdict,
+        &elsewhere,
+        grant("allow", "approval-gate")
+    )
+    .is_none());
+}

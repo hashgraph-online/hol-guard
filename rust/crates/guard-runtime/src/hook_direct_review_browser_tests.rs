@@ -54,7 +54,11 @@ fn a_reviewed_navigation_files_its_driver_and_site_as_the_relay_does() {
     super::with_hook_server_identity(&mut unscoped, "claude-code");
     let relay = crate::browser_grant_scope::driver_identity_hash(home.path(), &unscoped);
     assert_eq!(relay.as_deref(), Some(hash));
-    assert_eq!(intent["risk_categories"], json!(["browser_navigation"]));
+    // Scoped as the relay scopes it, so it may also carry the informational external-domain category.
+    let risks = intent["risk_categories"]
+        .as_array()
+        .expect("risk categories");
+    assert!(risks.contains(&json!("browser_navigation")), "{risks:?}");
     let storeless = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
     assert_eq!(
         storeless["target_origin"],

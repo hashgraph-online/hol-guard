@@ -109,6 +109,7 @@ def pause_native_pre_tool_for_approval(
         native_result=native_result,
         workspace=workspace,
         deadline=deadline,
+        payload=payload,
     )
     if saved is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=saved)
