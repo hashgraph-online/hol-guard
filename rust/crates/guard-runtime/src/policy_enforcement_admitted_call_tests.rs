@@ -123,6 +123,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         inspection_review(),
         false,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -132,6 +133,7 @@ fn own_approval_wait_passes_the_subprocess_floor() {
         &json!({}),
         inspection_review(),
         true,
+        None,
         None,
     )
     .unwrap();
@@ -150,6 +152,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         other,
         true,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(held.decision, "deny");
@@ -162,6 +165,7 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
         &json!({}),
         sensitive,
         true,
+        None,
         None,
     )
     .unwrap();

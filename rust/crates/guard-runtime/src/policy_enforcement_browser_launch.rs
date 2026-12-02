@@ -57,7 +57,14 @@ pub(crate) fn set_test_home(home: Option<PathBuf>) {
     TEST_HOME.with(|slot| *slot.borrow_mut() = home);
 }
 
-fn home() -> Option<PathBuf> {
+/// The home whose user configuration the lookup reads: the one the hook reports, which is the
+/// harness's own. The resident that decides the call can run with another `HOME`, for example
+/// when the Desktop app or a service manager started it, so its own is only the fallback for a
+/// caller that reports none.
+fn home(reported: Option<&str>) -> Option<PathBuf> {
+    if let Some(reported) = reported.map(Path::new).filter(|home| home.is_absolute()) {
+        return Some(reported.to_path_buf());
+    }
     #[cfg(test)]
     {
         TEST_HOME.with(|slot| slot.borrow().clone())
@@ -73,13 +80,14 @@ fn home() -> Option<PathBuf> {
 /// Every launch `harness`'s configuration declares for `server`, as seen from a session in `cwd`.
 /// `None` when `cwd` is unknown or not absolute, when any declaring entry is not a readable local
 /// launch of a named package, when an entry's environment points the browser at an existing one,
-/// or when no entry declares the server.
+/// or when no entry declares the server. `home_dir` is the user home the hook reports.
 pub(super) fn server_launches(
     harness: &str,
     lookup: LaunchLookup<'_>,
     cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Option<Vec<ServerLaunch>> {
-    let home = home()?;
+    let home = home(home_dir)?;
     let cwd = Path::new(cwd?);
     if !cwd.is_absolute() {
         return None;

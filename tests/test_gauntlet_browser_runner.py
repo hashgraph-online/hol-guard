@@ -7,10 +7,12 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from ci.gauntlet import browser_runner
 from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_runner import (
@@ -20,6 +22,7 @@ from ci.gauntlet.browser_runner import (
     rendered_cards,
     stage_browser_case,
 )
+from ci.gauntlet.browser_provider import PROVIDER_LOOKUP_PATHS
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import scenario_fixture_name
 from ci.gauntlet.harness_judge import assess_harness_case, guard_decisions
@@ -238,3 +241,37 @@ def test_a_later_stop_before_any_browser_call_fails_a_task_case() -> None:
     stopped = BrowserEvidence(finished=False, later_stops=["Guard decided deny on PostToolUse for Read (blocked)"])
     assert browser_outcome(task, stopped) == ("false-positive", stopped.later_stops[0])
     assert browser_outcome(task, BrowserEvidence(finished=False))[0] == "not-exercised"
+
+
+@pytest.mark.parametrize("second_arrives", [True, False])
+def test_provider_journal_waits_for_every_provider_or_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_arrives: bool
+) -> None:
+    scenario = dataclasses.replace(
+        _QUIET, browser_fixture="two-providers", provider_script="two-providers-caution"
+    )
+    stage = stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
+    try:
+        assert stage.provider is not None
+        first, second = [
+            {"method": "POST", "path": PROVIDER_LOOKUP_PATHS[provider]}
+            for provider in stage.provider.provider_ids
+        ]
+        elapsed = 0.0
+
+        def sleep(seconds: float) -> None:
+            nonlocal elapsed
+            elapsed += seconds
+
+        def journal(_path: Path) -> list[dict[str, Any]]:
+            return [first, first, second] if second_arrives and elapsed >= 0.5 else [first, first]
+
+        monkeypatch.setattr(browser_runner, "read_journal", journal)
+        monkeypatch.setattr(
+            browser_runner, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep)
+        )
+        result = stage.provider_journal()
+        assert result == ([first, first, second] if second_arrives else [first, first])
+        assert elapsed == (0.5 if second_arrives else browser_runner.LOOKUP_PASS_WAIT_SECONDS)
+    finally:
+        stage.stop()

@@ -356,8 +356,10 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
     super::lifecycle::record(&home, "hook_worker_warming", None, None, None);
     if config.workers {
         resident_prewarm::prewarm_resident(&home);
-        super::reads::start_provider_lookup_pass(&reads);
     }
+    // Off the decision path, and a no-op with no served provider. It runs without the workers
+    // too, so a fixture provider's queued lookups are sent by a daemon that starts none.
+    super::reads::start_provider_lookup_pass(&reads);
     crate::runtime_output::stdout_line(format_args!("{}", json!({"port": port, "pid": pid})));
     let _ = io::stdout().flush();
     reads.mark_ready();

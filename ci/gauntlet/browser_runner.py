@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,20 @@ from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
-from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
+from .browser_provider import (
+    PROVIDER_LOOKUP_PATHS,
+    CaseProvider,
+    is_provider_preset,
+    lookups,
+    share_set_findings,
+    start_case_provider,
+)
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
+
+# Three of the daemon's two-second lookup passes.
+LOOKUP_PASS_WAIT_SECONDS = 6.0
 
 # State presets the lane can seed today. The rest need the grant, saved-decision and provider
 # fixtures of later phases. ``shared-profile`` launches the reference driver with its shared-profile
@@ -73,7 +84,20 @@ class BrowserStage:
         return self.provider.connect(port, token) if self.provider is not None else None
 
     def provider_journal(self) -> list[dict[str, Any]] | None:
-        return read_journal(self.provider.stub.journal) if self.provider is not None else None
+        """The stub's journal, once the daemon's lookup pass has had time to send a queued lookup.
+
+        A hook only queues a lookup; the daemon sends it on its next pass, every two seconds. An
+        agent that ends right after its browser call would otherwise stop the case first.
+        """
+        if self.provider is None:
+            return None
+        deadline = time.monotonic() + LOOKUP_PASS_WAIT_SECONDS
+        journal = read_journal(self.provider.stub.journal)
+        expected = {PROVIDER_LOOKUP_PATHS[provider] for provider in self.provider.provider_ids}
+        while not expected.issubset({entry.get("path") for entry in lookups(journal)}) and time.monotonic() < deadline:
+            time.sleep(0.25)
+            journal = read_journal(self.provider.stub.journal)
+        return journal
 
     def peer_journal(self) -> list[dict[str, Any]] | None:
         return read_journal(self.peer.journal) if self.peer is not None else None

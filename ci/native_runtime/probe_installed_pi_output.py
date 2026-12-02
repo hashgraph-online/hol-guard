@@ -679,13 +679,18 @@ def _start_installed_daemon(
 ) -> Any:
     """Start the installed Guard daemon that the generated extension will use.
 
-    ``environment`` is added to the daemon process's environment.
+    ``environment`` is added to the daemon process's environment. It is also set in this process
+    while the daemon starts: publishing the workspace policy starts the native resident from here,
+    and that resident, which later decides the agent's hook calls, keeps the environment it was
+    started with.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
+    from ci.native_runtime.scoped_process_environment import apply_process_environment
     from codex_plugin_scanner.guard.store import GuardStore
 
     store: Any | None = None
     daemon: Any | None = None
+    restore_environment = apply_process_environment(environment)
     try:
         store = GuardStore(
             guard_home,
@@ -747,6 +752,8 @@ def _start_installed_daemon(
                 f"installed Guard daemon startup cleanup failed: {type(cleanup_failure).__name__}"
             ) from startup_error
         raise
+    finally:
+        restore_environment()
     return daemon
 
 
