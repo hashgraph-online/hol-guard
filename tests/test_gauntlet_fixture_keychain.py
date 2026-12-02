@@ -1,4 +1,4 @@
-"""The browser lane gives a provider case's fixture home its own keychain on macOS."""
+"""Every macOS Gauntlet fixture home gets its own keychain, so no case writes to the operator's."""
 
 from __future__ import annotations
 
@@ -93,3 +93,45 @@ def test_a_real_fixture_keychain_is_the_homes_default_and_stores_a_key(tmp_path:
     assert found.returncode == 0 and found.stdout.strip() == "fixture-value"
     # Staging again reuses the keychain.
     assert fixture_keychain.stage_fixture_keychain(home) == keychain
+
+
+def test_every_core_fixture_home_stages_its_own_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from ci.gauntlet import fixtures
+
+    staged: list[Path] = []
+    monkeypatch.setattr(fixtures, "stage_fixture_keychain", staged.append)
+    fixture = fixtures.create_fixture(tmp_path / "fx")
+    assert staged == [fixture.home]
+
+
+def test_a_fresh_full_task_home_stages_its_own_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from ci.gauntlet import full_tasks
+
+    staged: list[Path] = []
+    monkeypatch.setattr(full_tasks, "stage_fixture_keychain", staged.append)
+    fixture = full_tasks.create_full_task_fixture(tmp_path / "task", "shared-scripts-reference")
+    assert staged == [fixture.home]
+
+
+@pytest.mark.skipif(fixture_keychain.sys.platform != "darwin", reason="the fixture keychain is macOS only")
+def test_a_linked_keychain_folder_does_not_take_the_default(tmp_path: Path) -> None:
+    # A harness links a Keychains folder into the home after staging. Writes must still miss it.
+    home = tmp_path / "home"
+    keychain = fixture_keychain.stage_fixture_keychain(home)
+    assert keychain is not None
+    linked = tmp_path / "operator-keychains"
+    linked.mkdir()
+    (home / "Library" / "Keychains").symlink_to(linked, target_is_directory=True)
+    environment = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    default = subprocess.run(
+        (fixture_keychain.SECURITY, "default-keychain", "-d", "user"),
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=fixture_keychain.TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert default.returncode == 0
+    assert f"{fixture_keychain.KEYCHAIN_DIRECTORY}/{fixture_keychain.KEYCHAIN_NAME}" in default.stdout
+    assert list(linked.iterdir()) == []
