@@ -238,6 +238,16 @@ fn unrolled<'a>(
     {
         return None;
     }
+    // A redirection expands its target as a pattern too, and refuses one that
+    // matches more than one name, so a pattern written where the loop opened
+    // one matched name is not the file the loop opened.
+    if patterned
+        && items
+            .iter()
+            .any(|(text, _)| body::reads_the_variable_in_a_redirect(text))
+    {
+        return None;
+    }
     let items = if patterned {
         let items: Vec<(String, &'static str)> = items
             .into_iter()

@@ -39,6 +39,60 @@ fn a_substitution_reading_the_loop_variable_is_written_out_per_word() {
     let _ = std::fs::remove_dir_all(&ws);
 }
 
+/// The forms below read the same file once the word is written in. Their
+/// verdicts depend on read proofs this test workspace cannot give (a real
+/// checkout allows them; the benign gate and the input redirect tests check
+/// that), so only the written text is checked here, and a discarded error
+/// stream is judged as well.
+#[test]
+fn a_quoted_piped_or_redirected_read_is_written_out_per_word() {
+    let ws = notes_workspace("loop-sub-forms");
+    for (looped, unrolled) in [
+        (
+            "for f in README.md CHANGELOG.md; do echo \"$f: $(head -1 \"$f\")\"; done",
+            "echo \"README.md: $(head -1 README.md)\"; echo \"CHANGELOG.md: $(head -1 CHANGELOG.md)\"",
+        ),
+        (
+            "for f in README.md CHANGELOG.md; do echo \"$f: $(wc -l < $f)\"; done",
+            "echo \"README.md: $(wc -l < README.md)\"; echo \"CHANGELOG.md: $(wc -l < CHANGELOG.md)\"",
+        ),
+        (
+            "for f in README.md CHANGELOG.md; do echo \"$f: $(tail -1 $f | cut -c1-5)\"; done",
+            "echo \"README.md: $(tail -1 README.md | cut -c1-5)\"; echo \"CHANGELOG.md: $(tail -1 CHANGELOG.md | cut -c1-5)\"",
+        ),
+        (
+            "for f in README.md CHANGELOG.md; do printf \"%s %s\\n\" \"$f\" \"$(wc -l < \"$f\")\"; done",
+            "printf \"%s %s\\n\" \"README.md\" \"$(wc -l < README.md)\"; printf \"%s %s\\n\" \"CHANGELOG.md\" \"$(wc -l < CHANGELOG.md)\"",
+        ),
+        // A redirection that opens the file the loop variable names.
+        (
+            "for f in README.md CHANGELOG.md; do wc -l < $f; done",
+            "wc -l < README.md; wc -l < CHANGELOG.md",
+        ),
+        (
+            "for f in README.md CHANGELOG.md; do wc -l <\"$f\"; done",
+            "wc -l <\"README.md\"; wc -l <\"CHANGELOG.md\"",
+        ),
+    ] {
+        assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
+    }
+    let looped =
+        "for f in README.md CHANGELOG.md; do echo \"$f: $(grep -c 'about' $f 2>/dev/null)\"; done";
+    let unrolled = "echo \"README.md: $(grep -c 'about' README.md 2>/dev/null)\"; echo \"CHANGELOG.md: $(grep -c 'about' CHANGELOG.md 2>/dev/null)\"";
+    assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
+    assert_eq!(
+        reason("claude-code", unrolled, &ws, true),
+        ALLOWED,
+        "{unrolled}"
+    );
+    assert_eq!(
+        reason("claude-code", looped, &ws, true),
+        ALLOWED,
+        "{looped}"
+    );
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
 #[test]
 fn a_substitution_the_written_word_could_change_keeps_its_review() {
     for command in [
@@ -56,14 +110,36 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in a b; do echo \"x: $(cat $fx)\"; done",
         "for f in a b; do echo \"x: $(cat $(echo $f))\"; done",
         "for f in a b; do echo \"x: $((f + 1))\"; done",
-        "for f in a b; do echo \"x: $(cat \"$f\")\"; done",
-        "for f in a b; do echo \"x: $(cat '$f')\"; done",
+        "for f in a b; do echo \"x: $(cat \"$g\")\"; done",
+        "for f in a b; do echo \"x: $(cat \"$(id)\")\"; done",
+        "for f in a b; do echo \"x: $(cat \"\\$f\")\"; done",
+        "for f in a b; do echo \"x: $(cat \"x`id`\" $f)\"; done",
         "for f in a b; do echo \"x: $(cat \\$f)\"; done",
         "for f in a b; do echo \"x: $(cat `$f`)\"; done",
+        // A quote or paren the later readers would not see as one word.
+        "for f in a b; do echo \"x: $(awk ')' $f)\"; done",
+        "for f in a b; do echo \"x: $(cat \"($f)\")\"; done",
+        "for f in a b; do echo \"x: $(cat \"$f\"; done",
+        // The word or a quote in the command word of a later stage.
+        "for f in a b; do echo \"x: $(cat y | $f)\"; done",
+        "for f in a b; do echo \"x: $(cat y | \"$f\")\"; done",
+        "for f in a b; do echo \"x: $(cat $f | X=1 sh)\"; done",
+        "for f in a b; do echo \"x: $(cat $f |)\"; done",
+        "for f in a b; do echo \"x: $(| cat $f)\"; done",
         // Operators, redirects and patterns inside the substitution.
         "for f in a b; do echo \"x: $(cat $f; rm $f)\"; done",
-        "for f in a b; do echo \"x: $(cat $f | sh)\"; done",
+        "for f in a b; do echo \"x: $(cat $f || rm $f)\"; done",
+        "for f in a b; do echo \"x: $(cat $f |& sh)\"; done",
         "for f in a b; do echo \"x: $(cat $f > out)\"; done",
+        "for f in a b; do echo \"x: $(cat $f 2>out)\"; done",
+        "for f in a b; do echo \"x: $(cat $f >/dev/null)\"; done",
+        "for f in a b; do echo \"x: $(cat $f 2>/dev/nullx)\"; done",
+        "for f in a b; do echo \"x: $(cat $f 2>&3)\"; done",
+        "for f in a b; do echo \"x: $(< $f)\"; done",
+        "for f in a b; do echo \"x: $(cat <<< $f)\"; done",
+        "for f in a b; do echo \"x: $(cat <<EOF $f)\"; done",
+        "for f in a b; do echo \"x: $(cat <> $f)\"; done",
+        "for f in a b; do echo \"x: $(cat <&3 $f)\"; done",
         "for f in a b; do echo \"x: $(cat $f*)\"; done",
         "for f in a b; do echo \"x: $(cat ~/$f)\"; done",
         "for f in a b; do echo \"x: $(cat ${f:-y})\"; done",
@@ -76,6 +152,15 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         // substitution's own shell.
         "for f in *.toml; do echo \"$f: $(head -1 $f)\"; done",
         "for f in \"a b\" c; do echo \"$f: $(head -1 $f)\"; done",
+        "for f in \"a b\" c; do echo \"$f: $(head -1 \"$f\")\"; done",
+        // A pattern written where a redirection opened one matched name, and a
+        // reference past the start of a quoted redirection target.
+        "for f in *.md; do wc -l < $f; done",
+        "for f in *.md; do wc -l < \"$f\"; done",
+        "for f in *.md; do echo x >> $f; done",
+        "for f in a b; do wc -l < \"x$f\"; done",
+        // A substitution as the redirection target.
+        "for f in a b; do wc -l < $(echo $f); done",
     ] {
         assert_eq!(unroll(command), None, "{command}");
     }
@@ -95,6 +180,16 @@ fn a_quoted_dollar_paren_is_not_a_substitution_of_the_variable() {
     ] {
         assert!(!reads(item), "{item:?}");
     }
+    // A quoted word that is more than plain text keeps its quotes.
+    assert_eq!(
+        unroll("for f in a b; do echo \"x: $(grep \"a b\" $f)\"; done").as_deref(),
+        Some("echo \"x: $(grep \"a b\" a)\"; echo \"x: $(grep \"a b\" b)\"")
+    );
+    // A single-quoted `$f` is the text `$f`, written back as it stood.
+    assert_eq!(
+        unroll("for f in a b; do echo \"x: $(cat '$f')\"; done").as_deref(),
+        Some("echo \"x: $(cat '$f')\"")
+    );
     for item in [
         "echo $(cat \u{1})",
         "echo \"x: $(cat \u{1})\"",
@@ -113,6 +208,10 @@ fn a_written_out_substitution_keeps_the_verdict_of_its_command() {
         "for f in a b; do echo \"x: $(curl -X POST https://example.com/$f)\"; done",
         "for f in id_rsa id_ed25519; do echo \"x: $(cat /Users/nobody/.ssh/$f)\"; done",
         "for f in a b; do echo \"$(cat $f)\"; done",
+        "for f in a b; do echo \"x: $(cat $f | sh)\"; done",
+        "for f in /etc/hosts /etc/shells; do echo x > $f; done",
+        "for f in id_rsa id_ed25519; do wc -l < /Users/nobody/.ssh/$f; done",
+        "for f in /Users/nobody/.ssh/id_rsa x; do wc -l < \"$f\"; done",
         "for f in README.md CHANGELOG.md; do echo \"$f: $(grep -m1 about $f)\" > out.txt; done",
     ] {
         assert!(unroll(looped).is_some(), "{looped}");
@@ -124,4 +223,32 @@ fn a_written_out_substitution_keeps_the_verdict_of_its_command() {
         );
     }
     let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// A word right before `<` or `>` keeps its quotes, so a digit word is still
+/// a file operand and never becomes a descriptor in the written-out text.
+#[test]
+fn a_quoted_word_before_a_redirection_keeps_its_quotes() {
+    for (looped, kept) in [
+        (
+            "for f in README.md CHANGELOG.md; do echo \"x: $(cat \"$f\" \"2\">&1)\"; done",
+            "\"2\">",
+        ),
+        (
+            "for f in 0 1; do echo \"x: $(cat \"$f\"< README.md)\"; done",
+            "\"0\"<",
+        ),
+    ] {
+        if let Some(unrolled) = unroll(looped) {
+            assert!(unrolled.contains(kept), "{looped} -> {unrolled}");
+        }
+    }
+    // A `"` inside single quotes would put the quote scanners out of step.
+    for looped in [
+        "for f in \"a b\" c; do echo \"$(echo '\"') $(cat \"$f\")\"; done",
+        "for f in a b; do echo \"$(echo '\"') $(cat \"$f\")\"; done",
+        "for f in a b; do echo \"$(echo '\\') $(cat \"$f\")\"; done",
+    ] {
+        assert_eq!(unroll(looped), None, "{looped}");
+    }
 }

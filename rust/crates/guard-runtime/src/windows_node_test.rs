@@ -11,9 +11,10 @@
 //! Only the direct runner spellings are planned here, Bun's own `bun test`,
 //! and a `tsx --test` run, which starts tsx's own launcher on the paths it
 //! names. Bun handed an installed runner entry is planned as Node on that
-//! entry. Any other Bun run and a package script keep the review prompt on
-//! Windows, as does a pnpm store or a linked package, which the snapshot
-//! cannot stage.
+//! entry. A package script is not planned here: the sink reads the script's
+//! words from the manifest and plans the runner they spell. Any other Bun run
+//! keeps the review prompt on Windows, as does a pnpm store or a linked
+//! package, which the snapshot cannot stage.
 use crate::windows_node_build::{
     dependencies, node_executable, runtime_option, staged_entry, MINIMUM_RUNTIME_BYTES,
 };

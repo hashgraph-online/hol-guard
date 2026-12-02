@@ -380,4 +380,4 @@ def test_windows_contains_every_staged_node_profile(containment_resident, monkey
     vitest = sink("native_vitest_readonly_containment_required", "vitest-readonly-v1")
     assert vitest == ("vitest-readonly-v1", None)
     package = sink("native_package_test_readonly_containment_required", "package-test-readonly-v1")
-    assert package == (None, "platform_has_no_sink")
+    assert package == ("package-test-readonly-v1", None)

@@ -38,8 +38,9 @@ use std::path::Path;
 use std::time::Instant;
 
 use guard_contracts::{
-    GuardStoreRequestV1, LocalCliHookRequestV1, PausedReviewInputsV1, ReviewRequestQueryV1,
-    SilentReviewBlockInputsV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA, MAX_NATIVE_RESPONSE_BYTES,
+    ActionEnvelopeQueryV1, GuardStoreRequestV1, HookAdapterHostV1, LocalCliHookRequestV1,
+    PackageApprovalKeyV1, PausedReviewInputsV1, ReviewRequestQueryV1, SilentReviewBlockInputsV1,
+    LOCAL_CLI_HOOK_REQUEST_SCHEMA, MAX_NATIVE_RESPONSE_BYTES,
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -183,6 +184,57 @@ pub(crate) struct Delegated {
     pub(crate) shown: (Option<String>, Option<String>, Option<String>),
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewRequestInput {
+    harness: String,
+    event_name: String,
+    payload: Value,
+    workspace: Option<String>,
+    home_dir: Option<String>,
+    devin_project_dir: Option<String>,
+    path_env: Option<String>,
+    host: HookAdapterHostV1,
+    result: Value,
+    native_receipt: Option<Value>,
+    request_id: String,
+    approval_center_url: String,
+    guard_home: String,
+    review_binding: Option<String>,
+    exact_token: Option<String>,
+    once_only_reason: Option<String>,
+    queue_group_id: Option<String>,
+    bound_bash: Option<Value>,
+    package_approval: Option<PackageApprovalKeyV1>,
+}
+
+fn review_query_from_input(value: Value) -> Result<ReviewRequestQueryV1, StoreError> {
+    let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
+    Ok(ReviewRequestQueryV1 {
+        envelope: ActionEnvelopeQueryV1 {
+            harness: input.harness,
+            event_name: input.event_name,
+            payload: input.payload,
+            workspace: input.workspace,
+            home_dir: input.home_dir,
+            devin_project_dir: input.devin_project_dir,
+            path_env: input.path_env,
+            host: input.host,
+        },
+        result: input.result,
+        native_receipt: input.native_receipt,
+        request_id: input.request_id,
+        approval_center_url: input.approval_center_url,
+        guard_home: input.guard_home,
+        review_binding: input.review_binding,
+        exact_token: input.exact_token,
+        once_only_reason: input.once_only_reason,
+        queue_group_id: input.queue_group_id,
+        bound_bash: input.bound_bash,
+        package_approval: input.package_approval,
+    })
+}
+
 impl Drop for Delegated {
     /// Wipe this copy of the notice key the call carried.
     fn drop(&mut self) {
@@ -206,8 +258,13 @@ pub(crate) fn delegate(
 ) -> StoreResult<Delegated> {
     let started = Instant::now();
     let mut delegated = args.clone();
-    let mut query: ReviewRequestQueryV1 =
-        serde_json::from_value(delegated.remove("review").ok_or(INVALID)?).map_err(|_| INVALID)?;
+    let mut query = if let Some(review) = delegated.remove("review") {
+        serde_json::from_value(review).map_err(|_| INVALID)?
+    } else if let Some(review_input) = delegated.remove("review_input") {
+        review_query_from_input(review_input)?
+    } else {
+        return Err(INVALID);
+    };
     // A prepared native Bash review queues only through its own method, and
     // only as the reply the Bash owner prepared.
     let bound_bash = method == BOUND_BASH_METHOD;

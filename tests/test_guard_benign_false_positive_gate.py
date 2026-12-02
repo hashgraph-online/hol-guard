@@ -72,8 +72,8 @@ _SHELL_TOOL = {
     "grok": "run_terminal_command",
 }
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
-_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob"}
-_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep"}
+_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
+_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
 _WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
@@ -90,6 +90,10 @@ _FIXED_TOOLS = {
     "read_notifications": "ReadNotifications",
     # Claude Code's roster of agents and sessions it can message: a cursor and short filters.
     "list_agents": "ListAgents",
+    # Claude Code and Qoder load a named skill; Qoder adds a `skill_context` record.
+    "skill": "Skill",
+    # Claude Code's step list; Qoder names an item's text `description`.
+    "claude_todo_write": "TodoWrite",
     # The Claude desktop app's turn tools: a step list and an end-of-turn card.
     "host_turn_plan": "mcp__ccd_turn__update_plan",
     "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
@@ -163,6 +167,8 @@ class GateCase:
     # The server record a Claude app tool call carries, such as
     # `{"name": "ccd_turn", "source": "sdk"}`.
     mcp_server: dict[str, object] | None = None
+    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
+    skill_context: object = None
 
 
 def _expand() -> list[GateCase]:
@@ -191,6 +197,7 @@ def _expand() -> list[GateCase]:
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
+                    skill_context=entry.get("skill_context"),
                 )
             )
     return expanded
@@ -307,6 +314,8 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
         payload["mcp_server"] = case.mcp_server
+    if case.skill_context is not None:
+        payload["skill_context"] = case.skill_context
     if case.source_ref:
         tool_input = payload["tool_input"]
         assert isinstance(tool_input, dict)
@@ -318,6 +327,9 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
     if case.harness == "cursor":
         payload.update(cursor_hook_fields(case.tool, payload))
+    if case.harness == "qoder":
+        # Qoder lists the folders its window opened beside every call.
+        payload["workspace_dirs"] = [str(fixture.cwd(case.cwd))]
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
@@ -716,7 +728,7 @@ def test_pending_fix_entries_name_real_benign_cases() -> None:
 
 
 def test_every_harness_and_tool_family_is_exercised() -> None:
-    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok"}
+    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok", "qoder"}
     omp_tools = {_tool_name(case) for case in _CASES if case.harness == "omp"}
     assert {"bash", "read", "glob", "grep", "eval", "task", "wait"} <= omp_tools
     assert sum(case.expect == "not_allow" for case in _CASES) >= 6
