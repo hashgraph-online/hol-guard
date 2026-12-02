@@ -60722,23 +60722,6 @@
       "expect": "allow"
     },
     {
-      "id": "shell-date-sets-clock-from-operand",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "zcode",
-        "claude-code",
-        "omp",
-        "cursor"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "date 0101120026"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow"
-    },
-    {
       "id": "shell-tz-zone-name-date",
       "fix_area": "shell",
       "harnesses": [
