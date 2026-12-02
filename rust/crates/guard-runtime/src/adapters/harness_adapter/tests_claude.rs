@@ -144,6 +144,7 @@ fn install_writes_session_start_and_every_runtime_group() {
         "PostToolUse",
         "Notification",
         "Stop",
+        "SessionEnd",
     ] {
         let handler = &hooks[event][0]["hooks"][0];
         assert_eq!(handler["args"][0], "claude-hook-bridge", "{event}");

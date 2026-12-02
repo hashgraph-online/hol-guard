@@ -74,7 +74,11 @@ fn compiled_contract_matches_the_lane_and_bridge_constants() {
         "HOL Guard protection is active for this workspace."
     );
     assert_eq!(contract.pruned_events, ["PermissionDenied"]);
-    assert_eq!(contract.runtime_groups.len(), 6);
+    assert_eq!(contract.runtime_groups.len(), 7);
+    // BP-T040: the session end reaches Guard, so a session's browser state ends with it.
+    let session_end = contract.runtime_groups.last().unwrap();
+    assert_eq!(session_end.event, "SessionEnd");
+    assert_eq!(session_end.matcher, None);
 }
 
 #[test]
