@@ -46,12 +46,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(all(test, unix))]
 use workspace::normalized_workspace;
 use workspace::{expanduser, normpath, settled_directory, workspace_candidate};
 
 pub(crate) const HOOK_DIRECT_FEATURE: &str = "hook-direct-v1";
+pub(crate) const HOOK_DIRECT_DEADLINE_AT_FEATURE: &str = "hook-direct-deadline-at-v1";
 /// The resident accepts the sink command that routes a sandbox requirement.
 pub(crate) const HOOK_DIRECT_CONTAINED_ROUTE_FEATURE: &str = "hook-direct-contained-route-v1";
 /// Advertised once the resident answers a Claude PermissionRequest from the
@@ -153,6 +154,10 @@ pub(crate) struct HookDirectRequestV1 {
     pub(crate) workspace: Option<String>,
     #[serde(default)]
     pub(crate) deadline_budget_ms: Option<u64>,
+    /// Wall-clock deadline captured before the bridge sends the request. This
+    /// lets the resident account for transport time before `answer` starts.
+    #[serde(default)]
+    pub(crate) deadline_at_unix_micros: Option<u64>,
     /// Set by a bridge that has already seen the daemon fail, asking the
     /// resident to answer only what the emergency-safe profile allows. An
     /// older bridge sends no such field and is read as `false`, which keeps
@@ -170,7 +175,15 @@ pub(crate) fn evaluate(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
-    let body = match crate::hook_direct_counters::counted(request, policy_store, answer) {
+    // A deferred hook is evaluated again by the daemon, so the loop counts this
+    // attempt made are put back for the daemon to count the call once.
+    let attempt = crate::edge_session_cascade::DirectAttempt::begin();
+    let outcome = crate::hook_direct_counters::counted(request, policy_store, answer);
+    match &outcome {
+        Ok(_) => attempt.answered(),
+        Err(_) => attempt.deferred(),
+    }
+    let body = match outcome {
         Ok(edge) => json!({
             "schema": HOOK_DIRECT_RESULT_SCHEMA,
             "outcome": "answer",
@@ -209,6 +222,21 @@ fn answer(
     // The deadline every bounded step of this hook shares, as the daemon
     // starts its own when the request arrives.
     let started = Instant::now();
+    let caller_waits_for_budget = request.deadline_budget_ms.is_some();
+    let requested_deadline_budget_ms = request
+        .deadline_budget_ms
+        .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
+        .clamp(1, MAX_DEADLINE_BUDGET_MS);
+    let deadline_budget_ms = request
+        .deadline_at_unix_micros
+        .map(|deadline| {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_micros() as u64);
+            let remaining = deadline.saturating_sub(now) / 1_000;
+            requested_deadline_budget_ms.min(remaining.max(1))
+        })
+        .unwrap_or(requested_deadline_budget_ms);
     if !DIRECT_HARNESSES.contains(&request.harness.as_str()) {
         return Err(HookDirectDefer::HarnessUnsupported);
     }
@@ -232,13 +260,7 @@ fn answer(
                 &request.guard_home,
                 request.home_dir.as_deref(),
                 &payload,
-                started
-                    + Duration::from_millis(
-                        request
-                            .deadline_budget_ms
-                            .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
-                            .clamp(1, MAX_DEADLINE_BUDGET_MS),
-                    ),
+                started + Duration::from_millis(deadline_budget_ms),
             )? {
                 return Ok(json!({"harness_response": answer}));
             }
@@ -250,13 +272,7 @@ fn answer(
             &request.guard_home,
             request.home_dir.as_deref(),
             &payload,
-            started
-                + Duration::from_millis(
-                    request
-                        .deadline_budget_ms
-                        .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
-                        .clamp(1, MAX_DEADLINE_BUDGET_MS),
-                ),
+            started + Duration::from_millis(deadline_budget_ms),
         )? {
             return Ok(json!({"harness_response": answer}));
         }
@@ -453,10 +469,6 @@ fn answer(
     // which the saved-decision read checks against the store it reads.
     let saved_payload = (pre_tool && !recording_only).then(|| payload.clone());
     let saved_decision_payload = payload.clone();
-    let deadline_budget_ms = request
-        .deadline_budget_ms
-        .unwrap_or(DEFAULT_DEADLINE_BUDGET_MS)
-        .clamp(1, MAX_DEADLINE_BUDGET_MS);
     let envelope = GuardHookEnvelopeV2 {
         schema: GUARD_HOOK_ENVELOPE_V2_SCHEMA.to_owned(),
         request_id: None,
@@ -684,6 +696,13 @@ fn answer(
         evidence[CONNECTOR_NOTICE_FIELD] = notice;
     }
     let evidence = fence::with_wait(evidence, fence_wait);
+    // The bridge has stopped waiting and asked the daemon, which counts and
+    // records this call itself. Kept here, the call would be counted twice.
+    if caller_waits_for_budget
+        && defer::settled_too_late(started, deadline_budget_ms, Instant::now())
+    {
+        return Err(HookDirectDefer::DeadlineMissed);
+    }
     if !crate::edge_receipt::offer_direct(
         policy_store.direct_evidence(),
         Path::new(&guard_home),

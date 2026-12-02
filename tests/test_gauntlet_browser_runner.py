@@ -66,8 +66,8 @@ def test_a_provider_script_without_a_provider_preset_fails_before_the_agent_runs
 
 
 def test_an_unwired_provider_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
-    scenario = dataclasses.replace(_BLOCKED, browser_fixture="provider-danger-enforced")
-    with pytest.raises(ValueError, match="'provider-danger-enforced' is not wired"):
+    scenario = dataclasses.replace(_BLOCKED, browser_fixture="provider-unwired")
+    with pytest.raises(ValueError, match="'provider-unwired' is not wired"):
         stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
     assert not (tmp_path / "out" / "provider").exists()
 

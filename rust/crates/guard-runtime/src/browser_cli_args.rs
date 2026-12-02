@@ -27,12 +27,13 @@ pub(super) enum Action {
     },
 }
 
-const USAGE: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants} ...";
+const USAGE: &str =
+    "usage: hol-guard browser {explain,report-prompt,status,sites,grants,relay} ...";
 const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
 
-const HELP: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants} ...
+const HELP: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants,relay} ...
 
 Inspect browser tool calls, sessions, remembered sites and grants.
 
@@ -42,6 +43,7 @@ commands:
   status         Show live browser sessions and how many grants are live
   sites          List, block or forget what Guard remembers for a site
   grants         List or revoke live browser grants
+  relay          Relay a driver to a browser's debugging endpoint, Guard deciding (experimental)
 
 Run hol-guard browser COMMAND --help for one command's options.
 ";

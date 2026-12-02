@@ -113,6 +113,15 @@
               "maxLength": 400
             }
           },
+          "icon": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "alt"],
+            "properties": {
+              "url": { "type": "string", "minLength": 10, "maxLength": 1024, "pattern": "^https://", "format": "uri" },
+              "alt": { "type": "string", "minLength": 1, "maxLength": 120 }
+            }
+          },
           "documentationUrl": {
             "type": "string",
             "minLength": 10,

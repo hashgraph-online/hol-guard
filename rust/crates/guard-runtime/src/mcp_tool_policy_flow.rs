@@ -73,6 +73,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) provider_store: Option<&'a rusqlite::Connection>,
     /// BP-T062: the page a relayed browser session is on, when known.
     pub(crate) page_url: Option<&'a str>,
+    /// BP-T086: the script hashes of the page's main document, when the relay reports them.
+    pub(crate) page_script_hashes: &'a [String],
 }
 
 impl Ctx<'_> {
@@ -405,7 +407,7 @@ pub(crate) fn evaluate_pass(
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
-    let current = with_provider_floor(ctx.provider_store, intent.as_ref(), current);
+    let current = with_provider_floor(ctx, subject, intent.as_ref(), current);
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);
     let finish = |decision: Decision| Ok(Pass::Final(Box::new(decision)));

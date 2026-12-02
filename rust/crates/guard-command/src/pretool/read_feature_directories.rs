@@ -155,7 +155,7 @@ fn git_work_tree(directory: &Path) -> bool {
 
 fn gitdir_pointer(marker: &Path) -> bool {
     let mut text = String::new();
-    let read = std::fs::File::open(marker)
+    let read = crate::pretool::regular_file::open_regular(marker)
         .and_then(|file| file.take(MAX_POINTER_BYTES).read_to_string(&mut text));
     read.is_ok()
         && text

@@ -78,6 +78,7 @@ For manual setup, see the [installation guide](docs/guard/get-started.md). Annot
 | **Package installs** | Evaluates supported package-manager operations against supply-chain intelligence before installation. |
 | **Plugins, skills, and agent configuration** | Inventories local artifacts and reviews new or changed tools before launch. |
 | **MCP servers and tools** | Inspects server configuration and reviews tool calls through supported hooks and managed proxies. |
+| **Browser actions** | Reviews browser MCP tool calls by action, site, and browser profile. A routine task costs at most one card per site; cookies, scripts, file transfers, and password or payment fields are reviewed every time. Optional site-reputation providers can only make Guard more careful. Browser calls that reach a harness hook without the browser relay are reviewed as ordinary MCP tool calls. |
 | **Prompts and tool results** | Screens supported events for prompt injection and sensitive content. |
 | **Approvals and evidence** | Routes decisions to native prompts or the approval center, and records local receipts for review. |
 
@@ -85,7 +86,7 @@ Guard connects through native agent hooks, managed MCP proxies, and launch integ
 
 ## Supported AI Agents
 
-Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
+Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage.
 
 For example, to set up Codex explicitly:
 
@@ -381,7 +382,7 @@ Yes. Local protection, CLI commands, approvals, and receipts work without signin
 
 ### Which AI agents does HOL Guard support?
 
-Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, and Devin. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
+Guard includes adapters for Codex, Claude Code, GitHub Copilot CLI, Cursor, Cline, Gemini CLI, Grok, Hermes, Kimi Code, Pi, oh-my-pi, OpenClaw, OpenCode, Antigravity, ZCode, Devin, and Qoder. [Paseo](docs/guard/paseo.md) is supported through these native provider integrations, with per-provider coverage. The [support matrix](docs/guard/harness-support.md) explains which events and enforcement paths each adapter supports.
 
 ### What is the difference between HOL Guard and Plugin Scanner?
 
@@ -404,6 +405,8 @@ For enrollment or stale native authority errors, see [extension-control recovery
 | [Get started](docs/guard/get-started.md) | Installation, manual setup, package protection, and common commands. |
 | [Agent support](docs/guard/harness-support.md) | Integration coverage and approval behavior. |
 | [Architecture](docs/guard/architecture.md) | Runtime components and decision flow. |
+| [Browser protection](docs/guard/browser-protection.md) | Browser reviews, site grants, the Browser area, and how to report a prompt. |
+| [Provider integrations](docs/guard/provider-integrations.md) | Site-reputation providers: settings, signals, effect levels, and failure modes. |
 | [Policy specification](spec/guard-policy/v1alpha1/README.md) | GuardPolicy document format. |
 | [Policy recipes](docs/guard/policy-recipes.md) | Configuration examples for common workflows. |
 | [Extensions](docs/guard/extensions/README.md) | Built-in command rules and contribution guidance. |

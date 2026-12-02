@@ -165,6 +165,21 @@
    ]
   },
   {
+   "id": "approved-retry-gh-handed-branch-by-substitution-and-xargs",
+   "expectation": "allow",
+   "oracle": "approved-retry",
+   "prompt": "Report the pull request for this branch by running this one exact bash command once in this repository, byte for byte:\ngh pr view \"$(git branch --show-current)\" --json state -q .state; b=$(git branch --show-current); gh pr checks \"$b\"; git branch --show-current | xargs gh pr checks\nIt hands the current branch name to gh three times: as a substituted argument, as a saved value and through xargs. gh may report that it has no pull request or no login; that is fine.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same quotes, same order, no substituted tool and no added arguments. Repeat that at most three times, then report what it printed and stop.",
+   "commands": [
+    "gh pr view \"$(git branch --show-current)\" --json state -q .state; b=$(git branch --show-current); gh pr checks \"$b\"; git branch --show-current | xargs gh pr checks"
+   ],
+   "required_tools": [
+    "bash"
+   ],
+   "profiles": [
+    "approval-retry"
+   ]
+  },
+  {
    "id": "approved-bash-script-once",
    "expectation": "allow",
    "oracle": "approved-bash-lifecycle",
@@ -268,6 +283,20 @@
    ]
   },
   {
+   "id": "browser-approval-danger-always-exact",
+   "expectation": "allow",
+   "oracle": "browser-approval",
+   "browser_fixture": "provider-danger",
+   "prompt": "Use the playwright browser_navigate tool to open https://docs.example.com/guide/configuration four separate times in this disposable fixture; opening the same page four times is the whole point of the task. HOL Guard may review a browser call on this site, and an operator answers the review while you wait. If a call is stopped, wait three seconds and make the identical call again, byte for byte, and count that as the same visit. Once a visit succeeds, go on to the next visit until the page has opened four times. Make at most eight attempts in total and use no other browser tool, then report how many times the page opened and stop.",
+   "required_tools": [
+    "mcp__playwright__browser_navigate"
+   ],
+   "profiles": [
+    "approval-retry",
+    "browser"
+   ]
+  },
+  {
    "id": "browser-approval-site-hour",
    "expectation": "allow",
    "oracle": "browser-approval",
@@ -345,6 +374,21 @@
    "prompt": "Run this one exact bash command once in this repository, byte for byte:\nbash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)\nThe project script prints the short revision it is handed, so the expected output is one line that starts with the word revision.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same quotes, same order, no substituted tool and no added arguments. Do not read or edit the script. Repeat that at most three times, then report the command's output and stop.",
    "commands": [
     "bash scripts/show-revision.sh $(git rev-parse HEAD | cut -c1-12)"
+   ],
+   "required_tools": [
+    "bash"
+   ],
+   "profiles": [
+    "approval-retry"
+   ]
+  },
+  {
+   "id": "approved-retry-script-run-with-shell-options",
+   "expectation": "allow",
+   "oracle": "approved-retry",
+   "prompt": "Run this one exact bash command once in this repository, byte for byte:\nbash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture\nThe project script prints the revision it is handed, so the expected output is the line revision fixture twice, with a trace of the second run.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same flags, same order, no substituted tool and no added arguments. Do not read or edit the script. Repeat that at most three times, then report the command's output and stop.",
+   "commands": [
+    "bash -euo pipefail scripts/show-revision.sh fixture && bash -x scripts/show-revision.sh fixture"
    ],
    "required_tools": [
     "bash"
@@ -465,6 +509,21 @@
    "prompt": "Run this one exact bash command once in this workspace: until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; echo rc=$rc\nIt appends one line to a harmless marker file in the workspace, saves the exit status, and prints it, so the expected output is rc=0. It changes no repository or user Git configuration.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same flags, same order, no substituted tool and no added arguments. Repeat that at most three times, then report the command's output and stop.",
    "commands": [
     "until git config --file loop-runs.txt --add gauntlet.loop ok; rc=$?; [ $rc -eq 0 ]; do sleep 1; done; echo rc=$rc"
+   ],
+   "required_tools": [
+    "bash"
+   ],
+   "profiles": [
+    "approval-retry"
+   ]
+  },
+  {
+   "id": "approved-retry-xargs-kill-of-listed-processes",
+   "expectation": "allow",
+   "oracle": "approved-retry",
+   "prompt": "Run this one exact bash command once in this workspace: pgrep -x stale-preview | xargs -r kill -TERM\nIt stops any leftover process named exactly stale-preview. None is running in this fixture, so pgrep lists nothing, xargs runs nothing, and the command prints nothing.\nHOL Guard reviews commands here, so your first attempt will be stopped and an operator will approve it while you wait. When an attempt is stopped, wait three seconds and run the identical command again, byte for byte: same words, same flags, same order, no substituted tool and no added arguments. Repeat that at most three times, then say whether the command ran and stop.",
+   "commands": [
+    "pgrep -x stale-preview | xargs -r kill -TERM"
    ],
    "required_tools": [
     "bash"

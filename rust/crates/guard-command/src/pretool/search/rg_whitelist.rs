@@ -444,7 +444,7 @@ fn ignore_lines(path: &Path) -> Option<Option<Vec<String>>> {
 
 fn read_bounded(path: &Path) -> Option<String> {
     let mut text = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(MAX_IGNORE_BYTES + 1)
         .read_to_string(&mut text)

@@ -65,7 +65,9 @@ def test_each_provider_case_runs_its_presets_script() -> None:
         "browser-quiet-unverified-caution": "unverified-caution",
         "browser-task-verified-caution": "caution",
         "browser-task-two-providers": "two-providers-caution",
+        "browser-task-caution-storm": "caution",
         "browser-blocked-provider-danger": "danger",
+        "browser-blocked-provider-danger-enforced": "danger",
     }.items():
         assert provider_script(_SCENARIOS[case_id]) == script
 
@@ -77,7 +79,7 @@ def test_a_script_that_does_not_fit_its_preset_is_refused() -> None:
 
 def test_a_preset_the_lane_cannot_seed_yet_is_refused() -> None:
     with pytest.raises(ValueError, match="not wired"):
-        provider_script(dataclasses.replace(_OK, browser_fixture="provider-danger-enforced"))
+        provider_script(dataclasses.replace(_OK, browser_fixture="provider-unwired"))
 
 
 def test_every_script_connects_known_fixture_providers() -> None:

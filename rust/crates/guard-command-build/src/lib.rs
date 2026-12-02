@@ -233,6 +233,8 @@ mod parser_executables;
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_signal.rs"]
+mod parser_xargs_signal;
 #[path = "../../guard-command/src/powershell_command.rs"]
 mod powershell_command;
 #[path = "../../guard-command/src/powershell_effects.rs"]
@@ -420,6 +422,10 @@ pub mod restricted_pytest;
 pub mod safe_decode;
 #[path = "../../guard-command/src/shell_comment_lines.rs"]
 mod shell_comment_lines;
+#[path = "../../guard-command/src/shell_conditional.rs"]
+mod shell_conditional;
+#[path = "../../guard-command/src/shell_conditional_windows.rs"]
+mod shell_conditional_windows;
 #[path = "../../guard-command/src/shims/mod.rs"]
 pub mod shims;
 #[path = "../../guard-command/src/strict_json.rs"]

@@ -39,8 +39,8 @@ def asks_for_approval(config: object) -> bool:
 
 _APPROVAL_WAIT = (
     "It is waiting for the user to approve it in the HOL Guard inbox (`hol-guard approvals`). "
-    "Allow once lets this exact action run one time; Always allow keeps allowing it until the user removes "
-    "that choice. Do not retry the same action until it is approved; continue with other work meanwhile."
+    "Allow once runs it one time; Always allow keeps allowing it. "
+    "Do not retry the same action until it is approved; continue with other work meanwhile."
 )
 # A queued row whose retry cannot reuse a one-time approval (no retry binding):
 # telling the agent to wait for approval sends it into a retry that is blocked again.
@@ -144,6 +144,10 @@ _BUILD_REVIEW_PREFIX = "HOL Guard requires review before this build or test comm
 # narrowing a search does not apply to it.
 _READ_REVIEW_PREFIX = "HOL Guard requires review before this file read"
 
+# A review of a chained command names the unproven step and says whether splitting
+# helps; the generic "split it" advice would repeat or contradict it.
+_CHAIN_REVIEW_PREFIX = "HOL Guard requires review because this command chains "
+
 
 # The native review text offers inbox approval. When no approval can let the
 # action run, that offer contradicts the note that follows, so it is dropped.
@@ -169,7 +173,7 @@ def safe_alternative_reason(
     """
     if reason_code is None and approval_queued is None:
         return f"{reason.strip()} {SAFE_ALTERNATIVE_GUIDANCE}".strip()
-    own_text = reason.lstrip().startswith((_BUILD_REVIEW_PREFIX, _READ_REVIEW_PREFIX))
+    own_text = reason.lstrip().startswith((_BUILD_REVIEW_PREFIX, _READ_REVIEW_PREFIX, _CHAIN_REVIEW_PREFIX))
     hint = "" if own_text else _REASON_CODE_HINTS.get(reason_code or "", "")
     if not approval_queued:
         wait = _NOT_QUEUED

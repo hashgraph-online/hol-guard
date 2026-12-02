@@ -52,6 +52,15 @@ export type BrowserDriverRow = {
   profileDigest: string | null;
 };
 
+/** BP-T171: how often Guard asked on a site a live session names, and how the user answered. */
+export type BrowserPromptCountRow = {
+  site: string;
+  raised: number;
+  allowed: number;
+  denied: number;
+  suggestSiteGrant: boolean;
+};
+
 export class BrowserProtectionApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -176,6 +185,23 @@ export function normalizeDrivers(payload: unknown): BrowserDriverRow[] {
   });
 }
 
+/** Counts ride on the site list. A Core without them sends none, which is not an error. */
+export function normalizePromptCounts(payload: unknown): BrowserPromptCountRow[] {
+  if (!isRecord(payload) || !Array.isArray(payload.prompt_counts)) return [];
+  return rows(payload, "prompt_counts", (row) => {
+    const site = text(row.site);
+    const raised = whole(row.raised);
+    if (site === null || raised === null || raised < 1) return null;
+    return {
+      site,
+      raised,
+      allowed: Math.max(0, whole(row.allowed) ?? 0),
+      denied: Math.max(0, whole(row.denied) ?? 0),
+      suggestSiteGrant: row.suggest_site_grant === true,
+    };
+  });
+}
+
 async function readJson(response: Response): Promise<unknown> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -205,6 +231,7 @@ export type BrowserAreaData = {
   grants: BrowserGrantRow[];
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
+  promptCounts: BrowserPromptCountRow[];
 };
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
@@ -219,6 +246,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
+    promptCounts: normalizePromptCounts(sites),
   };
 }
 

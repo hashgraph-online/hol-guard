@@ -386,5 +386,80 @@ fn a_store_without_policy_rows_remembers_nothing() {
         "/v1/browser/sites",
         Value::Null,
     ));
-    assert_eq!(answer.body, json!({ "sites": [] }));
+    assert_eq!(answer.body, json!({ "sites": [], "prompt_counts": [] }));
+}
+
+#[test]
+fn the_list_counts_prompts_for_named_sites_and_suggests_the_uncovered_grant() {
+    let connection = store();
+    record_session(&connection, ORIGIN);
+    for code in ["browser.click", "browser.click", "browser.type"] {
+        let Value::Object(intent) = json!({"target_origin": ORIGIN, "intent": code}) else {
+            unreachable!()
+        };
+        crate::browser_prompt_stats::record_raised(&connection, Some(&intent));
+    }
+    let Value::Object(other) = json!({"target_origin": OTHER, "intent": "browser.click"}) else {
+        unreachable!()
+    };
+    crate::browser_prompt_stats::record_raised(&connection, Some(&other));
+    connection
+        .execute("update browser_prompt_stats set allowed = raised", [])
+        .expect("answer");
+    let mut ledger = ProofLedger::new();
+    let listed = done(run(
+        &mut ledger,
+        &connection,
+        "/v1/browser/sites",
+        Value::Null,
+    ));
+    let body = &listed.body;
+    assert_eq!(
+        body["prompt_counts"],
+        json!([{"site": ORIGIN, "raised": 3, "allowed": 3, "denied": 0, "suggest_site_grant": true}])
+    );
+    assert!(
+        !body.to_string().contains(OTHER),
+        "an origin no session names is not listed"
+    );
+    file(&connection, "codex", &verb_grant(ORIGIN), "allow");
+    let granted = done(run(
+        &mut ledger,
+        &connection,
+        "/v1/browser/sites",
+        Value::Null,
+    ));
+    assert_eq!(
+        granted.body["prompt_counts"][0]["suggest_site_grant"],
+        false
+    );
+}
+
+#[test]
+fn newer_grants_on_other_sites_do_not_hide_a_named_sites_grant() {
+    let connection = store();
+    record_session(&connection, ORIGIN);
+    for _ in 0..3 {
+        let Value::Object(intent) = json!({"target_origin": ORIGIN, "intent": "browser.click"})
+        else {
+            unreachable!()
+        };
+        crate::browser_prompt_stats::record_raised(&connection, Some(&intent));
+    }
+    connection
+        .execute("update browser_prompt_stats set allowed = raised", [])
+        .expect("answer");
+    file(&connection, "codex", &verb_grant(ORIGIN), "allow");
+    for index in 0..=MAX_FORGOTTEN {
+        let origin = format!("https://h{index}.other.test");
+        file(&connection, "codex", &verb_grant(&origin), "allow");
+    }
+    let mut ledger = ProofLedger::new();
+    let listed = done(run(
+        &mut ledger,
+        &connection,
+        "/v1/browser/sites",
+        Value::Null,
+    ));
+    assert_eq!(listed.body["prompt_counts"][0]["suggest_site_grant"], false);
 }

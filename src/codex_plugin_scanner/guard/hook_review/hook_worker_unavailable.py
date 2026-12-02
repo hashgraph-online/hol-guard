@@ -57,11 +57,12 @@ def structured_outage_overlay(
     deadline: float | None,
     load_config: object | None = None,
 ) -> dict[str, object]:
-    if not withholds_structured_destination(harness=harness, event_name=event_name):
-        return {}
+    # Let the resident choose the harness alias and event disposition. The
+    # Python alias table remains only as the compatibility fallback when the
+    # resident cannot answer at all.
     withhold = withhold_structured_destination({})
     if deadline is not None and monotonic() >= deadline:
-        return withhold
+        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
     try:
         rendered = native_render_cli(
             "structured_outage",
@@ -71,9 +72,12 @@ def structured_outage_overlay(
             deadline=deadline,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
-        return withhold
+        rendered = None
     if deadline is not None and monotonic() >= deadline:
-        return withhold
+        native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
+        if native_overlay:
+            return withhold
+        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
     if rendered is not None and rendered[0] == "document":
         overlay = rendered[1]
         if overlay is not None and not overlay:
@@ -94,7 +98,9 @@ def structured_outage_overlay(
             return withhold
         if overlay == withhold:
             return withhold
-    return withhold
+    if withholds_structured_destination(harness=harness, event_name=event_name):
+        return withhold
+    return {}
 
 
 def unavailable_event_response(

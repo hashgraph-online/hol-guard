@@ -300,6 +300,7 @@ fn build_limits<'a>(
         outputs,
         max_output_entries: 100,
         max_output_bytes: 1024 * 1024,
+        workspace_writes: None,
     }
 }
 

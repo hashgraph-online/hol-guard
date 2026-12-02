@@ -107,6 +107,11 @@ fn post_request(payload: Value) -> NativeHookRequestV1 {
 #[path = "policy_enforcement_observed_mcp_tests.rs"]
 mod observed_mcp;
 
+#[path = "policy_enforcement_browser_tests.rs"]
+mod browser_routine;
+#[path = "policy_enforcement_browser_evidence_tests.rs"]
+mod browser_routine_evidence;
+
 #[path = "policy_enforcement_containment_floor_tests.rs"]
 mod containment_floor;
 

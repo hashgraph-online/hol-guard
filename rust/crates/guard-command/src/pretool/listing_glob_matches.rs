@@ -137,8 +137,16 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     current
         .into_iter()
         .map(|path| {
+            // A Windows home starts with its drive, as in `C:\Users\me`; that
+            // prefix names the volume and no entry the glob could reach.
             path.components()
-                .all(|component| matches!(component, Component::RootDir | Component::Normal(_)))
+                .all(|component| match component {
+                    Component::RootDir | Component::Normal(_) => true,
+                    Component::Prefix(prefix) => {
+                        cfg!(windows) && matches!(prefix.kind(), std::path::Prefix::Disk(_))
+                    }
+                    _ => false,
+                })
                 .then(|| path.to_str().map(str::to_owned))
                 .flatten()
         })

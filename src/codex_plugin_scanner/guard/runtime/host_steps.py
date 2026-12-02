@@ -70,6 +70,72 @@ def run_on_host(
     return return_code if return_code >= 0 else 128 + abs(return_code)
 
 
+def run_git_on_host(
+    arguments: list[str],
+    *,
+    cwd: Path,
+    workspace: Path,
+    timeout_seconds: int,
+    excluded: tuple[Path, ...] = (),
+) -> int:
+    """Run `git <arguments>` in `cwd` without a shell and return its exit status.
+
+    The Windows workspace sandbox has no shell for its Git steps. `git` is found
+    on a search path that drops every entry inside `workspace`, as `run_on_host`
+    does, and starts with the arguments Guard already proved as given.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    environment = {name: value for name, value in os.environ.items() if name not in _GIT_LOCATION}
+    search_path = outside_search_path(os.environ.get("PATH", ""), workspace, *excluded)
+    environment["PATH"] = search_path
+    git = _git_outside(search_path)
+    if git is None:
+        raise RestrictedPytestError(
+            "pytest_restricted_sandbox_unavailable",
+            "Git could not be found outside the workspace for the Git steps.",
+        )
+    process = subprocess.Popen(
+        # The arguments were proved by Guard as given, and no shell reads them.
+        # nosemgrep: dangerous-subprocess-use-tainted-env-args
+        [git, *arguments],
+        cwd=cwd,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+    )
+    try:
+        return process.wait(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired as error:
+        process.kill()
+        process.wait()
+        raise RestrictedPytestError(
+            "pytest_restricted_timeout",
+            f"The Git steps exceeded the {timeout_seconds}-second execution deadline.",
+            exit_code=124,
+        ) from error
+
+
+def _git_outside(search_path: str) -> str | None:
+    """The first `git` found inside one of the absolute `search_path` entries.
+
+    `shutil.which` also looks in the current directory on Windows (Python 3.10
+    does so even with an explicit path), where the run could have planted a
+    `git.bat`. Each entry is searched on its own by joining the name onto the
+    absolute entry, so a match can only sit directly in that entry.
+    """
+    extensions = [""]
+    if os.name == "nt":
+        extensions = [ext.lower() for ext in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if ext]
+    for entry in search_path.split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        for extension in extensions:
+            candidate = os.path.join(entry, "git" + extension)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+
 def outside_search_path(search_path: str, workspace: Path, *excluded: Path) -> str:
     """`search_path` without relative entries or entries inside `workspace` or `excluded`.
 

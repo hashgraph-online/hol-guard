@@ -269,7 +269,7 @@ fn formatted_value(body: &str, raw: bool, reaches: &mut bool) -> Option<String> 
     let (pieces, fields) = format_template(body)?;
     let pieces: Vec<String> = pieces
         .iter()
-        .map(|piece| literal_value(piece, raw))
+        .map(|piece| literal_value(piece, raw, false))
         .collect::<Option<_>>()?;
     let values: Vec<Vec<String>> = fields
         .iter()
@@ -325,10 +325,11 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
             let prefix = word.len() <= 2 && word.as_str().chars().all(|c| "rbufRBUF".contains(c));
             let raw = prefix && word.as_str().contains(['r', 'R']);
             let formatted = prefix && word.as_str().contains(['f', 'F']);
+            let bytes = prefix && word.as_str().contains(['b', 'B']);
             let value = if formatted {
                 formatted_value(body.as_str(), raw, reaches)
             } else {
-                literal_value(body.as_str(), raw)
+                literal_value(body.as_str(), raw, bytes)
             };
             Some(Literal {
                 start: word.start(),
@@ -336,6 +337,16 @@ fn literals(code: &str, reaches: &mut bool) -> Vec<Literal> {
                 value,
             })
         })
+        .collect()
+}
+
+/// The byte span of every string literal `STRING` finds in `code`, in
+/// source order.
+pub(super) fn literal_spans(code: &str) -> Vec<(usize, usize)> {
+    let mut unused = false;
+    literals(code, &mut unused)
+        .iter()
+        .map(|literal| (literal.start, literal.end))
         .collect()
 }
 

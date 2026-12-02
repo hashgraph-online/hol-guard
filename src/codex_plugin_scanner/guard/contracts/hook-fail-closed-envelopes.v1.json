@@ -116,6 +116,16 @@
         "policy_action": "block",
         "reason_code": "native_prompt_unavailable"
       },
+      "qoder": {
+        "decision": "deny",
+        "reason": "$reason",
+        "systemMessage": "$reason",
+        "policy_action": "block",
+        "reason_code": "native_prompt_unavailable",
+        "hookSpecificOutput": {
+          "hookEventName": "UserPromptSubmit"
+        }
+      },
       "*": {
         "decision": "block",
         "reason": "$reason",

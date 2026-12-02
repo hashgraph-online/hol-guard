@@ -88,7 +88,7 @@ fn worktree_admin_pointer(canonical: &std::path::Path) -> bool {
         return false;
     }
     let mut content = String::new();
-    if std::fs::File::open(canonical)
+    if crate::pretool::regular_file::open_regular(canonical)
         .and_then(|file| file.take(1025).read_to_string(&mut content))
         .is_err()
         || content.len() > 1024
@@ -138,7 +138,7 @@ pub(in crate::pretool) fn git_config_document(
         return false;
     }
     let mut content = String::new();
-    std::fs::File::open(canonical)
+    crate::pretool::regular_file::open_regular(canonical)
         .and_then(|file| file.take(65_537).read_to_string(&mut content))
         .is_ok()
         && content.len() <= 65_536
@@ -165,7 +165,7 @@ pub(in crate::pretool) fn worktree_gitfile(canonical: &std::path::Path) -> bool 
         return false;
     }
     let mut content = String::new();
-    if std::fs::File::open(canonical)
+    if crate::pretool::regular_file::open_regular(canonical)
         .and_then(|file| file.take(1025).read_to_string(&mut content))
         .is_err()
         || content.len() > 1024

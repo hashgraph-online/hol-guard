@@ -315,6 +315,7 @@ mod tests {
                 outputs: &outputs,
                 max_output_entries: entries,
                 max_output_bytes: 1024 * 1024,
+                workspace_writes: None,
             },
             withhold,
         )

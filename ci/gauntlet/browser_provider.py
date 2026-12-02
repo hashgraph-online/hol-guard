@@ -83,7 +83,19 @@ PRESET_SCRIPTS: dict[str, str] = {
     "provider-caution-verified": "caution",
     "two-providers": "two-providers-caution",
     "provider-danger": "danger",
+    "provider-danger-enforced": "danger",
 }
+
+# Presets whose operator raises the provider's origin reputation to ``enforce`` once it connects.
+ENFORCED_PRESETS = frozenset({"provider-danger-enforced"})
+ENFORCED_SETTINGS = [
+    {
+        "capability": "browser.origin-reputation",
+        "effect": "enforce",
+        "require_fresh_check": False,
+        "quieted_reason_codes": [],
+    }
+]
 
 ROUTES = "/v1/integrations/providers"
 
@@ -109,6 +121,7 @@ class CaseProvider:
 
     stub: ProviderStub
     script: str
+    enforce: bool = False
 
     def environment(self) -> dict[str, str]:
         return self.stub.environment()
@@ -140,7 +153,10 @@ class CaseProvider:
         state = summary.get("state") if isinstance(summary, dict) else None
         if state != "connected":
             raise RuntimeError(f"the fixture provider {provider_id} did not connect (state {state!r})")
-        return {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        row = {"provider_id": provider_id, "script": self.script, "shares": shares, "state": state}
+        if self.enforce:
+            row["effect"] = _enforce(base, token)
+        return row
 
     def stop(self) -> None:
         self.stub.stop()
@@ -154,7 +170,18 @@ def start_case_provider(scenario: Scenario, output: Path) -> CaseProvider | None
             raise ValueError("a provider script needs a provider-* state preset")
         return None
     script = provider_script(scenario)
-    return CaseProvider(stub=start_provider_stub(output / "provider", SCRIPTS[script]), script=script)
+    stub = start_provider_stub(output / "provider", SCRIPTS[script])
+    return CaseProvider(stub=stub, script=script, enforce=preset in ENFORCED_PRESETS)
+
+
+def _enforce(base: str, token: str) -> str:
+    """Set the provider's origin reputation to ``enforce`` the way the settings page does: preview, then apply."""
+    change = {"settings": ENFORCED_SETTINGS, "enabled_opt_in_facts": []}
+    preview = _post(f"{base}/settings/preview", token, change)
+    applied = _post(f"{base}/settings", token, {**change, "proof": str(preview.get("challenge") or "")})
+    if applied.get("applied") is not True:
+        raise RuntimeError("the fixture provider's enforce setting did not apply")
+    return "enforce"
 
 
 def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -164,7 +191,7 @@ def _post(url: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         method="POST",
         headers={"X-Guard-Token": token, "content-type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 - loopback daemon
+    with urllib.request.urlopen(request, timeout=15) as response:
         document = json.loads(response.read().decode("utf-8"))
     if not isinstance(document, dict):
         raise RuntimeError("the provider route answered with something other than an object")

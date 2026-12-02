@@ -58,7 +58,7 @@ const COPILOT_HOOK_OPS: [&str; 7] = [
 
 pub(crate) use super::describe_env::{ENV_NAMES, ENV_PREFIXES};
 
-pub(crate) const SPECS: [Spec; 18] = [
+pub(crate) const SPECS: [Spec; 19] = [
     Spec {
         harness: "devin",
         aliases: &["devin", "devin-cli", "cognition-devin"],
@@ -388,6 +388,25 @@ pub(crate) const SPECS: [Spec; 18] = [
         auto_open: false,
         workspace_aibom: true,
         hook: Hook::None,
+        install: Install::Plan,
+        dynamic: false,
+    },
+    Spec {
+        harness: "qoder",
+        aliases: &["qoder", "qoder-cli", "qodercli"],
+        executable: "qoder",
+        launcher_name: "qoder",
+        display_name: Some("qoder"),
+        tier: CENTER,
+        summary: "Guard intercepts every Qoder tool call, including Agent and MCP tools, through \
+                  a catch-all PreToolUse hook and routes blocked actions to the local approval \
+                  center.",
+        fallback: "Guard screens submitted prompts and intercepts tool calls on PreToolUse. Use \
+                   the Guard approval center when a tool call is denied.",
+        channel: "browser",
+        auto_open: true,
+        workspace_aibom: true,
+        hook: Hook::Shell,
         install: Install::Plan,
         dynamic: false,
     },

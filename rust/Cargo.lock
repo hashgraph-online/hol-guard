@@ -1053,6 +1053,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "guard-browser-relay"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "httparse",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "guard-cigar-artifacts"
 version = "0.1.0"
 dependencies = [
@@ -1516,9 +1528,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar"
-version = "0.14.2"
+version = "0.14.3-alpha.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1e953915cefa162e3fe8190d32b95581099e05cfaafa4d10b2291b90b5f15be"
+checksum = "9087549008db6827f9d82f90b942d7ddf17f48a3c15ca063db791c806e807f65"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1561,6 +1573,7 @@ dependencies = [
  "getrandom 0.3.4",
  "guard-adapter-detection",
  "guard-archive",
+ "guard-browser-relay",
  "guard-cigar-artifacts",
  "guard-cigar-native",
  "guard-cigar-release",

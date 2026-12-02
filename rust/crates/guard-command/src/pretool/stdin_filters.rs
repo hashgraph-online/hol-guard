@@ -76,9 +76,11 @@ pub(super) fn safe_arguments(tool: &str, arguments: &[String]) -> bool {
             super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands)
                 && operands.is_empty()
         }
-        "uniq" => arguments
-            .iter()
-            .all(|argument| short_flags(argument, "cdui")),
+        "uniq" => {
+            let mut operands: Vec<&str> = Vec::new();
+            super::stdin_filter_options::safe_uniq_arguments(arguments, &mut operands)
+                && operands.is_empty()
+        }
         "cut" => safe_cut_arguments(arguments),
         "tr" => safe_tr_arguments(arguments),
         "base64" | "base32" => safe_base64_arguments(arguments),
@@ -362,7 +364,7 @@ pub(super) fn safe_file_arguments(
     let mut operands: Vec<&str> = Vec::new();
     let options_proven = match tool {
         "sort" => super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands),
-        "uniq" => partition_short_flags(arguments, "cdui", &mut operands),
+        "uniq" => super::stdin_filter_options::safe_uniq_arguments(arguments, &mut operands),
         "cut" => cut_arguments(arguments, &mut operands),
         "paste" => super::stdin_filter_options::safe_paste_arguments(arguments, &mut operands),
         "join" => super::stdin_filter_options::safe_join_arguments(arguments, &mut operands),
@@ -406,24 +408,4 @@ fn single_delimiter(value: &str) -> bool {
         return false;
     };
     characters.next().is_none() && (character == '\t' || !character.is_control())
-}
-
-/// Split a short-flag command line into its flags and its file operands.
-fn partition_short_flags<'a>(
-    arguments: &'a [String],
-    allowed: &str,
-    operands: &mut Vec<&'a str>,
-) -> bool {
-    let mut after_options = false;
-    for argument in arguments {
-        let value = argument.as_str();
-        if after_options || !value.starts_with('-') {
-            operands.push(value);
-        } else if value == "--" {
-            after_options = true;
-        } else if !short_flags(value, allowed) {
-            return false;
-        }
-    }
-    true
 }

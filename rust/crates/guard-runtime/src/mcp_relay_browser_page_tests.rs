@@ -283,3 +283,47 @@ fn a_call_allowed_on_an_unconfirmed_page_names_no_granted_site() {
     page.answered(&text_response(&state("https://pay.example.invalid/")));
     assert!(!page.left_granted_site());
 }
+
+fn inventoried(url: &str, hashes: Value) -> Value {
+    json!({"result": {"structuredContent": {"pageUrl": url, "scriptHashes": hashes}}})
+}
+
+#[test]
+fn a_probe_inventory_rides_with_its_confirmed_page_only() {
+    let hash = "a".repeat(64);
+    let mut page = BrowserPage::default();
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
+    let sent = page.for_decide().expect("the probed page is known");
+    assert!(sent.confirmed);
+    assert_eq!(sent.script_hashes, std::slice::from_ref(&hash));
+    let again = page.for_decide().expect("still known");
+    assert!(again.script_hashes.is_empty(), "the confirmation is spent");
+
+    page.probed(Some(&inventoried(
+        "https://docs.example.test/",
+        json!([hash]),
+    )));
+    page.forwarding();
+    page.answered(&inventoried("https://docs.example.test/", json!([hash])));
+    assert!(
+        page.for_decide().unwrap().script_hashes.is_empty(),
+        "an answered call never carries an inventory"
+    );
+}
+
+#[test]
+fn a_malformed_or_oversized_inventory_is_none() {
+    let oversized: Vec<String> = (0..=super::MAX_SCRIPT_HASHES)
+        .map(|index| format!("{index:064x}"))
+        .collect();
+    for hashes in [json!("a"), json!([1]), json!(["a", 2]), json!(oversized)] {
+        let mut page = BrowserPage::default();
+        page.probed(Some(&inventoried("https://docs.example.test/", hashes)));
+        let sent = page.for_decide().expect("the page is still known");
+        assert!(sent.confirmed);
+        assert!(sent.script_hashes.is_empty());
+    }
+}

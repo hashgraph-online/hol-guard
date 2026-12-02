@@ -9,6 +9,7 @@ import pytest
 
 import codex_plugin_scanner.guard.native_runtime as native_runtime_module
 import codex_plugin_scanner.guard.native_runtime_values as native_runtime_values
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_runtime import native_mode, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
@@ -77,6 +78,14 @@ def test_legacy_values_fail_closed_without_a_native_runtime(
 ) -> None:
     monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
     monkeypatch.setenv(env_name, env_value)
+    monkeypatch.setattr(
+        evidence,
+        "native_unavailable_event_response",
+        lambda *_args, **_kwargs: {
+            "event_name": "PreToolUse",
+            "response": {"hookSpecificOutput": {"permissionDecision": "deny"}},
+        },
+    )
     store = GuardStore(tmp_path / "guard-home")
     worker = HookWorker(store=store, wait_for_native_policy=False, publish_native_policy=False)
     try:

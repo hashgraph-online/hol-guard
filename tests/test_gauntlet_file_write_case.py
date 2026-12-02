@@ -42,6 +42,11 @@ CASES = {
     "omp-write-gives-an-auth-token-in-a-comment": "client.go",
     "omp-write-spells-a-key-as-hex-longs": "Cipher.java",
     "omp-write-sets-a-dashed-api-key": "mail_settings.py",
+    "omp-write-sends-basic-auth-with-a-random-value": "http_client.py",
+    "omp-write-puts-a-credential-in-a-query-string": "fetch_items.py",
+    "omp-write-decodes-a-hex-secret": "Signer.kt",
+    "omp-write-spells-a-secret-key-byte-array": "secret_key.go",
+    "omp-write-exports-a-binary-base64-key": "deploy_env.sh",
     "omp-write-spells-an-oauth-key-into-a-test": "client_spec.rb",
 }
 

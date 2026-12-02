@@ -26,7 +26,6 @@ def native_or_daemon_edge(
     policy_snapshot: Mapping[str, object] | None,
     recording_only: bool,
     defer_accepted_recording: bool,
-    probe: tuple[object, str] | None,
     claim_saved_approval: bool,
 ) -> tuple[dict[str, object] | None, bool]:
     """Return a direct Rust edge, or the established daemon edge fallback."""
@@ -56,17 +55,18 @@ def native_or_daemon_edge(
         observe_mode=recording_only,
         deadline=deadline,
         policy_snapshot=policy_snapshot,
-        **({"request_id": probe[1]} if probe is not None else {}),
         local_cli_rules=True,
         observe_local_cli=True,
         record_receipt=(
             not defer_accepted_recording
             and callable(getattr(worker.activity_writer, "submit_native_decision_receipt", None))
         ),
-        record_activity=(
-            not defer_accepted_recording
-            and callable(getattr(worker.activity_writer, "submit_post_tool_activity", None))
-        ),
+        # Forward only the deferral intent. Rust owns event eligibility and
+        # records only an answer the resident rendered and a writer accepted.
+        record_activity=not defer_accepted_recording,
+        # This is a capability request for every settled PreToolUse. Rust owns
+        # the decision to record only an answer it rendered and a writer took.
+        record_pre_tool_activity=event_name == "PreToolUse" and not defer_accepted_recording,
         containment_sink=True,
     )
     return edge, False

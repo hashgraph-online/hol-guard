@@ -42,7 +42,8 @@ pub(in crate::pretool) fn repository_hidden_directory(
         || path.contains([
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}', '[', ']',
         ])
-        || (parent_component && (!cfg!(unix) || path.starts_with('~')))
+        || (parent_component
+            && (path.starts_with('~') || (!cfg!(unix) && !lexical_parent_is_physical(path, cwd))))
     {
         return false;
     }
@@ -64,6 +65,35 @@ pub(in crate::pretool) fn repository_hidden_directory(
         return false;
     }
     repository_hidden_below(&canonical, home_dir, cwd, false)
+}
+
+/// Windows resolves `..` lexically, so the directory a listing reaches is the
+/// lexical join of the cwd and `path`. It is the directory the canonical path
+/// below screens only when that join is its own canonical spelling: no
+/// junction, symlink, short name or case change anywhere on the way.
+fn lexical_parent_is_physical(path: &str, cwd: Option<&str>) -> bool {
+    let Some(base) = cwd.map(Path::new).filter(|root| root.is_absolute()) else {
+        return false;
+    };
+    let mut joined = std::path::PathBuf::new();
+    for component in base.join(path).components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !joined.pop() || !joined.has_root() {
+                    return false;
+                }
+            }
+            other => joined.push(other),
+        }
+    }
+    let (Some(text), Ok(canonical)) = (joined.to_str(), std::fs::canonicalize(&joined)) else {
+        return false;
+    };
+    // `canonicalize` answers with the `\\?\` verbatim form on Windows, which
+    // no reported cwd is written as; a UNC share keeps its `UNC\` and fails.
+    let canonical = canonical.to_string_lossy();
+    canonical.strip_prefix(r"\\?\").unwrap_or(&canonical) == text.replace('/', "\\")
 }
 
 /// Whether a missing name may be probed below `parent`, an existing hidden
@@ -504,7 +534,7 @@ fn administrative_tree_holds(repository: &Path, canonical: &Path) -> bool {
         return true;
     }
     let mut content = String::new();
-    if std::fs::File::open(&pointer)
+    if crate::pretool::regular_file::open_regular(&pointer)
         .and_then(|file| file.take(1025).read_to_string(&mut content))
         .is_err()
     {

@@ -132,7 +132,7 @@ fn everything_outside_the_message_keeps_its_screen() {
         "git commit -m >~/.ssh/authorized_keys note",
         "git --attr-source commit show -m HEAD:.env",
         "git stash push -u -m -m .env",
-        "echo 'commit -m secret'",
+        "cat 'commit -m secret'",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }

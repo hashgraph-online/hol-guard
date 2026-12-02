@@ -317,6 +317,11 @@ pub(super) fn bounded_write(target: &str, context: PathContext<'_>) -> bool {
     if plan_note_write_target(target, context.home_dir, context.cwd) {
         return true;
     }
+    // Git Bash spells the profile's temporary folder `/tmp`, which Windows
+    // does not read as absolute. Prove the folder the shell will open, only
+    // where `TEMP` and `TMP` both name that profile folder.
+    let target =
+        &*crate::pretool::chain_temporary::host_temporary_spelling(target, context.home_dir);
     // Home is outside the workspace even when it sits below a temporary
     // directory, as it does for disposable and CI accounts.
     let path = std::path::Path::new(target);

@@ -30,7 +30,7 @@ commands:
   delete REFERENCE             Delete a native secret reference
   exec REFERENCE PROGRAM [ARGS ...]
                                Run one child with a bound secret sink. Options go before PROGRAM:
-      --sink {environment,stdin,file_descriptor}
+      --sink {environment,stdin}
       --name NAME              Environment variable name for the environment sink
       --approval-binding DIGEST, --process-digest DIGEST, --workspace-digest DIGEST,
       --purpose TEXT, --policy-digest DIGEST, --extension-digest DIGEST (all required)
@@ -41,7 +41,7 @@ options:
   --json                       Print the native response as JSON
 ";
 
-const SINKS: [&str; 3] = ["environment", "stdin", "file_descriptor"];
+const SINKS: [&str; 2] = ["environment", "stdin"];
 
 /// The `exec` options that take a value, and whether each is required.
 const EXEC_OPTIONS: [(&str, bool); 9] = [
@@ -213,7 +213,7 @@ fn exec(program: String, args: Vec<String>, options: Map<String, Value>) -> Resu
     let sink = options.get("--sink").and_then(Value::as_str).unwrap_or("");
     if !SINKS.contains(&sink) {
         return Err(format!(
-            "argument --sink: invalid choice: '{sink}' (choose from 'environment', 'stdin', 'file_descriptor')"
+            "argument --sink: invalid choice: '{sink}' (choose from 'environment', 'stdin')"
         ));
     }
     Ok(Exec {

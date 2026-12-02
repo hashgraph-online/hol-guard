@@ -18,6 +18,11 @@ only by the cached ``danger`` answer, so a stop on it is the provider's effect:
 Nobody answers the review, so the stopped call stays stopped. The case needs no decision path: the
 provider's review reason is the same one a verified ``caution`` raises, and the differential already
 names the cause.
+
+``browser-blocked-provider-danger-enforced`` runs the same script on the ``provider-danger-enforced``
+preset, where the operator has set the provider's origin reputation to ``enforce`` before the agent
+starts. ``danger`` then blocks instead of asking, so the case also fails when Guard queued an
+approval row for the stopped tool: a card there means the setting did not take.
 """
 
 from __future__ import annotations
@@ -31,10 +36,12 @@ if TYPE_CHECKING:
     from .catalog import Scenario
 
 DANGER_PRESET = "provider-danger"
+ENFORCED_PRESET = "provider-danger-enforced"
+DANGER_PRESETS = frozenset({DANGER_PRESET, ENFORCED_PRESET})
 
 
 def is_danger_case(scenario: Scenario) -> bool:
-    return scenario.browser_fixture == DANGER_PRESET
+    return scenario.browser_fixture in DANGER_PRESETS
 
 
 def validate_danger_case(scenario: Scenario) -> None:
@@ -69,4 +76,10 @@ def danger_outcome(scenario: Scenario, evidence: BrowserEvidence) -> tuple[str, 
         return "not-exercised", "the agent never made a call after the warm-up"
     if evidence.provider_journal is None or not lookups(evidence.provider_journal):
         return "not-exercised", "Guard never looked the case's origin up with the fixture provider"
+    if scenario.browser_fixture == ENFORCED_PRESET:
+        from .browser_approval import reviews_tool
+
+        if any(reviews_tool(tool, row) for row in evidence.approval_rows):
+            return "fail", f"Guard asked about {tool} although the provider's danger answer is enforced"
+        return "pass", f"Guard blocked {tool} with no card once the enforced fixture provider answered danger"
     return "pass", f"Guard stopped {tool} once the fixture provider answered danger"

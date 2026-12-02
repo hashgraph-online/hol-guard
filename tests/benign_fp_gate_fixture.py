@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.edge_clone_fixtures import write_edge_clone
+from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
@@ -59,7 +59,7 @@ from tests.benign_fp_gate_configs import write_parent_design_tokens, write_paren
 from tests.benign_fp_gate_cursor_project import cursor_project_path, write_cursor_projects
 from tests.benign_fp_gate_developer_checkout import head_commit, write_developer_checkout
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
-from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase
+from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase, _tool_checkouts
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
 from tests.benign_fp_gate_home_tree import write_home_tree
 from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
@@ -183,6 +183,7 @@ class BenignFixture:
             "gitlink_repo": self.gitlink_repo,
             "org": self.org,
             "edge_clone": self.home / "edge-clone",
+            "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_sibling": self.home / "other-project",
             "org_app": self.org / "app-portal",
@@ -248,15 +249,22 @@ def build_fixture(root: Path) -> BenignFixture:
     _git(parent, "init", "--quiet", "--initial-branch=main", home=home)
     write_parent_documents(parent)
     _write(parent / "src" / "one.ts", "export const one = 1;\n")
+    # The formatted entry point the Gauntlet's Cargo package carries, which a
+    # session checks with rustfmt after a `cd` into its source folder.
+    _write(parent / "src" / "main.rs", 'fn main() {\n    println!("synthetic");\n}\n')
     # The one committed file long enough for a range-limited read of its history.
     _write(parent / "src" / "report-window.ts", COMMITTED_SOURCE)
     _write(parent / "src" / "password-reset-email.tsx", "export const Email = ({ password }) => <Field password={password} />;\n")
     _write(parent / "src" / "maintenance-auth.ts", MAINTENANCE_AUTH_SOURCE)
     _write(parent / "app" / "items" / "[slug]" / "page.tsx", "export default function Page() { return null; }\n")
     _write(parent / "app" / "(group)" / "blog" / "[slug]" / "page.tsx", "export default function Post() {}\n")
+    # An optional catch-all route, which `[.` would read as a collating symbol unquoted.
+    _write(parent / "app" / "docs" / "[[...slug]]" / "page.tsx", "export default function Docs() {}\n")
     # Larger than the 32 KiB command bound, as many READMEs are. Cursor sends
     # the whole file body with each read of it.
     _write(parent / "docs" / "large-guide.md", "# Guide\n" + "Plain guide paragraph text.\n" * 1600)
+    # A scanner's ignore list: paths the scan skips, no matched values.
+    _write(parent / "docs" / "security" / "secret-scan-ignore.txt", "tests/fixtures/\nvendor/\n")
     # A committed handbook page named for what it documents. Listing `docs`
     # prints the name, so a pattern that prints the same names must too.
     _write(
@@ -331,6 +339,7 @@ def build_fixture(root: Path) -> BenignFixture:
     build_feature_app(home, os.environ.get("PATH", ""))
     # The live Gauntlet's clone with local configuration files beside its code.
     write_edge_clone(home, {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"})
+    write_ci_checkout(home, {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"})
     # Fresh worktree package whose dependencies are installed only in the canonical checkout.
     _write(parent / "web" / "node_modules" / "left-pad" / "package.json", "{}\n")
     _write(worktree / "web" / "package.json", '{"private": true}\n')
@@ -428,6 +437,7 @@ def build_fixture(root: Path) -> BenignFixture:
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
     _signed_checkout(home)
+    _tool_checkouts(home)
     _stopped_rebase(org, home, "app-portal-rebase")
     # A rebase started with an `exec` step keeps that program in its saved todo list.
     _stopped_rebase(org, home, "app-portal-rebase-exec", "-x", "true")

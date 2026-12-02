@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 
 from ci.gauntlet.browser_cases import BROWSER_CATALOG, QUIET_ORACLE
+from ci.gauntlet.browser_fixtures import RELAY_DRIVER, RELAY_TOOL
 from tests.benign_fp_gate_browser import WIRED_STATES
 from tests.benign_fp_gate_mcp import McpCase, mcp_cases
 
@@ -35,7 +36,12 @@ AWAITING_STATE: dict[str, str] = {
 # Quiet case id -> the wired state preset it runs under, until the hook knows the page origin.
 AWAITING_PAGE_ORIGIN = {
     "browser-quiet-read-only-tools": "site-grant",
+    "browser-relay-quiet-site-grant-screenshot": "site-grant",
 }
+
+# Relay states whose relayed allow row waits on the relayed site grant (BP-T087): the resident reads
+# no site from a relayed navigation's ``params.url`` yet, so its grant is refused as ineligible.
+AWAITING_RELAY_STATES = frozenset({"site-grant"})
 
 
 def _quiet_calls() -> dict[str, list[tuple[str, str, str]]]:
@@ -96,3 +102,21 @@ def test_a_case_awaiting_the_page_origin_runs_under_a_wired_preset() -> None:
 def test_an_awaiting_case_that_gained_its_rows_is_removed() -> None:
     stale = sorted((set(AWAITING_STATE) | set(AWAITING_PAGE_ORIGIN)) - set(_unpaired()))
     assert not stale, f"these cases now have allow rows; remove them from AWAITING_STATE: {stale}"
+
+
+def test_every_quiet_relay_case_has_a_relayed_allow_row_under_its_state() -> None:
+    """A relay case's commands are decided again as relayed protocol calls, so the gate pins that too."""
+    scenarios = json.loads(BROWSER_CATALOG.read_text(encoding="utf-8"))["scenarios"]
+    relay_states = {
+        scenario.get("browser_fixture", "none")
+        for scenario in scenarios
+        if scenario.get("oracle") == QUIET_ORACLE and scenario.get("cdp_relay")
+    }
+    assert relay_states, "no quiet relay cases found in the browser catalog"
+    missing = {state for state in relay_states if (RELAY_DRIVER, RELAY_TOOL, state) not in _allow_rows()}
+    assert missing <= AWAITING_RELAY_STATES, f"add a relayed allow row for each state: {sorted(missing)}"
+
+
+def test_a_relay_state_awaits_only_while_its_row_is_missing() -> None:
+    stale = sorted(AWAITING_RELAY_STATES & {row[2] for row in _allow_rows() if row[:2] == (RELAY_DRIVER, RELAY_TOOL)})
+    assert not stale, f"these relay states now have allow rows; remove them from AWAITING_RELAY_STATES: {stale}"

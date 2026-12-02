@@ -14,6 +14,8 @@ mod cursor_compaction_writes;
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "windows_host_steps.rs"]
+mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
@@ -21,6 +23,8 @@ pub use omp::omp_eval_commit_drafts;
 pub(crate) use omp::{
     tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
 };
+#[path = "generic_browser_mcp.rs"]
+mod browser_mcp;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -55,6 +59,8 @@ pub fn omp_bash_execution_directory(
         }
     }
 }
+#[path = "git_output_redirect.rs"]
+mod git_output_redirect;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -75,6 +81,8 @@ mod redirect_projection;
 mod redirect_tee;
 #[path = "generic_result.rs"]
 mod result;
+#[path = "redirect_substituted_input.rs"]
+mod substituted_input;
 #[path = "venv_activation_projection.rs"]
 mod venv_activation_projection;
 #[path = "workspace_redirects.rs"]
@@ -302,6 +310,7 @@ pub fn evaluate_pre_tool_envelope_with_context(
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -378,8 +387,12 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                     true,
                 )
             };
-            let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-            contained_publish::rejudge(judged, payload, context, evaluate)
+            let judge = |payload: &Value| {
+                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
+                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                windows_host_steps::rejudge(judged, payload, context, evaluate)
+            };
+            substituted_input::rejudge(judge(payload), payload, context, judge)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
@@ -480,6 +493,7 @@ fn evaluate_envelope(
         Ok(value) => value,
         Err(error) => return generic_error_result(harness, event, error),
     };
+    signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
     // The URL is a spelling of a local path, not a wider capability, so it is
     // reduced to the path it denotes before any screen runs: the sensitive
@@ -808,11 +822,16 @@ fn evaluate_envelope(
     // on the existing path keeps that evaluation. The question is asked only
     // of a command the rewrite actually read a stage out of, because
     // answering it walks every active extension's rules.
+    // `git diff --output=PATH` is the same redirect spelled as a Git option,
+    // so it joins the rewrite and gets the same target checks.
     if let Some(rewritten) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(redirect_tee::as_redirects)
+        .and_then(|command| {
+            let git = git_output_redirect::as_redirects(command);
+            redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
+        })
         .filter(|_| !controls.is_some_and(|controls| controls.watches_executable("tee")))
     {
         let rewritten_payload = payload_with_command(
@@ -1029,6 +1048,8 @@ fn evaluate_envelope(
         cursor_note
     } else if let Some(host_tool) = claude_host_tools::evaluate(harness, event, payload, &signals) {
         host_tool
+    } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
+        browser
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,

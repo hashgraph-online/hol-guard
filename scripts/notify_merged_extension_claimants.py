@@ -67,12 +67,15 @@ MAX_LISTING_BYTES = 16_384
 MAX_GITHUB_RESPONSE_BYTES = 8 * 1024 * 1024
 LISTING_SCHEMA_V1 = "guard.extension-listing.v1"
 LISTING_SCHEMA_V2 = "guard.extension-listing.v2"
+LISTING_SCHEMA_V3 = "guard.extension-listing.v3"
 LISTING_REQUIRED_KEYS = frozenset({"schemaVersion", "extensionId", "tagline", "category", "limitations"})
 LISTING_ALLOWED_KEYS = LISTING_REQUIRED_KEYS | frozenset({"documentationUrl", "tags", "maintainerGithubIds"})
 LISTING_V2_REQUIRED_KEYS = LISTING_REQUIRED_KEYS | frozenset(
     {"summary", "contributors", "originalContributions", "upstream"}
 )
 LISTING_V2_ALLOWED_KEYS = LISTING_V2_REQUIRED_KEYS | frozenset({"documentationUrl", "tags", "maintainerGithubIds"})
+LISTING_V3_REQUIRED_KEYS = LISTING_V2_REQUIRED_KEYS | frozenset({"icon"})
+LISTING_V3_ALLOWED_KEYS = LISTING_V3_REQUIRED_KEYS | frozenset({"documentationUrl", "tags", "maintainerGithubIds"})
 LISTING_CATEGORIES = frozenset(
     {
         "core-safety",
@@ -470,6 +473,10 @@ def accepted_github_ids(listing: dict[str, Any], extension_id: str) -> tuple[str
         required_keys = LISTING_V2_REQUIRED_KEYS
         allowed_keys = LISTING_V2_ALLOWED_KEYS
         categories = LISTING_V2_CATEGORIES
+    elif schema_version == LISTING_SCHEMA_V3:
+        required_keys = LISTING_V3_REQUIRED_KEYS
+        allowed_keys = LISTING_V3_ALLOWED_KEYS
+        categories = LISTING_V2_CATEGORIES
     else:
         raise ClaimNoticeError(f"{extension_id}: unsupported extension listing schema")
     if not keys.issuperset(required_keys) or not keys.issubset(allowed_keys):
@@ -504,7 +511,14 @@ def accepted_github_ids(listing: dict[str, Any], extension_id: str) -> tuple[str
         if len(set(tags)) != len(tags):
             raise ClaimNoticeError(f"{extension_id}: listing tags must be unique")
 
-    if schema_version == LISTING_SCHEMA_V2:
+    if schema_version == LISTING_SCHEMA_V3:
+        icon = listing["icon"]
+        if not isinstance(icon, dict) or frozenset(icon) != {"url", "alt"}:
+            raise ClaimNoticeError(f"{extension_id}: icon fields do not match the canonical schema")
+        _public_reference(icon["url"], field="icon.url")
+        _plain_text(icon["alt"], minimum=1, maximum=120, field="icon.alt")
+
+    if schema_version in {LISTING_SCHEMA_V2, LISTING_SCHEMA_V3}:
         _validate_v2_credit_fields(listing, extension_id)
 
     values = listing.get("maintainerGithubIds", [])

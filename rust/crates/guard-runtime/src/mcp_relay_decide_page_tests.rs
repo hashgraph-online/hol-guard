@@ -67,6 +67,7 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
         connector_setup: None,
         mode: "enforce".to_owned(),
         redaction_level: None,
+        noise: None,
     }
 }
 
@@ -143,4 +144,35 @@ fn a_driver_without_a_page_probe_is_decided_with_no_page() {
         panic!("no first-party profile claims the call");
     };
     assert_eq!(unpaged.decision.action, GuardAction::Review);
+}
+
+#[test]
+fn both_resolutions_read_the_page_and_only_confirmed_scripts() {
+    // The package leg's second resolution reads these same facts, so a site or script answer
+    // that restricts the call also restricts its forward.
+    use crate::mcp_relay_decide::resolve::page_facts;
+    let hash = "a".repeat(64);
+    let confirmed = request(
+        "playwright",
+        "browser_click",
+        Some(json!({
+            "url": "https://shop.example.test/cart",
+            "confirmed": true,
+            "script_hashes": [hash],
+        })),
+    );
+    assert_eq!(
+        page_facts(&confirmed),
+        (
+            Some("https://shop.example.test/cart"),
+            std::slice::from_ref(&hash)
+        )
+    );
+    let unconfirmed = request("playwright", "browser_click", unconfirmed());
+    assert_eq!(
+        page_facts(&unconfirmed),
+        (Some("https://shop.example.test/cart"), &[][..])
+    );
+    let unpaged = request("playwright", "browser_click", None);
+    assert_eq!(page_facts(&unpaged), (None, &[][..]));
 }

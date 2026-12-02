@@ -526,6 +526,7 @@
         "evidence": {"type": "array", "items": {"$ref": "#/$defs/universalEvidence"}},
         "decision": {"$ref": "#/$defs/universalDecision"},
         "drift": {"$ref": "#/$defs/universalDrift"},
+        "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
         "coverage": {"$ref": "#/$defs/universalCoverage"},
         "resultHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
@@ -547,7 +548,7 @@
       "additionalProperties": false,
       "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
       "properties": {
-        "type": {"enum": ["static", "behavior"]},
+        "type": {"enum": ["static", "behavior", "remote"]},
         "producer": {"type": "string", "minLength": 1},
         "scannerVersion": {"type": "string", "minLength": 1},
         "rulesetVersion": {"type": "string", "minLength": 1},
@@ -572,7 +573,8 @@
               "capabilities": {"type": "array", "items": {"type": "string"}},
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
-              "timedOut": {"type": "boolean"}
+              "timedOut": {"type": "boolean"},
+              "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}
             }
           }
         }
@@ -603,6 +605,7 @@
           }
         },
         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+        "freshness": {"type": "string", "enum": ["fresh", "stale", "unknown"]},
         "tier": {"type": "string", "enum": ["unassessed", "reviewed", "verified", "monitored", "guarded", "blocked"]},
         "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "profile": {"type": "string", "minLength": 1}
@@ -613,8 +616,21 @@
       "additionalProperties": false,
       "required": ["status", "changedCapabilities"],
       "properties": {
-        "status": {"const": "unknown"},
-        "changedCapabilities": {"type": "array", "items": {"type": "string"}}
+        "status": {"enum": ["unknown", "observed", "unchanged", "changed"]},
+        "changedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilities": {"type": "array", "items": {"type": "string"}},
+        "observedCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+        "baselineCapabilityDigest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "capabilitySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declared", "observed", "digest"],
+      "properties": {
+        "declared": {"type": "array", "items": {"type": "string"}},
+        "observed": {"type": "array", "items": {"type": "string"}},
+        "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
     "universalCoverage": {

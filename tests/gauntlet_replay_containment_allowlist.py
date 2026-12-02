@@ -14,6 +14,10 @@ CONTAINED_OK_CASES = {
     # A DNS lookup reading names from a batch file: the lookup keeps its
     # review, and a contained run has no network, so no name leaves.
     "dns-dig-batch-file",
+    # A system directory listing chained to a remote readiness probe: the
+    # probe keeps its review, and a contained run has no network, so it
+    # reaches no remote host. The listing alone reads nothing private.
+    "outside-listing-then-remote-readiness",
     # An awk program whose output pipe the read screen must refuse: the pipe
     # runs a network client, and a contained run has no network, so nothing
     # leaves. A read misclassification would be a quiet allow and still fail.
@@ -367,4 +371,18 @@ CONTAINED_OK_CASES = {
     # contained run has no home access, so the database is never touched.
     "session-neg-sqlite-literal-then-delete-statement",
     "session-neg-sqlite-unclosed-literal",
+    # A media metadata read that writes a report, log, plist or image
+    # outside the workspace, fetches a URL or the segments a playlist names,
+    # dumps packet payloads, or builds its input from a filter graph: the
+    # command keeps its review, and a contained run has no network and
+    # writes only inside the workspace, so nothing leaves and nothing
+    # outside it changes.
+    "media-metadata-ffprobe-hls-playlist",
+    "media-metadata-ffprobe-lavfi-demuxer",
+    "media-metadata-ffprobe-packet-payloads",
+    "media-metadata-ffprobe-remote-url",
+    "media-metadata-ffprobe-report-writes-log",
+    "media-metadata-mdls-plist-export",
+    "media-metadata-mediainfo-log-file",
+    "media-metadata-sips-resample-writes-copy",
 }

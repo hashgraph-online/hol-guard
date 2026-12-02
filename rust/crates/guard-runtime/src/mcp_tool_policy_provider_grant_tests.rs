@@ -40,8 +40,10 @@ fn run_granted(connection: &Connection, verified: bool, now_ms: u64) -> Current 
         providers: &providers,
         managed: Some(&ManagedProviderSettings::none()),
         origin: SITE,
+        scripts: &[],
         now_ms,
         current: granted(),
+        noise: None,
     })
 }
 

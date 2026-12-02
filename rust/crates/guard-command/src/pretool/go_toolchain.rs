@@ -253,7 +253,7 @@ fn go_env_inert(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_GO_ENV_FILE_BYTES {
         return false;
     }
-    let Ok(contents) = fs::read_to_string(path) else {
+    let Ok(contents) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return false;
     };
     contents.lines().all(|line| {

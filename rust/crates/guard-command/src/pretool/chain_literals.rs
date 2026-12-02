@@ -14,18 +14,23 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "chain_literals_lex.rs"]
 mod lex;
+#[path = "chain_literals_loop.rs"]
+mod loops;
 use lex::{identifier, items, names_variable, opaque, tokenize, Token};
 #[path = "chain_literals_inert.rs"]
 pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
-mod launch;
+pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
 mod pwd;
+#[path = "chain_literals_shell_variable.rs"]
+pub(crate) mod shell_variable;
 #[path = "chain_literals_start.rs"]
 mod start;
+use shell_variable::ordinary_shell_variable;
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
 #[path = "chain_literals_unused.rs"]
@@ -58,20 +63,21 @@ const PRECOMMANDS: &str = "- command nocorrect noglob";
 /// case so zsh's tied lowercase arrays (`path`, `fpath`, ...) match too.
 /// They are never substituted.
 const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER BUILTINS CDPATH \
-    COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO EUID FIGNORE FPATH \
-    FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOST HOSTNAME HOSTTYPE IFS INPUTRC JOBDIRS \
-    JOBSTATES JOBTEXTS KEYMAP KEYTIMEOUT LANG LBUFFER LESSCLOSE LESSOPEN LINENO LINES LISTMAX \
-    LOGNAME MACHTYPE MAIL MAILCHECK MAILPATH MANPATH MAPFILE MATCH MBEGIN MEND MODULE_PATH \
-    MODULES NAMEDDIRS NULLCMD NUMERIC OLDPWD OPTARG OPTERR OPTIND OPTIONS OSTYPE PAGER \
-    PARAMETERS PATCHARS PATH PERIOD PIPESTATUS POSIXLY_CORRECT PPID PWD RANDOM RBUFFER \
-    READNULLCMD REPLY RESWORDS SAVEHIST SECONDS SHELL SHELLOPTS SHLVL SIGNALS SRANDOM STATUS \
-    SYSPARAMS TIMEFMT TIMEFORMAT TMOUT TMPDIR TMPPREFIX TTY TTYIDLE UID USER USERDIRS USERGROUPS \
-    USERNAME VENDOR VISUAL WATCH WIDGET WORDCHARS ZDOTDIR";
+    COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO ERRNOS EUID FIGNORE \
+    FPATH FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOST HOSTNAME HOSTTYPE IFS INPUTRC \
+    JOBDIRS JOBSTATES JOBTEXTS KEYMAP KEYMAPS KEYTIMEOUT KILLRING LANG LANGINFO LBUFFER \
+    LESSCLOSE LESSOPEN LINENO LINES LISTMAX LOGNAME MACHTYPE MAIL MAILCHECK MAILPATH MANPATH \
+    MAPFILE MATCH MBEGIN MEND MODULE_PATH MODULES NAMEDDIRS NULLCMD NUMERIC OLDPWD OPTARG OPTERR \
+    OPTIND OPTIONS OSTYPE PAGER PARAMETERS PATCHARS PATH PERIOD PIPESTATUS POSIXLY_CORRECT PPID \
+    PWD RANDOM RBUFFER READNULLCMD REGION_HIGHLIGHT REPLY RESWORDS SALIASES SAVEHIST SECONDS \
+    SHELL SHELLOPTS SHLVL SIGNALS SRANDOM STATUS SYSPARAMS TIMEFMT TIMEFORMAT TMOUT TMPDIR \
+    TMPPREFIX TTY TTYIDLE UID USER USERDIRS USERGROUPS USERNAME VENDOR VISUAL WATCH WIDGET \
+    WIDGETS WORDCHARS ZDOTDIR";
 
 const SPECIAL_PREFIXES: &str = "ANTHROPIC_ AWS_ AZURE_ BASH CARGO CLAUDE CLOUDSDK_ CODEX_ COMP \
     DIS_ DOCKER_ DYLD_ EPOCH FUNC GCLOUD_ GH_ GIT GO GOOGLE_ GUARD_ HIST HOL_ JAVA_ KUBE LC_ LD_ \
     NODE_ NPM_ OPENAI_ PERL PIP_ PROMPT PS PYTHON REPORT RPROMPT RPS RUBY RUST SPROMPT SSH_ SUDO_ \
-    TERM XDG_ ZLE ZSH";
+    TERM XDG_ ZCURSES_ ZLE ZSH";
 
 const CREDENTIAL_MARKERS: &str = "API_KEY AUTH CREDENTIAL PASSWD PASSWORD PRIVATE_KEY PROXY \
     SECRET TOKEN";
@@ -248,6 +254,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
     let mut bindings: HashMap<String, Binding> = HashMap::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut first_in_list = true;
+    let mut constructs = loops::Constructs::default();
     for (position, (stages, separator)) in list.into_iter().enumerate() {
         if stages
             .iter()
@@ -258,17 +265,31 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
         }
         let piped = stages.len() > 1;
         let mut assigns_only = false;
-        let words = &stages[0];
+        let texts: Vec<String> = stages[0]
+            .iter()
+            .map(|&(start, end)| chars[start..end].iter().collect())
+            .collect();
+        let assigns = stages
+            .iter()
+            .flatten()
+            .any(|&(start, end)| assignment(&chars[start..end]).is_some());
+        let (skip, closes) = match constructs.item(&texts, piped, assigns)? {
+            loops::Keyed::Command { skip } => (skip, false),
+            loops::Keyed::Close => (0, true),
+        };
+        let words = &stages[0][skip..];
         let leading = words
             .iter()
             .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
             .count();
-        if !piped && leading == words.len() {
+        if closes {
+            // A lone `done` or `fi` runs nothing and binds nothing.
+        } else if !piped && leading == words.len() {
             // `A=1 B=2` sets shell variables in order.
             let mut names = Vec::new();
             for &(start, end) in words {
                 let (name, value) = assignment_in(&chars[start..end], home)?;
-                let known = value.is_some() && ordinary_name(&name);
+                let known = value.is_some() && ordinary_shell_variable(&name);
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
             }
@@ -291,7 +312,12 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             }
         } else {
             let mut sealed = false;
-            for stage in &stages {
+            for (index, stage) in stages.iter().enumerate() {
+                let stage = if index == 0 {
+                    &stage[skip..]
+                } else {
+                    &stage[..]
+                };
                 let leading = stage
                     .iter()
                     .take_while(|&&(start, end)| assignment(&chars[start..end]).is_some())
@@ -346,7 +372,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             bindings.retain(|_, binding| binding.unconditional);
         }
     }
-    if edits.is_empty() {
+    if edits.is_empty() || !constructs.closed() {
         return None;
     }
     // Only the rejudge projection drops what it no longer needs; other
@@ -371,7 +397,7 @@ fn bind(
     value: Option<String>,
     unconditional: bool,
 ) -> Option<()> {
-    match value.filter(|_| ordinary_name(&name)) {
+    match value.filter(|_| ordinary_shell_variable(&name)) {
         Some(value) => {
             bindings.insert(
                 name,

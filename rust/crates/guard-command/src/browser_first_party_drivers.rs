@@ -24,6 +24,8 @@ pub const COMPUTER_USE_DRIVER_ID: &str = "browser.computer-use";
 pub const BROWSERBASE_DRIVER_ID: &str = "browser.browserbase";
 pub const BROWSER_USE_DRIVER_ID: &str = "browser.browser-use";
 pub const HARNESS_BUILTINS_DRIVER_ID: &str = "browser.harness-builtins";
+/// The protocol relay (ADR 0017) presents each relayed command as this profile's one tool.
+pub const CDP_RELAY_DRIVER_ID: &str = "browser.cdp-relay";
 
 const CHROME_DEVTOOLS: &str =
     include_str!("../../../../contributions/browser-drivers/browser.chrome-devtools-mcp.json");
@@ -41,6 +43,8 @@ const BROWSER_USE: &str =
     include_str!("../../../../contributions/browser-drivers/browser.browser-use.json");
 const HARNESS_BUILTINS: &str =
     include_str!("../../../../contributions/browser-drivers/browser.harness-builtins.json");
+const CDP_RELAY: &str =
+    include_str!("../../../../contributions/browser-drivers/browser.cdp-relay.json");
 
 /// The publisher first-party profiles name. Only first-party profiles are compiled against it.
 const FIRST_PARTY_PUBLISHERS: &[&str] = &["HOL Guard"];
@@ -54,7 +58,7 @@ pub fn first_party_browser_drivers() -> &'static [CompiledBrowserDriverV1] {
 }
 
 /// Each shipped profile with the id it declares.
-const SOURCES: [(&str, &str); 8] = [
+const SOURCES: [(&str, &str); 9] = [
     (CHROME_DEVTOOLS_DRIVER_ID, CHROME_DEVTOOLS),
     (PLAYWRIGHT_DRIVER_ID, PLAYWRIGHT),
     (PUPPETEER_DRIVER_ID, PUPPETEER),
@@ -63,6 +67,7 @@ const SOURCES: [(&str, &str); 8] = [
     (BROWSERBASE_DRIVER_ID, BROWSERBASE),
     (BROWSER_USE_DRIVER_ID, BROWSER_USE),
     (HARNESS_BUILTINS_DRIVER_ID, HARNESS_BUILTINS),
+    (CDP_RELAY_DRIVER_ID, CDP_RELAY),
 ];
 
 pub(crate) fn compile_first_party() -> Result<Vec<CompiledBrowserDriverV1>, String> {
@@ -93,34 +98,44 @@ pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<
     }
 }
 
-/// Profile mode from launch arguments, using the first-party profiles' flag lists. A flag matches
-/// only as a whole argument or before `=`, so `--isolated-x` is not `--isolated`. Isolation wins
-/// over remote debugging, then a dedicated profile directory, then an explicit shared flag.
+/// Profile mode from launch arguments, using the first-party profiles' flag lists and then the
+/// native fallback lists in `browser_launch_args.rs`. A flag matches only as a whole argument or
+/// before `=`, so `--isolated-x` is not `--isolated`.
+///
+/// A flag that attaches to a running browser decides first, then one that drives the user's own
+/// browser: an `--isolated` beside either cannot make the browser it attaches to a fresh one. Then
+/// isolation, then a dedicated profile directory.
 pub fn first_party_profile_mode<'a>(
     arguments: impl Iterator<Item = &'a str> + Clone,
 ) -> BrowserProfileModeV1 {
+    use crate::browser_launch_args::{fallback_profile_mode, flag_name};
     let drivers = first_party_browser_drivers();
-    let any = |pick: fn(&CompiledBrowserDriverV1) -> &[String]| {
-        arguments.clone().any(|argument| {
-            drivers
-                .iter()
-                .flat_map(pick)
-                .any(|flag| crate::browser_launch_args::flag_name(argument) == flag.as_str())
+    let any = |pick: fn(&CompiledBrowserDriverV1) -> &[String], mode| {
+        arguments.clone().map(flag_name).any(|flag| {
+            fallback_profile_mode(flag) == Some(mode)
+                || drivers
+                    .iter()
+                    .flat_map(pick)
+                    .any(|listed| flag == listed.as_str())
         })
     };
-    if any(|driver| &driver.profile_flags.isolated) {
-        return BrowserProfileModeV1::Isolated;
+    use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+    if any(
+        |driver| &driver.profile_flags.remote_debugging,
+        RemoteDebugging,
+    ) {
+        return RemoteDebugging;
     }
-    if any(|driver| &driver.profile_flags.remote_debugging) {
-        return BrowserProfileModeV1::RemoteDebugging;
+    if any(|driver| &driver.profile_flags.shared, Shared) {
+        return Shared;
     }
-    if any(|driver| &driver.profile_flags.dedicated) {
-        return BrowserProfileModeV1::Dedicated;
+    if any(|driver| &driver.profile_flags.isolated, Isolated) {
+        return Isolated;
     }
-    if any(|driver| &driver.profile_flags.shared) {
-        return BrowserProfileModeV1::Shared;
+    if any(|driver| &driver.profile_flags.dedicated, Dedicated) {
+        return Dedicated;
     }
-    BrowserProfileModeV1::Unknown
+    Unknown
 }
 
 #[cfg(test)]

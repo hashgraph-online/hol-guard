@@ -182,7 +182,7 @@ fn brewfile_targets(
         if !candidate.starts_with(&workspace_root) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&candidate) else {
+        let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&candidate) else {
             continue;
         };
         targets.extend(brewfile_line_targets(&text));

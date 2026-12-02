@@ -40,6 +40,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
             url: "https://shop.example.test/cart",
             confirmed,
             left_granted_site,
+            script_hashes: &[],
         })
     };
     let (_, known, _) = prepare(
@@ -81,6 +82,23 @@ fn only_a_known_page_travels_with_the_decide_request() {
         left["browser_page"],
         json!({"url": "https://shop.example.test/cart", "left_granted_site": true})
     );
+    let hashes = ["a".repeat(64)];
+    let inventoried = Some(crate::mcp_relay_browser_page::SentPage {
+        url: "https://shop.example.test/cart",
+        confirmed: true,
+        left_granted_site: false,
+        script_hashes: &hashes,
+    });
+    let (_, scripts, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), inventoried).unwrap();
+    assert_eq!(
+        scripts["browser_page"],
+        json!({"url": "https://shop.example.test/cart", "confirmed": true,
+            "script_hashes": ["a".repeat(64)]})
+    );
+    let page: crate::mcp_relay_decide::BrowserPageV1 =
+        serde_json::from_value(scripts["browser_page"].clone()).unwrap();
+    assert_eq!(page.script_hashes, hashes);
 }
 
 #[test]

@@ -67,6 +67,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         "policy-snapshot-resident-generation-v1".into(),
         "policy-snapshot-direct-lane-v1".into(),
         crate::hook_direct::HOOK_DIRECT_FEATURE.into(),
+        crate::hook_direct::HOOK_DIRECT_DEADLINE_AT_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_CONTAINED_ROUTE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_PERMISSION_NOTICE_FEATURE.into(),
         crate::hook_direct::HOOK_DIRECT_SAVED_DECISION_FEATURE.into(),
@@ -226,6 +227,7 @@ pub(crate) enum ResidentOperationV1 {
     WorkspaceReviewDecision(WorkspaceReviewDecisionRequestV1),
     ContextDigest(ContextDigestRequestV1),
     SecretBroker(crate::secret_broker::Request),
+    SecretExecute(Box<crate::secret_execute::Request>),
     SecretHook(crate::secret_hook::Request),
     DirectoryTrust(crate::directory_trust::DirectoryTrustRequestV1),
     CommandEffectDecide(CommandEffectRequestV1),
@@ -455,6 +457,20 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({"error": code, "retryable": retryable})).unwrap_or_else(
         |_| b"{\"error\":\"native_response_encode_failed\",\"retryable\":false}".to_vec(),
     )
+}
+
+/// How long a recovery caller waits between attempts after the resident
+/// refused a request as retryable, such as `native_overloaded`.
+pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Whether a reply is an [`error_response`] the resident marked retryable.
+/// A recovery caller retries such a refusal instead of treating it as no
+/// answer, since a burst can briefly fill the queue a small frame lands in.
+pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
+        value.get("error").is_some_and(serde_json::Value::is_string)
+            && value.get("retryable").and_then(serde_json::Value::as_bool) == Some(true)
+    })
 }
 
 pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {

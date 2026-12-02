@@ -29,8 +29,8 @@
 use guard_command::effect_decision::GuardAction;
 use guard_command::provider_integration_compile::CompiledProviderIntegrationV1;
 use guard_contracts::{
-    BrowserAutomationIntentV1, McpPolicyLookupInputV1, ProviderCapabilityV1,
-    ProviderConnectionStateV1, ProviderVerdictV1,
+    BrowserAutomationIntentV1, McpPolicyLookupInputV1, McpToolPolicySubjectV1,
+    ProviderCapabilityV1, ProviderConnectionStateV1, ProviderVerdictV1,
 };
 use guard_provider_integrations::noise::{BaselineDecision, NoiseLedger, ProviderEffect};
 use rusqlite::Connection;
@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
+use crate::mcp_tool_policy_flow::Ctx;
 use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
@@ -50,6 +51,7 @@ use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
 use crate::provider_integration_store::{provider_connection, signals_for_subject};
+use crate::provider_noise_session::NoiseCall;
 
 /// The longest the decision path waits for the store to queue a lookup request.
 pub(crate) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
@@ -76,12 +78,14 @@ pub(crate) fn open_provider_store(lookup: Option<&McpPolicyLookupInputV1>) -> Op
 
 /// The current recommendation with the cached provider answers for the call's origin applied.
 pub(crate) fn with_provider_floor(
-    store: Option<&Connection>,
+    ctx: &Ctx<'_>,
+    subject: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,
     current: Current,
 ) -> Current {
     let providers = served_providers();
     let origin = intent.and_then(|intent| intent.target_origin.as_deref());
+    let store = ctx.provider_store;
     let (false, Some(connection), Some(origin)) = (providers.is_empty(), store, origin) else {
         return current;
     };
@@ -92,8 +96,10 @@ pub(crate) fn with_provider_floor(
         providers,
         managed: managed.as_ref(),
         origin,
+        scripts: questions::page_scripts(ctx, origin),
         now_ms: now_ms(),
         current,
+        noise: ctx.memo.and_then(|memo| memo.noise_for(subject)),
     })
 }
 
@@ -103,8 +109,12 @@ pub(crate) struct Floor<'a> {
     /// The managed provider settings, or `None` when they cannot be known.
     pub(crate) managed: Option<&'a ManagedProviderSettings>,
     pub(crate) origin: &'a str,
+    /// The script hashes of the page the call acts on, when it is on `origin` (BP-T086).
+    pub(crate) scripts: &'a [String],
     pub(crate) now_ms: u64,
     pub(crate) current: Current,
+    /// The call's provider noise session, when the caller names one (`provider_noise_session.rs`).
+    pub(crate) noise: Option<&'a NoiseCall>,
 }
 
 /// Applies the cache in `connection` to `current`. Pure apart from the store read.
@@ -127,20 +137,63 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
         return current;
     }
     let connected = connected_providers(input.connection, input.providers);
-    let missing = without_live_answer(input, &connected, &subject.digest);
-    let (raised, effect) = raised_in_snapshot(input, &connected, &subject.digest, current.action);
+    let site = Question {
+        capability: ProviderCapabilityV1::OriginReputation,
+        subject_digest: &subject.digest,
+        words: &SITE_WORDS,
+    };
+    let missing = without_live_answer(input, &connected, &site);
+    // Both questions count against one noise ledger, so the script question sees the caution
+    // reviews the site question just raised and the call keeps both.
+    let mut pass = NoisePass {
+        ledger: input.noise.map_or_else(NoiseLedger::new, NoiseCall::ledger),
+        decided: false,
+    };
+    let (raised, effect) = raised_in_snapshot(input, &mut pass, &connected, &site, current.action);
+    // BP-T086: the page's scripts are a second question, asked only of providers that take the
+    // page's own inventory.
+    let set = questions::script_set_of(input);
+    let scripted = set.as_ref().map(|set| {
+        let answering = questions::answering(input.providers, &connected);
+        let question = questions::scripts(set);
+        let missing = without_live_answer(input, &answering, &question);
+        let (raised, effect) =
+            raised_in_snapshot(input, &mut pass, &answering, &question, current.action);
+        (missing, raised, effect)
+    });
+    if let (Some(noise), true) = (input.noise, pass.decided) {
+        noise.keep(
+            &pass.ledger,
+            connected.iter().map(|provider| provider.provider_id),
+        );
+    }
     let _ = input
         .connection
         .execute_batch("rollback to provider_floor; release provider_floor");
     let deadline = Instant::now() + QUEUE_BUSY_WAIT;
     queue_lookups(input.connection, &missing, input, deadline);
     record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+    let mut current = applied(current, raised);
+    if let (Some(set), Some((missing, raised, effect))) = (set.as_ref(), scripted) {
+        questions::queue_lookups(input.connection, &missing, set, input.now_ms, deadline);
+        record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+        current = applied(current, raised);
+    }
+    current
+}
+
+/// `current` with `raised` applied: the stricter action, and the provider's words when the
+/// provider set it.
+fn applied(current: Current, raised: Option<Raised>) -> Current {
     let Some(raised) = raised else {
         return current;
     };
     let action = crate::mcp_tool_policy_flow::most_restrictive(current.action, raised.action);
     let mut signals = current.signals.clone();
     signals.push(raised.signal);
+    if action == current.action && current.source.starts_with("provider-integration-") {
+        return Current { signals, ..current };
+    }
     Current {
         action,
         source: raised.source.to_owned(),
@@ -170,12 +223,21 @@ impl Raised {
 
 /// The stronger recommendation the cached answers call for (`None` keeps Guard's own), and the
 /// provider effect the noise view records.
+/// The noise ledger one call's provider questions share, and whether any question reached a
+/// provider decision.
+struct NoisePass {
+    ledger: NoiseLedger,
+    decided: bool,
+}
+
 fn raised_in_snapshot(
     input: &Floor<'_>,
+    pass: &mut NoisePass,
     connected: &[DecideProvider<'_>],
-    subject_digest: &str,
+    question: &Question<'_>,
     action: GuardAction,
 ) -> (Option<Raised>, Option<EffectRecord>) {
+    let subject_digest = question.subject_digest;
     if connected.is_empty() {
         return (None, None);
     }
@@ -196,17 +258,18 @@ fn raised_in_snapshot(
     };
     let request = DecideRequest {
         baseline,
-        capability: ProviderCapabilityV1::OriginReputation,
+        capability: question.capability,
         subject_digest,
         providers: connected,
         now_ms: input.now_ms,
         managed,
     };
     // A verified `caution` asks once per subject and answer: a review of this subject the user
-    // already allowed through covers the same answer. The session cap needs a session ledger this
-    // pass does not have yet, so past that it admits every signal. A store error restores nothing,
-    // which can only add reviews.
-    let mut ledger = NoiseLedger::new();
+    // already allowed through covers the same answer. A call that names its noise session starts
+    // from the reviews that session's earlier calls raised, so past the session cap a `caution` is
+    // a finding; a call with none starts from zero. A store error restores nothing, which can only
+    // add reviews.
+    let ledger = &mut pass.ledger;
     let allowed = allowed_through_reviews(
         input.connection,
         request.capability,
@@ -216,10 +279,11 @@ fn raised_in_snapshot(
     for (provider_id, revision) in allowed.unwrap_or_default() {
         ledger.restore_allowed_through(&provider_id, subject_digest, revision);
     }
-    let Ok(decided) = decide(input.connection, &mut ledger, &request) else {
+    let Ok(decided) = decide(input.connection, ledger, &request) else {
         return (None, None);
     };
-    let effect = effect_record(&decided, subject_digest);
+    pass.decided = true;
+    let effect = effect_record(&decided, question);
     if decided.decision <= baseline {
         return (None, effect);
     }
@@ -230,21 +294,19 @@ fn raised_in_snapshot(
         (BaselineDecision::Block, _) => Raised::new(
             GuardAction::Block,
             PROVIDER_BLOCK_SOURCE,
-            "A connected security provider reports this site as dangerous, and its blocks are \
-             enforced.",
+            question.words.block,
             provider,
         ),
         (_, ProviderEffect::Review | ProviderEffect::Block) => Raised::new(
             GuardAction::Review,
             PROVIDER_REVIEW_SOURCE,
-            "A connected security provider flagged this site. Review it before the agent opens it.",
+            question.words.review,
             provider,
         ),
         _ => Raised::new(
             GuardAction::Review,
             PROVIDER_FRESH_CHECK_SOURCE,
-            "A security provider set to require a fresh check has no current answer for this \
-             site. Review it before the agent opens it.",
+            question.words.fresh_check,
             &decided.fresh_check_required.join(","),
         ),
     };
@@ -254,7 +316,7 @@ fn raised_in_snapshot(
 /// What the noise view records for a decision: the effect of the fresh answer that leads the card.
 /// An answer that changed nothing, and one that only joins a review Guard raises anyway, are not
 /// recorded.
-fn effect_record(decided: &ProviderDecision, subject_digest: &str) -> Option<EffectRecord> {
+fn effect_record(decided: &ProviderDecision, question: &Question<'_>) -> Option<EffectRecord> {
     let provider = decided.deciding_provider.as_deref()?;
     let answer = decided
         .answers
@@ -273,8 +335,8 @@ fn effect_record(decided: &ProviderDecision, subject_digest: &str) -> Option<Eff
     };
     Some(EffectRecord {
         provider_id: provider.to_owned(),
-        capability: ProviderCapabilityV1::OriginReputation,
-        subject_digest: subject_digest.to_owned(),
+        capability: question.capability,
+        subject_digest: question.subject_digest.to_owned(),
         revision: answer.revision,
         effect,
         reason_codes: answer.reason_codes.clone(),
@@ -318,12 +380,12 @@ fn with_store_wait(connection: &Connection, body: impl FnOnce()) {
 fn without_live_answer(
     input: &Floor<'_>,
     connected: &[DecideProvider<'_>],
-    subject_digest: &str,
+    question: &Question<'_>,
 ) -> Vec<String> {
     let Ok(stored) = signals_for_subject(
         input.connection,
-        ProviderCapabilityV1::OriginReputation,
-        subject_digest,
+        question.capability,
+        question.subject_digest,
     ) else {
         return Vec::new();
     };
@@ -421,6 +483,10 @@ fn managed_policy_source() -> ManagedPolicySource {
 fn managed_policy_source() -> ManagedPolicySource {
     crate::codex_live_wait_build::managed_policy_source()
 }
+
+#[path = "mcp_tool_policy_provider_questions.rs"]
+mod questions;
+use questions::{Question, SITE_WORDS};
 
 #[cfg(test)]
 #[path = "mcp_tool_policy_provider_tests.rs"]

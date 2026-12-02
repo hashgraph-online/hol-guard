@@ -2,6 +2,7 @@ import type {
   BrowserAreaData,
   BrowserChangePreview,
   BrowserProfileMode,
+  BrowserPromptCountRow,
   BrowserSessionRow,
   BrowserSiteRow,
 } from "./browser-area-api";
@@ -153,6 +154,16 @@ export function hiddenSitesNote(count: number, decision: "allow" | "block"): str
   const choices = count === 1 ? `1 remembered ${noun} is` : `${count} remembered ${noun}s are`;
   return `${choices} for a site no session has open, so Guard cannot name it here. Guard still applies ${count === 1 ? "it" : "them"}.`;
 }
+
+/** BP-T171: the count line under a site that asks. */
+export function promptCountText(count: BrowserPromptCountRow): string {
+  const times = count.raised === 1 ? "once" : `${count.raised} times`;
+  return `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+}
+
+/** The covering grant, offered only as advice: it is filed from the next card, never from here. */
+export const SITE_GRANT_SUGGESTION =
+  "You allowed every ask here. To stop them, choose Allow on this site the next time a card asks.";
 
 export function siteRowLabel(row: BrowserSiteRow): string {
   const what = row.verb ?? row.category;

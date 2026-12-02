@@ -65,6 +65,9 @@ pub struct PathContext<'a> {
     /// configuration that loads a provider or engine library before it
     /// hashes a file. Literal contexts leave this false.
     pub openssl_config_absent: bool,
+    /// No inherited `FFREPORT` makes `ffprobe` write a report file as
+    /// `-report` does. Literal contexts leave this false.
+    pub ffreport_absent: bool,
     /// No step of this command creates a filesystem entry, so a path with
     /// nothing at it now still has nothing at it when a read runs and cannot
     /// be a link a peer step planted. Literal contexts leave this false.
@@ -82,6 +85,7 @@ pub struct PathContext<'a> {
 mod brace_group;
 mod contained_wrapper;
 mod contained_wrapper_plan;
+pub mod windows_workspace;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
@@ -122,6 +126,7 @@ pub(crate) use loopback_ports::{
 mod omp_tool_commands;
 pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
+mod windows_escaped_paths;
 mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
@@ -224,6 +229,7 @@ mod listing_temporary;
 mod liveness_probes;
 mod lookup_reads;
 mod manager_usage;
+mod media_reads;
 mod metadata_reads;
 mod network_facts;
 mod npm_environment;
@@ -258,6 +264,7 @@ mod data_heredocs;
 mod install_script_writes;
 mod literal_secrets;
 mod literal_ssn_echo;
+mod literal_text_args;
 mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;
@@ -288,6 +295,7 @@ pub(crate) use script_content::{argv_script, ArgvScript};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
+pub(crate) mod regular_file;
 mod search;
 pub(crate) use search::search_patterns;
 mod search_pattern_clearance;
@@ -320,7 +328,11 @@ pub fn proven_tracked_dotenv_template(value: &str, cwd: Option<&str>) -> bool {
 pub fn proven_tracked_key_named_document(value: &str, cwd: Option<&str>) -> bool {
     search_scope_tracked::names::resolves_to_tracked_key_named_document(value, cwd)
 }
+#[cfg(test)]
+#[path = "credential_keyword_scan_list_tests.rs"]
+mod credential_keyword_scan_list_tests;
 mod search_scope_walk;
+mod search_scope_walk_git;
 mod secret_aliases;
 pub(crate) mod sed_edits;
 mod segment_proof;
@@ -329,6 +341,7 @@ mod shell_flow;
 pub(crate) mod shell_literal;
 mod shell_names;
 mod shell_script;
+mod shell_syntax_check;
 mod sink_peel;
 mod stderr_merge;
 mod stdin_filter_options;
@@ -903,6 +916,16 @@ pub(super) fn sensitive_command(value: &str) -> bool {
 /// except a plain source-file path.
 pub(super) fn credential_keyword_text(value: &str) -> bool {
     let lowered = normalized_haystack(value);
+    // A secret scanner's ignore list (`docs/security/secret-scan-ignore.txt`)
+    // names reviewed findings and holds no value, so its own name does not
+    // count; the directories before it and any other word still do.
+    let lowered = match lowered.rsplit_once('/') {
+        Some((parent, name)) if guard_secure_fs::secret_scan_ignore_list_name(name) => {
+            format!("{parent}/")
+        }
+        None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
+        _ => lowered,
+    };
     let keyword_needles = [
         "aws_secret_access_key",
         "private_key",
@@ -1307,6 +1330,17 @@ fn evaluate_rewritten(
             guard_home,
             round,
         ));
+    };
+    // cmd runs the submitted line, not the rewrite, so a comparison proven
+    // inert there stays a word wherever the rewrite moves it.
+    let rewritten = if cfg!(windows) {
+        crate::shell_conditional_windows::rewrite_with_quoted_comparisons(
+            &request.command,
+            &rewritten,
+        )
+        .unwrap_or(rewritten)
+    } else {
+        rewritten
     };
     let rewritten_request = CommandModelRequestV1 {
         command: rewritten,

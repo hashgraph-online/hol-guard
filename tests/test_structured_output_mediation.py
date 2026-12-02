@@ -115,6 +115,29 @@ def test_only_a_native_answer_that_requires_nothing_leaves_the_destination_open(
     assert seen == [("structured_outage", "omp", params, tmp_path, deadline)]
 
 
+def test_native_outage_renderer_owns_alias_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    withheld = withhold_structured_destination({})
+
+    def render(kind: str, harness: str, body: dict[str, object], **_kwargs: object) -> object:
+        assert kind == "structured_outage"
+        assert harness == "codex"
+        assert body == {"event_name": "PostToolUse"}
+        return "document", withheld
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_render_cli",
+        render,
+    )
+    assert structured_outage_overlay(
+        harness="codex",
+        event_name="PostToolUse",
+        guard_home=tmp_path,
+        deadline=None,
+    ) == withheld
+
+
 def test_a_late_native_reply_keeps_the_destination_withheld(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     module = "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable"
     times = iter([1.0, 3.0])

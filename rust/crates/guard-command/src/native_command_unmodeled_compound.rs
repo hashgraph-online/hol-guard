@@ -171,12 +171,19 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
     {
         return true;
     }
-    let names: Vec<String> = spelled.iter().map(|word| file_name(word)).collect();
+    // Only a word an interpreter could load names the written file: reading
+    // the output back, or passing it to a script as data, runs nothing new.
+    let loadable = loadable::loadable_words(bare).unwrap_or_else(|| spelled.clone());
+    let names: Vec<String> = loadable
+        .iter()
+        .filter(|word| !word.is_empty())
+        .map(|word| file_name(word))
+        .collect();
     let dotted = names.iter().any(|name| matches!(name.as_str(), "." | ".."));
     targets.iter().any(|target| {
         let target = unquoted_word(target);
         let written = target.rsplit('/').next().unwrap_or(&target);
-        if inert_output(written) {
+        if loadable::inert_output(written) {
             return names.iter().any(|name| name == written);
         }
         dotted
@@ -187,20 +194,8 @@ fn writes_a_named_file(text: &str, bare: &str) -> bool {
                     names
                         .iter()
                         .filter(|name| !name.is_empty())
-                        .any(|name| name == part || stem(name) == stem(part))
+                        .any(|name| name == part || loadable::stem(name) == loadable::stem(part))
                 })
-    })
-}
-
-/// Whether the written file is plain output, such as a log, that no
-/// interpreter resolves as a module when it is named without its extension.
-fn inert_output(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty()
-            && matches!(
-                extension,
-                "log" | "txt" | "out" | "err" | "csv" | "tsv" | "md"
-            )
     })
 }
 
@@ -209,14 +204,6 @@ fn unquoted_word(word: &str) -> String {
     word.chars()
         .filter(|character| !matches!(character, '\'' | '"' | '\\'))
         .collect()
-}
-
-/// A file name before its first `.`, or the whole name when that is empty.
-fn stem(name: &str) -> &str {
-    match name.split('.').next() {
-        Some(stem) if !stem.is_empty() => stem,
-        _ => name,
-    }
 }
 
 /// The text after each redirect operator in one word, up to the next one: a
@@ -527,7 +514,9 @@ fn path_parameter_end(chars: &[char], start: usize) -> Option<usize> {
 pub(super) fn binds_a_shell_variable(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
         name.chars().any(|character| character.is_ascii_lowercase())
-            && crate::pretool::generic::chain_literals::ordinary_name(name)
+            && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
+                name,
+            )
             && (!value.contains('$') || parameters_only_root_paths(value))
     })
 }
@@ -548,10 +537,14 @@ pub(super) fn binds_a_shell_variable(word: &str) -> bool {
 /// the loop reached review.
 pub(super) fn binds_a_scratch_name(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
-        crate::pretool::generic::chain_literals::ordinary_name(name) && !value.contains(['$', '`'])
+        crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name)
+            && !value.contains(['$', '`'])
     })
 }
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_compound_tests.rs"]
 mod tests;
+
+#[path = "native_command_unmodeled_loadable.rs"]
+mod loadable;

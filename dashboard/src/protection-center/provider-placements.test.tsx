@@ -6,7 +6,19 @@ import { orderProviders, ProviderListView } from "../integrations/integrations-w
 import type { ProviderSummary } from "../integrations/provider-integrations-api";
 import { discoveryFamily, discoveryMeasurementPath, fetchDiscoveryPlacements } from "./discovery-family";
 import type { DiscoveryPlacement } from "./extensions-discover-model";
-import { isProviderPlacement, joinProviderPlacements, shelfCells, sponsoredProviderIds } from "./provider-placements";
+import {
+  isProviderPlacement,
+  joinProviderPlacements,
+  leasedProviderIds,
+  liveProviderPlacementIds,
+  nextLabelChange,
+  nextPlacementEnd,
+  resetSharedLivePlacements,
+  sharedLivePlacements,
+  sharedLiveRead,
+  shelfCells,
+  sponsoredProviderIds,
+} from "./provider-placements";
 import { ProviderSpotlightCard } from "./provider-spotlight-card";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -126,6 +138,11 @@ async function familyChecks() {
   assert.equal(discoveryFamily(), "v1");
   assert.equal(discoveryMeasurementPath("events"), "/v1/discovery/extensions/events");
 
+  // A read that only labels findings leaves the shown snapshot's family alone.
+  await fetchDiscoveryPlacements(answering({ [V2]: json(200, ready), [V1]: json(200, ready) }), { recordFamily: false });
+  assert.deepEqual(asked.splice(0), [V2]);
+  assert.equal(discoveryFamily(), "v1");
+
   await fetchDiscoveryPlacements(answering({ [V2]: json(503, { error: "unavailable" }), [V1]: json(200, ready) }));
   assert.deepEqual(asked.splice(0), [V2, V1]);
 
@@ -139,4 +156,69 @@ async function familyChecks() {
 }
 
 await familyChecks();
+
+// A finding row's Sponsor label (BP-T142) comes from live provider placements only.
+assert.deepEqual(
+  [...liveProviderPlacementIds([placement(SHIELD.id, "sponsored"), placement(LENS.id, "always", EARLIER), placement("command.git", "always")], NOW)],
+  [SHIELD.id],
+);
+
+// The label drops when the earliest live provider placement ends, not at the next read.
+{
+  const SOON = "2026-11-29T12:00:05Z";
+  const ends = [placement(SHIELD.id, "sponsored"), placement(LENS.id, "always", SOON), placement("command.git", "always", SOON)];
+  assert.equal(nextPlacementEnd(ends, NOW), Date.parse(SOON));
+  assert.equal(nextPlacementEnd(ends, Date.parse(SOON)), Date.parse(LATER));
+  assert.deepEqual(liveProviderPlacementIds(ends, Date.parse(SOON)), new Set([SHIELD.id]));
+  assert.equal(nextPlacementEnd([placement(LENS.id, "always", EARLIER)], NOW), null);
+}
+
+async function sponsorReadChecks() {
+  const projection = (snapshot: Record<string, unknown>, policyAllowed = true) =>
+    new Response(JSON.stringify({ policyAllowed, remainingLeaseMs: 30_000, snapshot: { snapshotId: "s-1", enabled: true, state: "ready", placements: [], ...snapshot } }));
+  let reads = 0;
+  const reading = (response: () => Response) => async () => {
+    reads += 1;
+    return response();
+  };
+  const live = [placement(SHIELD.id, "sponsored")];
+
+  resetSharedLivePlacements();
+  const ready = await sharedLivePlacements(NOW, reading(() => projection({ placements: live })));
+  assert.deepEqual(liveProviderPlacementIds(ready, NOW), new Set([SHIELD.id]));
+  await sharedLivePlacements(NOW + 1_000, reading(() => projection({ placements: [] })));
+  assert.equal(reads, 1, "one read answers every card for the lease");
+
+  // A read never answers past its snapshot lease, even inside the 30-second bound.
+  resetSharedLivePlacements();
+  const leased = () =>
+    new Response(JSON.stringify({ policyAllowed: true, remainingLeaseMs: 1_000, snapshot: { snapshotId: "s-2", enabled: true, state: "ready", placements: live } }));
+  assert.equal((await sharedLivePlacements(NOW, reading(leased))).length, 1);
+  assert.deepEqual(await sharedLivePlacements(NOW + 1_000, reading(leased)), [], "the lease ended");
+
+  // The hook holds the lease end and drops every label when it passes, before the next 30-second read.
+  resetSharedLivePlacements();
+  const read = await sharedLiveRead(NOW, reading(leased));
+  assert.equal(read.leaseEndsAt, NOW + 1_000);
+  assert.equal(nextLabelChange(read.placements, NOW, read.leaseEndsAt), NOW + 1_000, "the lease ends before the placement");
+  assert.deepEqual(leasedProviderIds(read.placements, NOW + 999, read.leaseEndsAt), new Set([SHIELD.id]));
+  assert.deepEqual(leasedProviderIds(read.placements, NOW + 1_000, read.leaseEndsAt), new Set(), "no label past the lease");
+  assert.equal(nextLabelChange(read.placements, NOW + 1_000, read.leaseEndsAt), null);
+
+  for (const off of [
+    () => projection({ placements: live, enabled: false }),
+    () => projection({ placements: live, state: "unavailable" }),
+    () => projection({ placements: live }, false),
+    () => new Response(JSON.stringify({ error: "opt_out" }), { status: 403 }),
+    () => {
+      throw new Error("offline");
+    },
+  ]) {
+    resetSharedLivePlacements();
+    assert.deepEqual(await sharedLivePlacements(NOW, reading(off)), [], "discovery off or unavailable labels nothing");
+  }
+  resetSharedLivePlacements();
+}
+
+await sponsorReadChecks();
 console.log("provider placements: ok");

@@ -57,6 +57,7 @@ def test_page_names_and_hosts_are_synthetic() -> None:
         ("https://shop.example.test/basket?coupon=1#top", "shop-basket"),
         ("http://127.0.0.1:5173/items/sample", "local-dev"),
         ("https://docs.example.com/guide/configuration", "public-docs"),
+        ("https://docs.example.test/guide/configuration", "docs-configuration"),
         ("https://docs.example.com/guidebook", None),
         ("https://unknown.example.test/", None),
         ("https://shop.example.test/basketball", None),

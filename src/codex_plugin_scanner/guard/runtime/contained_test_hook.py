@@ -21,7 +21,13 @@ from .contained_command_prefix import (
 from .contained_run_directory import as_directory_change, as_run_root
 from .contained_test_request import _contained_receipt, _names_pytest, _reject, contained_expectation
 from .contained_test_request import read_contained_test_request as read_contained_test_request
-from .contained_wrapper import anchored_sibling_root, bounded_output, peel_contained_wrapper, sibling_project_root
+from .contained_wrapper import (
+    anchored_sibling_root,
+    bounded_output,
+    peel_contained_wrapper,
+    peels_contained_wrapper,
+    sibling_project_root,
+)
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
 from .restricted_package_test import (
     KIND_NAMES,
@@ -37,6 +43,18 @@ from .restricted_pytest_model import (
 )
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches, run_workspace_contained
+from .restricted_workspace_windows import run_windows_chain
+
+
+def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
+    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
+    directory = tool_input.get("cwd")
+    if directory is None:
+        return True
+    try:
+        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
+    except OSError:
+        return False
 
 
 def run_authorized_contained_test(
@@ -60,6 +78,26 @@ def run_authorized_contained_test(
         raise _reject()
     if cwd is None:
         cwd = workspace
+    if (
+        sys.platform == "win32"
+        and _runs_from_workspace(tool_input, workspace)
+        and _runs_from_workspace({"cwd": str(cwd)}, workspace)
+    ):
+        # An AppContainer has no shell, so native authority reads the command
+        # list into steps and the sink walks them; any other receipt, or a
+        # list it does not read, takes the routes below.
+        first = settled_authority(authorize, payload)
+        if receipt_matches(first) and isinstance(first, Mapping):
+            stepped = run_windows_chain(
+                payload,
+                workspace=workspace,
+                authorize=authorize,
+                first_receipt=first,
+                home_dir=home_dir,
+                timeout_seconds=timeout_seconds,
+            )
+            if stepped is not None:
+                return stepped
     if "cwd" in tool_input:
         # Oh My Pi runs the command in its `cwd` argument. The call as issued
         # must carry the receipt; the explicit `cd` form is then authorized
@@ -83,15 +121,17 @@ def run_authorized_contained_test(
             first = settled_authority(authorize, rooted) if bounded else None
             if receipt_matches(first) and isinstance(first, Mapping):
                 rooted_input = rooted["tool_input"]
-                if (
-                    isinstance(rooted_input, dict)
-                    and contained_target(str(rooted_input["command"]), cwd=root, home_dir=home_dir) is not None
+                command = str(rooted_input["command"]) if isinstance(rooted_input, dict) else None
+                if command is not None and (
+                    contained_target(command, cwd=root, home_dir=home_dir) is not None
+                    or peels_contained_wrapper(command, workspace=root, home=home_dir)
                 ):
-                    # A home-spelled launcher, a trailing group or a virtualenv
-                    # activation was answered for its projection, and the
-                    # workspace planner plans only that text. The rooted call
-                    # carries no `cwd` argument, so it takes the projection
-                    # path below, as the runtime's own sink does.
+                    # A home-spelled launcher, a trailing group, a virtualenv
+                    # activation or a `cd` into a sibling repository was
+                    # answered for the text it runs, and the workspace planner
+                    # plans only that text. The rooted call carries no `cwd`
+                    # argument, so it takes the projection or wrapper path
+                    # below, as the runtime's own sink does.
                     return run_authorized_contained_test(
                         rooted,
                         workspace=root,

@@ -26,8 +26,8 @@ use crate::hook_cli_emit_redaction::redacted_hook_document;
 use crate::pyjson::{self, PyVal};
 
 /// `_BRIDGE_RENDERED_HARNESSES`.
-const BRIDGE_RENDERED_HARNESSES: [&str; 9] = [
-    "cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "zcode",
+const BRIDGE_RENDERED_HARNESSES: [&str; 10] = [
+    "cline", "copilot", "devin", "grok", "hermes", "kimi", "muse", "openclaw", "qoder", "zcode",
 ];
 
 /// `native_hook_exit_code._BLOCKING_ACTIONS`.

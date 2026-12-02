@@ -270,7 +270,9 @@ fn virtual_environment_executable(executable: &str, directory: &Path) -> bool {
 /// A missing, unreadable or directory-shaped `pyvenv.cfg` reads as no
 /// environment, which is the answer a prefix that is not one should give.
 fn isolated_virtual_environment(prefix: &Path) -> bool {
-    let Ok(config) = std::fs::read_to_string(prefix.join("pyvenv.cfg")) else {
+    let Ok(config) =
+        crate::pretool::regular_file::read_regular_to_string(prefix.join("pyvenv.cfg"))
+    else {
         return false;
     };
     !config.lines().any(|line| {
@@ -305,7 +307,7 @@ const SCRIPT_BYTES: u64 = 1 << 20;
 /// sandbox has no network for.
 pub(super) fn declares_dependencies(path: &Path) -> bool {
     use std::io::Read;
-    let Ok(file) = std::fs::File::open(path) else {
+    let Ok(file) = crate::pretool::regular_file::open_regular(path) else {
         return false;
     };
     let mut text = Vec::new();

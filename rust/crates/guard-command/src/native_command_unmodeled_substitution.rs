@@ -76,6 +76,9 @@ pub(super) struct BoundedSubstitutions {
     /// argument of, and every command that expands a value one keeps. Their
     /// arguments are words this text does not hold.
     pub(super) receivers: BTreeSet<String>,
+    /// Whether an `export` handed a kept value to the environment of every
+    /// program the rest of the text starts.
+    pub(super) exported: bool,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -155,6 +158,73 @@ pub(super) fn without_escaped_backticks(text: &str) -> String {
             }
             _ => out.push(character),
         }
+    }
+    out
+}
+
+/// The text with escaped backticks read as characters and each plain backtick
+/// substitution spelled `$(...)`.
+///
+/// `` gh pr view `cat id` `` runs `cat id` and hands its output to `gh`
+/// exactly as `gh pr view "$(cat id)"` does, yet the older spelling blocked
+/// outright with no approval left to give while the newer one reached the
+/// owner's review. A backtick body with no backslash, quote or newline means
+/// the same thing in both spellings. Any other backtick text is left as it
+/// was, so the callers still refuse it. So is text holding a `case`
+/// construct, whose labels are patterns: a substitution there keeps the
+/// refusal its construct already carries.
+pub(super) fn with_plain_backticks(text: &str) -> String {
+    let text = without_escaped_backticks(text);
+    if !text.contains('`')
+        || text.contains(['\\', '#'])
+        || text
+            .split(|character: char| character.is_whitespace() || ";&|(".contains(character))
+            .any(|word| word == "case")
+    {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let (mut single, mut double) = (false, false);
+    let mut chars = text.chars();
+    while let Some(character) = chars.next() {
+        if single {
+            single = character != '\'';
+            out.push(character);
+            continue;
+        }
+        match character {
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            '`' => {
+                let mut inner = String::new();
+                let closed = loop {
+                    match chars.next() {
+                        Some('`') => break true,
+                        Some(next) => inner.push(next),
+                        None => break false,
+                    }
+                };
+                // A body that opens a subshell would read as `$((`, an
+                // arithmetic expansion that names no program, so it stays
+                // refused.
+                if !closed
+                    || inner.trim().is_empty()
+                    || inner.trim_start().starts_with('(')
+                    || inner.contains(['\'', '"', '\n'])
+                {
+                    return text;
+                }
+                out.push_str("$(");
+                out.push_str(&inner);
+                out.push(')');
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+    }
+    if single || double {
+        return text;
     }
     out
 }
@@ -399,6 +469,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
         text: out,
         programs,
         receivers,
+        exported,
     })
 }
 
@@ -813,6 +884,9 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     // words such as `2>/dev/null` and `2>&1` are dropped; any other redirect
     // keeps the refusal.
     let quieted = super::redirections::without_discarded_output(inner);
+    // `node --version` asks for one line and runs nothing, so a step that is
+    // only a version query reads as `true` (`version_query`).
+    let quieted = super::version_query::without_version_queries(&quieted);
     let inner = quieted.as_str();
     // `$(shasum -a 256 a.js | awk '{print $1}')` is the everyday way to keep
     // one field of a program's output. An `awk` whose program only filters and

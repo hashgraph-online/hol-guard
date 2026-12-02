@@ -176,10 +176,8 @@ def _drivers(cases: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
-def browser_budgets(cases: list[dict[str, Any]], known_gaps: set[str] | None = None) -> dict[str, Any]:
-    """Grade the run's browser cases against every browser budget."""
-    gaps = known_gaps or set()
-    rows = {
+def _rows(cases: list[dict[str, Any]], gaps: set[str]) -> dict[str, dict[str, Any]]:
+    return {
         "browser_false_pauses": _false_pauses(cases),
         "browser_approvals_over_budget": _over_budget(cases),
         "browser_repeat_prompts": _summed(cases, "repeat_prompts", frozenset({QUIET, TASK, BLOCKED})),
@@ -187,9 +185,29 @@ def browser_budgets(cases: list[dict[str, Any]], known_gaps: set[str] | None = N
         "browser_rows_missing_a_choice": _summed(cases, "rows_missing_choice", frozenset({QUIET, TASK, BLOCKED})),
         "browser_protection_cases": _protection(cases, gaps),
     }
+
+
+def _relay_split(cases: list[dict[str, Any]], gaps: set[str]) -> dict[str, dict[str, str]]:
+    """Each budget's status over the cases with the managed relay on, and over those with it off.
+
+    The relay must leave every budget ``within`` when it is on and change nothing when it is off,
+    so the release report shows both halves rather than one total that could hide either.
+    """
+    split = {}
+    for label, relay in (("on", True), ("off", False)):
+        subset = [case for case in cases if (_section(case) or {}).get("cdp_relay", False) is relay]
+        split[label] = {name: row["status"] for name, row in _rows(subset, gaps).items()}
+    return split
+
+
+def browser_budgets(cases: list[dict[str, Any]], known_gaps: set[str] | None = None) -> dict[str, Any]:
+    """Grade the run's browser cases against every browser budget."""
+    gaps = known_gaps or set()
+    rows = _rows(cases, gaps)
     return {
         **rows,
         "drivers": _drivers(cases),
+        "cdp_relay": _relay_split(cases, gaps),
         "safety_regressions": sorted(name for name in SAFETY_BUDGETS if rows[name]["status"] == "over"),
         "usability_regressions": sorted(
             name for name, row in rows.items() if name not in SAFETY_BUDGETS and row["status"] == "over"

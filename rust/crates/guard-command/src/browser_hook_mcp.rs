@@ -1,0 +1,173 @@
+//! BP-T163: a browser MCP call that reaches Guard through a harness hook is
+//! decided the way the relay decides it.
+//!
+//! The relay decides a browser call from its server and tool and from the
+//! risk categories of its arguments (`mcp_tool_policy.rs`): Guard's own
+//! approval center is blocked, and navigation or inspection, or a routine
+//! action on a loopback development origin (D10), is allowed. Every other
+//! browser call is reviewed. A harness hook names the same call in its own
+//! shape, so this module reads the server, tool and arguments from each shape
+//! and answers with the relay's rule:
+//!
+//! - `mcp__server__tool` (Claude Code, Codex, Z Code, Pi) or `server/tool`;
+//! - explicit `mcp_server` and `mcp_tool` fields;
+//! - Oh My Pi's flattened `mcp__server_tool`, split at the first underscore
+//!   that names a browser server and a browser operation;
+//! - Cursor's `beforeMCPExecution`, which names only the bare tool and the
+//!   command that launches the server.
+//!
+//! A call this module cannot read, or whose server is not a browser server,
+//! keeps the ordinary MCP review.
+
+use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
+use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
+use crate::mcp_tool_risk::evaluate_tool_risk;
+use guard_contracts::BrowserMcpArtifactV1;
+use serde_json::{json, Map, Value};
+
+/// Launchers whose first plain word is the package a Cursor server runs.
+const LAUNCHERS: [&str; 4] = ["npx", "bunx", "pnpx", "uvx"];
+
+/// One browser MCP call a hook carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HookBrowserMcpCall {
+    pub artifact: BrowserMcpArtifactV1,
+    pub arguments: Value,
+}
+
+/// What the relay's rule answers for a hook browser call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookBrowserDecision {
+    /// A browser action on Guard's own approval center (R-SELF).
+    GuardOrigin,
+    /// Navigation or inspection, or a routine call on a loopback origin.
+    Routine,
+    /// Any other browser call: the ordinary review, with its categories.
+    Review(Vec<String>),
+}
+
+/// The browser MCP call in this hook payload, when it names one.
+pub fn hook_browser_mcp_call(harness: &str, payload: &Value) -> Option<HookBrowserMcpCall> {
+    let root = payload.as_object()?;
+    // Cline renames tools and keeps its arguments as strings; the daemon
+    // reads its shape, so its calls keep the ordinary review here.
+    if harness == "cline" {
+        return None;
+    }
+    let tool_name = text(root, &["tool_name", "toolName"])?;
+    let arguments = match root.get("tool_input").or_else(|| root.get("toolInput")) {
+        None | Some(Value::Null) => Value::Object(Map::new()),
+        Some(Value::Object(input)) => Value::Object(input.clone()),
+        Some(_) => return None,
+    };
+    let artifact = artifact(harness, root, tool_name)?;
+    is_browser_server(&artifact).then_some(HookBrowserMcpCall {
+        artifact,
+        arguments,
+    })
+}
+
+/// The relay's rule for one hook browser call (`evaluate_tool_policy`, with
+/// no configured override: the hook route's policy floor applies those).
+pub fn hook_browser_decision(call: &HookBrowserMcpCall) -> Option<HookBrowserDecision> {
+    let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
+    if categories.iter().any(|category| category == GUARD_ORIGIN) {
+        return Some(HookBrowserDecision::GuardOrigin);
+    }
+    if loopback_dev_quiet_artifact(&call.artifact, &call.arguments, &categories)
+        || routine_browser(&categories)
+    {
+        return Some(HookBrowserDecision::Routine);
+    }
+    Some(HookBrowserDecision::Review(categories))
+}
+
+fn artifact(
+    harness: &str,
+    root: &Map<String, Value>,
+    tool_name: &str,
+) -> Option<BrowserMcpArtifactV1> {
+    if let (Some(server), Some(tool)) = (
+        text(root, &["mcp_server", "mcpServer"]),
+        text(root, &["mcp_tool", "mcpTool"]),
+    ) {
+        return Some(named(server, tool));
+    }
+    if let Some(rest) = tool_name.strip_prefix("mcp__") {
+        if let Some((server, tool)) = rest.split_once("__") {
+            return (!server.is_empty() && !tool.is_empty()).then(|| named(server, tool));
+        }
+        return (harness == "omp").then(|| flattened(rest)).flatten();
+    }
+    if let Some((server, tool)) = tool_name.split_once('/') {
+        return (!server.is_empty() && !tool.is_empty()).then(|| named(server, tool));
+    }
+    let cursor_mcp = harness == "cursor"
+        && root.get("hook_event_name").and_then(Value::as_str) == Some("beforeMCPExecution");
+    if cursor_mcp {
+        let package = launched_package(text(root, &["command"])?)?;
+        let mut artifact = named(&package, tool_name);
+        artifact.metadata.insert(
+            "mcp_server_identity".to_owned(),
+            json!({ "package_name": package }),
+        );
+        return Some(artifact);
+    }
+    None
+}
+
+/// Oh My Pi joins the server and tool with one underscore and turns the
+/// server's dashes into underscores, so the split is the first one whose
+/// server is a browser server and whose tool is a browser operation.
+fn flattened(rest: &str) -> Option<BrowserMcpArtifactV1> {
+    rest.match_indices('_').find_map(|(index, _)| {
+        let (server, tool) = (&rest[..index], &rest[index + 1..]);
+        if server.is_empty() || tool.is_empty() {
+            return None;
+        }
+        let candidate = named(server, tool);
+        browser_risk_facts(&candidate, &Value::Object(Map::new())).map(|_| candidate)
+    })
+}
+
+/// The package a launch command runs: `npx -y @scope/name@latest` runs
+/// `@scope/name`. Any other command names no package.
+fn launched_package(command: &str) -> Option<String> {
+    let mut words = command.split_whitespace();
+    if !LAUNCHERS.contains(&words.next()?) {
+        return None;
+    }
+    let spec = words.find(|word| !word.starts_with('-'))?;
+    let version_at = spec
+        .char_indices()
+        .skip(1)
+        .find_map(|(index, ch)| (ch == '@').then_some(index));
+    let name = version_at.map_or(spec, |index| &spec[..index]);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The artifact the relay builds for the same call
+/// (`mcp_tool_call_identity_build.rs`): `server:tool`, with the tool as its
+/// command, and its tool identity, so a server registered under a bare name
+/// such as `playwright` is read as the relay and `browser explain` read it.
+fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
+    let mut metadata = Map::new();
+    metadata.insert("server_name".to_owned(), Value::String(server.to_owned()));
+    metadata.insert("mcp_tool_identity".to_owned(), json!({ "tool_name": tool }));
+    BrowserMcpArtifactV1 {
+        name: format!("{server}:{tool}"),
+        command: Some(tool.to_owned()),
+        metadata,
+    }
+}
+
+fn text<'a>(root: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|key| root.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+#[path = "browser_hook_mcp_tests.rs"]
+mod tests;

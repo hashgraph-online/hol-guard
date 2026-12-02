@@ -118,6 +118,21 @@ fn exec_that_can_reach_a_registry_keeps_its_review() {
 #[test]
 fn a_version_probe_is_not_read_as_a_selector_hiding_an_option() {
     let ws = workspace("version-probe", true);
+    if !host() {
+        // Without the workspace sandbox (Windows, or Linux with no usable
+        // sandbox) this route never runs, so only the probes read as exactly
+        // safe on their own are admitted. `-V`, the usage probes, and the
+        // yarn and pnpm probes (which can launch a project-pinned manager)
+        // keep the review they have there.
+        for command in ["npm --version", "npm -v", "bun --version"] {
+            assert_ne!(
+                reason("omp", command, &ws, true),
+                "native_package_review",
+                "{command}"
+            );
+        }
+        return;
+    }
     for command in [
         "npm -V",
         "npm --version",

@@ -16,14 +16,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
 CONFIGURED_SHARDS = str(WORKFLOW["env"]["CI_PYTEST_COVERAGE_SHARDS"])
-ALWAYS_ON = {
-    "plan",
+ALWAYS_ON = {"plan", "quality"}
+DATA_ONLY_PROVIDERS = {
+    "native-runtime-test-archive",
     "native-workspace",
     "native-command-evaluators",
     "native-offline-previous",
     "native-offline-upgrade",
     "native-gates",
-    "quality",
 }
 LANE_GATED = {
     "coverage",
@@ -60,7 +60,8 @@ def gate() -> dict:
 
 def _results(data_only: bool) -> dict:
     return {
-        job: {"result": "skipped" if data_only and job in LANE_GATED else "success"} for job in ALWAYS_ON | LANE_GATED
+        job: {"result": "skipped" if data_only and job in DATA_ONLY_PROVIDERS | LANE_GATED else "success"}
+        for job in ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED
     }
 
 
@@ -90,23 +91,16 @@ def _passes(gate: dict, needs: dict, data_only: bool, **overrides: str) -> bool:
     return True
 
 
-def _former_combined_passes(needs: dict, data_only: bool) -> bool:
-    """Model the former shell gate AND required evaluator, including malformed results."""
-    allowed = {"success", "skipped"} if data_only else {"success"}
-    python_gate = all(needs.get(job, {}).get("result", "") in allowed for job in PYTHON_PROVIDERS.values())
-    return (
-        python_gate
-        and needs.keys() >= ALWAYS_ON | LANE_GATED
-        and all(needs[job].get("result") == "success" for job in ALWAYS_ON)
-        and not any(needs[job].get("result") in {"failure", "cancelled"} for job in LANE_GATED)
-        and (data_only or not any(needs[job].get("result") == "skipped" for job in LANE_GATED))
-    )
+def _expected_provider_result(provider: str, result: str, data_only: bool) -> bool:
+    if result == "success":
+        return True
+    return data_only and provider in DATA_ONLY_PROVIDERS | LANE_GATED and result == "skipped"
 
 
 def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: dict) -> None:
     jobs = WORKFLOW["jobs"]
     assert "ci-python-312" not in jobs
-    assert set(gate["needs"]) == ALWAYS_ON | LANE_GATED
+    assert set(gate["needs"]) == ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED
     assert gate["name"] == "hol-guard / required" and gate["if"] == "always()"
     assert gate["permissions"] == {"contents": "read", "statuses": "read"}
     assert [step["name"] for step in gate["steps"][:3]] == [
@@ -143,13 +137,12 @@ def test_six_provider_results_match_the_former_combined_checks(
         del needs[provider]
     else:
         needs[provider] = {} if result == "missing-result" else {"result": result}
-    expected = result == "success" or (data_only and provider in LANE_GATED and result == "skipped")
-    assert _former_combined_passes(needs, data_only) == expected
+    expected = _expected_provider_result(provider, result, data_only)
     assert _passes(gate, needs, data_only) == expected
 
 
 @pytest.mark.parametrize("data_only", [False, True])
-@pytest.mark.parametrize("provider", sorted(ALWAYS_ON))
+@pytest.mark.parametrize("provider", sorted(ALWAYS_ON | DATA_ONLY_PROVIDERS))
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "missing"])
 def test_native_and_planner_failures_remain_closed(gate: dict, data_only: bool, provider: str, result: str) -> None:
     needs = _results(data_only)
@@ -157,12 +150,21 @@ def test_native_and_planner_failures_remain_closed(gate: dict, data_only: bool, 
         del needs[provider]
     else:
         needs[provider]["result"] = result
-    assert not _passes(gate, needs, data_only)
+    if data_only and provider in DATA_ONLY_PROVIDERS and result == "skipped":
+        assert _passes(gate, needs, data_only)
+    else:
+        assert not _passes(gate, needs, data_only)
 
 
 @pytest.mark.parametrize("count", ["", "0", "unknown", str(int(CONFIGURED_SHARDS) + 1)])
 def test_full_plan_requires_the_configured_matrix_cardinality(gate: dict, count: str) -> None:
     assert not _passes(gate, _results(False), False, PLAN_SHARD_COUNT=count)
+
+
+def test_pull_request_mac_gate_skip_remains_the_only_full_lane_exception(gate: dict) -> None:
+    needs = _results(False)
+    needs["macos-gates"]["result"] = "skipped"
+    assert _passes(gate, needs, False)
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])
