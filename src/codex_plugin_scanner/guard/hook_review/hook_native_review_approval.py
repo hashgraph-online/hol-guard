@@ -51,7 +51,12 @@ def _policy_binding_failed(harness: str, native_result: Mapping[str, object], gu
     rendered = native_render_fail_closed_verdict(harness, failed, guard_home=guard_home)
     if rendered is not None:
         return rendered
-    return render_pre_tool(harness, failed, guard_home=guard_home)
+    return fail_closed_pre_tool(
+        harness,
+        reason=str(failed["reason"]),
+        reason_code=str(failed["reason_code"]),
+        guard_home=guard_home,
+    )
 
 
 def pause_native_pre_tool_for_approval(
