@@ -28,7 +28,7 @@ def native_review_input(
     workspace: Path | str | None,
     home_dir: Path | str | None,
 ) -> dict[str, object]:
-    """Build the transport-only input the Rust queue turns into a review query."""
+    """Build transport facts; Rust owns the review query and approval row."""
 
     limit = _MAX_REQUEST_BYTES - _STORE_CALL_RESERVE_BYTES
 
