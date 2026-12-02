@@ -18,9 +18,10 @@
 //! file sits at the same path, so every option, sensitive-name and program
 //! screen a read of the repository takes applies unchanged.
 //!
-//! If the add fails the checkout is not there, and the read prints an error
-//! instead of reading anything, which is why a stage of the add's own
-//! pipeline, or `;`, may stand between them.
+//! A direct path read after a failed add finds no checkout. A relative
+//! read after a failed `cd` can instead run in the shell's original
+//! directory, so the chain proof permits that `;` fallback only from
+//! the repository root whose paths were screened.
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path};
