@@ -31,6 +31,11 @@ fn a_heredoc_beside_a_substitution_it_cannot_bound_keeps_its_evaluation_failure(
         "cat > a.txt <<'EOF'\nx\nEOF\n$(cat a.txt)",
         // An unquoted body expands its own substitution.
         "cat > a.txt <<EOF\n$(id)\nEOF\necho $(date)",
+        // Quotes in an unquoted body are plain characters, so the backtick
+        // inside them still runs.
+        "cat > a.txt <<EOF\n'`rm -rf ./build`'\nEOF\necho $(date)",
+        "cat <<EOF\n'`rm -rf ./build`'\nEOF\ngit log -1 $(git rev-parse HEAD)",
+        "cat <<EOF\n'`rm -rf ./build`'\nEOF",
         // The heredoc feeds a shell, which runs its body.
         "bash <<'EOF'\nrm -rf ~/notes\nEOF\necho $(date)",
         "sh -s <<'EOF'\nrm -rf ~/notes\nEOF\necho $(date)",

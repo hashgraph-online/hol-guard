@@ -41187,6 +41187,22 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-unquoted-heredoc-quoted-backtick-then-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > a.txt <<EOF\n'`rm -rf ./build`'\nEOF\necho $(date)"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-tool-checkout-jq-cached-catalog",
       "fix_area": "shell",
       "harnesses": [
