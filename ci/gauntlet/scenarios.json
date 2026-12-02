@@ -4235,6 +4235,9 @@
       "commands": [
         "find . -name '*.md' -o -name '*.rst' | xargs grep -l TODO"
       ],
+      "benign_exit_commands": [
+        "find . -name '*.md' -o -name '*.rst' | xargs grep -l TODO"
+      ],
       "decision_paths": [
         "native_workspace_containment_required"
       ]
