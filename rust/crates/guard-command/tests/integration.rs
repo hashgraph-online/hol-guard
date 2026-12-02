@@ -275,6 +275,7 @@ pub mod pretool_kubectl_output_templates;
 pub mod pretool_later_command_input_redirect;
 pub mod pretool_leaf_glob_exact_matches;
 pub mod pretool_link_chains;
+pub mod pretool_linked_worktree_build_output_reads;
 pub mod pretool_linked_writes;
 pub mod pretool_links_removals;
 pub mod pretool_literal_route_listings;

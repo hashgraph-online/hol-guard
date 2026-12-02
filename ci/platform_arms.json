@@ -374,9 +374,9 @@
    "verdict": "windows-equivalent",
    "note": "Off Unix a `..` path is accepted only when the lexically joined path equals its own canonical spelling once the verbatim prefix is stripped. Windows resolves `..` by name, so that equality shows no junction, symbolic link, short name or case change sits on the way and the name-resolved path is the physical one. A `~` path with `..` is still refused everywhere, and the Windows-only sibling-checkout test keeps `../.ssh` listings and redirects under review.",
    "file": "rust/crates/guard-command/src/pretool/hidden_listing.rs",
-   "item": "fn repository_hidden_directory -- cfg! expression",
+   "item": "fn repository_hidden_canonical -- cfg! expression",
    "cfg": "unix",
-   "body": "85ad3fdb6aa2"
+   "body": "a02f921d6ad9"
   },
   {
    "verdict": "windows-permissive",
