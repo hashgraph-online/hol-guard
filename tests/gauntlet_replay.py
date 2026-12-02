@@ -301,6 +301,40 @@ def cursor_hook_fields(tool: str, payload: dict[str, object]) -> dict[str, objec
     }
 
 
+def qoder_hook_fields(tool: str, payload: dict[str, object]) -> dict[str, object]:
+    """Add the host context Qoder sends with every PreToolUse call.
+
+    Qoder names the folders its window opened in ``workspace_dirs``. A Skill
+    call also carries ``skill_context``, the record of the skill Qoder resolved,
+    including the marketplace entry it came from. All values are synthetic.
+    """
+    fields: dict[str, object] = {
+        "workspace_dirs": [str(payload["cwd"])],
+        "model": "synthetic-model",
+        "permission_mode": "default",
+    }
+    tool_input = payload["tool_input"]
+    if tool == "skill" and isinstance(tool_input, dict):
+        name = str(tool_input["skill"])
+        fields["skill_context"] = {
+            "activation_source": "model",
+            "plugin": {
+                "displayName": "Synthetic Review",
+                "itemKind": "skill",
+                "marketItemId": "item-0001",
+                "marketSourceId": "source-0001",
+                "orgId": "org-0001",
+                "version": "1.0.0",
+            },
+            "requested_skill_name": name,
+            "skill_location": f"/opt/synthetic-host/skills/{name}",
+            "skill_name": name,
+            "skill_source": "marketplace",
+            "skill_type": "plugin",
+        }
+    return fields
+
+
 def cursor_route_probe(
     case_id: str,
     payload: dict[str, object],

@@ -31,6 +31,8 @@ mod browser_mcp;
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
+#[path = "generic_qoder_host_context.rs"]
+mod qoder_host_context;
 #[path = "generic_extract.rs"]
 mod extract;
 #[path = "generic_grok_tool_discovery.rs"]

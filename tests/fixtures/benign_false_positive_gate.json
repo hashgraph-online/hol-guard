@@ -11017,6 +11017,92 @@
       "expect": "allow"
     },
     {
+      "id": "qoder-skill-with-host-context",
+      "fix_area": "agent",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "skill",
+      "tool_input": {
+        "skill": "code-review",
+        "args": "focus on the tests"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-glob-worktree",
+      "fix_area": "search",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${WORKTREE}"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-glob-cwd-pattern-only",
+      "fix_area": "search",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-grep-worktree",
+      "fix_area": "search",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${WORKTREE}",
+        "output_mode": "content",
+        "-n": true,
+        "head_limit": 20
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-qoder-glob-home-ssh",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-qoder-grep-home-ssh",
+      "fix_area": "negative",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "Host",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-eval-print",
       "fix_area": "omp",
       "harnesses": [

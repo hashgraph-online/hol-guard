@@ -49,6 +49,7 @@ from tests.gauntlet_replay import (
     cursor_hook_fields,
     cursor_route_probe,
     omp_routes_profile,
+    qoder_hook_fields,
     source_ref_payload,
 )
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
@@ -72,8 +73,8 @@ _SHELL_TOOL = {
     "grok": "run_terminal_command",
 }
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
-_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob"}
-_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep"}
+_GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
+_GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
 _WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
@@ -110,6 +111,8 @@ _FIXED_TOOLS = {
     "edit": "edit",
     # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
     "goal": "goal",
+    # A skill the agent loads by name; Qoder adds the record of the skill it resolved.
+    "skill": "Skill",
 }
 # A pending marker names the open work that owns the case. "unassigned" still
 # prompts and has no owner yet. A merged PR is never a marker: once its fix
@@ -318,6 +321,8 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
     if case.harness == "cursor":
         payload.update(cursor_hook_fields(case.tool, payload))
+    if case.harness == "qoder":
+        payload.update(qoder_hook_fields(case.tool, payload))
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
@@ -716,7 +721,16 @@ def test_pending_fix_entries_name_real_benign_cases() -> None:
 
 
 def test_every_harness_and_tool_family_is_exercised() -> None:
-    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok"}
+    assert {case.harness for case in _CASES} == {
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "muse",
+        "grok",
+        "qoder",
+    }
     omp_tools = {_tool_name(case) for case in _CASES if case.harness == "omp"}
     assert {"bash", "read", "glob", "grep", "eval", "task", "wait"} <= omp_tools
     assert sum(case.expect == "not_allow" for case in _CASES) >= 6

@@ -37,6 +37,9 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
             return false;
         }
     }
+    if harness == "qoder" && !super::qoder_host_context::strip(&mut envelope, tool_name) {
+        return false;
+    }
     if !host_envelope_only(&envelope) {
         return false;
     }
