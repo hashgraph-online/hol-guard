@@ -14,11 +14,11 @@ const COMMAND: &str = "bounded-hook-bridge";
 
 /// Whether `command` runs the bounded bridge for this Guard home with a
 /// config whose `python_executable` is neither the current interpreter nor
-/// this Guard's frozen `launcher`.
+/// one of this Guard's frozen `launchers`.
 pub(super) fn names_foreign_interpreter(
     command: &str,
     current: Option<&str>,
-    launcher: Option<&str>,
+    launchers: &[String],
     home: &str,
 ) -> bool {
     if !command.contains(COMMAND) || !posix(command).contains(home) {
@@ -35,7 +35,9 @@ pub(super) fn names_foreign_interpreter(
             .and_then(|quoted| serde_json::from_str::<String>(quoted.as_str()).ok())
             .is_some_and(|python| {
                 is_other_interpreter(&python, current)
-                    && launcher.is_none_or(|launcher| normcase(&python) != normcase(launcher))
+                    && !launchers
+                        .iter()
+                        .any(|launcher| normcase(&python) == normcase(launcher))
             })
     })
 }
@@ -56,35 +58,41 @@ mod tests {
         assert!(!names_foreign_interpreter(
             &command("/venv/bin/python"),
             current,
-            None,
+            &[],
             "/g"
         ));
         assert!(names_foreign_interpreter(
             &command("/other/bin/python"),
             current,
-            None,
+            &[],
             "/g"
         ));
         assert!(!names_foreign_interpreter(
             &command("/other/bin/python"),
             current,
-            None,
+            &[],
             "/elsewhere"
         ));
         assert!(!names_foreign_interpreter(
             &command("python"),
             current,
-            None,
+            &[],
             "/g"
         ));
         let user_hook =
             "/usr/bin/tool '{\"python_executable\":\"/other/bin/python\",\"g\":\"/g\"}'";
-        assert!(!names_foreign_interpreter(user_hook, current, None, "/g"));
+        assert!(!names_foreign_interpreter(user_hook, current, &[], "/g"));
     }
 
     #[test]
     fn a_frozen_cores_own_launcher_is_not_foreign() {
-        let launcher = Some("/app/core/current-hol-guard");
+        // A Windows Core writes its `.cmd` shim, and a Core that cannot use
+        // the shim writes its own executable: both are sent.
+        let launchers = [
+            "/app/core/current-hol-guard".to_owned(),
+            "/app/core/versions/new/hol-guard".to_owned(),
+        ];
+        let launcher = &launchers[..];
         assert!(!names_foreign_interpreter(
             &command("/app/core/current-hol-guard"),
             None,
@@ -106,7 +114,13 @@ mod tests {
         assert!(names_foreign_interpreter(
             &command("/app/core/current-hol-guard"),
             None,
+            &[],
+            "/g"
+        ));
+        assert!(!names_foreign_interpreter(
+            &command("/app/core/versions/new/hol-guard"),
             None,
+            launcher,
             "/g"
         ));
     }

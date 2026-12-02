@@ -27,7 +27,7 @@ fn artifact(bytes: impl AsRef<[u8]>) -> Artifact {
 }
 
 fn foreign(text: &str, current: &str) -> bool {
-    names_foreign_interpreter(&artifact(text).path, Some(current), None, HOME)
+    names_foreign_interpreter(&artifact(text).path, Some(current), &[], HOME)
 }
 
 fn stale(text: &str, digest: &str) -> bool {
@@ -201,13 +201,13 @@ fn a_binary_or_missing_file_is_not_foreign() {
     assert!(!names_foreign_interpreter(
         &binary.path,
         Some(CURRENT),
-        None,
+        &[],
         HOME
     ));
     assert!(!names_foreign_interpreter(
         &binary.path.with_file_name("absent"),
         Some(CURRENT),
-        None,
+        &[],
         HOME
     ));
 }
@@ -217,7 +217,7 @@ fn a_frozen_guard_owns_no_python_launcher() {
     let argv = json!([WINDOWS_PYTHON, "-I", "-s", "-m", "codex_plugin_scanner.cli"]);
     let text = artifact(config(&json!({"command": argv})));
 
-    assert!(names_foreign_interpreter(&text.path, None, None, HOME));
+    assert!(names_foreign_interpreter(&text.path, None, &[], HOME));
 }
 
 #[test]
@@ -450,55 +450,5 @@ fn a_batch_with_too_many_installs_is_refused() {
     assert!(run_command(request(json!(many)).as_slice()).is_err());
 }
 
-/// A frozen Core writes its own launcher as each bounded bridge's
-/// `python_executable`. Reported with that launcher, its bridges are its own;
-/// without it every repair saw them as foreign and could never clear them.
-#[test]
-fn a_frozen_cores_bounded_bridges_are_its_own() {
-    const LAUNCHER: &str = "/app/core/current-hol-guard";
-    let bridge = |python: &str| {
-        let bridge =
-            json!({"python_executable": python, "guard_home": HOME, "frozen_launcher": true});
-        artifact(config(&json!({
-            "command": format!("{HOME}/native-runtime/{NEW_DIGEST}/hol-guard-runtime bounded-hook-bridge '{bridge}'"),
-        })))
-    };
-    let answer = |file: &Artifact, launcher: Value| -> Value {
-        let request = json!({
-            "schema": SCHEMA,
-            "paths": [file.path.to_string_lossy()],
-            "runtime_digest": NEW_DIGEST,
-            "interpreter": {"current": null, "launcher": launcher, "guard_home": HOME},
-        });
-        let bytes = run_command(config(&request).as_bytes()).expect("answer");
-        serde_json::from_slice(&bytes).expect("json")
-    };
-    let own = bridge(LAUNCHER);
-    let stranded = bridge("/app/core/versions/old/hol-guard");
-
-    let clean = json!({"stale_runtime": false, "foreign_interpreter": false});
-    let foreign = json!({"stale_runtime": false, "foreign_interpreter": true});
-    assert_eq!(answer(&own, json!(LAUNCHER)), clean);
-    assert_eq!(answer(&stranded, json!(LAUNCHER)), foreign);
-    assert_eq!(answer(&own, Value::Null), foreign);
-}
-
-/// Codex keeps predecessor bridge commands in its managed-hook manifest so an
-/// in-flight hook still verifies across an update. That history is not a
-/// launcher; the live `events` still decide.
-#[test]
-fn retained_bridge_generations_are_not_launchers() {
-    let command =
-        |digest: &str| format!("/g/native-runtime/{digest}/hol-guard-runtime bounded-hook-bridge");
-    let manifest = |live: &str| {
-        config(&json!({
-            "events": [{"handler": {"command": command(live)}}],
-            "retained_bridge_generations": [{"events": [{"handler": {"command": command(OLD_DIGEST)}}]}],
-        }))
-    };
-
-    assert!(!stale(&manifest(NEW_DIGEST), NEW_DIGEST));
-    assert!(stale(&manifest(OLD_DIGEST), NEW_DIGEST));
-    let not_a_manifest = format!("{} retained_bridge_generations", command(OLD_DIGEST));
-    assert!(stale(&not_a_manifest, NEW_DIGEST));
-}
+#[path = "hook_launch_scan_launcher_tests.rs"]
+mod launcher;

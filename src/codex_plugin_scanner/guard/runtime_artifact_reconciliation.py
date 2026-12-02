@@ -21,7 +21,7 @@ from .store import GuardStore
 
 _LAUNCH_SCAN_TIMEOUT_SECONDS = 10.0
 _LAUNCH_SCAN_FEATURE = "native-hook-launch-scan-v2"
-_LAUNCH_SCAN_LAUNCHER_FEATURE = "native-hook-launch-scan-launcher-v1"
+_LAUNCH_SCAN_LAUNCHERS_FEATURE = "native-hook-launch-scan-launchers-v1"
 _LAUNCH_SCAN_OUTPUT_LIMIT = 64 * 1024
 _MANIFEST_SCAN_MAX_PATHS = 16
 _REPORT_FEATURE = "native-guard-repair-report-v1"
@@ -135,22 +135,29 @@ def current_guard_python() -> str | None:
     return str(Path(sys.executable).absolute())
 
 
-def _scan_interpreter(guard_home: Path) -> dict[str, str | None]:
+def _scan_interpreter(guard_home: Path) -> dict[str, object]:
     """The scan's view of which launchers this Guard owns.
 
-    A frozen Core writes its prune-safe launcher as each bounded bridge's
-    ``python_executable``; the runtime needs that path to tell the Core's own
-    bridges from another install's. An older runtime rejects the field, so it
-    is sent only when the runtime offers it.
+    A frozen Core writes a launcher as each bounded bridge's
+    ``python_executable``; the runtime needs it to tell the Core's own bridges
+    from another install's. The bridge config takes the caller's
+    ``cli_executable`` (the Desktop ``current-hol-guard`` shim when it can run,
+    which on Windows is a ``.cmd``), while other hooks take
+    ``guard_cli_launcher()``. Both are sent so either one is recognized. An
+    older runtime rejects the field, so it is sent only when the runtime
+    offers it.
     """
 
-    interpreter: dict[str, str | None] = {"current": current_guard_python(), "guard_home": str(guard_home)}
+    interpreter: dict[str, object] = {"current": current_guard_python(), "guard_home": str(guard_home)}
     if bool(getattr(sys, "frozen", False)):
         from .mdm.runtime_request import runtime_offers
-        from .stable_guard_cli import guard_cli_launcher
+        from .stable_guard_cli import guard_cli_launcher, prune_safe_cli_executable
 
-        if runtime_offers(_LAUNCH_SCAN_LAUNCHER_FEATURE):
-            interpreter["launcher"] = guard_cli_launcher()
+        if runtime_offers(_LAUNCH_SCAN_LAUNCHERS_FEATURE):
+            executable = str(Path(sys.executable).expanduser().absolute())
+            interpreter["launchers"] = list(
+                dict.fromkeys((prune_safe_cli_executable(executable), guard_cli_launcher()))
+            )
     return interpreter
 
 

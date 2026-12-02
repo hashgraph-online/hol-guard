@@ -76,12 +76,12 @@ struct Interpreter {
     /// launcher that runs the Guard package through an interpreter belongs to
     /// another install.
     current: Option<String>,
-    /// The frozen launcher this Guard writes as a bounded bridge's
-    /// `python_executable`. A frozen Core has no interpreter, so without it
+    /// The frozen launchers this Guard writes as a bounded bridge's
+    /// `python_executable`. A frozen Core has no interpreter, so without them
     /// the Core's own bridges read as another install's and no reinstall
-    /// could ever clear them. Older callers omit it.
+    /// could ever clear them. Older callers omit the field.
     #[serde(default)]
-    launcher: Option<String>,
+    launchers: Vec<String>,
     guard_home: String,
 }
 
@@ -177,6 +177,7 @@ fn scan_installs(request: &BatchRequest) -> Result<Value, String> {
             runtime_digest: request.runtime_digest.clone(),
             interpreter: Some(Interpreter {
                 current: request.interpreter.current.clone(),
+                launchers: request.interpreter.launchers.clone(),
                 guard_home: request.interpreter.guard_home.clone(),
             }),
         });
@@ -324,8 +325,8 @@ fn scan(request: &Request) -> Value {
     let foreign_interpreter = request.interpreter.as_ref().is_some_and(|interpreter| {
         let home = posix(&interpreter.guard_home);
         let current = interpreter.current.as_deref();
-        let launcher = interpreter.launcher.as_deref();
-        paths().any(|path| names_foreign_interpreter(path, current, launcher, &home))
+        let launchers = &interpreter.launchers;
+        paths().any(|path| names_foreign_interpreter(path, current, launchers, &home))
     });
     json!({"stale_runtime": stale_runtime, "foreign_interpreter": foreign_interpreter})
 }
@@ -351,7 +352,7 @@ fn read_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
 fn names_foreign_interpreter(
     path: &Path,
     current: Option<&str>,
-    launcher: Option<&str>,
+    launchers: &[String],
     home: &str,
 ) -> bool {
     let Some(bytes) = read_prefix(path, CLIENT_SCAN_MAX_BYTES) else {
@@ -363,7 +364,7 @@ fn names_foreign_interpreter(
     let text = String::from_utf8_lossy(&bytes);
     if commands(&text).iter().any(|command| {
         names_foreign_client(command, current, home)
-            || bounded::names_foreign_interpreter(command, current, launcher, home)
+            || bounded::names_foreign_interpreter(command, current, launchers, home)
     }) {
         return true;
     }
