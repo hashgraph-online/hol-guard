@@ -1084,7 +1084,10 @@ fn moves_data(literal: &str) -> bool {
         || pieces_leading_words(
             command_pieces(literal)
                 .into_iter()
-                .filter(|piece| !declares_substituted_output(piece))
+                .filter(|piece| {
+                    !declares_substituted_output(piece)
+                        && !export_settings::exports_literal_settings(piece)
+                })
                 .collect(),
         )
         .any(|(word, standalone)| {
@@ -1869,6 +1872,9 @@ mod sourced_tests;
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
 
+#[path = "native_command_unmodeled_export_settings.rs"]
+mod export_settings;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
@@ -1876,6 +1882,10 @@ mod heredoc_lead_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_locate_read_tests.rs"]
 mod locate_read_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_export_redirect_tests.rs"]
+mod export_redirect_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
