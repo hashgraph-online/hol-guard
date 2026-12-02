@@ -200,7 +200,13 @@ fn the_silent_row_files_its_intent_like_a_prompted_row() {
         None,
     );
     expected["risk_categories"] = json!(["browser_navigation"]);
-    scope_intent(&mut projected, "/guard", &arguments, "opencode", None);
+    scope_intent(
+        &mut projected,
+        "/guard",
+        &arguments,
+        "opencode",
+        (None, None),
+    );
     let queue = Queue {
         harness: "opencode",
         cwd: Value::Null,

@@ -163,6 +163,56 @@ fn shared_profile_reaches_session_site_only() {
     assert!(site_grant_selectors(&scoped, &risks).is_empty());
 }
 
+/// BP-T065: the relay's agent session names the session a shared-profile call's session-site grant
+/// covers, and only calls in that session.
+#[test]
+fn the_relay_session_names_the_session_site_grant() {
+    let session = "0123456789abcdef0123456789abcdef";
+    let digest_of = session_ref_digest(Some(session)).expect("digest");
+    assert!(is_digest(&digest_of) && !digest_of.contains(session));
+    assert_eq!(session_ref_digest(Some(session)), Some(digest_of.clone()));
+    assert_ne!(
+        session_ref_digest(Some("fedcba9876543210fedcba9876543210")),
+        Some(digest_of.clone())
+    );
+    for unusable in [
+        None,
+        Some(""),
+        Some("  "),
+        Some("a b"),
+        Some(&*"a".repeat(129)),
+    ] {
+        assert_eq!(session_ref_digest(unusable), None, "{unusable:?}");
+    }
+    let risks = ["browser_interaction", "browser_shared_profile"];
+    let scoped_in = |session: Option<&str>| {
+        let mut scoped = scoped_intent(
+            &filed("browser_click"),
+            Some(&digest('a')),
+            &element_arguments(),
+            "codex",
+            None,
+        );
+        with_session(&mut scoped, session);
+        scoped
+    };
+    let scoped = scoped_in(Some(session));
+    assert_eq!(scoped["session_ref_digest"], json!(digest_of));
+    let selectors = site_grant_selectors(&scoped, &risks);
+    assert_eq!(selectors.len(), 1, "{selectors:?}");
+    assert!(selectors[0].contains(&digest_of), "{selectors:?}");
+    let other = site_grant_selectors(&scoped_in(Some("another-session")), &risks);
+    assert_eq!(other.len(), 1);
+    assert_ne!(other, selectors, "another session names another grant");
+    assert!(site_grant_selectors(&scoped_in(None), &risks).is_empty());
+    let mut stale = scoped_in(Some(session));
+    with_session(&mut stale, None);
+    assert!(
+        stale.get("session_ref_digest").is_none(),
+        "never carried over"
+    );
+}
+
 #[test]
 fn unclean_or_unknown_surface_offers_no_site_selector() {
     let mut password = scoped_intent(
