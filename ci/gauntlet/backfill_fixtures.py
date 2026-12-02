@@ -21,6 +21,9 @@ PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
 STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
+# Removing an untracked scratch note in a checkout that keeps per-worktree
+# settings, so Git reads `config.worktree` beside the repository's `config`.
+WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
 # `cat` of a one-off script kept as a dotfile in a checkout beside the project.
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
@@ -135,6 +138,8 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
             "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
         }
+    if scenario_id == WORKTREE_CONFIG_CASE:
+        return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
     return {}
 
 
@@ -184,3 +189,13 @@ def add_backfill_shapes(workspace: Path, environment: dict[str, str], scenario_i
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     _commit(workspace, environment, list(files))
+    if scenario_id == WORKTREE_CONFIG_CASE:
+        for args in (("extensions.worktreeConfig", "true"), ("--worktree", "core.sparseCheckout", "false")):
+            subprocess.run(
+                ["git", "-C", str(workspace), "config", *args],
+                env=environment,
+                check=True,
+                capture_output=True,
+                timeout=15,
+            )
+        (workspace / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8", newline="\n")

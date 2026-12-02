@@ -35,9 +35,10 @@ const HARNESS_NAMES: [&str; HARNESS_SLOTS] = [
     "grok",
     "pi",
     "omp",
+    "qoder",
     "other",
 ];
-const HARNESS_SLOTS: usize = 15;
+const HARNESS_SLOTS: usize = 16;
 const OTHER_HARNESS: usize = HARNESS_SLOTS - 1;
 /// An answer, then every reason a direct hook defers, in slot order.
 const OUTCOMES: [Option<HookDirectDefer>; OUTCOME_SLOTS] = [
@@ -109,6 +110,7 @@ impl HarnessSlot {
             "grok" => 11,
             "pi" => 12,
             "omp" => 13,
+            "qoder" => 14,
             _ => OTHER_HARNESS,
         })
     }
