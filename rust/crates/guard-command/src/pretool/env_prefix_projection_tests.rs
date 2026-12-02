@@ -154,7 +154,6 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "env -u GIT_AUTHOR_NAME -u GIT_INDEX_FILE git commit -m x",
         "env FOO=$(id) ls",
         "env -u",
-        "LC_ALL=C ls\nrm -rf x",
         "API_KEY=abc tool run",
         "BASH_FUNC_ls%%='() { id; }' ls",
     ] {
@@ -572,6 +571,40 @@ fn search_path_expansions_cannot_rebind_home_or_pwd() {
         assert!(
             project_reviewed(command, Default::default()).is_none(),
             "{command}"
+        );
+    }
+}
+
+/// A line break that ends a command reads as the `;` it means; the projected
+/// text keeps the line break.
+#[test]
+fn settings_on_later_lines_are_read_like_settings_after_a_semicolon() {
+    for (command, expected) in [
+        ("LC_ALL=C ls\nrm -rf x", "ls\nrm -rf x"),
+        ("git status\nLC_ALL=C ls src", "git status\nls src"),
+        ("cd web &&\nNO_COLOR=1 npm test", "cd web &&\nnpm test"),
+        ("echo \"a\nb\"\nLC_ALL=C ls", "echo \"a\nb\"\nls"),
+    ] {
+        assert_eq!(
+            project(command, PathContext::default()).as_deref(),
+            Some(expected),
+            "{command:?}"
+        );
+    }
+    for command in [
+        // A backslash joins the two lines into one word.
+        "git status \\\nLC_ALL=C ls src",
+        // A comment can hide a quote from the shell.
+        "# don't\nLC_ALL=C ls src",
+        // A quote left open never ends.
+        "echo 'a\nLC_ALL=C ls src",
+        // A setting inside a quoted line is part of that word.
+        "echo 'a\nLC_ALL=C ls src'",
+    ] {
+        assert_eq!(
+            project(command, PathContext::default()),
+            None,
+            "{command:?}"
         );
     }
 }

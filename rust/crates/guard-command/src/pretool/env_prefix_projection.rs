@@ -202,13 +202,14 @@ fn project_with(
     if command.len() > MAX_PROJECTED_CHARS || command.contains(['\r', '\0']) {
         return None;
     }
-    // Only a heredoc body may follow the first line; it is kept byte for byte.
-    if command.contains('\n') {
+    // A heredoc body after the first line is kept byte for byte.
+    if command.contains("<<") && command.contains('\n') {
         let (head, body) = heredoc::split(command)?;
         return project_with(head, setting, context).map(|head| format!("{head}{body}"));
     }
     let chars: Vec<char> = command.chars().collect();
-    let tokens = open_subshells(&chars, shell_tokens(&chars)?);
+    let scan = heredoc::line_breaks_as_separators(&chars)?;
+    let tokens = open_subshells(&scan, shell_tokens(&scan)?);
     let mut removed = vec![false; tokens.len()];
     let mut index = 0usize;
     let mut command_start = true;

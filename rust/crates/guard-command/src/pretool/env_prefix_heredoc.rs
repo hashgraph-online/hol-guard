@@ -12,6 +12,9 @@
 //! line break kept every setting in place, so a setting the one-line spelling
 //! drops as inert stopped the script outright. A setting the one-line form
 //! keeps for review, such as `PYTHONPATH`, is still kept for review.
+//!
+//! Multi-line text without a heredoc is read with each line break that ends
+//! a command taken as `;` (see [`line_breaks_as_separators`]).
 
 use crate::shell_structure::{extract_heredocs, heredoc_operators};
 
@@ -47,6 +50,54 @@ pub(super) fn split(command: &str) -> Option<(&str, &str)> {
         heredoc.declaration_end <= head_chars && heredoc.body_start == head_chars + 1;
     let nothing_after = chars[heredoc.end..].iter().all(|c| c.is_whitespace());
     (closed && declared_on_first_line && nothing_after).then_some((head, rest))
+}
+
+/// `chars` with each line break that ends a command read as the `;` it
+/// means, so the commands on later lines are read the way the same commands
+/// joined by `;` are; `None` for text whose line breaks this cannot place.
+///
+/// `echo start` on one line and `NODE_OPTIONS=--max-old-space-size=4096 npx
+/// tsc` on the next run exactly as `echo start; NODE_OPTIONS=… npx tsc`. The
+/// `;` spelling had its settings judged and reached review, while the line
+/// break kept every setting in place, so the same command blocked outright
+/// with no approval left to give. Only the reading changes: the projected
+/// text keeps the original line breaks. A line break inside quotes stays
+/// part of its word. A backslash before a line break joins the two lines into
+/// one word, and a comment can hide a quote from the shell, so text with
+/// either keeps its settings.
+pub(super) fn line_breaks_as_separators(chars: &[char]) -> Option<Vec<char>> {
+    if !chars.contains(&'\n') {
+        return Some(chars.to_vec());
+    }
+    let mut scan = chars.to_vec();
+    let mut quote: Option<char> = None;
+    let mut word_start = true;
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        if let Some(open) = quote {
+            if open == '"' && character == '\\' {
+                index += 2;
+                continue;
+            }
+            if character == open {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match character {
+            '\'' | '"' => quote = Some(character),
+            '\\' if chars.get(index + 1) == Some(&'\n') => return None,
+            '\\' => index += 1,
+            '#' if word_start => return None,
+            '\n' => scan[index] = ';',
+            _ => {}
+        }
+        word_start = character.is_whitespace() || ";&|()".contains(character);
+        index += 1;
+    }
+    quote.is_none().then_some(scan)
 }
 
 #[cfg(test)]
