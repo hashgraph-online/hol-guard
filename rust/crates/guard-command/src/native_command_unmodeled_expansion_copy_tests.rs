@@ -63,11 +63,41 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         "echo for Y; H=${Y}; for f in a b; do cp $f $H/; done",
         "Y=1 true; H=${Y}; for f in a b; do cp $f $H/; done",
         "for f in a b; do cp $f $H/ Y=x; H=${Y}; done",
+        // `command` runs `Y=1` as a program, and a subshell, a pipeline side
+        // or a backgrounded job sets `Y` in a child that exits.
+        "command Y=1; H=${Y}; for f in a b; do cp $f $H/; done",
+        "builtin Y=1; H=${Y}; for f in a b; do cp $f $H/; done",
+        "(Y=1); H=${Y}; for f in a b; do cp $f $H/; done",
+        "( Y=1 ); H=${Y}; for f in a b; do cp $f $H/; done",
+        "Y=1 | true; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true | Y=1; H=${Y}; for f in a b; do cp $f $H/; done",
+        "Y=1 & H=${Y}; for f in a b; do cp $f $H/; done",
+        // A quoted brace in a default does not end the expansion, so the
+        // copy after it stays in the text the scans read rather than inside a
+        // quote the rewrite opened.
+        "echo ${f:-'a} b'} ; H=${Y}; for f in a b; do cp $f $H/; done ; echo \"it's\"",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(
             code == FAILED || action == "deny" || action == "block",
             "{command}: {action} {code}"
         );
+    }
+}
+
+/// An assignment the shell running the copy makes binds the name, whether it
+/// stands alone, follows `&&` or `||`, or opens a loop or conditional body.
+#[test]
+fn a_copy_of_a_name_this_shell_sets_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true && Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "false || Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "if true; then Y=dest; fi; H=${Y}; for f in a b; do cp $f $H/; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
     }
 }

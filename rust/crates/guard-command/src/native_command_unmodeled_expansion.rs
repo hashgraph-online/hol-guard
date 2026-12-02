@@ -108,7 +108,12 @@ fn plain_parameters(text: &str, bare: bool) -> String {
         let after = &body[close + 1..];
         let ends_the_name = !after
             .starts_with(|character: char| character.is_ascii_alphanumeric() || character == '_');
-        if end > 0 && inert_body(inner) {
+        // The shell ends `${...}` at the first brace it reads unquoted, which
+        // is not this `find` once a quote or an escape sits in the body:
+        // `${f:-'a\} b'}` runs to its last brace. Such a body stays as
+        // written, so the rewrite never moves a quote out of the text the
+        // later scans read.
+        if end > 0 && inert_body(inner) && !inner.contains(['\'', '"', '\\']) {
             if bare && ends_the_name && !named.starts_with(|c: char| c.is_ascii_digit()) {
                 kept.push('$');
                 kept.push_str(&named[..end]);
@@ -200,9 +205,12 @@ pub(super) fn names_the_text_binds<'text>(
     let offset = |word: &str| word.as_ptr() as usize - literal.as_ptr() as usize;
     let mut names = Vec::new();
     for piece in pieces {
+        if !runs_in_this_shell(literal, piece) {
+            continue;
+        }
         let words: Vec<&str> = piece
             .split_whitespace()
-            .skip_while(|word| super::SHELL_PREFIXES.contains(word))
+            .skip_while(|word| BINDING_KEYWORDS.contains(word))
             .collect();
         match words.as_slice() {
             [keyword, name, ..] if matches!(*keyword, "for" | "select") => {
@@ -219,6 +227,47 @@ pub(super) fn names_the_text_binds<'text>(
         }
     }
     names
+}
+
+/// Keywords an assignment after them still runs in this shell. `command`,
+/// `builtin` and `nohup` are left out: each runs the next word as a program,
+/// so `command Y=1` binds nothing.
+const BINDING_KEYWORDS: &[&str] = &["do", "then", "else", "elif", "while", "until", "if", "!"];
+
+/// Whether `piece`, a slice of `literal`, runs in the shell that runs the rest
+/// of the text: not inside a subshell's parentheses, and not as one side of a
+/// pipeline or a backgrounded job, each of which the shell forks. `(Y=1)`,
+/// `Y=1 | true` and `Y=1 &` set `Y` in a child that exits, so a later `${Y}`
+/// still reads a value the text never set.
+fn runs_in_this_shell(literal: &str, piece: &str) -> bool {
+    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
+    let (before, after) = (&literal[..start], &literal[start + piece.len()..]);
+    let mut depth = 0usize;
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for character in before.chars() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if !double && character == '(' {
+            depth += 1;
+        } else if !double && character == ')' {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    let before = before.trim_end();
+    let after = after.trim_start();
+    let piped_into = before.ends_with('|') && !before.ends_with("||");
+    let piped_or_backgrounded = (after.starts_with('|') && !after.starts_with("||"))
+        || after.starts_with("|&")
+        || (after.starts_with('&') && !after.starts_with("&&"));
+    depth == 0 && !piped_into && !piped_or_backgrounded
 }
 
 /// The names in `bindings` bound by a word that starts before `word`, a slice
