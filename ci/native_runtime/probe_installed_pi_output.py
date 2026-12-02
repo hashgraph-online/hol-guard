@@ -685,12 +685,12 @@ def _start_installed_daemon(
     started with.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
+    from ci.native_runtime.scoped_process_environment import apply_process_environment
     from codex_plugin_scanner.guard.store import GuardStore
 
     store: Any | None = None
     daemon: Any | None = None
-    saved = {name: os.environ.get(name) for name in environment or {}}
-    os.environ.update(environment or {})
+    restore_environment = apply_process_environment(environment)
     try:
         store = GuardStore(
             guard_home,
@@ -753,11 +753,7 @@ def _start_installed_daemon(
             ) from startup_error
         raise
     finally:
-        for name, value in saved.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        restore_environment()
     return daemon
 
 
