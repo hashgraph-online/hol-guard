@@ -10,7 +10,7 @@
 use super::{envelope_map, ref_digests, Failure};
 use crate::daemon_lifecycle_text::py_strip;
 use crate::hook_direct::saved_decision::review_request::{
-    result_command_category, review_envelope, tagged,
+    browser, result_command_category, review_envelope, tagged,
 };
 use crate::{native_decision_receipt, pyjson};
 use guard_command::hook_adapter_value::{OMap, OValue};
@@ -159,6 +159,13 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
         "action_envelope_json": envelope,
         "raw_command_text": command,
         "queue_group_id": queue_group_id,
+        // A browser call files its intent and provider signals as the direct hook route does,
+        // so the card shows the browser review and an allow counts as an allow-through.
+        "browser_intent": query
+            .exact_token
+            .as_ref()
+            .and_then(|_| browser::browser_intent(harness, &fields)),
+        "risk_signals": browser::review_signals(harness, &fields, result),
         "guard_version": crate::PACKAGE_VERSION,
         "first_seen_guard_version": crate::PACKAGE_VERSION,
         "last_seen_guard_version": crate::PACKAGE_VERSION,

@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 /// The normalized intent, with its risk categories, for a browser MCP call;
 /// `None` for any other call or one the normalizer does not recognize.
-pub(super) fn browser_intent(harness: &str, payload: &Map<String, Value>) -> Option<Value> {
+pub(crate) fn browser_intent(harness: &str, payload: &Map<String, Value>) -> Option<Value> {
     let call = hook_browser_mcp_call(harness, &Value::Object(payload.clone()))?;
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
     let Value::Object(arguments) = &call.arguments else {
@@ -27,6 +27,24 @@ pub(super) fn browser_intent(harness: &str, payload: &Map<String, Value>) -> Opt
         );
     }
     Some(intent)
+}
+
+/// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's
+/// floor held for this call, so the row names the provider as a relayed row does and allowing it
+/// counts as an allow-through of that provider's reason. Empty for every other review.
+pub(crate) fn review_signals(
+    harness: &str,
+    payload: &Map<String, Value>,
+    result: &Map<String, Value>,
+) -> Vec<String> {
+    use crate::mcp_tool_policy_provider::{hook, PROVIDER_REVIEW_SOURCE};
+    if result.get("reason_code").and_then(Value::as_str) != Some(PROVIDER_REVIEW_SOURCE) {
+        return Vec::new();
+    }
+    hook::held_signals(
+        hook::session_id_of(harness, payload).as_deref(),
+        hook::call_id_of(payload).as_deref(),
+    )
 }
 
 #[cfg(test)]
