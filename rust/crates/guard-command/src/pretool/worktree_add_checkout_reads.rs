@@ -114,6 +114,9 @@ pub(super) fn proven_checkout_read(
             execution_environment,
         )
     };
+    // Whether the checkout converts any file is one answer for the whole
+    // commit, asked at most once however many operands the read names.
+    let blob_bytes = std::cell::OnceCell::new();
     let mut through = false;
     let mut rewritten = Vec::with_capacity(segment.arguments.len());
     for (argument, role) in segment.arguments.iter().zip(&roles) {
@@ -159,6 +162,20 @@ pub(super) fn proven_checkout_read(
                 deadline,
                 execution_environment,
             )
+        {
+            return false;
+        }
+        if segment.executable.as_deref() != Some("ls")
+            && !*blob_bytes.get_or_init(|| {
+                super::super::git_worktree::checkout_writes_blob_bytes(
+                    checkout.creation.executable.as_deref().unwrap_or("git"),
+                    &spec.leading,
+                    commit,
+                    repository,
+                    deadline,
+                    execution_environment,
+                )
+            })
         {
             return false;
         }

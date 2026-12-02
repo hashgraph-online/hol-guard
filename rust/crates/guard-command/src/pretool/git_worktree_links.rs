@@ -106,7 +106,9 @@ pub(in super::super) fn tracked_checkout_entry(
 /// the commit stores there: the same blob for a file, and for a directory
 /// every file of the commit's tree at its own path, with no link on the way.
 /// A screen that reads the working-tree copy then reads what the checkout
-/// will hold, provided the checkout writes blobs unconverted. Extra working-tree files only add to what the screen reads.
+/// will hold, provided the checkout writes blobs unconverted, which
+/// [`checkout_writes_blob_bytes`] proves once for every path. Extra
+/// working-tree files only add to what the screen reads.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn checkout_matches_working_tree(
     executable: &str,
@@ -123,7 +125,7 @@ pub(in super::super) fn checkout_matches_working_tree(
     if Instant::now() >= deadline || parts.is_empty() {
         return false;
     }
-    let Some((base, _binary, cwd, home)) =
+    let Some((base, _binary, _cwd, _home)) =
         prepared_git_command(executable, context, execution_environment)
     else {
         return false;
@@ -170,15 +172,38 @@ pub(in super::super) fn checkout_matches_working_tree(
         vec![(path, object)]
     };
     files_hold_blobs(&base, leading, &files, deadline)
-        && super::line_endings::checkout_writes_blob_bytes(
-            &base,
-            leading,
-            commit,
-            &cwd,
-            &home,
-            execution_environment,
-            deadline,
-        )
+}
+
+/// Whether the checkout writes each tracked file as its blob's exact bytes.
+/// The answer reads the configuration and every attribute source of the
+/// commit, none of which depends on the path read, so a caller asks once.
+pub(in super::super) fn checkout_writes_blob_bytes(
+    executable: &str,
+    leading: &[String],
+    commit: &str,
+    context: super::super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let probe_deadline = Instant::now() + super::super::git_probe::PROBE_BUDGET;
+    let deadline = deadline.unwrap_or(probe_deadline).min(probe_deadline);
+    if Instant::now() >= deadline {
+        return false;
+    }
+    let Some((base, _binary, cwd, home)) =
+        prepared_git_command(executable, context, execution_environment)
+    else {
+        return false;
+    };
+    super::line_endings::checkout_writes_blob_bytes(
+        &base,
+        leading,
+        commit,
+        &cwd,
+        &home,
+        execution_environment,
+        deadline,
+    )
 }
 
 /// Directories larger than this keep the review rather than hashing them.

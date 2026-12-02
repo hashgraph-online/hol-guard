@@ -20,8 +20,8 @@ use attributes::{attribute_sources_free, mentions_filter};
 pub(super) use hooks::tree_names_any;
 use hooks::{hooks_are_inert, repository_hooks_inert};
 pub(super) use links::{
-    checkout_matches_working_tree, tracked_checkout_entry, tracked_directory_with_free_name,
-    CheckoutEntry,
+    checkout_matches_working_tree, checkout_writes_blob_bytes, tracked_checkout_entry,
+    tracked_directory_with_free_name, CheckoutEntry,
 };
 use sources::{safe_worktree_config, ConfigFacts};
 
