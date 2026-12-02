@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::{queued_payload, signals, with_writer, WriterError};
 
 #[derive(Debug, Deserialize, Serialize)]
-pub(super) struct FinalPreToolActivity {
+pub(crate) struct FinalPreToolActivity {
     harness: String,
     payload: Map<String, Value>,
     response: Map<String, Value>,
