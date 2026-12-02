@@ -652,9 +652,10 @@ transcript in the pull request (after BP-T052).
       origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
       the page files it on its intent, and its card shows "Outside the site you allowed" with the
       page's site (`approval_browser_card.rs`). The decision itself does not change.
-    - Landed: a grant allow decided on a page Guard's probe confirmed carries the
-      `browser_page_probe_confirmed` signal, so the call's receipt records that the page came from
-      the probe (`mcp_relay_decide_page.rs`).
+    - Landed: a grant allow decided on a page Guard confirmed carries the
+      `browser_page_guard_confirmed` signal, so the call's receipt records that Guard confirmed the
+      page (its page probe, or the protocol relay's tracked browser events) rather than taking the
+      driver's report (`mcp_relay_decide_page.rs`).
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through

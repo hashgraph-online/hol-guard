@@ -178,20 +178,20 @@ fn both_resolutions_read_the_page_and_only_confirmed_scripts() {
 }
 
 #[test]
-fn a_grant_allow_on_a_probed_page_records_the_probe() {
+fn a_grant_allow_on_a_confirmed_page_records_the_confirmation() {
     let probed = request(
         "playwright",
         "browser_click",
         Some(json!({"url": "https://shop.example.test/cart", "confirmed": true})),
     );
     let mut grant = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
-    mark_probed(&probed, &mut grant);
-    assert_eq!(grant.signals, vec![PROBED_SIGNAL.to_owned()]);
+    mark_confirmed(&probed, &mut grant);
+    assert_eq!(grant.signals, vec![CONFIRMED_SIGNAL.to_owned()]);
     // Marked once, however often it is asked.
-    mark_probed(&probed, &mut grant);
-    assert_eq!(grant.signals, vec![PROBED_SIGNAL.to_owned()]);
+    mark_confirmed(&probed, &mut grant);
+    assert_eq!(grant.signals, vec![CONFIRMED_SIGNAL.to_owned()]);
     assert_eq!(grant.action, GuardAction::Allow);
-    // Only a grant allow on a page the probe confirmed carries it.
+    // Only a grant allow on a page Guard confirmed carries it.
     let reported = request("playwright", "browser_click", unconfirmed());
     let unpaged = request("playwright", "browser_click", None);
     for (paged, action, source) in [
@@ -201,7 +201,7 @@ fn a_grant_allow_on_a_probed_page_records_the_probe() {
         (&probed, GuardAction::Review, GRANT_SOURCE),
     ] {
         let mut decision = resolved(action, source).decision;
-        mark_probed(paged, &mut decision);
+        mark_confirmed(paged, &mut decision);
         assert!(decision.signals.is_empty(), "{source} {action:?}");
         assert_eq!(decision.action, action);
     }
