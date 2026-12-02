@@ -75,3 +75,24 @@ def test_secret_execution_rejects_value_bearing_reply(monkeypatch, tmp_path: Pat
     )
 
     assert native_secret_execution.secret_execute_native({}, guard_home=tmp_path) is None
+
+
+def test_secret_execution_rejects_malformed_metadata_types(monkeypatch, tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    runtime.write_bytes(b"runtime")
+    monkeypatch.setattr(native_execution, "native_runtime_status", lambda: _status(runtime))
+    monkeypatch.setattr(
+        native_execution,
+        "native_resident_client_request",
+        lambda **_kwargs: json.dumps(
+            {
+                "ok": True,
+                "schema": "guard.secret-exec-result.v1",
+                "status": False,
+                "redacted": "false",
+                "binding_digest": "b" * 64,
+            }
+        ).encode(),
+    )
+
+    assert native_secret_execution.secret_execute_native({}, guard_home=tmp_path) is None

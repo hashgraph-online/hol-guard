@@ -172,6 +172,9 @@ fn prompt_capability_is_portable_and_containment_matches_dispatch() {
     assert!(features
         .iter()
         .any(|feature| feature == "cursor-hook-bridge-v1"));
+    assert!(features
+        .iter()
+        .any(|feature| feature == crate::secret_execute::FEATURE));
 }
 
 #[test]
