@@ -583,8 +583,13 @@ transcript in the pull request (after BP-T052).
   - [x] Generator and validator half: `generate --browser` drafts a `neg-` protect row and its
     benign pair per tool; `validate --browser --gate-rows` refuses a missing tool row, a row for an
     unmapped tool and an unpaired protect row (`browser_driver_gate_rows.rs`).
-  - [ ] Close the shipped-profile gaps in `tests/fixtures/browser_driver_gate_baseline.json`. The
-    granted rows need the `site-grant` and `saved-exact` gate presets wired (BP-T040 onward).
+  - [x] Wire the `site-grant` and `saved-exact` gate presets and close the granted-row gaps of the
+    reference driver. Landed: a site-grant row with no URL seeds a navigation on its start page,
+    `saved-exact` seeds the gate's exact allow for the same call, and the Playwright profile
+    gains a granted allow row per verb plus a block row a site grant leaves standing.
+  - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
+    stand-in serves only the recorded tool list, so the other shipped profiles need their tool
+    lists served before their rows can run.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
