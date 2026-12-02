@@ -657,7 +657,7 @@ jobs:
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
     # Planning lags a newly slower test by one main run; the headroom lets that
     # shard finish and report, so the next plan sees the real cost.
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
