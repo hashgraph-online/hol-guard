@@ -1251,12 +1251,10 @@ jobs:
     # the full gate catalog. The catalog keeps growing: the slowest shards
     # now spend around 430 seconds in pytest alone, so checkout and setup push
     # them past an eight-minute limit and GitHub cancels them after their
-    # cases have already passed. Twelve minutes restores the headroom without
-    # a wider macOS fan-out, which the runner pool cannot spare. Slow macOS
-    # runners have since pushed a full shard's pytest run to about 690
-    # seconds, so twelve minutes cancels shards whose cases all passed; each
-    # shard now gets eighteen.
-    timeout-minutes: 18
+    # cases have already passed. Slow macOS runners have since pushed a full
+    # shard's pytest run past ten minutes, so each shard gets enough headroom
+    # for setup and cleanup without widening the macOS fan-out.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
