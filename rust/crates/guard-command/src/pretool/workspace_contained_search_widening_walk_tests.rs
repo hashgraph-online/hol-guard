@@ -119,7 +119,9 @@ fn a_standalone_double_dash_ends_the_options() {
         &["-g", "*.md", "--", "--hidden", "README.md"],
         root.path()
     ));
-    // Taken as a flag's value, `--` ends nothing.
+    // Taken as a flag's value, `--` ends nothing, so `--hidden` reaches
+    // the untracked hidden file.
+    write(root.path(), ".env", "KEY=SYNTHETIC_MARKER_ONLY\n");
     assert!(widens(
         &["--context-separator", "--", "--hidden"],
         root.path()
@@ -265,4 +267,34 @@ fn the_issued_and_shaped_readings_walk_the_tree_once() {
         .filter(|walk| walk.starts_with("rg-widening-walk"))
         .collect();
     assert_eq!(walks.len(), 1, "{walks:?}");
+}
+
+#[test]
+fn hidden_reaches_only_unignored_hidden_files() {
+    // Without a repository index no hidden file is proven committed.
+    let root = tree(true);
+    assert!(widens(
+        &["-n", "--hidden", "-g", "!.git", "KEY"],
+        root.path()
+    ));
+    // Hidden files inside ignored trees are skipped even with `--hidden`.
+    let plain = tempfile::tempdir().unwrap();
+    write(plain.path(), "src/app.ts", "export const KEY = 1;\n");
+    assert!(!widens(&["-n", "--hidden", "KEY"], plain.path()));
+    assert!(!widens(&["-n", "-.", "KEY", "src"], plain.path()));
+    write(plain.path(), "src/.env", "KEY=SYNTHETIC_MARKER_ONLY\n");
+    assert!(widens(&["-n", "--hidden", "KEY"], plain.path()));
+    assert!(!widens(
+        &["-n", "--hidden", "--no-hidden", "KEY"],
+        plain.path()
+    ));
+    // Hidden with an inclusion glob, or past ignore files, keeps review.
+    assert!(widens(
+        &["-n", "--hidden", "-g", "*.ts", "KEY"],
+        plain.path()
+    ));
+    assert!(widens(
+        &["-n", "--hidden", "--no-ignore", "KEY"],
+        plain.path()
+    ));
 }

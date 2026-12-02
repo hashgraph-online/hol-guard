@@ -363,6 +363,7 @@ pub mod pretool_request_path_context;
 pub mod pretool_rg_files_name_only;
 pub mod pretool_rg_glob_committed;
 pub mod pretool_rg_glob_under_search_root;
+pub mod pretool_rg_hidden_tracked;
 pub mod pretool_rg_inclusion_globs;
 pub mod pretool_rg_linked_cwd_spelling;
 pub mod pretool_rg_literal_route_search;
