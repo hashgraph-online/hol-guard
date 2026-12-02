@@ -6,6 +6,7 @@ import json
 import shutil
 import socket
 import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -14,8 +15,21 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 from codex_plugin_scanner._scanner_commands import _scan_with_policy
-from codex_plugin_scanner.action_runner import _build_scan_args, main
-from codex_plugin_scanner.github_reporting import GitHubPrCommentResult, upsert_pr_comment
+from codex_plugin_scanner.action_runner import _build_scan_args, _build_step_summary_lines, main
+from codex_plugin_scanner.github_reporting import (
+    GitHubPrCommentResult,
+    build_scan_pr_comment_body,
+    build_scan_quality_signals,
+    upsert_pr_comment,
+)
+from codex_plugin_scanner.models import (
+    CategoryResult,
+    CheckResult,
+    Finding,
+    ScanResult,
+    Severity,
+    build_severity_counts,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -484,6 +498,11 @@ def test_action_runner_creates_pr_comment_for_pull_request_event(monkeypatch, tm
         in output_lines
     )
     assert "## Guard repo scan" in captured["body"]
+    assert "- Score delta: `+0` points" in captured["body"]
+    assert "- Coverage:" in captured["body"]
+    assert "- Confidence: `" in captured["body"]
+    assert "- Evidence freshness: `fresh`" in captured["body"]
+    assert "- Evidence age: `" in captured["body"]
 
 
 def test_action_runner_pr_comment_failure_is_nonfatal(monkeypatch, tmp_path, capsys) -> None:
@@ -528,6 +547,72 @@ def test_action_runner_pr_comment_failure_is_nonfatal(monkeypatch, tmp_path, cap
     assert exit_code == 0
     assert "pr_comment_status=failed" in output_lines
     assert "Warning: failed to update PR comment" in stderr
+
+
+def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
+    finding = Finding(
+        rule_id="SYNTHETIC_UNSAFE_ACTION",
+        severity=Severity.HIGH,
+        category="security",
+        title="Unsafe action",
+        description="The fixture contains an unsafe action.",
+        remediation="Pin the action to a full commit SHA.",
+    )
+    result = ScanResult(
+        score=70,
+        grade="C",
+        categories=(
+            CategoryResult(
+                name="Security",
+                checks=(CheckResult("synthetic-check", False, 7, 10, "failed", (finding,)),),
+            ),
+        ),
+        timestamp="2026-12-01T00:00:00Z",
+        plugin_dir=".",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+    )
+
+    body = build_scan_pr_comment_body(
+        result=result,
+        profile="default",
+        policy_pass=True,
+        style="concise",
+        max_findings_to_render=5,
+        raw_score=80,
+        effective_score=70,
+    )
+
+    assert "- Score delta: `-10` points" in body
+    assert "- Coverage: `70%` (7/10 points)" in body
+    assert "- Confidence: `low`" in body
+    assert "- Evidence freshness: `fresh`" in body
+    assert "- First remediation: Pin the action to a full commit SHA." in body
+
+    summary = _build_step_summary_lines(
+        mode="scan",
+        score="70",
+        grade="C",
+        grade_label="Acceptable",
+        max_severity="high",
+        findings_total="1",
+        report_path="",
+        registry_payload_path="",
+        submission_issues=[],
+        submission_eligible=False,
+        findings=(finding,),
+        quality_signals=build_scan_quality_signals(
+            result,
+            raw_score=80,
+            effective_score=70,
+            now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        ),
+    )
+
+    assert "- Score delta: -10 points" in summary
+    assert "- Coverage: 70% (7/10 points)" in summary
+    assert "- Evidence freshness: fresh" in summary
+    assert "- First remediation: Pin the action to a full commit SHA." in summary
 
 
 def test_action_runner_invalid_pr_comment_max_findings_falls_back_to_default(
