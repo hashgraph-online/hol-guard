@@ -218,6 +218,20 @@ fn reads_whose_checkout_contents_differ_stay_reviewed() {
     }
 }
 
+/// A failed add and failed cd must not let a read fall back to a different
+/// directory from the repository root whose tracked contents were screened.
+#[test]
+fn failed_cd_from_subdirectory_stays_reviewed() {
+    let (_cleanup, home, repository) = repository("failed-cd");
+    let subdirectory = repository.join("docs");
+    std::fs::write(subdirectory.join("README.md"), "different fixture bytes\n").unwrap();
+    assert_reviewed(
+        &home,
+        &subdirectory,
+        "git worktree add -b br-x ../../app-x main ; cd ../../app-x ; cat README.md",
+    );
+}
+
 /// A file whose name starts with `-` is still a path after `--`, and is
 /// proven like any other tracked file.
 #[test]
