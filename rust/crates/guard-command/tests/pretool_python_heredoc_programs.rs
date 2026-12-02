@@ -343,6 +343,8 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
         format!("python3 - {body}\nwc -l pkg/__init__.py; head -5 pkg/__init__.py"),
         // A backslash the shell keeps, as in a ripgrep pattern.
         format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("python3 - {body}\nsed -n '1,20p' pkg/__init__.py"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -358,6 +360,8 @@ fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
         format!("python3 - {body}\ngit status --short"),
         format!("python3 - {body}\ngit diff"),
         format!("python3 - {body}\nls > pkg/__init__.py"),
+        format!("python3 - {body}\nsed -n '1p;w pkg/__init__.py' keys.py"),
+        format!("python3 - {body}\nsed -i 's/1/2/' pkg/__init__.py"),
         format!("python3 - {body}\nbash pkg/run.sh"),
         format!("python3 - {body}\nrg --pre ./run X pkg"),
         format!("python3 - {body} || ls"),
