@@ -944,7 +944,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          mapfile -t files < <(git diff --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
+          mapfile -d '' -t files < <(git diff -z --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
           if [ "${#files[@]}" -eq 0 ]; then
             echo "No CI contract tests changed"
             exit 0
