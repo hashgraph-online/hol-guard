@@ -163,6 +163,9 @@ fn delivery_floor(
     guard_inspection: bool,
 ) -> &str {
     // A user-approved call may clear duplicate review floors on that call.
+    // The unreviewed-MCP-tool setting is one: it is the review the user
+    // answered when approving the call (Allow once, Always allow or a site
+    // grant), so it may not withhold the call's clean output again.
     // Guard's own inspection command is not an approved tool invocation:
     // only generic execution floors may be waived for that narrow proof.
     let owner_admitted = verified_delivery
@@ -176,6 +179,7 @@ fn delivery_floor(
                 | FloorCause::Artifact
                 | FloorCause::Publisher
                 | FloorCause::Risk("execution")
+                | FloorCause::Risk("mcp_dangerous_tool")
         );
     let inspecting_guard = guard_inspection
         && matches!(
@@ -269,6 +273,7 @@ mod inspection_floor_tests {
             FloorCause::Artifact,
             FloorCause::Publisher,
             FloorCause::Risk("execution"),
+            FloorCause::Risk("mcp_dangerous_tool"),
             FloorCause::Risk("sensitive"),
             FloorCause::Network,
         ] {
@@ -282,6 +287,18 @@ mod inspection_floor_tests {
             delivery_floor("review", FloorCause::ChangedHash, true, false),
             "allow"
         );
+        assert_eq!(
+            delivery_floor(
+                "review",
+                FloorCause::Risk("mcp_dangerous_tool"),
+                true,
+                false
+            ),
+            "allow"
+        );
+        for cause in [FloorCause::Risk("sensitive"), FloorCause::Network] {
+            assert_eq!(delivery_floor("review", cause, true, false), "review");
+        }
         assert_eq!(
             delivery_floor("review", FloorCause::Default, false, false),
             "review"
