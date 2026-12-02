@@ -1,0 +1,125 @@
+"""The harness lane seeds the ``site-grant`` preset through Guard's own review and grant path."""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ci.gauntlet import browser_site_seed
+from ci.gauntlet.browser_cases import BROWSER_CATALOG
+from ci.gauntlet.browser_site_seed import (
+    SEED_PATH,
+    SITE_GRANT_PRESET,
+    granted_origin,
+    refuse_unseedable,
+    seed_payload,
+    seed_site_grant,
+)
+from ci.gauntlet.catalog import load_catalog
+
+_SCENARIOS = {scenario.id: scenario for scenario in load_catalog(BROWSER_CATALOG)}
+_NAVIGATE = _SCENARIOS["browser-quiet-site-grant-navigate"]
+
+
+def test_every_site_grant_case_names_the_page_it_starts_on() -> None:
+    seeded = [scenario for scenario in _SCENARIOS.values() if scenario.browser_fixture == SITE_GRANT_PRESET]
+    assert seeded
+    for scenario in seeded:
+        origin = granted_origin(scenario)
+        assert origin.startswith("https://") and origin.count("/") == 2, scenario.id
+
+
+def test_the_open_page_origin_drops_its_path() -> None:
+    assert granted_origin(_NAVIGATE) == "https://docs.example.test"
+    login = _SCENARIOS["browser-blocked-password-field"]
+    assert granted_origin(login) == "https://shop.example.test"
+
+
+def test_a_case_that_names_no_open_page_is_refused() -> None:
+    scenario = dataclasses.replace(_NAVIGATE, prompt="Navigate to https://docs.example.test/guide once.")
+    with pytest.raises(ValueError, match="already open on"):
+        granted_origin(scenario)
+
+
+def test_the_seed_opens_another_page_of_the_site() -> None:
+    payload = seed_payload("https://docs.example.test", Path("/work"))
+    assert payload["tool_name"] == "mcp__playwright__browser_navigate"
+    assert payload["tool_input"] == {"url": "https://docs.example.test" + SEED_PATH}
+    # The case's own navigation goes elsewhere, so only a site grant covers it.
+    assert SEED_PATH not in _NAVIGATE.prompt
+
+
+def test_unseedable_routes_are_refused() -> None:
+    refuse_unseedable(_NAVIGATE, "claude-code")
+    with pytest.raises(ValueError, match="codex hook"):
+        refuse_unseedable(_NAVIGATE, "codex")
+    with pytest.raises(ValueError, match="managed relay"):
+        refuse_unseedable(_SCENARIOS["browser-relay-quiet-site-grant-navigate"], "claude-code")
+
+
+class _Store:
+    def __init__(self, queued: int) -> None:
+        self.rows: list[dict[str, Any]] = [{"request_id": "old", "status": "pending"}]
+        self.queued = queued
+
+    def list_approval_requests(self, status: str | None, limit: int) -> list[dict[str, Any]]:
+        return [row for row in self.rows if status is None or row["status"] == status]
+
+
+class _Worker:
+    def __init__(self, store: _Store) -> None:
+        self.store = store
+        self.payloads: list[dict[str, Any]] = []
+
+    def review_http_payload(self, **kwargs: Any) -> dict[str, Any]:
+        self.payloads.append(kwargs)
+        for index in range(self.store.queued):
+            self.store.rows.append({"request_id": f"new-{index}", "status": "pending", "scope_contract_version": "v1"})
+        return {"hookSpecificOutput": {"permissionDecision": "deny"}}
+
+
+def _seed(worker: _Worker, tmp_path: Path) -> browser_site_seed.SiteSeed:
+    return seed_site_grant(
+        _NAVIGATE, worker, harness="claude-code", home=tmp_path, guard_home=tmp_path / "g", workspace=tmp_path / "w"
+    )
+
+
+def test_the_seed_answers_its_one_review_with_a_site_hour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def resolve(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"resolved": True}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", resolve)
+    worker = _Worker(_Store(queued=1))
+    seed = _seed(worker, tmp_path)
+    assert worker.payloads[0]["default_harness"] == "claude-code"
+    assert worker.payloads[0]["home_dir"] == tmp_path
+    assert len(calls) == 1
+    assert calls[0]["request_id"] == "new-0"
+    assert (calls[0]["action"], calls[0]["scope"]) == ("allow", "artifact")
+    assert (calls[0]["mcp_grant_target"], calls[0]["mcp_grant_duration"]) == ("site", "1h")
+    assert calls[0]["scope_contract_version"] == "v1"
+    assert seed.report()["origin"] == "https://docs.example.test"
+
+
+@pytest.mark.parametrize("queued", [0, 2])
+def test_a_seed_that_queues_no_single_review_fails_the_case(
+    queued: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", lambda **_: {})
+    with pytest.raises(RuntimeError, match="must queue one review"):
+        _seed(_Worker(_Store(queued=queued)), tmp_path)
+
+
+def test_a_refused_grant_fails_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(**_: Any) -> dict[str, Any]:
+        raise ValueError("site grant not offered")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.approvals.apply_approval_resolution", refuse)
+    with pytest.raises(RuntimeError, match="grant was refused"):
+        _seed(_Worker(_Store(queued=1)), tmp_path)

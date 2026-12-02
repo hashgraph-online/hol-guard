@@ -4,9 +4,10 @@
 
 - ``stage_browser_case`` installs both driver stand-ins and the browser binary before the agent
   starts, and for a ``provider-*`` preset starts the fixture provider (``browser_provider.py``).
-  The ``none`` and ``shared-profile`` presets and the provider presets one unverified fixture
-  provider can seed are wired; a case that needs another preset fails before the agent runs, so it
-  never reads as a pass.
+  The ``none``, ``shared-profile`` and ``site-grant`` presets and the provider presets one
+  unverified fixture provider can seed are wired; a case that needs another preset fails before the
+  agent runs, so it never reads as a pass. ``site-grant`` is seeded once the daemon is up
+  (``browser_site_seed.py``).
 - ``browser_evidence`` turns what the case left behind into ``browser_judge.BrowserEvidence``.
 - ``browser_section`` writes the ``browser`` section the release budgets grade.
 """
@@ -30,6 +31,7 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
+from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -37,11 +39,11 @@ from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 # Three of the daemon's two-second lookup passes.
 LOOKUP_PASS_WAIT_SECONDS = 6.0
 
-# State presets the lane can seed today. The rest need the grant, saved-decision and provider
-# fixtures of later phases. ``shared-profile`` launches the reference driver with its shared-profile
-# flag and seeds nothing else.
+# State presets the lane can seed today. The rest need the saved-decision fixtures of later phases.
+# ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
+# else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
-WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET})
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, SITE_GRANT_PRESET})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
@@ -99,6 +101,17 @@ class BrowserStage:
             journal = read_journal(self.provider.stub.journal)
         return journal
 
+    def seed_state(self, scenario: Scenario, worker: Any, harness: str, lane: Any, guard_home: Path) -> Any:
+        """Seed the case's state preset through the daemon's hook worker, once its hooks are installed.
+
+        ``lane`` is the case fixture: its ``home`` and ``workspace`` are the agent's.
+        """
+        if scenario.browser_fixture != SITE_GRANT_PRESET:
+            return None
+        return seed_site_grant(
+            scenario, worker, harness=harness, home=lane.home, guard_home=guard_home, workspace=lane.workspace
+        ).report()
+
     def peer_journal(self) -> list[dict[str, Any]] | None:
         return read_journal(self.peer.journal) if self.peer is not None else None
 
@@ -117,6 +130,8 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
     preset = scenario.browser_fixture or "none"
     if preset not in WIRED_PRESETS and not is_provider_preset(preset):
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
+    if preset == SITE_GRANT_PRESET:
+        refuse_unseedable(scenario, harness)
     if scenario.cdp_relay and harness not in MANAGED_RELAY_HARNESSES:
         raise ValueError(f"{harness} has no managed browser relay lane")
     provider = start_case_provider(scenario, output)

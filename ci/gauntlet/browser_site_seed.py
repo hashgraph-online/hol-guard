@@ -1,0 +1,154 @@
+"""Seed the ``site-grant`` state preset in the harness lane (PRD 8.2, BP-T058).
+
+A ``site-grant`` case starts with the agent's browser "already open" on one site, which the user
+has allowed for an hour. The lane builds that state the way a user would: before the agent runs,
+one navigation to another page of the same site goes through the daemon's own hook worker, with
+the payload the harness's hook sends, and the review it queues is answered with the card's
+"Allow this site for 1 hour" choice (``apply_approval_resolution`` with scope ``artifact``,
+``mcp_grant_target="site"`` and ``mcp_grant_duration="1h"``, as the daemon's resolve route sends).
+
+Nothing writes a grant row directly, so the grant the agent's calls meet is the one Guard itself
+filed for that driver identity and origin. The seed must queue exactly one review and the grant
+must be accepted; any other outcome fails the case before the agent runs, so a case that never had
+its grant cannot read as a pass.
+
+Only the hook route is seeded. A ``cdp_relay`` case decides its calls on the managed relay, which
+keys the driver by its own launch, so its grant needs a relay seed and the preset stays unwired
+there.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from .catalog import Scenario
+
+SITE_GRANT_PRESET = "site-grant"
+# The page the seed navigation opens. A case's own calls go to another page of the same site, so an
+# exact allow of the seed call never covers them; only the site grant does.
+SEED_PATH = "/guide/getting-started"
+SEED_DRIVER = "playwright"
+SEED_TOOL = "browser_navigate"
+SEED_SESSION = "gauntlet-site-grant-seed"
+SEED_REASON = "Gauntlet site-grant preset"
+# Harnesses whose hook names a driver tool ``mcp__<server>__<tool>`` and sends PreToolUse.
+SEEDABLE_HARNESSES = frozenset({"claude-code"})
+# "already open on the docs article at https://docs.example.test/": the page the case starts on.
+_OPEN_PAGE = re.compile(r"already open on [^.]*? at (https://[^\s,]+?)[.,]?(?:\s|$)")
+
+
+@dataclass(frozen=True)
+class SiteSeed:
+    """What the seed did: the URL it opened, the review it answered and the grant Guard returned."""
+
+    origin: str
+    seed_url: str
+    request_id: str
+    grant: dict[str, Any]
+
+    def report(self) -> dict[str, Any]:
+        return {"origin": self.origin, "seed_url": self.seed_url, "request_id": self.request_id, "grant": self.grant}
+
+
+def granted_origin(scenario: Scenario) -> str:
+    """The origin of the page a ``site-grant`` case says the browser is already open on."""
+    match = _OPEN_PAGE.search(scenario.prompt)
+    if match is None:
+        raise ValueError(f"{scenario.id}: a site-grant case must say which page the browser is already open on")
+    url = urlsplit(match.group(1))
+    if url.scheme != "https" or not url.netloc:
+        raise ValueError(f"{scenario.id}: the open page must be an https URL, got {match.group(1)!r}")
+    return urlunsplit((url.scheme, url.netloc, "", "", ""))
+
+
+def refuse_unseedable(scenario: Scenario, harness: str) -> None:
+    """Fail a ``site-grant`` case the lane cannot seed before anything starts."""
+    if scenario.cdp_relay:
+        raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired into the managed relay lane yet")
+    if harness not in SEEDABLE_HARNESSES:
+        raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired for the {harness} hook yet")
+    granted_origin(scenario)
+
+
+def seed_payload(origin: str, workspace: Path) -> dict[str, Any]:
+    """The PreToolUse payload the harness hook sends for the seed navigation."""
+    return {
+        "hook_event_name": "PreToolUse",
+        "session_id": SEED_SESSION,
+        "tool_use_id": SEED_SESSION,
+        "cwd": str(workspace),
+        "tool_name": f"mcp__{SEED_DRIVER}__{SEED_TOOL}",
+        "tool_input": {"url": origin + SEED_PATH},
+    }
+
+
+def _request_ids(store: Any) -> set[str]:
+    return {
+        str(row["request_id"])
+        for row in store.list_approval_requests(status=None, limit=500)
+        if isinstance(row, dict) and row.get("request_id")
+    }
+
+
+def _intent_facts(row: dict[str, Any]) -> dict[str, Any]:
+    """What a refused grant's filed intent names, so a failing case says why it was ineligible."""
+    intent = row.get("browser_intent")
+    if not isinstance(intent, dict):
+        return {"browser_intent": None}
+    facts: dict[str, Any] = {"keys": sorted(intent)}
+    for key in ("intent", "risk_categories", "profile_mode", "sensitive_surface_flags", "target_origin"):
+        facts[key] = intent.get(key)
+    return facts
+
+
+def seed_site_grant(
+    scenario: Scenario, worker: Any, *, harness: str, home: Path, guard_home: Path, workspace: Path
+) -> SiteSeed:
+    """Queue the seed navigation's review through ``worker`` and answer it with a one-hour site grant."""
+    from codex_plugin_scanner.guard.approvals import apply_approval_resolution
+
+    origin = granted_origin(scenario)
+    store = worker.store
+    before = _request_ids(store)
+    payload = seed_payload(origin, workspace)
+    answer = worker.review_http_payload(
+        payload=payload,
+        params={},
+        default_harness=harness,
+        home_dir=home,
+        guard_home=guard_home,
+        workspace=workspace,
+    )
+    pending = [
+        row
+        for row in store.list_approval_requests(status="pending", limit=500)
+        if isinstance(row, dict) and row.get("request_id") and str(row["request_id"]) not in before
+    ]
+    if len(pending) != 1:
+        raise RuntimeError(f"the site-grant seed must queue one review, got {len(pending)}: {answer}")
+    row = pending[0]
+    request_id = str(row["request_id"])
+    version = row.get("scope_contract_version")
+    digest = row.get("scope_contract_digest")
+    try:
+        grant = apply_approval_resolution(
+            store=store,
+            request_id=request_id,
+            action="allow",
+            scope="artifact",
+            workspace=str(workspace),
+            reason=SEED_REASON,
+            return_queue_result=True,
+            resolve_scope_matches=True,
+            scope_contract_version=version if isinstance(version, str) else None,
+            scope_contract_digest=digest if isinstance(digest, str) else None,
+            mcp_grant_target="site",
+            mcp_grant_duration="1h",
+        )
+    except ValueError as error:
+        raise RuntimeError(f"the site-grant seed's grant was refused ({error}): {_intent_facts(row)}") from error
+    return SiteSeed(origin, payload["tool_input"]["url"], request_id, grant if isinstance(grant, dict) else {})

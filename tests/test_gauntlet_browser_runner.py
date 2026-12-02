@@ -59,8 +59,23 @@ def _case(rows: list[dict[str, Any]], journal: list[dict[str, Any]], **extra: An
 
 
 def test_an_unwired_state_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="'site-grant' is not wired"):
-        stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "claude-code")
+    scenario = dataclasses.replace(_QUIET, browser_fixture="saved-exact")
+    with pytest.raises(ValueError, match="'saved-exact' is not wired"):
+        stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
+
+
+def test_a_site_grant_preset_the_lane_cannot_seed_fails_before_the_agent_runs(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not wired for the codex hook"):
+        stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "codex")
+    relayed = _SCENARIOS["browser-relay-quiet-site-grant-navigate"]
+    with pytest.raises(ValueError, match="not wired into the managed relay lane"):
+        stage_browser_case(relayed, tmp_path / "home2", tmp_path / "out2", "claude-code")
+
+
+def test_the_site_grant_preset_stages_the_driver_on_the_hook_lane(tmp_path: Path) -> None:
+    stage = stage_browser_case(_QUIET, tmp_path / "home", tmp_path / "out", "claude-code")
+    assert stage.provider is None
+    stage.stop()
 
 
 def test_a_provider_script_without_a_provider_preset_fails_before_the_agent_runs(tmp_path: Path) -> None:
