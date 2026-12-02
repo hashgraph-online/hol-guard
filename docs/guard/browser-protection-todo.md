@@ -625,7 +625,7 @@ transcript in the pull request (after BP-T052).
     `exact`, `category` and `server` targets keep today's rule. The offer (`temporary_mcp_grant.rs`)
     and the covered-request sweep (`guard_store_temporary_mcp.rs`) share it. The hook filling
     `element` and `input` on the filed intent is BP-T065.
-- [ ] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
+- [x] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
   action on the new origin is reviewed with a "left the granted site" marker. Navigations and other
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
@@ -652,7 +652,9 @@ transcript in the pull request (after BP-T052).
       origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
       the page files it on its intent, and its card shows "Outside the site you allowed" with the
       page's site (`approval_browser_card.rs`). The decision itself does not change.
-    - Still open: the receipt recording that the page came from Guard's probe.
+    - Landed: a grant allow decided on a page Guard's probe confirmed carries the
+      `browser_page_probe_confirmed` signal, so the call's receipt records that the page came from
+      the probe (`mcp_relay_decide_page.rs`).
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through

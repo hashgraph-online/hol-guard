@@ -118,6 +118,7 @@ fn decide_once(
             page::Checked::Unpaged(unpaged) => resolved = *unpaged,
         }
     }
+    page::mark_probed(request, &mut resolved.decision);
     let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs

@@ -17,7 +17,9 @@
 //!   to review.
 //!
 //! A confirmed page is decided as sent. A probe that fails or reports no page
-//! sends no page at all, so the call is reviewed.
+//! sends no page at all, so the call is reviewed. A grant allow decided on a
+//! confirmed page carries [`PROBED_SIGNAL`] in its decision's signals, so the
+//! call's receipt records that the page came from Guard's own probe.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
@@ -45,6 +47,8 @@ pub(crate) struct BrowserPageV1 {
 
 /// The decision source of an allow a temporary grant gave.
 const GRANT_SOURCE: &str = "temporary-mcp-grant";
+/// The signal a grant allow decided on a probe-confirmed page carries.
+pub(crate) const PROBED_SIGNAL: &str = "browser_page_probe_confirmed";
 
 /// What the unconfirmed page check leaves of a decision.
 pub(super) enum Checked {
@@ -67,6 +71,25 @@ pub(super) fn needs_confirming(
         .is_some_and(|page| !page.confirmed)
         && decision.action == GuardAction::Allow
         && decision.source == GRANT_SOURCE
+}
+
+/// Record on `decision` that a grant allowed it on the page Guard's probe just
+/// confirmed. Any other decision is left as it is.
+pub(super) fn mark_probed(
+    request: &McpRelayDecideRequestV1,
+    decision: &mut crate::mcp_tool_policy_decision::Decision,
+) {
+    let probed = request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| page.confirmed);
+    if probed
+        && decision.action == GuardAction::Allow
+        && decision.source == GRANT_SOURCE
+        && !decision.signals.iter().any(|signal| signal == PROBED_SIGNAL)
+    {
+        decision.signals.push(PROBED_SIGNAL.to_owned());
+    }
 }
 
 /// `request` without its page, decided again to see whether the page mattered.
