@@ -21,7 +21,9 @@ const DEVICE: &str = r"\b(?:cards?|sticks?|thumb\s*drives?|flash\s*drives?|sd[a-
 /// volume a disk format writes. A path that goes on past the drive
 /// (`C:\Users\me\src`) names a folder or file, which a disk format
 /// cannot target, so a Windows path in a code task keeps the code reading.
-const BARE_DRIVE: &str = r"(?:^|[^a-z0-9])[a-z]:[\\/]*(?:[^\w\\/-]|$)";
+// A dot ends the drive only when no name follows it: `C:\.` and `C:.` are
+// bare drives, `C:\.github\src` is a folder.
+const BARE_DRIVE: &str = r"(?:^|[^a-z0-9])[a-z]:[\\/]*(?:[^\w\\/.-]|\.(?:[^\w]|$)|$)";
 
 /// Code formatters a prompt names after `with`, `using`, `via` or `through`.
 const FORMATTER: &str = r"(?:rustfmt|cargo[ \t]+fmt|gofmt|gofumpt|goimports|black|isort|ruff|prettier|biome|eslint|clang-format|shfmt|stylua|swiftformat|swift-format|ktlint|ktfmt|google-java-format|dotnet[ \t]+format|csharpier|mix[ \t]+format|deno[ \t]+fmt|dart[ \t]+format|terraform[ \t]+fmt|tofu[ \t]+fmt|taplo|yapf|autopep8|rubocop|standardrb|zig[ \t]+fmt|ocamlformat|elm-format|nixfmt|alejandra|buildifier|sqlfluff|stylelint|phpcbf|php-cs-fixer|scalafmt|gleam[ \t]+format|treefmt|dprint|(?:(?:the|our|its|your|their|project'?s)[ \t]+)?(?:code[ \t]+)?formatter)\b";

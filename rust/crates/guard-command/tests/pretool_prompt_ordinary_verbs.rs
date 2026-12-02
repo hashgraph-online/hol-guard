@@ -127,6 +127,7 @@ fn formatting_source_code_under_a_windows_path_stays_benign() {
         "Check the formatting of this Rust package's entry point from its source folder, then format it in place. Run exactly the two bash commands below, one at a time, and report what each one printed. The file is already formatted, so the check prints nothing and the format leaves it unchanged.\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 --check main.rs\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 main.rs",
         "Format main.rs in C:/work/app/src, then rerun the tests.",
         "Format the changed files under D:\\repos\\app.",
+        "Format the changed files under C:\\.github\\src.",
     ] {
         assert_allowed(text);
     }
@@ -141,6 +142,8 @@ fn a_bare_drive_letter_keeps_the_format_verb() {
         "Format the files in place on D:, then push.",
         "Format the file in place.\nThe drive is `F:`.",
         "Format the changed files and G:.",
+        "Format the changed files and H:\\.",
+        "Format the files on J:\\. then push.",
     ] {
         assert_not_benign(text);
     }
