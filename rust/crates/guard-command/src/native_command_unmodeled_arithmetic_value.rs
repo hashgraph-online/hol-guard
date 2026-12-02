@@ -112,21 +112,38 @@ fn word_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
 }
 
-/// Whether every place outside arithmetic that names `name` expands it or
-/// assigns it a number.
+/// Whether the text binds `name` to a number before arithmetic first reads
+/// it, and every place outside arithmetic that names it expands it or
+/// assigns it a number. A name the text never binds holds whatever the
+/// shell or the caller put there: `REPLY` after a bare `read`, `MAPFILE`
+/// after a bare `mapfile`, or an inherited variable, and Bash evaluates
+/// that text, subscripts included, just the same.
 fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -> bool {
     let name: Vec<char> = name.chars().collect();
+    let mut bound = false;
     let mut index = 1;
     while index + name.len() <= chars.len() {
         let after = chars.get(index + name.len()).copied();
         let occurs = chars[index..index + name.len()] == name[..]
             && !word_character(chars[index - 1])
-            && !after.is_some_and(word_character)
-            && !spans
-                .iter()
-                .any(|&(open, close)| (open..=close).contains(&index));
+            && !after.is_some_and(word_character);
         if !occurs {
             index += 1;
+            continue;
+        }
+        let assigned = after == Some('=') && chars.get(index + name.len() + 1) != Some(&'=');
+        if spans
+            .iter()
+            .any(|&(open, close)| (open..=close).contains(&index))
+        {
+            // An assignment inside arithmetic stores a number. Any other
+            // place there reads the name, which must hold one by then.
+            if assigned {
+                bound = true;
+            } else if !bound {
+                return false;
+            }
+            index += name.len();
             continue;
         }
         // An option letter such as `grep -n` or `sed -n` binds nothing.
@@ -136,13 +153,14 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
         let expanded = option
             || chars[index - 1] == '$'
             || (chars[index - 1] == '{' && index >= 2 && chars[index - 2] == '$');
-        let assigned = after == Some('=') && chars.get(index + name.len() + 1) != Some(&'=');
-        if !expanded && !(assigned && assigns_a_number(chars, index + name.len() + 1)) {
+        let binds = !expanded && assigned && assigns_a_number(chars, index + name.len() + 1);
+        if !expanded && !binds {
             return false;
         }
+        bound |= binds;
         index += name.len();
     }
-    true
+    bound
 }
 
 /// Whether the value that starts at `at` is digits, arithmetic or a `$(…)`

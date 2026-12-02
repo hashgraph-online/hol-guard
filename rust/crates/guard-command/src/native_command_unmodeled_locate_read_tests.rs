@@ -83,6 +83,13 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         "n=$(cat a.txt); let m=n+1; echo $m",
         "n=$(cat a.txt); echo $[n+1]",
         "n=$(cat src/main.rs | wc -l); read n < a.txt; (( n )) && echo $((n))",
+        // A name the command never binds holds text the shell or the caller
+        // set, and a name read before its binding holds that text too.
+        "k=$(nproc); echo $((n)),$((n+1))",
+        "k=$(nproc); read < a.txt; echo $((REPLY)) $((REPLY+1))",
+        "k=$(nproc); mapfile < a.txt; echo $((MAPFILE)) $((MAPFILE+1))",
+        "k=$(nproc); echo $((n)); n=5; echo $((n+1))",
+        "k=$(nproc); (( n+1 )); n=$(nproc); echo $((n))",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(
