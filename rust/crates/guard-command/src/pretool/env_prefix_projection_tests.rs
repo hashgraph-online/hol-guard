@@ -375,6 +375,7 @@ fn a_data_setting_keeps_only_a_profile_that_drops_it() {
         command: "vitest run".into(),
         setting: "REPORT_DIR".into(),
         data_only,
+        programs: vec!["vitest".into()],
     };
     let vitest = "native_vitest_readonly_containment_required";
     let raw = || verdict("review", "native_package_review");

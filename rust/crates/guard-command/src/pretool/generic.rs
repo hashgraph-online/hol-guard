@@ -743,7 +743,9 @@ fn evaluate_envelope(
         // An extension rule that governs the command was written for its
         // plain form; a setting in front can change what it acts on (a target
         // org, a profile), so that command keeps failing closed.
-        if let Some(projected) = projected.filter(|result| !extension_rule_matched(result)) {
+        if let Some(projected) =
+            projected.filter(|result| !extension_rule_matched_on(result, &reviewed.programs))
+        {
             let raw = evaluate_envelope(
                 harness,
                 event,
@@ -757,7 +759,7 @@ fn evaluate_envelope(
             // The workspace sandbox runs the exact text, settings included,
             // so a contained verdict needs no review for them.
             let mut projected = projected;
-            if matches!(raw.minimum_action.as_str(), "allow" | "warn" | "review")
+            if super::workspace_contained::settings_carry_admits(&raw)
                 && !raw.action.sensitive_target
                 && super::workspace_contained::carry_settings(
                     &mut projected,
@@ -1542,6 +1544,42 @@ fn evaluate_envelope(
         super::git_probe::probe_budget_spent(deadline),
     );
     result
+}
+
+/// Whether an extension rule matched a step a removed setting reaches.
+///
+/// A shell applies `NAME=value` to the simple command it stands in front of
+/// and to nothing else, so in `PYTHONPATH=. pytest -q && git status --short`
+/// the setting cannot change what `git status` does, and a rule that governs
+/// Git reads judged that step exactly as written. Only a rule matched on a
+/// step whose program carried a setting keeps the command failing closed. A
+/// step this check cannot place, or whose program it cannot name, counts as
+/// reached, and program names compare without quotes or case so a spelling
+/// difference can only widen what counts as reached.
+fn extension_rule_matched_on(result: &PreToolResultV1, prefixed_programs: &[String]) -> bool {
+    use env_prefix_projection::program_names;
+    let program = |word: &str| program_names(word)[0].clone();
+    let prefixed: Vec<String> = prefixed_programs
+        .iter()
+        .flat_map(|word| program_names(word))
+        .collect();
+    if prefixed.is_empty() || prefixed.iter().any(String::is_empty) {
+        return extension_rule_matched(result);
+    }
+    result.command_extensions.as_ref().is_some_and(|batch| {
+        batch.observations.iter().any(|row| {
+            row.effective_segment_indexes.iter().any(|index| {
+                let executable = row
+                    .matcher_evidence
+                    .iter()
+                    .find(|evidence| evidence.segment_index == *index)
+                    .and_then(|evidence| evidence.executable.as_deref())
+                    .map(program)
+                    .unwrap_or_default();
+                executable.is_empty() || prefixed.contains(&executable)
+            })
+        })
+    })
 }
 
 fn extension_rule_matched(result: &PreToolResultV1) -> bool {

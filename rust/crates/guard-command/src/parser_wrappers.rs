@@ -350,6 +350,35 @@ pub(crate) const PRIVILEGE_WRAPPERS: &[&str] = &["doas", "gsudo", "pkexec", "run
 
 const INLINE_SHELLS: &[&str] = &["sh", "bash", "dash", "ash"];
 
+/// Whether the parser may model the command these words start as another
+/// program: a prefix, launcher or wrapper it walks past, or a shell whose
+/// inline script it reads instead. A reader that pairs the first word with the
+/// parsed executable cannot do so for these; the list leans wide, since a
+/// name that is not unwrapped only keeps that reader on its cautious path.
+pub(crate) fn models_another_program(words: &[String]) -> bool {
+    let Some(first) = words.first() else {
+        return true;
+    };
+    let name = executable_basename(first);
+    transparent_prefix(words, 0).is_some()
+        || launcher_program(words, 0).is_some()
+        || PRIVILEGE_WRAPPERS.contains(&name)
+        || INLINE_SHELLS.contains(&name)
+        || matches!(
+            name,
+            "command"
+                | "env"
+                | "exec"
+                | "fish"
+                | "ksh"
+                | "nohup"
+                | "time"
+                | "timeout"
+                | "xargs"
+                | "zsh"
+        )
+}
+
 /// The script a shell carries in this same text, when the text is nothing but
 /// that invocation.
 ///

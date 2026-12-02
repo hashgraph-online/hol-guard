@@ -52,6 +52,13 @@ pub(super) struct Reviewed {
     pub(super) first: Option<String>,
     /// Whether every one is plain data the read-only profiles drop.
     pub(super) data_only: bool,
+    /// How many have been recorded, so the projection can tell which simple
+    /// command carried one.
+    pub(super) recorded: usize,
+    /// The program word of each simple command that carried one. A shell
+    /// applies a prefix to its own simple command only, so these are the
+    /// only programs a removed setting can reach.
+    pub(super) programs: Vec<String>,
 }
 
 impl Default for Reviewed {
@@ -59,14 +66,55 @@ impl Default for Reviewed {
         Self {
             first: None,
             data_only: true,
+            recorded: 0,
+            programs: Vec::new(),
         }
     }
 }
 
 /// Record a reviewable setting; `search_path` is set for a setting that
 /// picks where a toolchain finds its modules.
+impl Reviewed {
+    /// Notes the program the settings just recorded reach, given the words
+    /// of their simple command. A wrapper or shell hands them to a program
+    /// the parser names instead (`timeout 30 tool`, `sh -c 'tool'`), so it
+    /// is noted as an empty name, which keeps the caller on its cautious path.
+    pub(super) fn reached<'a>(&mut self, words: impl Iterator<Item = &'a str>) {
+        let raw: Vec<&str> = words.collect();
+        let words: Vec<String> = raw
+            .iter()
+            .map(|word| word.replace(['\'', '"', '\\'], ""))
+            .collect();
+        let wrapped = crate::parser_wrappers::models_another_program(&words);
+        // The word as written: a backslash may be a Windows path separator or
+        // a shell escape, and the rule match reads it both ways.
+        let program = match raw.first() {
+            Some(first) if !wrapped => (*first).to_owned(),
+            _ => String::new(),
+        };
+        self.programs.push(program);
+    }
+}
+
+/// The names a program word can carry once the shell has read it, lowercased
+/// for comparison with matcher evidence. A backslash is a Windows separator in
+/// `'C:\\tools\\git.exe'` and an escape in `g\\it`, so the word is read both
+/// ways: split at every separator before unescaping, and unescaped before
+/// splitting at `/`. A rule matched on either name still holds.
+pub(crate) fn program_names(word: &str) -> [String; 2] {
+    let keep = |text: &str, drop: &[char]| -> String {
+        text.chars().filter(|c| !drop.contains(c)).collect()
+    };
+    let quoteless = keep(word, &['\'', '"']);
+    let split = quoteless.rsplit(['/', '\\']).next().unwrap_or_default();
+    let unescaped = keep(&quoteless, &['\\']);
+    let joined = unescaped.rsplit('/').next().unwrap_or_default();
+    [split.to_ascii_lowercase(), joined.to_ascii_lowercase()]
+}
+
 pub(super) fn record(reviewed: &mut Reviewed, name: &str, value: &str, search_path: bool) {
     reviewed.first.get_or_insert_with(|| name.to_owned());
+    reviewed.recorded += 1;
     reviewed.data_only &= !search_path && plain_data(name, value);
 }
 
