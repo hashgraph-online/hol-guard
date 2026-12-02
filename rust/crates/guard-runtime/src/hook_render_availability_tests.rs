@@ -146,6 +146,29 @@ fn unavailable_event_denies_pre_tool_and_preserves_post_tool_activity_marker() {
         "deny"
     );
 }
+
+#[test]
+fn unavailable_event_watch_continue_is_rendered_by_rust() {
+    let mut req = request("unavailable_event");
+    req.harness = "pi".into();
+    req.cli = Some(json!({
+        "payload": {"hook_event_name": "PreToolUse"},
+        "record_post_tool_activity": false,
+        "watch_continue": true,
+        "reason_code": "native_command_control_binding_unavailable",
+    }));
+    let response = decode(evaluate_hook_render_request(&req).expect("encoded"));
+    let document = response.payload.expect("payload")["response"].clone();
+    assert_eq!(document["event_name"], "PreToolUse");
+    assert_eq!(document["watch_continue"], true);
+    assert_eq!(document["response"]["decision"], "allow");
+    assert_eq!(document["response"]["policy_action"], "warn");
+    assert_eq!(
+        document["response"]["reason_code"],
+        "native_command_control_binding_unavailable"
+    );
+}
+
 #[test]
 fn fail_closed_verdict_uses_the_rust_contract_envelope() {
     let mut req = request("fail_closed_verdict");

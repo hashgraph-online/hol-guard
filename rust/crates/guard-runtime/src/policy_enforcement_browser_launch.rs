@@ -4,7 +4,7 @@
 //! remote-debugging launch keeps its review there. A hook payload names only the server, so the
 //! hook reads the launch from the harness's own MCP configuration: Claude Code's project
 //! `.mcp.json`, its user state file (user and local scope), Codex's `config.toml`, Cursor's
-//! `mcp.json` and Oh My Pi's `mcp.json` and `.mcp.json`. Cursor names no server, only the
+//! `mcp.json`, Oh My Pi's `mcp.json` and `.mcp.json` and Z Code's `mcp.servers`. Cursor names no server, only the
 //! command that launches it, so every Cursor entry with that exact command line is read. Oh My
 //! Pi turns the dashes of a server name into underscores, so every entry whose name reads the
 //! same that way is read. The
@@ -20,9 +20,9 @@
 //! environment name), since that file can attach the driver to an existing browser.
 //!
 //! Known limit: a server added only on the harness's command line (Claude Code's `--mcp-config`
-//! and `--strict-mcp-config`, Codex's `-c mcp_servers...` overrides) is not in any file the hook
-//! reads. The hook decides on the entries the files declare under that server name, and when they
-//! declare none it keeps the review.
+//! and `--strict-mcp-config`, Codex's `-c mcp_servers...` overrides) or shipped by a Z Code plugin
+//! is not in any file the hook reads. The hook decides on the entries the files declare under that
+//! server name, and when they declare none it keeps the review.
 
 use std::fs::File;
 use std::io::Read;
@@ -93,6 +93,9 @@ pub(super) fn server_launches(
         }
         ("omp", LaunchLookup::Server(server)) => {
             omp_entries(&home, cwd, &Select::Token(server.replace('-', "_")))?
+        }
+        ("zcode", LaunchLookup::Server(server)) => {
+            zcode_entries(&home, cwd, &Select::Name(server))?
         }
         ("cursor", LaunchLookup::Server(server)) => {
             cursor_entries(&home, cwd, &Select::Name(server))?
@@ -251,6 +254,36 @@ fn omp_entries(home: &Path, cwd: &Path, select: &Select<'_>) -> Option<Vec<Map<S
         .iter()
         .flat_map(|root| [root.join("mcp.json"), root.join(".mcp.json")]);
     json_entries(files, select)
+}
+
+/// Z Code's `mcp.servers`: `config.json` (the Desktop app) and `setting.json` (the npm CLI) in
+/// `.zcode/cli` under `$ZCODE_HOME` or the home folder, then the project file
+/// `.zcode/cli/config.json` in the session directory and each of its parents. A `ZCODE_HOME` that
+/// is not an absolute path keeps the review.
+fn zcode_entries(home: &Path, cwd: &Path, select: &Select<'_>) -> Option<Vec<Map<String, Value>>> {
+    let zcode_home = match std::env::var_os("ZCODE_HOME").filter(|path| !path.is_empty()) {
+        Some(path) if cfg!(not(test)) => PathBuf::from(path),
+        _ => home.to_path_buf(),
+    };
+    if !zcode_home.is_absolute() {
+        return None;
+    }
+    let user = zcode_home.join(".zcode/cli");
+    let files = [user.join("config.json"), user.join("setting.json")]
+        .into_iter()
+        .chain(
+            cwd.ancestors()
+                .map(|dir| dir.join(".zcode/cli/config.json")),
+        );
+    let mut entries = Vec::new();
+    let mut read = std::collections::BTreeSet::new();
+    for file in files.filter(|file| read.insert(file.clone())) {
+        if let Some(config) = json_object(&file)? {
+            let servers = config.get("mcp").and_then(|mcp| mcp.get("servers"));
+            push_entries(&mut entries, servers, select)?;
+        }
+    }
+    Some(entries)
 }
 
 fn json_entries(

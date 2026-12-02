@@ -7,16 +7,25 @@
 use crate::CommandModelRequestV1;
 use guard_contracts::PreToolResultV1;
 use targets::{
-    bounded_write, plan_note_output_target, relative_saved_reads, safe_output_target,
-    sibling_heredoc_target,
+    bounded_write, instruction_file, plan_note_output_target, relative_saved_reads,
+    safe_output_target, sibling_heredoc_target,
 };
 
 #[path = "redirect_git_chain.rs"]
 pub(super) mod git_chain;
 #[path = "redirect_input.rs"]
 mod input;
+#[path = "redirect_join.rs"]
+mod join;
 #[path = "redirect_leading_chain.rs"]
 mod leading_chain;
+pub(super) use join::join;
+#[cfg(test)]
+use join::rank;
+#[path = "redirect_rewrite.rs"]
+mod rewrite;
+pub(super) use rewrite::{boundary, remove_quoted_heredoc, skip_heredoc_bodies, trailing_word};
+use rewrite::{remove_output_redirect, same_command_aside_from_descriptor_spacing};
 #[path = "redirect_stdin.rs"]
 mod stdin;
 pub(super) use stdin::{heredoc_records_commit_message, heredoc_segment, skip_bodies};
@@ -93,6 +102,9 @@ pub(super) fn project(
     let mut escaped = false;
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut saw_stdin_data = false;
+    // A here-string word may still expand a variable; a quoted heredoc body
+    // is the literal bytes between its lines.
+    let mut saw_here_string = false;
     // Whether a separator came after the literal standard input, so which
     // command the shell hands those bytes to is no longer in the text.
     let mut stdin_separated = false;
@@ -200,6 +212,7 @@ pub(super) fn project(
             '<' if chars.get(index + 1) == Some(&'<') && chars.get(index + 2) == Some(&'<') => {
                 index = stdin::remove_here_string(&chars, index, &mut out)?;
                 saw_stdin_data = true;
+                saw_here_string = true;
                 removed = true;
                 continue;
             }
@@ -296,17 +309,25 @@ pub(super) fn project(
     if saw_stdin_data && !stdin::reads_data(&model, stdin_separated) {
         return None;
     }
-    // Literal standard input leaves a bare `cat` that still reads
-    // standard input, which only the workspace sandbox bounds. A plan note in
-    // the harness home and a repository beside the session's directory lie
-    // outside that sandbox, so the write checked above is all that is left to
-    // prove, and a no-op stands in for the command.
+    // Literal standard input leaves a bare `cat` that copies those bytes to
+    // the redirect. A quoted heredoc body is literal text, so `cat > f <<'EOF'`
+    // writes exactly what a file-write tool would, and the target check above
+    // is the whole proof: a no-op stands in for the command. That holds on
+    // hosts with no workspace sandbox to run the `cat` in, such as Windows. A
+    // here-string word may expand a variable, so it keeps the sandbox route
+    // except for a plan note in the harness home or a repository beside the
+    // session's directory, which lie outside that sandbox. Agent instruction
+    // files such as AGENTS.md keep the sandbox route either way, since the
+    // sandbox denies writing them.
     let command = if saw_stdin_data
         && stdin::is_bare_cat(&model)
         && bounded_writes
         && writes_file
         && targets.iter().all(|target| {
-            plan_note_output_target(target, context) || sibling_heredoc_target(target, context)
+            !instruction_file(target)
+                && (!saw_here_string
+                    || plan_note_output_target(target, context)
+                    || sibling_heredoc_target(target, context))
         }) {
         NO_OP.to_owned()
     } else {
@@ -416,300 +437,6 @@ pub(super) fn package_profile(reason: &str) -> bool {
 /// own. The single command belongs there for the same reason.
 pub(super) fn redirected_profile(reason: &str) -> bool {
     package_profile(reason) || reason == "native_pytest_readonly_containment_required"
-}
-
-pub(super) fn join(
-    mut projected: PreToolResultV1,
-    raw: PreToolResultV1,
-    projection: &RedirectProjection,
-) -> PreToolResultV1 {
-    let (writes_file, bounded_writes) = (projection.writes_file, projection.bounded_writes);
-    // Stripping a benign descriptor copy must not replace an allow the raw
-    // command already earned. A file write still goes through the floors below.
-    if !writes_file
-        && raw.decision == "allow"
-        && matches!(raw.minimum_action.as_str(), "allow" | "warn")
-    {
-        return raw;
-    }
-    // A network read's body may still be saved to a scratch file, which no
-    // tool loads on its own.
-    let scratch_body = projection.scratch_writes
-        && projected.reason_code == crate::pretool::curl_reads::NETWORK_READ_REASON;
-    let other_proof =
-        projection.init_chain && projected.reason_code != crate::pretool::git_init_chain::REASON;
-    // A scratch log the sink writes itself leaves the core's own sandbox
-    // route intact: the redirect is peeled before anything runs.
-    let sink_log = projection.sink_log
-        && projected.minimum_action == "sandbox-required"
-        && !projected.action.sensitive_target
-        && !raw.action.sensitive_target
-        && !other_proof;
-    if writes_file
-        && !scratch_body
-        && !sink_log
-        && (other_proof || redirect_disqualifies_containment(&projected.reason_code))
-    {
-        write_review(&mut projected);
-        projected.explicitly_benign = false;
-    }
-    projected.action.sensitive_target |= raw.action.sensitive_target;
-    projected.action.bounded &= raw.action.bounded;
-    // The raw text's sandbox route is the fallback for a write the parser
-    // could not bound. Once the projection has bounded every target, it
-    // discharges that route the same way it discharges the generic review.
-    let contained_fallback =
-        bounded_writes && raw.reason_code == "native_workspace_containment_required";
-    // Removing an inert sink -- `2>&1`, `2>/dev/null`, `>/dev/null` -- leaves
-    // the same programs with the same arguments and opens no file, so the
-    // projection is the whole command. The raw pass beside it is evaluated
-    // without the caller's command extensions and fails closed on the redirect
-    // text the parser leaves in place, so letting it outrank the projection
-    // cost a Git step the Allow it keeps when the quiet redirect is absent.
-    if raw.reason_code != "native_command_review_required"
-        && raw.reason_code != "native_command_extension_evaluation_failed"
-        && !contained_fallback
-        && !projection.inert_sinks
-        && rank(&raw.minimum_action) > rank(&projected.minimum_action)
-    {
-        projected.minimum_action = raw.minimum_action;
-        projected.policy_action = raw.policy_action;
-        projected.decision = raw.decision;
-        projected.reason_code = raw.reason_code;
-        projected.reason = raw.reason;
-        // The raw text can earn a read-only profile on its own, which the
-        // redirect disqualifies too; its workspace sandbox route stays.
-        let profile = &projected.reason_code;
-        if writes_file
-            && (package_profile(profile) || profile.ends_with("_readonly_containment_required"))
-        {
-            write_review(&mut projected);
-        }
-    }
-    // `echo done > notes.txt` is the same edit an agent's own write tool makes.
-    let bounded = bounded_writes
-        && projected.minimum_action == "allow"
-        && projected.decision == "allow"
-        && !projected.action.sensitive_target;
-    if writes_file && !bounded && rank(&projected.minimum_action) < rank("review") {
-        write_review(&mut projected);
-    }
-    projected.explicitly_benign &=
-        projected.minimum_action == "allow" && !projected.action.sensitive_target;
-    projected
-}
-
-fn write_review(result: &mut PreToolResultV1) {
-    result.minimum_action = "review".into();
-    result.policy_action = "review".into();
-    result.decision = "deny".into();
-    result.reason_code = "native_command_redirect_write_review".into();
-    result.reason =
-        "HOL Guard requires review because this command writes its output to a file.".into();
-}
-
-fn rank(action: &str) -> u8 {
-    match action {
-        "allow" => 0,
-        "warn" => 1,
-        "review" => 2,
-        "require-reapproval" => 3,
-        "sandbox-required" => 4,
-        _ => 5,
-    }
-}
-
-/// `2>&1` and `2>/dev/null` glued to `;`, `|`, or `&` name the same command
-/// as the form with a space. Other redirects stay in the comparison, so
-/// removing `> out` beside a kept copy still counts as a change.
-fn same_command_aside_from_descriptor_spacing(raw: &str, command: &str) -> bool {
-    spaced_descriptor_copies(raw)
-        .split_whitespace()
-        .eq(spaced_descriptor_copies(command).split_whitespace())
-}
-
-fn spaced_descriptor_copies(text: &str) -> String {
-    const COPIES: &[&str] = &["2>&1", "2>/dev/null"];
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len() + 4);
-    let mut index = 0usize;
-    while index < chars.len() {
-        if matches!(chars[index], ';' | '|' | '&') {
-            if let Some(copy) = COPIES.iter().copied().find(|copy| {
-                chars[index + 1..]
-                    .iter()
-                    .copied()
-                    .take(copy.chars().count())
-                    .eq(copy.chars())
-            }) {
-                out.push(chars[index]);
-                out.push(' ');
-                out.push_str(copy);
-                index += 1 + copy.chars().count();
-                continue;
-            }
-        }
-        out.push(chars[index]);
-        index += 1;
-    }
-    out
-}
-
-fn remove_output_redirect(
-    chars: &[char],
-    start: usize,
-    out: &mut String,
-    context: super::super::PathContext<'_>,
-    targets: &mut Vec<String>,
-    bounded_writes: &mut bool,
-    temporary_writes: &mut bool,
-) -> Option<usize> {
-    let mut index = start + 1;
-    let descriptor = trailing_word(out).to_owned();
-    let duplicate = chars.get(index) == Some(&'&');
-    match descriptor.as_str() {
-        "" => {}
-        "1" | "2" | "&" => {
-            out.truncate(out.len() - 1);
-        }
-        _ if descriptor.chars().all(|value| value.is_ascii_digit()) => return None,
-        _ => {}
-    }
-    if duplicate {
-        // Only stderr-to-stdout is a bounded descriptor copy.
-        if descriptor != "2"
-            || chars.get(index + 1) != Some(&'1')
-            || !boundary(chars.get(index + 2))
-        {
-            return None;
-        }
-        out.push_str(" 2>&1");
-        return Some(index + 2);
-    }
-    if chars.get(index) == Some(&'>') {
-        index += 1;
-    }
-    if matches!(chars.get(index), Some('|' | '(' | '>' | '<' | '&')) {
-        return None;
-    }
-    while matches!(chars.get(index), Some(' ' | '\t')) {
-        index += 1;
-    }
-    let target_start = index;
-    while chars
-        .get(index)
-        .is_some_and(|value| !value.is_whitespace() && !matches!(value, ';' | '|' | '&' | ')'))
-    {
-        index += 1;
-    }
-    let target: String = chars[target_start..index].iter().collect();
-    if target == "/dev/null" {
-        // Stderr-to-null is part of the read-only proof. Dropping it makes a
-        // benign pipeline look like an unproven command.
-        if descriptor == "2" {
-            out.push_str("2>/dev/null");
-        }
-        out.push(' ');
-        return Some(index);
-    }
-    if !safe_output_target(&target, context) {
-        return None;
-    }
-    *bounded_writes &= bounded_write(&target, context);
-    *temporary_writes &= super::super::chain_temporary::temporary_file_target(
-        &target,
-        context.home_dir,
-        context.cwd,
-    );
-    targets.push(target);
-    out.push(' ');
-    Some(index)
-}
-
-pub(super) fn remove_quoted_heredoc(
-    chars: &[char],
-    start: usize,
-    out: &mut String,
-    heredocs: &mut Vec<(String, bool)>,
-) -> Option<usize> {
-    if chars.get(start + 1) != Some(&'<') || chars.get(start + 2) == Some(&'<') {
-        return None;
-    }
-    if !trailing_word(out).is_empty() {
-        return None;
-    }
-    let mut index = start + 2;
-    let strip_tabs = chars.get(index) == Some(&'-');
-    if strip_tabs {
-        index += 1;
-    }
-    while matches!(chars.get(index), Some(' ' | '\t')) {
-        index += 1;
-    }
-    // An unquoted delimiter expands `$(...)` inside the body.
-    let delimiter_quote = *chars
-        .get(index)
-        .filter(|value| matches!(value, '\'' | '"'))?;
-    index += 1;
-    let delimiter_start = index;
-    while chars
-        .get(index)
-        .is_some_and(|value| value.is_ascii_alphanumeric() || *value == '_')
-    {
-        index += 1;
-    }
-    let delimiter: String = chars[delimiter_start..index].iter().collect();
-    if delimiter.is_empty()
-        || delimiter.len() > MAX_HEREDOC_DELIMITER
-        || chars.get(index) != Some(&delimiter_quote)
-        || !boundary(chars.get(index + 1))
-    {
-        return None;
-    }
-    heredocs.push((delimiter, strip_tabs));
-    out.push(' ');
-    Some(index + 1)
-}
-
-pub(super) fn skip_heredoc_bodies(
-    chars: &[char],
-    mut index: usize,
-    heredocs: &mut Vec<(String, bool)>,
-) -> Option<usize> {
-    for (delimiter, strip_tabs) in heredocs.drain(..) {
-        loop {
-            if index >= chars.len() {
-                return None;
-            }
-            let end = chars[index..]
-                .iter()
-                .position(|value| *value == '\n')
-                .map_or(chars.len(), |offset| index + offset);
-            let line: String = chars[index..end].iter().collect();
-            let line = if strip_tabs {
-                line.trim_start_matches('\t')
-            } else {
-                line.as_str()
-            };
-            let matched = line == delimiter;
-            index = end + 1;
-            if matched {
-                break;
-            }
-        }
-    }
-    Some(index.min(chars.len()))
-}
-
-pub(super) fn trailing_word(out: &str) -> &str {
-    let start = out
-        .rfind(|value: char| value.is_whitespace() || matches!(value, ';' | '|'))
-        .map_or(0, |position| position + 1);
-    &out[start..]
-}
-
-pub(super) fn boundary(value: Option<&char>) -> bool {
-    value.is_none_or(|value| value.is_whitespace() || matches!(value, ';' | '|' | '&' | '<' | '>'))
 }
 
 #[cfg(test)]
