@@ -423,9 +423,7 @@ fn parse_env_value(raw: &str) -> Option<String> {
                 decoded.push(character);
             }
         }
-        let Some(closing) = closing else {
-            return None;
-        };
+        let closing = closing?;
         let rest = trimmed[closing + 1..].trim_start();
         if !(rest.is_empty() || rest.starts_with('#')) {
             return None;
