@@ -1,6 +1,6 @@
 {
   "activation": "opt-in",
-  "description": "Local-first post-sales AI harness: 22 specialist agents draft renewals, expansions, QBRs, and more into a human approval queue. Runs on your machine, data stays local. Free and open source.",
+  "description": "Local-first post-sales AI harness: 22 specialist agents draft renewals, expansions, QBRs, and more into a human approval queue. Runs on your machine with local storage; processing location depends on the configured LLM provider (local Ollama by default, hosted provider if configured). Free and open source.",
   "homepage": "https://github.com/jfournier555/belay",
   "icon": {
     "kind": "none"
