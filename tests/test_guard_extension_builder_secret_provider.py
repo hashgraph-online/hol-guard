@@ -51,6 +51,7 @@ def test_secret_provider_generate_is_default_off_and_value_free(
     assert manifest["default_enabled"] is False
     assert manifest["privacy"]["shares_secret_values"] is False
     assert manifest["privacy"]["shares_connection_credentials"] is False
+    assert manifest["endpoints"][0]["paths"] == ["/v1/example/record"]
     assert "fixture-value" not in output.read_text(encoding="utf-8")
 
 
