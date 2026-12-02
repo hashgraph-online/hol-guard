@@ -15,6 +15,9 @@ fn a_data_heredoc_beside_a_named_substitution_reaches_review() {
         "v=$(git rev-parse --short HEAD); cat > notes.txt <<'EOF'\nrelease notes\nEOF\necho \"$v\"",
         "cat > notes.txt <<EOF\nplain line\nEOF\nfor i in 1 2; do out=$(cargo test 2>&1); echo \"$out\" | tail -1; done",
         "python3 - <<'EOF'\nprint(1)\nEOF\ngit log -1 $(git rev-parse HEAD)",
+        // A substitution that closed before the heredoc encloses nothing.
+        "v=$(\ngit rev-parse --short HEAD\n)\ncat > notes.txt <<'EOF'\nnotes\nEOF\necho \"$v\"",
+        "v=\"$(git rev-parse --short HEAD)\"; cat > notes.txt <<'EOF'\nnotes (draft)\nEOF\necho \"$v\"",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
@@ -42,6 +45,15 @@ fn a_heredoc_beside_a_substitution_it_cannot_bound_keeps_its_evaluation_failure(
         // A heredoc opened inside a substitution feeds whatever runs there.
         "x=$(sh <<'EOF'\nrm -rf ~/notes\nEOF\n); echo $x",
         "echo $(bash <<'EOF'\nrm -rf ~/notes\nEOF\n)",
+        // The substitution opens on an earlier line than the heredoc.
+        "x=$(\ncat <<'EOF'\nrm -rf ~/notes\nEOF\n); echo $x",
+        "x=$(\nsh <<'EOF'\nrm -rf ~/notes\nEOF\n); echo $(date)",
+        "x=`\nsh <<'EOF'\nrm -rf ~/notes\nEOF\n`; echo $(date)",
+        "x=$(\npython3 - <<'EOF'\nprint(1)\nEOF\n); echo $(date)",
+        "x=\"$(\necho ')'\nsh <<'EOF'\nrm -rf ~/notes\nEOF\n)\"; echo $(date)",
+        // `<<'E'O` closes on `EO`, so the `$(id)` line runs in the shell.
+        "cat <<'E'O\nEO\n$(id)\nE",
+        "cat <<E'O'\nE\n$(id)\nEO",
         // The output names the file the heredoc writes.
         "cat > $(cat name.txt) <<'EOF'\nx\nEOF",
         // The output becomes code for an interpreter.

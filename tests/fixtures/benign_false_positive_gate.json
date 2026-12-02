@@ -41203,6 +41203,38 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-heredoc-inside-substitution-opened-a-line-earlier",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=$(\nsh <<'EOF'\nrm -rf ~/notes\nEOF\n); echo $(date)"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-heredoc-delimiter-word-continues-past-quote",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat <<'E'O\nEO\n$(rm -rf ~/notes)\nE"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "home-tool-checkout-jq-cached-catalog",
       "fix_area": "shell",
       "harnesses": [
