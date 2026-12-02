@@ -1863,6 +1863,10 @@ mod bounded_tests;
 mod heredoc_lead_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
+mod env_prefix_line_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
 mod fd_exec_tests;
 
