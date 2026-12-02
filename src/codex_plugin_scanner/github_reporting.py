@@ -77,11 +77,7 @@ def build_scan_quality_signals(
     current_time = now or datetime.now(timezone.utc)
     evidence_age = _format_evidence_age(collected_at, current_time)
     first_remediation = next(
-        (
-            finding.remediation
-            for finding in _sorted_findings(result.findings)
-            if finding.remediation
-        ),
+        (finding.remediation for finding in _sorted_findings(result.findings) if finding.remediation),
         None,
     )
     return ScanQualitySignals(
