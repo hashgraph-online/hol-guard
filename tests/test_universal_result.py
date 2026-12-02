@@ -16,6 +16,7 @@ from codex_plugin_scanner.models import (
     build_severity_counts,
 )
 from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
@@ -54,8 +55,11 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     assert universal["artifact"]["sourceRevision"] == "abc123"
     assert universal["decision"]["securityScore"] == 42
     assert universal["decision"]["weightedScore"] == 0
-    assert universal["decision"]["scoreVersion"] == "security-score.v3"
-    assert universal["decision"]["scoreDimensions"]["securityBehavior"]["weight"] == 30
+    assert universal["decision"]["scoreVersion"] == SECURITY_SCORE_VERSION
+    assert {
+        name: dimension["weight"] for name, dimension in universal["decision"]["scoreDimensions"].items()
+    } == SCORE_DIMENSION_WEIGHTS
+    assert sum(SCORE_DIMENSION_WEIGHTS.values()) == 100
     assert universal["decision"]["freshness"] == "fresh"
     assert universal["evidence"][0]["expiresAt"] == "2026-12-28T00:00:00Z"
     assert universal["decision"]["safetyGate"] == "blocked"
@@ -158,6 +162,36 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert universal["decision"]["safetyGate"] == "review"
     assert universal["decision"]["tier"] == "reviewed"
     assert "verification_failed" in universal["decision"]["reasonCodes"]
+
+
+def test_universal_high_risk_score_is_capped_at_69() -> None:
+    finding = Finding(
+        rule_id="SEC-HIGH",
+        severity=Severity.HIGH,
+        category="security",
+        title="High finding",
+        description="A high-risk finding needs review.",
+    )
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        findings=(finding,),
+        severity_counts=build_severity_counts((finding,)),
+    )
+
+    universal = build_json_payload(
+        result,
+        source_revision="abc123",
+        package_digest="sha256:example",
+        now=TEST_NOW,
+    )["universal"]
+
+    assert universal["decision"]["weightedScore"] == 69
+    assert universal["decision"]["safetyGate"] == "review"
+    assert "score_capped_high_risk" in universal["decision"]["reasonCodes"]
 
 
 def test_universal_behavior_receipts_omit_trace_names() -> None:

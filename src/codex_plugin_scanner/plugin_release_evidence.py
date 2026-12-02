@@ -26,7 +26,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from .plugin_release_sbom import SbomSummary
-from .universal_result import SCORE_DIMENSION_WEIGHTS
+from .score_registry import validate_score_dimensions
 
 SCHEMA_VERSION = "plugin-release/v1"
 CLAIM = (
@@ -112,28 +112,7 @@ def _count(value: object) -> int:
 def _validated_score_dimensions(
     score_dimensions: Mapping[str, Mapping[str, object]] | None,
 ) -> dict[str, dict[str, int | str]] | None:
-    validated: dict[str, dict[str, int | str]] = {}
-    for key, value in (score_dimensions or {}).items():
-        if key not in SCORE_DIMENSION_WEIGHTS or not isinstance(value, Mapping):
-            continue
-        dimension_score = value.get("score")
-        dimension_weight = value.get("weight")
-        dimension_evidence = _text(value.get("evidence"), limit=64)
-        if (
-            isinstance(dimension_score, int)
-            and not isinstance(dimension_score, bool)
-            and 0 <= dimension_score <= 100
-            and isinstance(dimension_weight, int)
-            and not isinstance(dimension_weight, bool)
-            and 0 <= dimension_weight <= 100
-            and dimension_evidence is not None
-        ):
-            validated[key] = {
-                "score": dimension_score,
-                "weight": dimension_weight,
-                "evidence": dimension_evidence,
-            }
-    return validated or None
+    return validate_score_dimensions(score_dimensions)
 
 
 def _command_name(command: str) -> str:

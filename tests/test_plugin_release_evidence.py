@@ -5,6 +5,7 @@ import io
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timezone
 from email.message import Message
 from pathlib import Path
@@ -18,6 +19,7 @@ from codex_plugin_scanner.plugin_release_evidence import (
     plugin_release_evidence_sha256,
 )
 from codex_plugin_scanner.plugin_release_registration import oidc_audience
+from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
@@ -189,8 +191,12 @@ def test_runner_carries_weighted_score_dimensions_from_scanner_json(
                     "decision": {
                         "weightedScore": 87,
                         "scoreDimensions": {
-                            "securityBehavior": {"score": 91, "weight": 35, "evidence": "static-findings"},
-                            "packageProtocolConformance": {"score": 82, "weight": 20, "evidence": "manifest"},
+                            key: {
+                                "score": 91 if key == "securityBehavior" else 82,
+                                "weight": weight,
+                                "evidence": "static-findings" if key == "securityBehavior" else "manifest",
+                            }
+                            for key, weight in SCORE_DIMENSION_WEIGHTS.items()
                         },
                     },
                 },
@@ -205,24 +211,53 @@ def test_runner_carries_weighted_score_dimensions_from_scanner_json(
     evidence = json.loads((tmp_path / "evidence.json").read_text(encoding="utf-8"))
     assert evidence["weighted_score"] == 87
     assert evidence["score_dimensions"]["securityBehavior"]["score"] == 91
-    assert set(evidence["score_dimensions"]) == {"securityBehavior", "packageProtocolConformance"}
+    assert set(evidence["score_dimensions"]) == set(SCORE_DIMENSION_WEIGHTS)
     assert "weighted_score=87" in output.read_text(encoding="utf-8").splitlines()
     assert "scanner.json" not in (tmp_path / "evidence.json").read_text(encoding="utf-8")
 
 
-def test_evidence_bounds_score_dimension_content() -> None:
-    dimensions = {
-        "securityBehavior": {"score": 91, "weight": 35, "evidence": "e" * 200},
-        "unknown": {"score": 100, "weight": 1, "evidence": "should not be copied"},
-        "packageProtocolConformance": {"score": True, "weight": 20, "evidence": "bool"},
-        "sourceDependencyProvenance": {"score": 82, "weight": 15, "evidence": "provenance"},
+def _dimensions() -> dict[str, dict[str, object]]:
+    return {
+        key: {"score": 91, "weight": weight, "evidence": "e" * 200} for key, weight in SCORE_DIMENSION_WEIGHTS.items()
     }
 
-    evidence = _build(score_dimensions=dimensions)
+
+def test_evidence_bounds_score_dimension_content() -> None:
+    evidence = _build(score_dimensions=_dimensions())
     serialized = json.loads(plugin_release_evidence_json(evidence))
     assert serialized["score_dimensions"]["securityBehavior"]["evidence"] == "e" * 64
-    assert "unknown" not in serialized["score_dimensions"]
-    assert "packageProtocolConformance" not in serialized["score_dimensions"]
+    assert set(serialized["score_dimensions"]) == set(SCORE_DIMENSION_WEIGHTS)
+
+
+def _remove_dimension(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions.pop("transparency")
+
+
+def _add_unknown_dimension(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["unknown"] = {"score": 1, "weight": 1, "evidence": "x"}
+
+
+def _change_weight(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["securityBehavior"]["weight"] = 35
+
+
+def _change_score_type(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["securityBehavior"]["score"] = True
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [_remove_dimension, _add_unknown_dimension, _change_weight, _change_score_type],
+    ids=["missing", "unknown", "mismatched-weight", "invalid-score"],
+)
+def test_evidence_rejects_noncanonical_score_dimensions(
+    mutate: Callable[[dict[str, dict[str, object]]], None],
+) -> None:
+    dimensions = _dimensions()
+    mutate(dimensions)
+
+    with pytest.raises(ValueError, match="score_dimensions"):
+        _build(score_dimensions=dimensions)
 
 
 def test_runner_summary_fails_when_the_kit_check_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
