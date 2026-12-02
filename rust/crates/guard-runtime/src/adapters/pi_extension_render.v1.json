@@ -3528,7 +3528,7 @@
 "  // cold first prompt needs. The daemon gets the same share of it a tool",
 "  // hook's daemon call gets of GUARD_TIMEOUT_MS, leaving the same tail for",
 "  // recovery and the CLI fallback.",
-"  const HEADLESS_PROMPT_REVIEW_MS = 9000;",
+"  const HEADLESS_PROMPT_REVIEW_MS = 15000;",
 "  const HEADLESS_PROMPT_DAEMON_MS = HEADLESS_PROMPT_REVIEW_MS - GUARD_TIMEOUT_MS + GUARD_DAEMON_TIMEOUT_MS;",
 "  let headlessStopExit = false;",
 "  const reportHeadlessStop = (reason) => {",
