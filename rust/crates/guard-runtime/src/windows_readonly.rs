@@ -433,6 +433,9 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             workspace_writes: false,
         });
     }
+    if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
+        return Ok(launch);
+    }
     let executable = crate::windows_node_build::node_executable(Path::new(executable))?;
     let runtime = rest
         .iter()
@@ -671,6 +674,9 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
         }
     }
 }
+
+#[path = "windows_readonly_bun.rs"]
+mod bun;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

@@ -45226,6 +45226,72 @@
       "expect": "allow"
     },
     {
+      "id": "cargo-locate-project-below-a-home-build-jobs-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo locate-project"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-metadata-below-a-home-build-jobs-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo metadata --no-deps --format-version 1"
+      },
+      "cwd": "home_project",
+      "expect": "allow"
+    },
+    {
+      "id": "cargo-metadata-with-a-codegen-backend-flag-is-not-allowed",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo metadata --no-deps --format-version 1"
+      },
+      "cwd": "cargo_codegen_backend",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cargo locate-project"
+      },
+      "cwd": "cargo_codegen_backend",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
       "id": "setting-path-naming-a-private-key-file-is-not-allowed",
       "fix_area": "negative",
       "harnesses": [

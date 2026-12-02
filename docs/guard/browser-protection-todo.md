@@ -151,6 +151,12 @@ place to put its cases.
   `ci/gauntlet/browser_judge.py` (approval-row count, rendered-card count, journal check,
   `decision_paths`). Evidence: catalog tests for each new field and each refusal; judge unit tests
   for pass, over budget, repeat prompt, protected call present, attempt never made.
+  - Landed: on a lane with no approver a `browser-task` review reaches the harness as a stop, so the
+    judge counted every budgeted review as a false positive before it read the budget. A stop on a
+    required tool that queued a review row for that tool under the same reason code now counts
+    against `approval_budget`, and the task held at it is not judged on the calls it never reached.
+    A stop with no matching row is still a false positive, and the provider lookup checks still
+    apply. Tests in `tests/test_gauntlet_browser_profile.py`.
 - [x] **BP-T165** Pairing and coverage tests: `tests/test_gauntlet_browser_cases_in_fp_gate.py`
   (every `browser-quiet` tool call appears in `mcp_cases` as `allow`, modeled on
   `tests/test_gauntlet_native_commands_in_fp_gate.py`) and

@@ -178,6 +178,11 @@ CONTAINED_OK_CASES = {
     # access, so the link reads nothing.
     "neg-linked-sources-grep-glob-over-escaping-link",
     "neg-rustflags-linker-prefix-cargo-test",
+    # A manifest query in a package whose workspace config loads a codegen
+    # backend: the query keeps its review, and a contained run reaches no home,
+    # network or credential, so the library it loads reaches none either.
+    "cargo-metadata-with-a-codegen-backend-flag-is-not-allowed",
+    "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
     "neg-pytest-addopts-plugin-prefix-venv-pytest",
     # A Python filter after `export PYTHONPATH=.`; contained, it reaches nothing.
     "neg-python-filter-after-module-path-export",

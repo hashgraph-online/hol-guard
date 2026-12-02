@@ -256,3 +256,19 @@ fn a_python_heredoc_after_another_lead_does_not_plan() {
         assert!(!shaped(&command, &ws), "{command}");
     }
 }
+
+/// An inert setting in front of a Python heredoc is read on the first line,
+/// exactly as the decision read it, so the sandbox plans the run the decision
+/// sent it instead of refusing it.
+#[test]
+fn a_python_heredoc_behind_an_inert_setting_plans() {
+    let ws = tree("heredoc-inert-setting");
+    let body = "<<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY";
+    for command in [
+        format!("TZ=UTC python3 - {body}"),
+        format!("LC_ALL=C python3 - {body}"),
+    ] {
+        assert!(shaped(&command, &ws), "{command}");
+    }
+    assert!(!shaped(&format!("PYTHONPATH=/etc python3 - {body}"), &ws));
+}

@@ -57,6 +57,20 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         {
             return Some(shape);
         }
+        // `TZ=UTC python3 - <<'PY'`: the decision drops an inert setting
+        // from the first line of a heredoc script and contains what is left.
+        // The setting changes nothing the sandbox bounds, and the raw text
+        // still runs whole, so the shape is the projected script's.
+        let context = super::PathContext {
+            cwd: workspace.to_str(),
+            ..super::PathContext::default()
+        };
+        if let Some(shape) = super::generic::project_heredoc_script(text, context)
+            .and_then(|projected| literal_shape(&projected, workspace))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
         let direct = match chain_literals::substitute(text) {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),
