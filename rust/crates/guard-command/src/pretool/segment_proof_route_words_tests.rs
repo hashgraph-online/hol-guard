@@ -61,6 +61,8 @@ fn quoted_or_escaped_route_files_read_like_cat_reads_them() {
             format!("du -sh {path}"),
             format!("diff {path} {other}"),
             format!("wc -l {path} | sort -n"),
+            format!("cat {other} | diff - {path}"),
+            format!("cat {other} | cmp - {path}"),
         ] {
             if action(&home, &site, &command) != "allow" {
                 reviewed.push(command);
@@ -88,6 +90,11 @@ fn unquoted_groups_and_secret_files_stay_reviewed() {
         "du -h \"app/(group)/items/[slug]/.env.local\"",
         "diff \"app/(group)/items/[slug]/.env.local\" \"app/(group)/items/[slug]/page.tsx\"",
         "sed -n 1p app/\\(group\\)/items/\\[slug\\]/.env.local",
+        // Unquoted, a bracket that matches nothing vanishes under `nullglob`
+        // and `du` sizes the working directory instead.
+        "du -a app/[slug]",
+        "du -sh app/[slug]",
+        "cat page.tsx | diff - \"app/(group)/items/[slug]/.env.local\"",
     ] {
         assert_ne!(action(&home, &site, command), "allow", "{command}");
     }

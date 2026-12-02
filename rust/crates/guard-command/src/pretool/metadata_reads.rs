@@ -136,9 +136,12 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             // whatever it names.
             // A quoted route path such as `"app/(group)/items/[slug]"` is
             // handed over as typed, so it names one entry, screened as the
-            // same path without brackets would be.
+            // same path without brackets would be. Only a quoted spelling
+            // takes this proof: unquoted, a bracket that matches nothing
+            // vanishes under `nullglob` and `du` sizes the working directory.
             if operand.contains('[')
                 && !operand.starts_with('-')
+                && context.literal_words.iter().any(|word| word == operand)
                 && (if walks_tree {
                     search::safe_literal_bracket_search_target(operand, context)
                 } else {
@@ -364,6 +367,7 @@ fn piped_comparison_file<'a>(left: &'a str, right: &'a str, piped_input: bool) -
 /// it can only report a missing file.
 fn compared_file_readable(operand: &str, context: super::PathContext<'_>) -> bool {
     safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+        || search::safe_literal_bracket_read_target(operand, context)
         || super::chain_temporary::absent_temporary_read_target(
             operand,
             context.home_dir,
