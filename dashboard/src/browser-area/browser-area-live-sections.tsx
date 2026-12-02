@@ -1,0 +1,134 @@
+import {
+  HiMiniClock,
+  HiMiniKey,
+  HiMiniQuestionMarkCircle,
+  HiMiniShieldCheck,
+  HiMiniSignal,
+  HiMiniUserCircle,
+  HiMiniWindow,
+} from "react-icons/hi2";
+
+import type { BrowserGrantRow, BrowserProfileMode, BrowserSessionRow } from "./browser-area-api";
+import type { ChangeRequest } from "./browser-area-change";
+import {
+  profileModeDetail,
+  profileModeLabel,
+  remainingLabel,
+  sessionHeadline,
+  shortHash,
+  targetLabel,
+  type BrowserAreaDensity,
+} from "./browser-area-model";
+import { ACTION, Details, Empty, Identifier, Row, RowList, Section, type TileTone } from "./browser-area-rows";
+
+type Shared = { density: BrowserAreaDensity; busy: boolean; onChange: (request: ChangeRequest) => void };
+
+const PROFILE_VISUAL: Record<BrowserProfileMode, { icon: typeof HiMiniShieldCheck; tone: TileTone }> = {
+  isolated: { icon: HiMiniShieldCheck, tone: "safe" },
+  dedicated: { icon: HiMiniUserCircle, tone: "safe" },
+  shared: { icon: HiMiniUserCircle, tone: "attention" },
+  "remote-debugging": { icon: HiMiniSignal, tone: "attention" },
+  unknown: { icon: HiMiniQuestionMarkCircle, tone: "attention" },
+};
+
+/** Live browser sessions: who is driving, on which page, and how much of the person's own browser is in reach. */
+export function SessionsSection(props: { sessions: BrowserSessionRow[]; density: BrowserAreaDensity }) {
+  return (
+    <Section
+      id="browser-sessions"
+      icon={HiMiniWindow}
+      title="Browser sessions"
+      summary="Agents driving a browser right now, and which profile they reach."
+      count={props.sessions.length}
+    >
+      {props.sessions.length === 0 ? (
+        <Empty icon={HiMiniWindow}>No agent is driving a browser right now.</Empty>
+      ) : (
+        <RowList>
+          {props.sessions.map((session) => {
+            const visual = PROFILE_VISUAL[session.profileMode];
+            return (
+              <Row key={session.sessionDigest} icon={visual.icon} tone={visual.tone}>
+                <p className="break-words font-medium text-brand-dark">{sessionHeadline(session)}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-brand-dark/75">
+                  <span className={`font-semibold ${session.sharedProfile ? "text-brand-attention-text" : "text-brand-green-text"}`}>
+                    {profileModeLabel(session.profileMode)}
+                  </span>
+                  <span>{profileModeDetail(session.profileMode)}</span>
+                </p>
+                <Details
+                  density={props.density}
+                  advanced={[
+                    ["First seen", new Date(session.firstSeenUnix * 1000).toLocaleString()],
+                    ["Last seen", new Date(session.lastSeenUnix * 1000).toLocaleString()],
+                    ["Debugging ports", session.debuggingPorts.length === 0 ? "none" : session.debuggingPorts.join(", ")],
+                  ]}
+                  developer={[
+                    ["Session", session.sessionDigest],
+                    ["Driver identity", session.driverIdentityHash || "none"],
+                  ]}
+                />
+              </Row>
+            );
+          })}
+        </RowList>
+      )}
+    </Section>
+  );
+}
+
+/** Browser actions the person allowed for a while. Each ends on its own; revoking ends one now. */
+export function GrantsSection(props: Shared & { grants: BrowserGrantRow[] }) {
+  return (
+    <Section
+      id="browser-grants"
+      icon={HiMiniKey}
+      title="Live grants"
+      summary="Browser actions you allowed for a while. Each ends on its own; revoke one to end it now."
+      count={props.grants.length}
+    >
+      {props.grants.length === 0 ? (
+        <Empty icon={HiMiniClock}>No browser grant is live.</Empty>
+      ) : (
+        <RowList>
+          {props.grants.map((grant) => (
+            <Row
+              key={grant.decisionId}
+              icon={HiMiniClock}
+              tone="brand"
+              action={
+                <button
+                  type="button"
+                  className={ACTION}
+                  disabled={props.busy}
+                  onClick={() => props.onChange({ kind: "revoke", decisionId: grant.decisionId })}
+                  aria-label={`Revoke grant on ${grant.site ?? targetLabel(grant.target)}`}
+                >
+                  Revoke
+                </button>
+              }
+            >
+              {grant.site === null ? <p className="font-medium text-brand-dark">Site not open in a session</p> : <Identifier>{grant.site}</Identifier>}
+              <p className="mt-1 text-sm text-brand-dark/75">
+                {targetLabel(grant.target)} · <span className="font-medium tabular-nums text-brand-dark">{remainingLabel(grant.remainingSeconds)}</span>
+              </p>
+              <Details
+                density={props.density}
+                advanced={[
+                  ["Agent", grant.harness],
+                  ["Kind of action", grant.category ?? "any routine action"],
+                  ["Expires", grant.expiresAt ?? "when you remove it"],
+                ]}
+                developer={[
+                  ["Decision", String(grant.decisionId)],
+                  ["Driver identity", shortHash(grant.driverIdentityHash)],
+                  ["Server identity", shortHash(grant.serverIdentityHash)],
+                ]}
+              />
+            </Row>
+          ))}
+        </RowList>
+      )}
+    </Section>
+  );
+}

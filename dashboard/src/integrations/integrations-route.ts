@@ -1,6 +1,9 @@
-import { pushExtensionHistory } from "../protection-center/extension-navigation";
+import { BROWSER_SETTINGS_HREF } from "../browser-area/browser-area-model";
+import { DASHBOARD_LOCATION_EVENT } from "../dashboard-location";
+import { pushExtensionHistory, replaceExtensionHistory } from "../protection-center/extension-navigation";
 import { isProviderId } from "./provider-integrations-api";
 
+/** Integrations moved into Settings > Browser; the old URL still parses so it can redirect there. */
 export const INTEGRATIONS_HREF = "/extensions/integrations";
 
 export type IntegrationsRoute = { kind: "integrations" } | { kind: "provider"; providerId: string };
@@ -40,4 +43,10 @@ export function followExtensionsLink(
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   navigateExtensions(href);
+}
+
+/** Replace the current entry with Settings > Browser, so Back never lands on the retired page. */
+export function redirectToBrowserSettings(): void {
+  replaceExtensionHistory(BROWSER_SETTINGS_HREF);
+  window.dispatchEvent(new Event(DASHBOARD_LOCATION_EVENT));
 }
