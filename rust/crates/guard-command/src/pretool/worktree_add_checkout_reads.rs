@@ -100,6 +100,9 @@ pub(super) fn proven_checkout_read(
     else {
         return false;
     };
+    let Some(roles) = word_roles(segment) else {
+        return false;
+    };
     let entry = |parts: &[&str]| {
         super::super::git_worktree::tracked_checkout_entry(
             checkout.creation.executable.as_deref().unwrap_or("git"),
@@ -113,7 +116,13 @@ pub(super) fn proven_checkout_read(
     };
     let mut through = false;
     let mut rewritten = Vec::with_capacity(segment.arguments.len());
-    for argument in &segment.arguments {
+    for (argument, role) in segment.arguments.iter().zip(&roles) {
+        // A pattern, script or option value names no file the program
+        // opens. It is screened as written, never as a checkout path.
+        if *role != Role::Operand {
+            rewritten.push(argument.clone());
+            continue;
+        }
         let parts = match checkout_parts(argument, &cwd, checkout) {
             Placement::Option | Placement::Outside => {
                 rewritten.push(argument.clone());
@@ -135,6 +144,23 @@ pub(super) fn proven_checkout_read(
                 continue;
             }
             _ => return false,
+        }
+        // The screens read the working-tree copy, so it must hold the bytes
+        // the checkout will. `ls` prints names only, which the tree proof
+        // already fixed.
+        if segment.executable.as_deref() != Some("ls")
+            && !super::super::git_worktree::checkout_matches_working_tree(
+                checkout.creation.executable.as_deref().unwrap_or("git"),
+                &spec.leading,
+                commit,
+                &names,
+                &root,
+                repository,
+                deadline,
+                execution_environment,
+            )
+        {
+            return false;
         }
         let path = names
             .iter()
@@ -181,6 +207,136 @@ fn reaches_further(segment: &CommandSegmentV1, argument: &str) -> bool {
         }
         _ => false,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Flag,
+    /// An option's value, or the pattern or script a `grep` or `sed`
+    /// takes before its files.
+    Value,
+    Operand,
+}
+
+/// The role of every word. `None` refuses a word whose role is unclear, or
+/// an option that reads a file of patterns, a script or a file list.
+fn word_roles(segment: &CommandSegmentV1) -> Option<Vec<Role>> {
+    let (short_values, long_values, refused): (&str, &[&str], &[&str]) =
+        match segment.executable.as_deref()? {
+            "grep" | "egrep" | "fgrep" => (
+                "ABCDdem",
+                &[
+                    "after-context",
+                    "before-context",
+                    "binary-files",
+                    "context",
+                    "devices",
+                    "directories",
+                    "exclude",
+                    "exclude-dir",
+                    "group-separator",
+                    "include",
+                    "label",
+                    "max-count",
+                    "regexp",
+                ],
+                &["file", "exclude-from"],
+            ),
+            "sed" => ("el", &["expression", "line-length"], &["file"]),
+            "head" | "tail" => (
+                "cns",
+                &[
+                    "bytes",
+                    "lines",
+                    "max-unchanged-stats",
+                    "pid",
+                    "sleep-interval",
+                ],
+                &[],
+            ),
+            "ls" => (
+                "ITw",
+                &[
+                    "block-size",
+                    "format",
+                    "hide",
+                    "ignore",
+                    "indicator-style",
+                    "quoting-style",
+                    "sort",
+                    "tabsize",
+                    "time",
+                    "time-style",
+                    "width",
+                ],
+                &[],
+            ),
+            "wc" => ("", &[], &["files0-from"]),
+            "cat" => ("", &[], &[]),
+            _ => return None,
+        };
+    let pattern_first = matches!(
+        segment.executable.as_deref(),
+        Some("grep" | "egrep" | "fgrep" | "sed")
+    );
+    let mut roles = Vec::with_capacity(segment.arguments.len());
+    let mut expression_given = false;
+    let mut takes_value = false;
+    let mut options_end = false;
+    for argument in &segment.arguments {
+        if takes_value {
+            roles.push(Role::Value);
+            takes_value = false;
+            continue;
+        }
+        if options_end || argument == "-" || !argument.starts_with('-') {
+            roles.push(Role::Operand);
+            continue;
+        }
+        roles.push(Role::Flag);
+        if argument == "--" {
+            options_end = true;
+        } else if let Some(long) = argument.strip_prefix("--") {
+            let (name, attached) = long
+                .split_once('=')
+                .map_or((long, false), |(name, _)| (name, true));
+            // Getopt accepts any unambiguous prefix of a long option.
+            let exact = |names: &[&str]| names.contains(&name);
+            let prefix = |names: &[&str]| names.iter().any(|known| known.starts_with(name));
+            if name.is_empty() || prefix(refused) {
+                return None;
+            }
+            if exact(long_values) {
+                takes_value = !attached;
+            } else if prefix(long_values) {
+                return None;
+            }
+            expression_given |= matches!(name, "regexp" | "expression");
+        } else {
+            let flags = &argument[1..];
+            for (index, flag) in flags.char_indices() {
+                // `grep -f` and `sed -f` read a file of patterns or commands.
+                if flag == 'f' && pattern_first {
+                    return None;
+                }
+                if short_values.contains(flag) {
+                    expression_given |= flag == 'e';
+                    takes_value = index + flag.len_utf8() == flags.len();
+                    break;
+                }
+            }
+        }
+    }
+    if takes_value {
+        return None;
+    }
+    // Without `-e`, the first word that is no option is the pattern or the
+    // script, even when it spells a tracked file.
+    if pattern_first && !expression_given {
+        let first = roles.iter().position(|role| *role == Role::Operand)?;
+        roles[first] = Role::Value;
+    }
+    Some(roles)
 }
 
 enum Placement {

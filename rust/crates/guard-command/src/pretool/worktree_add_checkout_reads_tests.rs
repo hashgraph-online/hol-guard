@@ -75,3 +75,40 @@ fn only_plain_readers_are_admitted() {
         assert!(!checkout_reader(&segment(command)), "{command}");
     }
 }
+
+#[test]
+fn patterns_scripts_and_option_values_are_not_operands() {
+    use super::Role::{Flag, Operand, Value};
+    for (command, roles) in [
+        ("grep -rn README.md docs", vec![Flag, Value, Operand]),
+        (
+            "grep -e README.md -r docs",
+            vec![Flag, Value, Flag, Operand],
+        ),
+        ("grep -rnA3 retry docs", vec![Flag, Value, Operand]),
+        ("grep -m 2 retry docs", vec![Flag, Value, Value, Operand]),
+        ("grep --regexp=retry -- docs", vec![Flag, Flag, Operand]),
+        ("sed -n 1,40p README.md", vec![Flag, Value, Operand]),
+        ("sed -ne 1p README.md", vec![Flag, Value, Operand]),
+        ("head -n 20 README.md", vec![Flag, Value, Operand]),
+        ("ls -w 80 docs", vec![Flag, Value, Operand]),
+        ("cat README.md package.json", vec![Operand, Operand]),
+    ] {
+        assert_eq!(
+            super::word_roles(&segment(command)),
+            Some(roles),
+            "{command}"
+        );
+    }
+    for command in [
+        "grep -f patterns.txt docs",
+        "grep --file=patterns.txt docs",
+        "grep --fi patterns.txt docs",
+        "grep --max retry docs",
+        "sed -f script.sed README.md",
+        "wc --files0-from=list",
+        "head -n",
+    ] {
+        assert_eq!(super::word_roles(&segment(command)), None, "{command}");
+    }
+}

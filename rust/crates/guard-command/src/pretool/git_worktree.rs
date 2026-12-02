@@ -14,7 +14,10 @@ mod tracking;
 
 pub(super) use hooks::tree_names_any;
 use hooks::{hooks_are_inert, repository_hooks_inert};
-pub(super) use links::{tracked_checkout_entry, tracked_directory_with_free_name, CheckoutEntry};
+pub(super) use links::{
+    checkout_matches_working_tree, tracked_checkout_entry, tracked_directory_with_free_name,
+    CheckoutEntry,
+};
 use sources::{expand_config_path, safe_worktree_config, ConfigFacts};
 
 /// The whole configuration listing, every entry of which the screen below

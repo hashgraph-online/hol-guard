@@ -173,3 +173,47 @@ fn other_reads_after_a_worktree_add_stay_reviewed() {
         assert_reviewed(&home, &repository, &format!("{add} {tail}"));
     }
 }
+
+/// The screens read the working-tree copy, so a read passes only when that
+/// copy holds what the checkout will: another branch's version of a file, a
+/// file edited or deleted since the commit, and a tracked file a search walks
+/// into keep the review. A grep pattern that spells a tracked file is still
+/// screened as a pattern.
+#[test]
+fn reads_whose_checkout_contents_differ_stay_reviewed() {
+    let (_cleanup, home, repository) = repository("contents");
+    directory(&repository.join(".cargo"));
+    std::fs::write(repository.join(".cargo/config.toml"), "[build]\njobs = 2\n").unwrap();
+    std::fs::write(repository.join("docs/.env"), "NOTE=README.md\n").unwrap();
+    git(&home, &repository, &["add", "."]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "settings"]);
+    git(&home, &repository, &["checkout", "--quiet", "-b", "other"]);
+    std::fs::write(
+        repository.join(".cargo/config.toml"),
+        "[registry]\ntoken = \"fixture-registry-key\"\n",
+    )
+    .unwrap();
+    git(
+        &home,
+        &repository,
+        &["commit", "--quiet", "-am", "registry"],
+    );
+    git(&home, &repository, &["checkout", "--quiet", "main"]);
+    let add = "git worktree add -b br-x ../app-x";
+    for tail in [
+        "other && cat ../app-x/.cargo/config.toml",
+        "other && cd ../app-x && grep -rn jobs .cargo",
+        "main && cd ../app-x && grep -rn README.md docs",
+        "main && cd ../app-x && grep -n -e README.md -r docs",
+    ] {
+        assert_reviewed(&home, &repository, &format!("{add} {tail}"));
+    }
+    std::fs::write(repository.join("README.md"), "# App, edited\n").unwrap();
+    std::fs::remove_file(repository.join("docs/.env")).unwrap();
+    for tail in [
+        "main && cat ../app-x/README.md",
+        "main && cd ../app-x && grep -rn NOTE docs",
+    ] {
+        assert_reviewed(&home, &repository, &format!("{add} {tail}"));
+    }
+}
