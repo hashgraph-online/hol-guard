@@ -55,6 +55,14 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         // A copy of a name the text never sets holds a value it does not spell.
         "h=${y##*/}; for f in a b; do cp $f $h/; done",
         "H=${Y}; for f in a b; do cp $f $H/; done",
+        // A later `Y=`, an argument that looks like one, a `for` that is only
+        // an argument, and a prefix in front of a program bind nothing first.
+        "H=${Y}; for f in a b; do cp $f $H/; done; Y=1",
+        "H=${Y}; echo Y=unused; for f in a b; do cp $f $H/; done",
+        "echo Y=unused; H=${Y}; for f in a b; do cp $f $H/; done",
+        "echo for Y; H=${Y}; for f in a b; do cp $f $H/; done",
+        "Y=1 true; H=${Y}; for f in a b; do cp $f $H/; done",
+        "for f in a b; do cp $f $H/ Y=x; H=${Y}; done",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(

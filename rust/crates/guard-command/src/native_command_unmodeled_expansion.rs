@@ -155,8 +155,9 @@ fn literal_subscript(operator: &str) -> bool {
 /// program reads from its environment, or the statement must hold only
 /// assignments, which exports nothing: `FOO=${x} sort` still hands the value
 /// to `sort`. The source must be a name the text itself binds, a loop
-/// variable or an earlier assignment, so `H=$Y` keeps copying a value the
-/// text never spells. Without this, `name=${path##*/}` inside a loop blocked
+/// variable or an earlier assignment standing on its own, so `H=$Y` keeps
+/// copying a value the text never spells, and so does a `Y=` that comes later
+/// or that is only an argument. Without this, `name=${path##*/}` inside a loop blocked
 /// with no approval left to give, while `name=$path` reached review.
 pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<&str>) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
@@ -184,26 +185,55 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
     })
 }
 
-/// The names the text binds for its own later words: each `for` or `select`
-/// loop variable and each assignment's name, wherever it stands.
-pub(super) fn names_the_text_binds(literal: &str) -> BTreeSet<&str> {
-    let mut names = BTreeSet::new();
-    let mut words = literal
-        .split(|character: char| {
-            character.is_whitespace() || matches!(character, ';' | '&' | '|' | '(' | ')')
-        })
-        .filter(|word| !word.is_empty())
-        .peekable();
-    while let Some(word) = words.next() {
-        if matches!(word, "for" | "select") {
-            if let Some(name) = words.peek() {
-                names.insert(*name);
+/// The names the text binds in this shell, each with the byte offset of the
+/// word that binds it: a `for` or `select` loop variable, and each assignment
+/// of a statement that holds only assignments.
+///
+/// `pieces` are the commands of `literal` as `command_pieces` splits them,
+/// slices of `literal` itself. An assignment in front of a program binds the
+/// name for that program alone, and an argument that looks like one, as in
+/// `echo Y=1` or `echo for Y`, binds nothing.
+pub(super) fn names_the_text_binds<'text>(
+    literal: &'text str,
+    pieces: &[&'text str],
+) -> Vec<(&'text str, usize)> {
+    let offset = |word: &str| word.as_ptr() as usize - literal.as_ptr() as usize;
+    let mut names = Vec::new();
+    for piece in pieces {
+        let words: Vec<&str> = piece
+            .split_whitespace()
+            .skip_while(|word| super::SHELL_PREFIXES.contains(word))
+            .collect();
+        match words.as_slice() {
+            [keyword, name, ..] if matches!(*keyword, "for" | "select") => {
+                names.push((*name, offset(name)));
             }
-        } else if let Some((name, _)) = word.split_once('=') {
-            names.insert(name);
+            words if words.iter().all(|word| super::is_assignment(word)) => {
+                for word in words {
+                    if let Some((name, _)) = word.split_once('=') {
+                        names.push((name, offset(word)));
+                    }
+                }
+            }
+            _ => {}
         }
     }
     names
+}
+
+/// The names in `bindings` bound by a word that starts before `word`, a slice
+/// of the same text.
+pub(super) fn bound_before<'text>(
+    bindings: &[(&'text str, usize)],
+    literal: &str,
+    word: &str,
+) -> BTreeSet<&'text str> {
+    let at = word.as_ptr() as usize - literal.as_ptr() as usize;
+    bindings
+        .iter()
+        .filter(|(_, offset)| *offset < at)
+        .map(|(name, _)| *name)
+        .collect()
 }
 
 #[cfg(test)]

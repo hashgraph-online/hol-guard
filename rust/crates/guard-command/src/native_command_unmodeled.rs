@@ -1043,16 +1043,18 @@ fn bare_ampersand(text: &str) -> bool {
 /// Whether shell text redirects, substitutes or sets the environment of a
 /// command, such as `PATH`, outside single quotes.
 fn moves_data(literal: &str) -> bool {
-    let bound = expansion::names_the_text_binds(literal);
+    let pieces = command_pieces(literal);
+    let bindings = expansion::names_the_text_binds(literal, &pieces);
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
         || pieces_leading_words(
-            command_pieces(literal)
+            pieces
                 .into_iter()
                 .filter(|piece| !declares_substituted_output(piece))
                 .collect(),
         )
         .any(|(word, standalone)| {
+            let bound = expansion::bound_before(&bindings, literal, word);
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
