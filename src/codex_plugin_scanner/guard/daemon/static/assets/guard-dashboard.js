@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-RBDgSU4I.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-DERA7qeN.js","assets/chunks/home-protection-module-CnSzusU9.js","assets/chunks/supply-chain-protection-stats-BUZ0loR-.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-Ca_M7GbC.js","assets/chunks/fleet-workspace-DwecQd-V.js","assets/chunks/harness-version-label-Cxmkwo1h.js","assets/chunks/connect-guard-cloud-button-DrMNh7rx.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-BmHOAD9y.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-Bx8Q22wV.js","assets/chunks/extensions-workspace-Cfn-Nh-Y.js","assets/chunks/app-detail-workspace-CRrLNdgq.js","assets/chunks/harness-action-errors-BDmMqlqY.js","assets/chunks/supply-chain-hub-workspace-FCeuciGs.js","assets/chunks/policy-workspace-page-CeiG3ZwT.js","assets/chunks/about-workspace-BEfUUIav.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-RBDgSU4I.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/home-dashboard-CrWFdyCl.js","assets/chunks/home-protection-module-CnSzusU9.js","assets/chunks/supply-chain-protection-stats-BUZ0loR-.js","assets/chunks/workspace-model-hR3eI7UO.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-C445zKqe.js","assets/chunks/harness-version-label-Cxmkwo1h.js","assets/chunks/connect-guard-cloud-button-DrMNh7rx.js","assets/chunks/guard-repair-control-91tBByHP.js","assets/chunks/settings-workspace-DglLBwlC.js","assets/chunks/pulse-setup-parts-DumagxlL.js","assets/chunks/vault-workspace-Bx8Q22wV.js","assets/chunks/extensions-workspace-Cfn-Nh-Y.js","assets/chunks/app-detail-workspace-CRrLNdgq.js","assets/chunks/harness-action-errors-BDmMqlqY.js","assets/chunks/supply-chain-hub-workspace-FCeuciGs.js","assets/chunks/policy-workspace-page-CeiG3ZwT.js","assets/chunks/about-workspace-BEfUUIav.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -19515,7 +19515,7 @@ function turnProtectionOnUpdate(snapshot) {
   if (Object.keys(cleared).length > 0) update.harness_postures = cleared;
   return update;
 }
-const CIGAR_APPS = /* @__PURE__ */ new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"]);
+const CIGAR_APPS = /* @__PURE__ */ new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"]);
 function cigarReady(settings) {
   const config2 = settings.context_assistance;
   const requested = config2?.enabled === true && config2.features.agent_context && config2.sources.workspace_documents;
@@ -30847,7 +30847,10 @@ const CONNECTABLE_HARNESS_ALIASES = /* @__PURE__ */ new Set([
   "devin",
   "devin-cli",
   "cognition-devin",
-  "muse"
+  "muse",
+  "qoder",
+  "qoder-cli",
+  "qodercli"
 ]);
 const PACKAGE_FIREWALL_SOURCES = /* @__PURE__ */ new Set([
   "package-firewall",
@@ -44568,9 +44571,9 @@ function PulseApprovalOverlay() {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-RBDgSU4I.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-DERA7qeN.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DwecQd-V.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BmHOAD9y.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CrWFdyCl.js"), true ? __vite__mapDeps([3,4,5,6,7,8,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-C445zKqe.js"), true ? __vite__mapDeps([10,11,12,9,13]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DglLBwlC.js"), true ? __vite__mapDeps([14,13,9,15,12,1,6]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Bx8Q22wV.js"), true ? __vite__mapDeps([16,7]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",

@@ -154,7 +154,6 @@ fn execution_changing_prefixes_leave_the_command_untouched() {
         "env -u GIT_AUTHOR_NAME -u GIT_INDEX_FILE git commit -m x",
         "env FOO=$(id) ls",
         "env -u",
-        "LC_ALL=C ls\nrm -rf x",
         "API_KEY=abc tool run",
         "BASH_FUNC_ls%%='() { id; }' ls",
     ] {

@@ -24,6 +24,7 @@ from .approval_retry_persistent import case_environment as approval_persistent_e
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .case_disk import slim_case_root
 from .case_helpers import (
     _fixture_replacements,
     _mixed_read_approval_targets,
@@ -487,6 +488,9 @@ def run_case(
     case["assessment"] = assess_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # A case whose daemon or resident was not verified stopped may still be using its files.
+    if case.get("cleanup_ok") is True:
+        slim_case_root(fixture.root, passed=case["assessment"]["outcome"] == "pass")
     return case
 
 
