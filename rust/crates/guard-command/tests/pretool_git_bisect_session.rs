@@ -46,6 +46,19 @@ fn a_bisect_session_naming_no_commit_is_quiet_only_without_programs() {
     ] {
         unproven(command);
     }
+    // The session's commit is read before the chain runs, so a write that
+    // could move the branch it names keeps a later checkout reviewed.
+    unproven("git branch saved && git bisect reset");
+    allowed("git bisect start && git bisect reset");
+
+    // Git pages a builtin under its own `pager.bisect`.
+    session.config(&["pager.bisect", "less"]);
+    for command in ["git bisect reset", "git bisect terms && git bisect log"] {
+        unproven(command);
+    }
+    session.config(&["pager.bisect", "false"]);
+    allowed("git bisect reset");
+
     executable_hook(&session.primary.join(".git/hooks/post-checkout"));
     for command in ["git bisect reset", "git bisect start"] {
         assert_ne!(at_tree(command).minimum_action, "allow", "{command}");
@@ -79,6 +92,9 @@ fn an_open_session_is_proven_against_the_commit_it_returns_to() {
     ] {
         assert_ne!(reason(command), WRITE, "{command}");
     }
+    // `terms` and `log` check nothing out, so the ignored file is no reason
+    // to hold them.
+    assert_eq!(reason("git bisect terms && git bisect log"), WRITE);
     std::fs::remove_file(&ignored).unwrap();
     assert_eq!(reason("git bisect reset"), WRITE);
 
@@ -97,6 +113,10 @@ fn an_open_session_is_proven_against_the_commit_it_returns_to() {
         assert_ne!(reason(command), WRITE, "{command}");
     }
     std::fs::remove_file(state.join("BISECT_LOG")).unwrap();
+    // `terms` prints `BISECT_TERMS` the same way.
+    std::os::unix::fs::symlink(&outside, state.join("BISECT_TERMS")).unwrap();
+    assert_ne!(reason("git bisect start && git bisect terms"), WRITE);
+    std::fs::remove_file(state.join("BISECT_TERMS")).unwrap();
     assert_eq!(
         reason("git bisect start && git bisect log && git bisect reset"),
         WRITE

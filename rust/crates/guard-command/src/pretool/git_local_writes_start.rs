@@ -63,7 +63,17 @@ pub(super) struct Target {
     /// the wrong one would prove a commit the checkout never moves to.
     branch: bool,
     /// The commit a `git bisect` step returns to (`bisect::origin`).
-    bisect: bool,
+    bisect: Bisect,
+}
+
+/// Which `git bisect` step a target stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bisect {
+    No,
+    /// `start` or `reset`: checks out the commit the session began from.
+    Checkout,
+    /// `terms` or `log`: reads the session files and checks out nothing.
+    Session,
 }
 
 impl Target {
@@ -71,7 +81,7 @@ impl Target {
         Self {
             name: name.to_string(),
             branch: false,
-            bisect: false,
+            bisect: Bisect::No,
         }
     }
 
@@ -79,16 +89,26 @@ impl Target {
         Self {
             name: name.to_string(),
             branch: true,
-            bisect: false,
+            bisect: Bisect::No,
         }
     }
 
-    /// A `git bisect` step, resolved when the probe runs.
+    /// A `git bisect` step that checks out the session's commit, resolved
+    /// when the probe runs.
     pub(super) fn bisect_origin() -> Self {
         Self {
             name: String::new(),
             branch: true,
-            bisect: true,
+            bisect: Bisect::Checkout,
+        }
+    }
+
+    /// A `git bisect` read: only the session files are checked.
+    pub(super) fn bisect_session() -> Self {
+        Self {
+            name: String::new(),
+            branch: true,
+            bisect: Bisect::Session,
         }
     }
 
@@ -101,7 +121,7 @@ impl Target {
     /// The revision the proof reads: the local branch Git will check out when
     /// the repository holds one, and the name as written otherwise.
     fn commit(&self, probe: &Probe) -> Option<String> {
-        if self.bisect {
+        if self.bisect != Bisect::No {
             return super::hooks::bisect::origin(probe)?.commit(probe);
         }
         if self.branch {
@@ -147,6 +167,9 @@ pub(super) fn reference(value: &str) -> bool {
 /// Whether moving the working tree from `HEAD` to `start` replaces nothing
 /// Git does not track.
 pub(super) fn replaces_nothing(probe: &Probe, start: &Target) -> bool {
+    if start.bisect == Bisect::Session {
+        return super::hooks::bisect::origin(probe).is_some();
+    }
     let Some(commit) = start.commit(probe) else {
         return false;
     };

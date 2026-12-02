@@ -119,13 +119,26 @@ fn linked_worktree(fixture: &Fixture, name: &str, registered: bool) -> PathBuf {
     std::fs::canonicalize(worktree).unwrap()
 }
 
+/// The path as an agent spells it: forward slashes and no `\\?\` prefix,
+/// which the edit proof refuses rather than reads.
+fn spelled(path: &Path) -> String {
+    let text = path.display().to_string();
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .replace('\\', "/")
+}
+
 #[test]
 fn a_substitution_in_a_registered_linked_worktree_is_proven() {
     let fixture = fixture("linked");
     std::fs::create_dir_all(fixture.project.join(".git")).unwrap();
     let worktree = linked_worktree(&fixture, "review-worktree", true);
     let unregistered = linked_worktree(&fixture, "stray-worktree", false);
-    let w = worktree.display();
+    // A hidden name that links back to the worktree root resolves to an
+    // ordinary file; the spelling still keeps the review.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&worktree, worktree.join(".github/link")).unwrap();
+    let w = spelled(&worktree);
     assert!(
         permitted(
             &fixture,
@@ -139,8 +152,10 @@ fn a_substitution_in_a_registered_linked_worktree_is_proven() {
         format!("perl -pi -e 's/3/5/' {w}/src/../src/settings.ts"),
         format!(
             "perl -pi -e 's/3/5/' {}/src/settings.ts",
-            unregistered.display()
+            spelled(&unregistered)
         ),
+        format!("perl -pi -e 's/3/5/' {w}/src/./settings.ts"),
+        format!("perl -pi -e 's/3/5/' {w}/.github/link/src/settings.ts"),
     ] {
         assert!(!permitted(&fixture, &command), "{command}");
     }

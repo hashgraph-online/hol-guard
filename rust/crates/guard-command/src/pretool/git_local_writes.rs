@@ -244,6 +244,7 @@ fn proven(
     };
     let mut writes: Vec<(usize, &'static [&'static str])> = Vec::new();
     let mut stashed = Vec::new();
+    let mut bisected = Vec::new();
     let mut starts = Vec::new();
     let mut safe = Vec::new();
     let mut created: Vec<(usize, &str)> = Vec::new();
@@ -269,6 +270,18 @@ fn proven(
         if let Some((hooks, point)) = write_hooks(segment) {
             if segment.arguments.first().map(String::as_str) == Some("stash") {
                 stashed.push(index);
+            }
+            if forms::bisect_step(segment) {
+                // The session's commit is read before the chain runs; an
+                // earlier write could move the branch it names.
+                if forms::bisect_checkout(segment)
+                    && !writes
+                        .iter()
+                        .all(|(earlier, _)| forms::bisect_step(&model.segments[*earlier]))
+                {
+                    return None;
+                }
+                bisected.push(index);
             }
             writes.push((index, hooks));
             starts.extend(point);
@@ -401,6 +414,9 @@ fn proven(
                 execution_environment,
             )
         })
+        || !bisected
+            .iter()
+            .all(|index| forms::bisect_unpaged(&effective, model, *index))
         || !starts
             .iter()
             .all(|point| start::replaces_nothing(&probe, point))

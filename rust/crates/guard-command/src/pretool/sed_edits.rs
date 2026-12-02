@@ -417,7 +417,7 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     let Ok(canonical) = std::fs::canonicalize(&joined) else {
         return false;
     };
-    let Some(resolved) = roots::resolved_in_edit_root(&canonical, workspace) else {
+    let Some((root, resolved)) = roots::resolved_in_edit_root(&canonical, workspace) else {
         return false;
     };
     if !plain_parts(resolved) {
@@ -426,18 +426,10 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     if !supplied.is_absolute() {
         return plain_parts(supplied);
     }
-    // An absolute spelling is compared by its tail: the names after the
-    // root must be exactly the names the file resolves to, so a link or a
-    // hidden name in that part of the spelling cannot hide behind the
-    // resolved path. On Windows the resolved path carries the `\\?\` form
-    // the spelling never has, so the root itself is not compared as text.
-    let spelled: Vec<_> = supplied.components().collect();
-    let tail: Vec<_> = resolved.components().collect();
-    !spelled
-        .iter()
-        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
-        && spelled.len() >= tail.len()
-        && spelled[spelled.len() - tail.len()..] == tail[..]
+    // An absolute spelling must name the root itself and then exactly the
+    // names the file resolves to, so a link or a hidden name anywhere in it
+    // cannot hide behind the resolved path.
+    roots::spelled_at_root(value, root, resolved)
 }
 
 /// Every component is a plain name: no `..`, no hidden name and no agent
