@@ -536,3 +536,29 @@ fn an_assignment_a_word_still_mentions_stays() {
         assert_eq!(without_unused(command, candidates), command, "{command}");
     }
 }
+
+#[test]
+fn a_saved_exit_status_reads_as_a_number() {
+    assert_eq!(
+        super::substitute(
+            "python -m unittest discover > out.log 2>&1; status=$?; tail -12 out.log; exit $status"
+        )
+        .as_deref(),
+        Some("python -m unittest discover > out.log 2>&1; status=$?; tail -12 out.log; exit 0")
+    );
+    assert_eq!(
+        super::substitute("pytest; code=\"$?\"; exit \"$code\"").as_deref(),
+        Some("pytest; code=\"$?\"; exit \"0\"")
+    );
+    // `status` carries only a number: any other value leaves its uses alone.
+    assert_eq!(super::substitute("status=src; ls $status"), None);
+    // `0` stands for any status only as a word of its own: inside an option
+    // or a path another number could mean something else.
+    for command in [
+        "pytest; rc=$?; head -$rc out.log",
+        "pytest; rc=$?; cat logs/$rc",
+        "pytest; rc=$?; echo \"rc=$rc\"",
+    ] {
+        assert_eq!(super::substitute(command), None, "{command}");
+    }
+}

@@ -88,6 +88,9 @@ fn listed(list: &str, word: &str) -> bool {
 
 struct Binding {
     value: String,
+    /// Bound from `$?`: the judged `0` stands for any status from 0 to 255,
+    /// so it replaces only a whole-word use (see [`exit_status_word`]).
+    exit_status: bool,
     /// Set by the first command of its `&&` list, so it also holds after a
     /// later `;`; an assignment behind `&&` holds only within its own list.
     unconditional: bool,
@@ -289,7 +292,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             let mut names = Vec::new();
             for &(start, end) in words {
                 let (name, value) = assignment_in(&chars[start..end], home)?;
-                let known = value.is_some() && ordinary_shell_variable(&name);
+                let known = value.as_deref().is_some_and(|value| bindable(&name, value));
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
             }
@@ -397,12 +400,14 @@ fn bind(
     value: Option<String>,
     unconditional: bool,
 ) -> Option<()> {
-    match value.filter(|_| ordinary_shell_variable(&name)) {
+    match value.filter(|value| bindable(&name, value)) {
         Some(value) => {
+            let exit_status = value == EXIT_STATUS;
             bindings.insert(
                 name,
                 Binding {
-                    value,
+                    value: if exit_status { "0".to_owned() } else { value },
+                    exit_status,
                     unconditional,
                 },
             );
@@ -412,6 +417,36 @@ fn bind(
         }
     }
     Some(())
+}
+
+/// The value [`assignment_in`] reports for `NAME=$?`.
+const EXIT_STATUS: &str = "$?";
+
+/// Whether `name` may carry `value` into later uses. zsh keeps the exit
+/// status in `status` and refuses to assign it, so `status=$?` errors there
+/// while bash binds the name; either way `$status` expands to the number of
+/// an exit status.
+fn bindable(name: &str, value: &str) -> bool {
+    ordinary_shell_variable(name) || (name == "status" && value == EXIT_STATUS)
+}
+
+/// Whether `word` is exactly a use of `name`: `$NAME` or `${NAME}`, bare or
+/// double-quoted. A status read as `0` then stands for one number in its own
+/// word, as in `exit $status`, never part of a path or an option such as
+/// `-$status`, where another number could mean something else.
+fn exit_status_word(word: &[char], name: &str) -> bool {
+    let word: String = word.iter().collect();
+    let word = word
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(&word);
+    word.strip_prefix('$').is_some_and(|rest| {
+        rest == name
+            || rest
+                .strip_prefix('{')
+                .and_then(|inner| inner.strip_suffix('}'))
+                == Some(name)
+    })
 }
 
 /// `NAME+=...` or `NAME[...]=...`, which change a variable in place.
@@ -450,6 +485,12 @@ fn assignment_in(word: &[char], home: Option<&str>) -> Option<(String, Option<St
         _ => raw,
     };
     let value: String = inner.iter().collect();
+    // `status=$?` keeps the previous step's exit status, a number from 0 to
+    // 255, as in `pytest > out.log 2>&1; status=$?; tail out.log; exit
+    // $status`. A use that is that number alone is read as `0`.
+    if matches!(value.as_str(), "$?" | "${?}") {
+        return Some((name, Some(EXIT_STATUS.to_owned())));
+    }
     let known = !value.is_empty()
         && value.chars().count() <= MAX_VALUE_CHARS
         && start::literal(&value)
@@ -588,7 +629,9 @@ fn substitute_word(word: &[char], bindings: &HashMap<String, Binding>) -> Option
                 } else {
                     !matches!(after, Some('[' | ':'))
                 };
-                if let Some(binding) = bindings.get(&name).filter(|_| usable) {
+                if let Some(binding) = bindings.get(&name).filter(|binding| {
+                    usable && (!binding.exit_status || exit_status_word(word, &name))
+                }) {
                     out.push_str(&binding.value);
                     index = from + length + usize::from(braced);
                     replaced = true;
