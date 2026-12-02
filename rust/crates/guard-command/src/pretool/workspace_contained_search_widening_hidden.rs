@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::{ancestor_rules, in_repository, IgnoreFile, RuleHits, MAX_ANCESTORS, MAX_INSPECTED};
-use crate::pretool::search_scope_glob::{expand_braces, glob_matches};
+use crate::pretool::search_scope_glob::expand_braces;
 use crate::pretool::search_scope_tracked::TrackedFiles;
 
 /// Whether `rg --hidden` over `roots` could print a hidden file that is not a
