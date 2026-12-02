@@ -51,6 +51,7 @@ from .browser_runner import (
     stage_browser_case,
 )
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
+from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
 from .cleanup import cleanup_case_resources
@@ -497,4 +498,5 @@ def run_harness_case(
     case["assessment"] = assess_harness_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    slim_case_root(fixture.root, passed=case["assessment"].get("outcome") == "pass" and case.get("cleanup_ok") is True)
     return case
