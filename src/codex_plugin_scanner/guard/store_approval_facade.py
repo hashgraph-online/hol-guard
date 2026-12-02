@@ -72,9 +72,10 @@ class StoreApprovalsMixin:
 
     def queue_native_review(
         self,
-        review: dict[str, object],
+        review: dict[str, object] | None,
         now: str,
         *,
+        review_input: dict[str, object] | None = None,
         hint: dict[str, object] | None = None,
         silent: bool | None = False,
         claude_key: dict[str, str] | None = None,
@@ -133,11 +134,16 @@ class StoreApprovalsMixin:
         policy binding. An older resident without the method refuses it.
         """
         args: dict[str, object] = {
-            "review": review,
             "hint": hint,
             "now": now,
             "claude_notice": claude_key is not None,
         }
+        if review is not None:
+            args["review"] = review
+        elif review_input is not None:
+            args["review_input"] = review_input
+        else:
+            raise NativeSignalProjectionUnavailableError("native_guard_store_review_query_missing")
         if silent is not None:
             args["silent"] = silent
         if claude_key is not None:
