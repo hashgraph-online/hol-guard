@@ -84,11 +84,16 @@ const READ_PERMISSION: &str = "command.github.permission.read-remote";
 
 /// Rules the packaged catalog ships disabled; they count only on segments
 /// proven as reads (`git worktree list`), never raising a review of their own.
+/// `git reflog expire` and `git reflog delete` are never proven reads, so the
+/// reflog rule still reviews them.
 const READ_RULES: &[&str] = &[
     "command.git.status",
     "command.git.log",
     "command.git.diff",
     "command.git.show",
+    "command.git.blame",
+    "command.git.describe",
+    "command.git.reflog",
     "command.git.ls-files",
     "command.git.grep",
     "command.git.worktree",
