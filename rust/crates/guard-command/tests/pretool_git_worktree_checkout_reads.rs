@@ -217,3 +217,61 @@ fn reads_whose_checkout_contents_differ_stay_reviewed() {
         assert_reviewed(&home, &repository, &format!("{add} {tail}"));
     }
 }
+
+/// A file whose name starts with `-` is still a path after `--`, and is
+/// proven like any other tracked file.
+#[test]
+fn dash_named_files_after_end_of_options_are_read_as_paths() {
+    let (_cleanup, home, repository) = repository("dash");
+    std::fs::write(repository.join("-notes.md"), "notes\n").unwrap();
+    git(&home, &repository, &["add", "--", "-notes.md"]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "notes"]);
+    let add = "git worktree add -b br-x ../app-x main";
+    assert_allowed(
+        &home,
+        &repository,
+        &format!("{add} && cd ../app-x && cat -- -notes.md"),
+    );
+    assert_reviewed(
+        &home,
+        &repository,
+        &format!("{add} && cd ../app-x && cat -- -missing.md"),
+    );
+}
+
+/// A checkout that converts line endings, expands `ident` or re-encodes a
+/// file writes other bytes than the blob the screens judged, so its reads
+/// keep the review.
+#[test]
+fn checkouts_that_rewrite_files_keep_the_review() {
+    let read = "git worktree add -b br-x ../app-x main && cat ../app-x/README.md";
+    for attributes in [
+        "README.md eol=crlf\n",
+        "README.md ident\n",
+        "*.md working-tree-encoding=ISO-8859-1\n",
+        "*.md CRLF\n",
+    ] {
+        let (_cleanup, home, repository) = repository("rewrite");
+        std::fs::write(repository.join(".gitattributes"), attributes).unwrap();
+        git(&home, &repository, &["add", ".gitattributes"]);
+        git(
+            &home,
+            &repository,
+            &["commit", "--quiet", "-m", "attributes"],
+        );
+        assert_reviewed(&home, &repository, read);
+    }
+    let (_cleanup, home, repository) = repository("autocrlf");
+    assert_allowed(&home, &repository, read);
+    git(&home, &repository, &["config", "core.autocrlf", "true"]);
+    assert_reviewed(&home, &repository, read);
+    git(&home, &repository, &["config", "core.autocrlf", "input"]);
+    assert_allowed(&home, &repository, read);
+    std::fs::write(repository.join(".gitattributes"), "*.md text\n").unwrap();
+    git(&home, &repository, &["add", ".gitattributes"]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "text"]);
+    git(&home, &repository, &["config", "core.eol", "crlf"]);
+    assert_reviewed(&home, &repository, read);
+    git(&home, &repository, &["config", "core.eol", "lf"]);
+    assert_allowed(&home, &repository, read);
+}

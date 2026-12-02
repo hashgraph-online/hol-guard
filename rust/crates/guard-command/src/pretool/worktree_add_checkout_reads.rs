@@ -351,7 +351,9 @@ enum Placement {
 /// Where `argument` points: an option, a path outside the checkout, or the
 /// names below the checkout root it reaches.
 fn checkout_parts(argument: &str, cwd: &Path, checkout: &Checkout<'_>) -> Placement {
-    if argument.starts_with('-') {
+    // `word_roles` already set options apart, so a word here that starts
+    // with `-` is a file name after `--`. A lone `-` is standard input.
+    if argument == "-" {
         return Placement::Option;
     }
     let absolute = Path::new(argument).is_absolute();
