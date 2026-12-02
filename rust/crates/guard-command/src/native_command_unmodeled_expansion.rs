@@ -233,6 +233,7 @@ pub(super) fn names_the_text_binds<'text>(
                 }
             }
             body if top_level
+                && !inside_braces(literal, piece)
                 && body.len() == words.len()
                 && body.iter().all(|word| super::is_assignment(word))
                 && stands_alone(literal, piece) =>
@@ -307,11 +308,58 @@ fn stands_alone(literal: &str, piece: &str) -> bool {
     let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
     let before = literal[..start].trim_end_matches([' ', '\t']);
     let after = literal[start + piece.len()..].trim_start_matches([' ', '\t']);
-    let opened = before.is_empty() || before.ends_with([';', '\n']) && !before.ends_with(";;");
+    // A line break after `&&`, `||`, `|` or a backslash continues the
+    // statement before it rather than ending it.
+    let joined = before.trim_end();
+    let continued =
+        before.ends_with('\n') && (joined.ends_with("&&") || joined.ends_with(['|', '\\']));
+    let opened =
+        before.is_empty() || before.ends_with([';', '\n']) && !before.ends_with(";;") && !continued;
     let closed = after.is_empty()
         || after.starts_with('\n')
         || after.starts_with(';') && !after.starts_with(";;") && !after.starts_with(";&");
     opened && closed
+}
+
+/// Whether `piece`, a slice of `literal`, sits inside an unquoted `{ ... }`.
+///
+/// `command_pieces` drops braces, so the compound depth never sees a group or
+/// a function body on lines of its own. A group the shell forks into a
+/// pipeline sets its names in a child, and a function body runs only when the
+/// function is called, so an assignment in either binds nothing the copy after
+/// it can rely on. A `${...}` expansion is skipped whole, so its closing brace
+/// is not read as the end of a group.
+fn inside_braces(literal: &str, piece: &str) -> bool {
+    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
+    let chars: Vec<char> = literal[..start].chars().collect();
+    let (mut depth, mut expansion) = (0usize, 0usize);
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '$' && chars.get(index + 1) == Some(&'{') {
+            expansion += 1;
+            index += 1;
+        } else if character == '}' && expansion > 0 {
+            expansion -= 1;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if !double && expansion == 0 && character == '{' {
+            depth += 1;
+        } else if !double && expansion == 0 && character == '}' {
+            depth = depth.saturating_sub(1);
+        }
+        index += 1;
+    }
+    depth > 0
 }
 
 /// Whether `piece`, a slice of `literal`, runs in the shell that runs the rest

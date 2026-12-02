@@ -85,6 +85,18 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         "if true; then Y=1; fi | cat; H=${Y}; for f in a b; do cp $f $H/; done",
         "for i in a; do Y=1; done & H=${Y}; for f in a b; do cp $f $H/; done",
         "Y=1 && true & H=${Y}; for f in a b; do cp $f $H/; done",
+        // A group or function body on lines of its own: the assignment
+        // inside still runs in a fork, or only when the function is called.
+        "{\nY=dest\n} | true\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "f() {\nY=dest\n}\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "function unused { :; Y=dest; }; H=${Y}; for f in a b; do cp $f $H/; done",
+        "f() { Y=dest; }; H=${Y}; for f in a b; do cp $f $H/; done",
+        // A line break that continues `&&`, `||`, `|` or a backslash does not
+        // end the statement, so the assignment is still the skippable side.
+        "false &&\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true ||\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true |\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "false && \\\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
         // A loop variable is bound inside its body only, which may not run.
         "for Y in; do :; done; H=${Y}; for f in a b; do cp $f $H/; done",
         // A quoted brace in a default does not end the expansion, so the
