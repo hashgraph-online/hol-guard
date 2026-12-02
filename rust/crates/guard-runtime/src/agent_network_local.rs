@@ -238,6 +238,13 @@ pub(super) fn capability(home: &Path) -> (u16, Value) {
         };
     if capability.validate().is_err()
         || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
+        || capability.build_identity != crate::BUILD_SHA
+        || chrono::DateTime::parse_from_rfc3339(&capability.issued_at)
+            .map(|issued| issued.with_timezone(&chrono::Utc) > chrono::Utc::now())
+            .unwrap_or(true)
+        || chrono::DateTime::parse_from_rfc3339(&capability.expires_at)
+            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
+            .unwrap_or(true)
     {
         return (503, json!({"error":"alpha_capability_invalid"}));
     }
