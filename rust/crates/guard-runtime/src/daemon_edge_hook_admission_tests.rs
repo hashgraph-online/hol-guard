@@ -72,10 +72,28 @@ fn deadlines_stay_inside_the_admission_window() {
 #[test]
 fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
     // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
-    assert!((expires_at(100.0, Some(7.35), false, false, true) - 107.1).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
     assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
     assert!((expires_at(100.0, Some(30.0), false, false, true) - 107.75).abs() < 1e-9);
     assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // The Claude Code bridge waits up to 5.5 s for the daemon and hints what
+    // is left; Claude Code itself gives the hook 30 s. A review that stopped at
+    // 3 s denied tool calls on a loaded host while the bridge still waited.
+    assert!(uses_hinted_tool_budget("claude-code"));
+    assert!(uses_hinted_tool_budget("omp"));
+    for route in ["codex", "pi", "cursor", "opencode", "claude", ""] {
+        assert!(!uses_hinted_tool_budget(route), "{route}");
+    }
+    let claude = uses_hinted_tool_budget("claude-code");
+    let expires = expires_at(100.0, Some(5.5), false, false, claude);
+    assert!((expires - 104.85).abs() < 1e-9);
+    // Even a late answer has to reach the bridge before its 5.5 s wait ends.
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 105.25 + 1e-9);
+    assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
 }
 
 #[test]
