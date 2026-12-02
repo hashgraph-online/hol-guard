@@ -211,14 +211,31 @@ impl DirectoryLock {
         Ok(file)
     }
 
+    /// Enter this directory's in-process transition, waiting out momentary
+    /// contention the same way the directory and transition-file locks do.
+    ///
+    /// A resident serves many requests at once, and a policy publish, an
+    /// approval-authority read and a workspace review all take this
+    /// transition. Failing at the first collision turned ordinary overlap into
+    /// `native_approval_authority_busy`, and a hook arriving before the
+    /// publisher's next attempt was refused with no review to approve. The wait
+    /// stays bounded, so a holder that never returns, including the same thread
+    /// re-entering, still reads as busy rather than hanging.
     pub(crate) fn try_transition(
         &self,
     ) -> Result<DirectoryTransitionGuard<'_>, DirectoryLockError> {
         self.revalidate()?;
-        let guard = match self.0.transition.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::WouldBlock) => return Err(DirectoryLockError::Busy),
-            Err(TryLockError::Poisoned(_)) => return Err(DirectoryLockError::Failed),
+        let deadline = crate::resident_state::lock_contention_deadline();
+        let guard = loop {
+            match self.0.transition.try_lock() {
+                Ok(guard) => break guard,
+                Err(TryLockError::WouldBlock) => {
+                    if !crate::resident_state::pause_for_lock_contention(deadline) {
+                        return Err(DirectoryLockError::Busy);
+                    }
+                }
+                Err(TryLockError::Poisoned(_)) => return Err(DirectoryLockError::Failed),
+            }
         };
         self.revalidate()?;
         Ok(DirectoryTransitionGuard { _guard: guard })
@@ -277,6 +294,37 @@ mod tests {
         assert!(matches!(acquire(&root), Err(DirectoryLockError::Busy)));
         drop(holder);
         drop(acquire(&root).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn transition_waits_out_another_thread_that_finishes_promptly() {
+        let root = root("transition-overlap");
+        let lock = acquire(&root).unwrap();
+        let (entered, held) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let holder = lock.clone();
+            scope.spawn(move || {
+                let _guard = holder.try_transition().unwrap();
+                entered.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            });
+            held.recv().unwrap();
+            lock.try_transition().unwrap();
+        });
+        drop(lock);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn transition_reports_busy_when_the_holder_outlasts_the_wait() {
+        let root = root("transition-held");
+        let lock = acquire(&root).unwrap();
+        let held = lock.try_transition().unwrap();
+        assert!(matches!(lock.try_transition(), Err(DirectoryLockError::Busy)));
+        drop(held);
+        drop(lock.try_transition().unwrap());
+        drop(lock);
         fs::remove_dir_all(root).unwrap();
     }
 
