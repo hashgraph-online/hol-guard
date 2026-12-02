@@ -476,3 +476,27 @@ fn a_peek_still_reports_a_block() {
     assert_eq!(reply["payload"], "blocked", "{reply}");
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// A spend that only reaches the store after its answer-by time is a peek:
+/// the Allow once stays unspent, and a spend still in time takes it.
+#[test]
+fn a_spend_past_its_answer_by_time_keeps_the_allow() {
+    let (home, mut args) = settle_home("settle-late-spend-keeps-allow", false);
+    args["spend"] = Value::Bool(true);
+    args["spend_before_ms"] = Value::from(1);
+    let reply = call(&home, &args, "settle_native_review_reuse");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], "pending", "{reply}");
+    assert_eq!(
+        dump(
+            &Connection::open(home.join("guard.db")).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    args["spend_before_ms"] = Value::from(i64::MAX);
+    let reply = call(&home, &args, "settle_native_review_reuse");
+    assert_eq!(reply["payload"], "allowed", "{reply}");
+    std::fs::remove_dir_all(home).unwrap();
+}

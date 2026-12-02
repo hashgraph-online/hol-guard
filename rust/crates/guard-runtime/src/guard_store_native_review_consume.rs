@@ -156,17 +156,32 @@ fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
 /// deadline has already passed: the harness has stopped waiting, so spending
 /// the approval on that reply would leave the user's next retry with nothing
 /// but a fresh review.
+///
+/// A spend may carry `spend_before_ms`, the Unix time in milliseconds by which
+/// the caller must answer. A spend that only reaches the store after it is
+/// asked as a peek instead, so a store call that outlasts the hook deadline
+/// cannot spend the approval either.
 pub(crate) fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    let spend = args.flag("spend")?;
+    let late =
+        args.raw("spend_before_ms").is_some() && unix_millis() >= args.int("spend_before_ms")?;
+    let spend = args.flag("spend")? && !late;
     let settled = settled(connection, args, spend)?;
     if settled.is_null()
         && !spend
-        && args.flag("peek")?
+        && (late || args.flag("peek")?)
         && unspent_allow(connection, args)? == Value::Bool(true)
     {
         return Ok(json!("pending"));
     }
     Ok(settled)
+}
+
+fn unix_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// `settle` with `spend` given by the caller rather than read from `args`.

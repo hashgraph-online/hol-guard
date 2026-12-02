@@ -125,8 +125,14 @@ def pause_native_pre_tool_for_approval(
     # cannot deliver an allow before the harness gives up on it, so it only
     # looks: an unspent Allow once stays for the next retry instead of being
     # spent on an answer nobody reads.
-    expired = deadline is not None and time.monotonic() >= deadline
-    peek = expired and claim_saved_approval and claimed_saved_allow_hash is None
+    remaining = None if deadline is None else deadline - time.monotonic()
+    peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
+    # A spend that the store only reaches after the deadline is a peek too.
+    spend_before_ms = (
+        None
+        if remaining is None or peek or claimed_saved_allow_hash is not None
+        else int((time.time() + remaining) * 1000)
+    )
     reuse = native_review_settle(
         store,
         harness=harness,
@@ -139,6 +145,7 @@ def pause_native_pre_tool_for_approval(
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
         peek=peek,
+        spend_before_ms=spend_before_ms,
     )
     if reuse == "pending":
         return fail_closed_pre_tool(
