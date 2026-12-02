@@ -261,7 +261,10 @@ def test_evidence_rejects_noncanonical_score_dimensions(
         _build(score_dimensions=dimensions)
 
 
-@pytest.mark.parametrize("malformed", [{}, {"securityBehavior": "invalid"}])
+@pytest.mark.parametrize(
+    "malformed",
+    [{}, {"securityBehavior": "invalid"}],
+)
 def test_runner_preserves_malformed_breakdowns_for_rejection(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -276,6 +279,20 @@ def test_runner_preserves_malformed_breakdowns_for_rejection(
     assert dimensions == malformed
     with pytest.raises(ValueError, match="score_dimensions"):
         _build(score_dimensions=dimensions)
+
+
+@pytest.mark.parametrize("malformed", [[], "invalid"])
+def test_runner_rejects_non_object_breakdowns(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    malformed: object,
+) -> None:
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(json.dumps({"universal": {"decision": {"scoreDimensions": malformed}}}), encoding="utf-8")
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    with pytest.raises(ValueError, match="scoreDimensions"):
+        _scanner_score_evidence()
 
 
 def test_runner_summary_fails_when_the_kit_check_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

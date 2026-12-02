@@ -74,6 +74,8 @@ def _scanner_score_evidence() -> tuple[int | None, Mapping[str, object] | None]:
     ):
         weighted_score = candidate_weighted_score
     score_dimensions = decision.get("scoreDimensions")
+    if score_dimensions is not None and not isinstance(score_dimensions, Mapping):
+        raise ValueError("scanner scoreDimensions must be an object when supplied")
     if isinstance(score_dimensions, Mapping):
         candidate_dimensions: dict[str, object] = {}
         for key, value in score_dimensions.items():
