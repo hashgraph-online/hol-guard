@@ -74,6 +74,24 @@ impl Default for Reviewed {
 
 /// Record a reviewable setting; `search_path` is set for a setting that
 /// picks where a toolchain finds its modules.
+impl Reviewed {
+    /// Notes the program the settings just recorded reach, given the words
+    /// of their simple command. A wrapper or shell hands them to a program
+    /// the parser names instead (`timeout 30 tool`, `sh -c 'tool'`), so it
+    /// is noted as an empty name, which keeps the caller on its cautious path.
+    pub(super) fn reached<'a>(&mut self, words: impl Iterator<Item = &'a str>) {
+        let words: Vec<String> = words
+            .map(|word| word.replace(['\'', '"', '\\'], ""))
+            .collect();
+        let wrapped = crate::parser_wrappers::models_another_program(&words);
+        let program = match words.first() {
+            Some(first) if !wrapped => first.clone(),
+            _ => String::new(),
+        };
+        self.programs.push(program);
+    }
+}
+
 pub(super) fn record(reviewed: &mut Reviewed, name: &str, value: &str, search_path: bool) {
     reviewed.first.get_or_insert_with(|| name.to_owned());
     reviewed.recorded += 1;

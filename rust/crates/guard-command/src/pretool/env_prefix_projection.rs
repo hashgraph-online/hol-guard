@@ -407,7 +407,8 @@ fn strip_prefixes(
         removed[at] = true;
     }
     if let Some(reviewed) = setting.filter(|reviewed| reviewed.recorded > recorded_before) {
-        reviewed.programs.push(tokens[index].value.clone());
+        let words = tokens[index..].iter().take_while(|token| !token.is_control);
+        reviewed.reached(words.map(|token| token.value.as_str()));
     }
     Some(index)
 }

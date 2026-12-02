@@ -90,3 +90,57 @@ fn the_windows_sink_decides_which_settings_are_data() {
     assert!(!plain_data("force_color", "app:*"));
     assert!(!plain_data("NODE_PATH", "app:*"));
 }
+
+/// The reviewed projection names the program each removed setting stood in
+/// front of, and only those, since a shell prefix reaches its own simple
+/// command alone.
+#[test]
+fn reviewed_projection_names_the_programs_its_settings_reached() {
+    for (command, programs) in [
+        (
+            "PYTHONPATH=. pytest -q && git status --short",
+            vec!["pytest"],
+        ),
+        (
+            "git status --short && PYTHONPATH=src python3 -m pytest",
+            vec!["python3"],
+        ),
+        (
+            "PYTHONPATH=. pytest -q a && PYTHONPATH=. pytest -q b",
+            vec!["pytest", "pytest"],
+        ),
+        (
+            "LC_ALL=C git status && PYTHONPATH=. pytest -q",
+            vec!["pytest"],
+        ),
+    ] {
+        let reviewed = super::super::project_reviewed(command, Default::default())
+            .unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(reviewed.programs, programs, "{command}");
+    }
+}
+
+/// A wrapper or shell hands the setting to a program the parser names in its
+/// place, so the word in front cannot be paired with the parsed executable:
+/// it is noted as an empty name, which keeps the caller cautious.
+#[test]
+fn a_setting_in_front_of_a_wrapper_names_no_program() {
+    for command in [
+        "PYTHONPATH=. timeout 30 pytest -q && git status --short",
+        "PYTHONPATH=. sh -c 'git status' && git status --short",
+        "PYTHONPATH=. bash -c 'pytest -q'",
+        "PYTHONPATH=. 'timeout' 30 pytest -q",
+        "PYTHONPATH=. command pytest -q",
+        "PYTHONPATH=. nice -n 5 pytest -q",
+        "PYTHONPATH=. sudo pytest -q",
+        "PYTHONPATH=. exec pytest -q",
+    ] {
+        if let Some(reviewed) = super::super::project_reviewed(command, Default::default()) {
+            assert!(
+                reviewed.programs.iter().all(String::is_empty),
+                "{command}: {:?}",
+                reviewed.programs
+            );
+        }
+    }
+}

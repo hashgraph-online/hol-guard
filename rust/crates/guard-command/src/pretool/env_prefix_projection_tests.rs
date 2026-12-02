@@ -575,32 +575,3 @@ fn search_path_expansions_cannot_rebind_home_or_pwd() {
         );
     }
 }
-
-/// The reviewed projection names the program each removed setting stood in
-/// front of, and only those, since a shell prefix reaches its own simple
-/// command alone.
-#[test]
-fn reviewed_projection_names_the_programs_its_settings_reached() {
-    for (command, programs) in [
-        (
-            "PYTHONPATH=. pytest -q && git status --short",
-            vec!["pytest"],
-        ),
-        (
-            "git status --short && PYTHONPATH=src python3 -m pytest",
-            vec!["python3"],
-        ),
-        (
-            "PYTHONPATH=. pytest -q a && PYTHONPATH=. pytest -q b",
-            vec!["pytest", "pytest"],
-        ),
-        (
-            "LC_ALL=C git status && PYTHONPATH=. pytest -q",
-            vec!["pytest"],
-        ),
-    ] {
-        let reviewed =
-            project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
-        assert_eq!(reviewed.programs, programs, "{command}");
-    }
-}
