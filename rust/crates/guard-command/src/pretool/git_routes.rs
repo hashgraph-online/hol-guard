@@ -357,7 +357,10 @@ pub(super) fn bounded_git_metadata(path: &std::path::Path) -> Option<String> {
 // Authenticity comes from the working directory's own repository metadata: its
 // `worktrees/<name>/gitdir` must point at the target's `.git` file, and that
 // file must point back at the same administrative directory.
-pub(in crate::pretool) fn registered_worktree_of_workspace(target: &std::path::Path, workspace: &std::path::Path) -> bool {
+pub(in crate::pretool) fn registered_worktree_of_workspace(
+    target: &std::path::Path,
+    workspace: &std::path::Path,
+) -> bool {
     let entry = target.join(".git");
     let Ok(metadata) = std::fs::symlink_metadata(&entry) else {
         return false;

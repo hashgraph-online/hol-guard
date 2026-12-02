@@ -137,7 +137,10 @@ fn a_substitution_in_a_registered_linked_worktree_is_proven() {
         format!("perl -pi -e 's/a/b/' {w}/AGENTS.md"),
         format!("perl -pi -e 's/3/5/' {w}/.github/settings.ts"),
         format!("perl -pi -e 's/3/5/' {w}/src/../src/settings.ts"),
-        format!("perl -pi -e 's/3/5/' {}/src/settings.ts", unregistered.display()),
+        format!(
+            "perl -pi -e 's/3/5/' {}/src/settings.ts",
+            unregistered.display()
+        ),
     ] {
         assert!(!permitted(&fixture, &command), "{command}");
     }
