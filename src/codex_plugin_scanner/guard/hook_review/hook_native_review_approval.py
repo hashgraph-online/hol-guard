@@ -38,6 +38,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+_KEPT_FOR_RETRY_REASON = (
+    "HOL Guard ran out of time on this attempt. Your Allow once is kept unused; retry the same action."
+)
+_KEPT_FOR_RETRY_REASON_CODE = "native_review_approval_kept_for_retry"
+
 
 def _policy_binding_failed(harness: str, native_result: Mapping[str, object], guard_home: Path) -> dict[str, object]:
     failed = dict(native_result)
@@ -129,7 +134,18 @@ def pause_native_pre_tool_for_approval(
     if custom is not None:
         return admit_accepted_call(store, harness=harness, payload=payload, response=custom)
     # The Keep blocked check, a claimed once-approval and the approve-once
-    # spend run in one resident call.
+    # spend run in one resident call. A retry already past its hook deadline
+    # cannot deliver an allow before the harness gives up on it, so it only
+    # looks: an unspent Allow once stays for the next retry instead of being
+    # spent on an answer nobody reads.
+    remaining = None if deadline is None else deadline - time.monotonic()
+    peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
+    # A spend that the store only reaches after the deadline is a peek too.
+    spend_before_ms = (
+        None
+        if remaining is None or peek or claimed_saved_allow_hash is not None
+        else int((time.time() + remaining) * 1000)
+    )
     reuse = native_review_settle(
         store,
         harness=harness,
@@ -138,10 +154,20 @@ def pause_native_pre_tool_for_approval(
         launch_target=launch_target,
         workspace=workspace,
         identity=identity,
-        spend=claim_saved_approval,
+        spend=claim_saved_approval and not peek,
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
+        peek=peek,
+        spend_before_ms=spend_before_ms,
     )
+    if reuse == "pending":
+        return fail_closed_pre_tool(
+            harness,
+            reason=_KEPT_FOR_RETRY_REASON,
+            reason_code=_KEPT_FOR_RETRY_REASON_CODE,
+            guard_home=guard_home,
+            deadline=deadline,
+        )
     if reuse is not None:
         rendered = native_render_cli(
             "review_reuse",

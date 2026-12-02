@@ -202,8 +202,17 @@ def native_review_settle(
     spend: bool,
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
+    peek: bool = False,
+    spend_before_ms: int | None = None,
 ) -> str | None:
-    """Settle a native review retry through the resident-owned store facade."""
+    """Settle a native review retry through the resident-owned store facade.
+
+    With ``peek`` and no ``spend``, an approve-once allow the retry would spend
+    answers ``"pending"`` and stays unspent, so a retry that can no longer
+    deliver its answer in time leaves the approval for the next one. A spend
+    with ``spend_before_ms`` is answered the same way when the store only
+    reaches it after that Unix time.
+    """
 
     claimed = claimed_saved_allow_hash is not None
     method = "settle_claimed_native_review" if claimed else "settle_native_review_reuse"
@@ -227,10 +236,16 @@ def native_review_settle(
         )
     else:
         identity_args.update(artifact_hash=identity, spend=spend)
+        if peek and not spend:
+            identity_args["peek"] = True
+        if spend and spend_before_ms is not None:
+            identity_args["spend_before_ms"] = spend_before_ms
     try:
         settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
+    if settled == "pending" and (peek or spend_before_ms is not None) and not claimed:
+        return "pending"
     return settled if settled in ("blocked", "allowed") else None
 
 
