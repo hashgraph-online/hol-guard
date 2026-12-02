@@ -12,8 +12,15 @@ Keychain links the operator's ``Library/Keychains`` into the fixture home later
 (``harnesses.CredentialCopy``), so the search list keeps that home's ``login.keychain-db`` after
 the fixture keychain. Every ``security`` call runs with ``HOME`` set to the fixture home, so it
 writes only the fixture home's preferences and never adds an item to the operator's keychains.
-The keychain is removed with the fixture home. Other platforms need nothing: Linux and Windows do
-not read the keychain from ``$HOME``.
+The keychain is removed with the fixture home.
+
+Every fixture home stages one, not only provider cases. Without it, a keychain write from a
+fixture home resolves to the operator's login keychain: a home with no keychain preferences falls
+back to it, and a harness's linked ``Library/Keychains`` points straight at it. Guard writes a
+device-binding item per state home, so each case would otherwise leave a permanent item in the
+operator's keychain, and thousands of them slow and destabilise the keychain service.
+
+Other platforms need nothing: Linux and Windows do not read the keychain from ``$HOME``.
 """
 
 from __future__ import annotations

@@ -826,6 +826,7 @@
       "src/pretool/sink_peel_log.rs",
       "src/pretool/sink_peel_report.rs",
       "src/pretool/sink_peel_tests.rs",
+      "src/pretool/source_file_words.rs",
       "src/pretool/source_reads.rs",
       "src/pretool/source_reads_windows_tests.rs",
       "src/pretool/source_reader_options.rs",
