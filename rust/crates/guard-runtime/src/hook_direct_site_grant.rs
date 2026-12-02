@@ -1,0 +1,109 @@
+//! BP-T065: a site grant answers a hook-routed browser review as it answers the same call on the
+//! relay (`mcp_tool_policy_flow::apply_temporary_grant`).
+//!
+//! - Only the plain browser MCP review (`native_mcp_tool_review` at `review`) that an approval may
+//!   override is answered. A re-approval, a block, and a review another layer raised (a provider,
+//!   the network or debug-port overlays, a runtime finding) keep asking, as the relay applies the
+//!   grant before those floors.
+//! - The call's intent is the one its review row files ([`browser_intent`]): scoped to the driver
+//!   identity and the target origin. A tool the driver profile does not map has no driver hash, so
+//!   no site grant covers it.
+//! - The site selectors are tried most specific first, through the verified lookup the exact-action
+//!   decision is read with. Only an allow the approval gate saved for exactly that selector covers
+//!   the call.
+
+use super::store::StoreShape;
+use super::{lookup, render, Context, HookDirectDefer};
+use crate::browser_grant_scope::site_grant_selectors;
+use guard_command::hook_responses::Object;
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+/// The edge's review of a browser MCP call no other layer has raised.
+const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+const GRANT_REASON_CODE: &str = "temporary-mcp-grant";
+const GRANT_REASON: &str = "A site approval you gave covers this routine browser action.";
+
+/// The site selectors that may answer `result`, most specific first. Empty for any call a site
+/// grant cannot answer. It opens the store to record the driver, so it runs before the read
+/// snapshot the lookup takes.
+pub(super) fn selectors(context: &Context<'_>, result: &Object) -> Vec<String> {
+    let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
+        && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+        && super::overridable(result);
+    if !reviewed {
+        return Vec::new();
+    }
+    let Some(intent) = super::review_request::browser::browser_intent(
+        context.harness,
+        context.payload,
+        context.guard_home,
+    ) else {
+        return Vec::new();
+    };
+    let risks: Vec<String> = intent
+        .get("risk_categories")
+        .and_then(Value::as_array)
+        .map(|risks| {
+            risks
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    site_grant_selectors(&intent, &risks)
+}
+
+/// The accepted response when a site grant covers the call, or `None`.
+pub(super) fn answer(
+    context: &Context<'_>,
+    connection: &Connection,
+    result: &Object,
+    selectors: &[String],
+) -> Result<Option<Value>, HookDirectDefer> {
+    for selector in selectors {
+        // Only a selector with a saved row is looked up, so a call no grant names reads as before.
+        let saved = StoreShape {
+            connection,
+            harness: context.harness,
+            artifact_id: selector,
+        };
+        if !saved.decided(None)? {
+            continue;
+        }
+        let found = lookup::policy_lookup(context, connection, selector, None)?;
+        if !covers(&found, selector) {
+            continue;
+        }
+        let mut allowed = result.clone();
+        for key in ["decision", "minimum_action", "policy_action"] {
+            allowed.insert(key.to_owned(), json!("allow"));
+        }
+        allowed.insert("reason_code".to_owned(), json!(GRANT_REASON_CODE));
+        allowed.insert("reason".to_owned(), json!(GRANT_REASON));
+        return render(context.harness, &allowed, "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
+    }
+    Ok(None)
+}
+
+/// Whether `lookup` found the approval gate's allow saved for exactly `selector`.
+pub(super) fn covers(lookup: &Value, selector: &str) -> bool {
+    if super::truthy(lookup.get("ignored_local_integrity")) {
+        return false;
+    }
+    let Some(decision) = lookup.get("decision").and_then(Value::as_object) else {
+        return false;
+    };
+    let text = |key| decision.get(key).and_then(Value::as_str);
+    text("scope") == Some("artifact")
+        && text("artifact_id") == Some(selector)
+        && text("action") == Some("allow")
+        && text("source") == Some("approval-gate")
+}
+
+#[cfg(test)]
+#[path = "hook_direct_site_grant_tests.rs"]
+mod tests;

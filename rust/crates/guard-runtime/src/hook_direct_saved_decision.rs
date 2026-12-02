@@ -129,6 +129,8 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         Path::new(context.guard_home),
     );
 
+    // The driver is recorded before the read snapshot opens (BP-T065).
+    let site_selectors = site_grant::selectors(context, &result);
     let custom;
     let store_path = Path::new(context.guard_home).join(STORE_FILE_NAME);
     {
@@ -177,6 +179,13 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             // artifact holds, so only an undecided artifact skips the read.
             Err(_) if store.decided(None)? => return Err(HookDirectDefer::SavedDecision),
             Err(_) => {}
+        }
+        // A site grant answers the review a saved exact decision left standing.
+        if let Some(response) = site_grant::answer(context, &connection, &result, &site_selectors)?
+        {
+            admit_if_accepted(context, &response);
+            parsed["harness_response"] = response;
+            return Ok(parsed);
         }
     }
     // The custom allow lifts only an overridable review due to non-recognition,
@@ -425,6 +434,9 @@ mod store;
 
 #[path = "hook_direct_saved_lookup.rs"]
 mod lookup;
+
+#[path = "hook_direct_site_grant.rs"]
+mod site_grant;
 
 #[path = "hook_direct_saved_exact_command.rs"]
 mod exact_command;

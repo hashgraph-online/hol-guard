@@ -686,6 +686,12 @@ transcript in the pull request (after BP-T052).
     (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
     the relay's card offers. Before, the hook route filed no driver identity or target origin and
     the grant was refused as ineligible.
+    - The hook names no launch command, so a hook-routed server's identity is built from the
+      harness and the server name the harness gives it, as an observed connector's is.
+    - The direct hook's saved-decision step then honors the grant (`hook_direct_site_grant.rs`): a
+      plain browser MCP review that a saved exact decision left standing is allowed when the
+      approval gate saved an allow for one of the call's site selectors. A review another layer
+      raised (a provider, the network or debug-port overlays, a runtime finding) keeps asking.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

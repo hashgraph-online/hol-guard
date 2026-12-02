@@ -8,9 +8,13 @@
 //! would let the intent pick the browser match key of a relay approval.
 
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
+use guard_command::mcp_decision::build_mcp_server_identity;
 use guard_command::mcp_tool_risk::evaluate_tool_risk;
 use serde_json::{Map, Value};
 use std::path::Path;
+
+/// The launch-command stand-in a hook-routed server's identity is built from.
+const HOOK_SERVER_PREFIX: &str = "hook-mcp:";
 
 /// The normalized intent, with its risk categories, for a browser MCP call;
 /// `None` for any other call or one the normalizer does not recognize.
@@ -28,7 +32,8 @@ pub(crate) fn browser_intent(
     let Value::Object(arguments) = &call.arguments else {
         return None;
     };
-    let intent = crate::mcp_proxy_projection::browser_intent(call.artifact, arguments)?;
+    let mut intent = crate::mcp_proxy_projection::browser_intent(call.artifact, arguments)?;
+    with_hook_server_identity(&mut intent, harness);
     let hash = crate::browser_grant_scope::driver_identity_hash(Path::new(guard_home), &intent);
     let mut intent = crate::browser_grant_scope::scoped_intent(
         &intent,
@@ -44,6 +49,36 @@ pub(crate) fn browser_intent(
         );
     }
     Some(intent)
+}
+
+/// The hook names no launch command, so a hook-routed server has no config identity. It is named
+/// by the harness and the server name the harness gives it, as an observed connector is, so a
+/// site grant filed from a hook review binds to that harness's server of that name. A server the
+/// call already names an identity for keeps it.
+fn with_hook_server_identity(intent: &mut Value, harness: &str) {
+    let Some(fields) = intent.as_object_mut() else {
+        return;
+    };
+    if fields
+        .get("mcp_server_identity_hash")
+        .and_then(Value::as_str)
+        .is_some_and(|hash| !hash.trim().is_empty())
+    {
+        return;
+    }
+    let Some(server) = fields
+        .get("mcp_server_name")
+        .and_then(Value::as_str)
+        .filter(|server| !server.trim().is_empty())
+    else {
+        return;
+    };
+    let command = format!("{HOOK_SERVER_PREFIX}{harness}:{server}");
+    let identity = build_mcp_server_identity("", &command, &[], "hook", None, &[]);
+    fields.insert(
+        "mcp_server_identity_hash".to_owned(),
+        Value::String(identity.identity_hash),
+    );
 }
 
 /// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's
