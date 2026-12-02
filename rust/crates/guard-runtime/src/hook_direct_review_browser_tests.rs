@@ -37,13 +37,21 @@ fn a_reviewed_navigation_files_its_driver_and_site_as_the_relay_does() {
     let hash = intent["driver_identity_hash"]
         .as_str()
         .expect("driver identity");
-    let unscoped = crate::mcp_proxy_projection::browser_intent(
+    let mut unscoped = crate::mcp_proxy_projection::browser_intent(
         hook_browser_mcp_call("claude-code", &Value::Object(hook.clone()))
             .expect("browser call")
             .artifact,
         hook["tool_input"].as_object().expect("arguments"),
     )
     .expect("unscoped intent");
+    // A hook call names no launch command, so its server is identified by harness and name.
+    assert_eq!(
+        unscoped
+            .get("mcp_server_identity_hash")
+            .and_then(Value::as_str),
+        None
+    );
+    super::with_hook_server_identity(&mut unscoped, "claude-code");
     let relay = crate::browser_grant_scope::driver_identity_hash(home.path(), &unscoped);
     assert_eq!(relay.as_deref(), Some(hash));
     assert_eq!(intent["risk_categories"], json!(["browser_navigation"]));
