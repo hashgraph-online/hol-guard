@@ -56,7 +56,15 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
             "{command}"
         );
     }
+    // A relative root that passes through a link walks a directory outside
+    // the workspace.
+    let outside = root.join("outside/pkg");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("app.pyc"), "x").unwrap();
+    std::os::unix::fs::symlink(root.join("outside"), repository.join("linked")).unwrap();
     for command in [
+        "find linked/pkg -name '*.pyc' -delete",
+        "find linked -name '*.pyc' -delete",
         "find . -name '*.py' -delete",
         "find . -delete",
         "find / -name '*.pyc' -delete",

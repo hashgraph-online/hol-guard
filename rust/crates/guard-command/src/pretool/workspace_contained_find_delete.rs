@@ -10,6 +10,8 @@
 //! only takes directories out of the walk, and the reach check still holds
 //! each root to the workspace.
 
+use std::path::{Component, Path};
+
 /// Names Python and the common test tools write and rewrite on their own.
 const REGENERATED: [&str; 8] = [
     "*.pyc",
@@ -90,6 +92,73 @@ pub(super) fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<Str
             })
             .collect(),
     )
+}
+
+/// Whether a `find ... -delete` walk could start outside `workspace`: a root
+/// that passes through a symbolic link, or resolves anywhere but inside the
+/// workspace, from any directory the command can stand in when it runs
+/// (starting at `cwd`). Such a walk keeps the review.
+pub(super) fn leaves_workspace(
+    model: &crate::CanonicalCommandV1,
+    cwd: &Path,
+    workspace: &Path,
+) -> bool {
+    let deletes: Vec<(usize, &crate::CommandSegmentV1)> = model
+        .segments
+        .iter()
+        .enumerate()
+        .filter(|(_, segment)| {
+            segment.executable.as_deref() == Some("find") && regenerated_only(&segment.arguments)
+        })
+        .collect();
+    if deletes.is_empty() {
+        return false;
+    }
+    let (Some(locations), Ok(root)) = (super::cwd::locations(model, cwd), workspace.canonicalize())
+    else {
+        return true;
+    };
+    deletes.iter().any(|(index, segment)| {
+        let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
+            return true;
+        };
+        let walk = &segment.arguments[..segment.arguments.len() - 1];
+        let Some(shape) = crate::read_only_fanout::find_shape(walk) else {
+            return true;
+        };
+        directories.iter().any(|directory| {
+            shape
+                .roots
+                .iter()
+                .any(|operand| escapes(directory, operand, &root))
+        })
+    })
+}
+
+/// Whether `operand`, read from `directory`, crosses a symbolic link or lands
+/// outside `root`. A component that does not exist yet ends the walk: find
+/// reports it missing and deletes nothing there.
+fn escapes(directory: &Path, operand: &str, root: &Path) -> bool {
+    let Ok(start) = directory.canonicalize() else {
+        return true;
+    };
+    if !start.starts_with(root) {
+        return true;
+    }
+    let mut path = start;
+    for part in Path::new(operand).components() {
+        match part {
+            Component::CurDir => continue,
+            Component::Normal(name) => path.push(name),
+            _ => return true,
+        }
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    !path.starts_with(root)
 }
 
 /// A root the shell or find would read differently from its spelling, or one

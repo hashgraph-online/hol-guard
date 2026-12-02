@@ -11825,7 +11825,8 @@
         "command": "find . -name '*.py' -delete"
       },
       "cwd": "org_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-find-exec-sed-bsd-gnu-ambiguous-root-glob",
