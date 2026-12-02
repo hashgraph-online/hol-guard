@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from codex_plugin_scanner.guard import native_execution
+from codex_plugin_scanner.guard import native_execution, native_secret_execution
 
 
 def _status(runtime: Path) -> SimpleNamespace:
@@ -43,7 +43,7 @@ def test_secret_execution_accepts_only_metadata_result(monkeypatch, tmp_path: Pa
         lambda **_kwargs: json.dumps(reply).encode(),
     )
 
-    result = native_execution.secret_execute_native(request, guard_home=tmp_path)
+    result = native_secret_execution.secret_execute_native(request, guard_home=tmp_path)
 
     assert result is not None
     assert result == reply
@@ -74,4 +74,4 @@ def test_secret_execution_rejects_value_bearing_reply(monkeypatch, tmp_path: Pat
         ).encode(),
     )
 
-    assert native_execution.secret_execute_native({}, guard_home=tmp_path) is None
+    assert native_secret_execution.secret_execute_native({}, guard_home=tmp_path) is None

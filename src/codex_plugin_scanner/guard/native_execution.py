@@ -36,8 +36,6 @@ if TYPE_CHECKING:
 _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
-_SECRET_EXECUTION_FEATURE = "secret-exec-v1"
-_SECRET_EXECUTION_RESULT_SCHEMA = "guard.secret-exec-result.v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
 _MCP_STDIO_SESSION_FEATURE = "mcp-stdio-session-v1"
 _MCP_STDIO_SESSION_OPEN_SCHEMA = "guard-mcp-stdio-session-open-request.v1"
@@ -158,6 +156,7 @@ def _resident_request(
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
+        "secret_execute": "guard.secret-exec-result.v1",
     }.get(operation)
     if operation == "hook_direct":
         if not is_valid_direct_result(decoded):
@@ -256,30 +255,6 @@ def _resident_request(
 # ---------------------------------------------------------------------------
 # Contained execution ops
 # ---------------------------------------------------------------------------
-
-
-def secret_execute_native(
-    request: Mapping[str, object],
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 35.0,
-) -> dict[str, object] | None:
-    """Run one approval-bound secret delivery through the resident.
-
-    ``request`` is the complete resident secret-execution request, including
-    the native approval envelope and artifact. Callers cannot construct an
-    execution binding locally. A missing feature, malformed response, or
-    unavailable resident returns ``None`` so callers fail closed.
-    """
-
-    return _resident_request(
-        operation="secret_execute",
-        request=dict(request),
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_SECRET_EXECUTION_FEATURE,
-        response_schema=_SECRET_EXECUTION_RESULT_SCHEMA,
-    )
 
 
 class ContainedVerdictUnavailableError(RuntimeError):
