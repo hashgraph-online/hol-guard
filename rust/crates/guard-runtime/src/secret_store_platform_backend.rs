@@ -66,7 +66,7 @@ fn map_keychain_error(_error: security_framework::base::Error) -> String {
 }
 
 #[cfg(target_os = "linux")]
-const SECRET_TOOL_MAX_VALUE_BYTES: usize = 8192;
+const SECRET_TOOL_MAX_VALUE_BYTES: usize = 64 * 1024;
 
 #[cfg(target_os = "linux")]
 fn validate_secret_tool_value(value: &str, max_bytes: usize) -> Result<(), String> {
@@ -147,11 +147,11 @@ mod tests {
     fn rejects_secret_tool_boundary_before_launch() {
         assert!(validate_secret_tool_value(
             &"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES - 1),
-            16 * 1024,
+            64 * 1024,
         )
         .is_ok());
         assert!(
-            validate_secret_tool_value(&"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES), 16 * 1024,)
+            validate_secret_tool_value(&"x".repeat(SECRET_TOOL_MAX_VALUE_BYTES), 64 * 1024,)
                 .is_err()
         );
     }

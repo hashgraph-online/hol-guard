@@ -1,4 +1,5 @@
-//! `find . -name '*.pyc' -delete` clears stale bytecode before a test run.
+//! `find . -name '*.pyc' -delete` (or `-exec rm -rf {} +` over `__pycache__`)
+//! clears stale bytecode before a test run.
 //!
 //! The removal is the one `rm -f` of each file makes, so it runs in the
 //! workspace sandbox instead of stopping for review. A walk that can reach
@@ -31,6 +32,8 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         return;
     }
     let root = std::env::temp_dir().join(format!("guard find delete {}", std::process::id()));
+    // A run killed before its cleanup leaves the fixture behind.
+    let _ = std::fs::remove_dir_all(&root);
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let repository = root.join("repository");
@@ -42,6 +45,11 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
     git(&home, &repository, &["init", "--quiet"]);
     std::fs::write(repository.join("pkg/app.py"), "VALUE = 1\n").unwrap();
     std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    std::fs::write(
+        repository.join(".gitignore"),
+        "__pycache__/\n.pytest_cache/\n",
+    )
+    .unwrap();
 
     for command in [
         "find . -name '*.pyc' -delete",
@@ -49,6 +57,12 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         "find pkg -name '*.pyc' -delete",
         "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete",
         "git status --short && find . -name '*.pyc' -delete && git status --short",
+        // `-exec rm` over the same names, recursive only for cache directories.
+        "find . -type d -name __pycache__ -exec rm -rf {} +",
+        "find . -name __pycache__ -type d -exec rm -rf {} +",
+        "find . -name '*.pyc' -exec rm -f {} +",
+        "find . -name '*.pyc' -exec rm {} \\;",
+        "find . -type d -name .pytest_cache -exec rm -r {} +",
     ] {
         assert_eq!(
             verdict(&home, &repository, command),
@@ -71,6 +85,12 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         "find .. -name '*.pyc' -delete",
         "find ~ -name '*.pyc' -delete",
         "find -L . -name '*.pyc' -delete",
+        "find linked -type d -name __pycache__ -exec rm -rf {} +",
+        "find . -exec rm -rf {} +",
+        "find . -name '*.py' -exec rm -f {} +",
+        "find . -name '*.pyc' -exec rm -rf {} +",
+        "find . -name '*.pyc' -exec rm -f {} + -exec rm -rf pkg \\;",
+        "find / -type d -name __pycache__ -exec rm -rf {} +",
     ] {
         assert_ne!(
             verdict(&home, &repository, command).1,
@@ -78,4 +98,117 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("guard find rm kept {}", std::process::id()));
+    // A run killed before its cleanup leaves the fixture behind.
+    let _ = std::fs::remove_dir_all(&root);
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [
+        &home,
+        &repository.join("src"),
+        &repository.join("pkg/__pycache__"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&home, &repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("src/app.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\n").unwrap();
+    std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    let clean = "find . -type d -name __pycache__ -exec rm -rf {} +";
+    assert_eq!(
+        verdict(&home, &repository, clean),
+        ("sandbox-required".to_owned(), CONTAINED.to_owned())
+    );
+    // An earlier command can move work under a cache name first.
+    assert_ne!(
+        verdict(
+            &home,
+            &repository,
+            &format!("mv src __pycache__ && {clean}")
+        )
+        .1,
+        CONTAINED
+    );
+    // Untracked work in a cache folder no ignore rule covers.
+    std::fs::create_dir_all(repository.join("lib/.pytest_cache")).unwrap();
+    std::fs::write(repository.join("lib/.pytest_cache/notes.txt"), "keep\n").unwrap();
+    let pytest_cache = "find . -type d -name .pytest_cache -exec rm -rf {} +";
+    assert_ne!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("lib")).unwrap();
+    assert_eq!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
+    // `find` walks into a nested repository and a submodule, whose files the
+    // workspace listing does not show.
+    git(&home, &repository, &["init", "--quiet", "nested"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Even one the workspace ignores.
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\nnested/\n").unwrap();
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("nested")).unwrap();
+    // An ignored folder that is no repository is fine.
+    std::fs::create_dir_all(repository.join("nested/__pycache__")).unwrap();
+    std::fs::write(repository.join("nested/__pycache__/m.pyc"), "x").unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Git can collapse an entire untracked or ignored parent directory.
+    // A repository beneath it owns its own cache files independently.
+    for parent in ["untracked-parent", "nested/ignored-parent"] {
+        let inner = repository.join(parent).join("project");
+        std::fs::create_dir_all(inner.join("__pycache__")).unwrap();
+        git(&home, &inner, &["init", "--quiet"]);
+        std::fs::write(inner.join("__pycache__/kept.txt"), "keep\n").unwrap();
+        git(&home, &inner, &["add", "-f", "__pycache__/kept.txt"]);
+        assert_ne!(verdict(&home, &repository, clean).1, CONTAINED, "{parent}");
+        let inner_root = format!(
+            "find {parent}/project/__pycache__ -type d -name __pycache__ -exec rm -rf {{}} +"
+        );
+        assert_ne!(
+            verdict(&home, &repository, &inner_root).1,
+            CONTAINED,
+            "{parent}"
+        );
+        std::fs::remove_dir_all(repository.join(parent)).unwrap();
+        assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    }
+    let gitlink = "160000,0123456789abcdef0123456789abcdef01234567,vendor";
+    git(
+        &home,
+        &repository,
+        &["update-index", "--add", "--cacheinfo", gitlink],
+    );
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    // A walk rooted below a gitlink must not rely on the outer index.
+    std::fs::create_dir_all(repository.join("vendor/pkg/__pycache__")).unwrap();
+    std::fs::write(repository.join("vendor/pkg/__pycache__/kept.txt"), "keep\n").unwrap();
+    assert_ne!(
+        verdict(
+            &home,
+            &repository,
+            "find vendor/pkg/__pycache__ -type d -name __pycache__ -exec rm -rf {} +"
+        )
+        .1,
+        CONTAINED
+    );
+    std::fs::remove_dir_all(repository.join("vendor")).unwrap();
+    git(&home, &repository, &["rm", "--cached", "--quiet", "vendor"]);
+    // A root named like a cache is a match too, removed whole.
+    let cache_root = "find pkg/__pycache__ -type d -name __pycache__ -exec rm -rf {} +";
+    assert_eq!(verdict(&home, &repository, cache_root).1, CONTAINED);
+    // A file Git tracks under a cache name, even an ignored one.
+    std::fs::write(repository.join("pkg/__pycache__/kept.txt"), "keep\n").unwrap();
+    git(
+        &home,
+        &repository,
+        &["add", "-f", "pkg/__pycache__/kept.txt"],
+    );
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    assert_ne!(verdict(&home, &repository, cache_root).1, CONTAINED);
 }
