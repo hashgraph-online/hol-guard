@@ -1,0 +1,73 @@
+//! `find . -name '*.pyc' -delete` clears stale bytecode before a test run.
+//!
+//! The removal is the one `rm -f` of each file makes, so it runs in the
+//! workspace sandbox instead of stopping for review. A walk that can reach
+//! anything but regenerated names, or that starts outside the workspace,
+//! keeps the review.
+#![cfg(unix)]
+use crate::git_helper_fixture as fixture;
+use fixture::*;
+use serde_json::json;
+
+const CONTAINED: &str = "native_workspace_containment_required";
+
+fn verdict(home: &std::path::Path, cwd: &std::path::Path, command: &str) -> (String, String) {
+    let controls = local_admin_controls(Vec::new());
+    let result = evaluate_pre_tool_envelope_with_context(
+        "codex",
+        "PreToolUse",
+        &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+        Some(&controls),
+        None,
+        home.to_str(),
+        cwd.to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+#[test]
+fn deleting_bytecode_by_name_runs_in_the_sandbox() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("guard find delete {}", std::process::id()));
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [&home, &repository, &repository.join("pkg/__pycache__")] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&home, &repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("pkg/app.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+
+    for command in [
+        "find . -name '*.pyc' -delete",
+        "find . -type d -name __pycache__ -delete",
+        "find pkg -name '*.pyc' -delete",
+        "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete",
+        "git status --short && find . -name '*.pyc' -delete && git status --short",
+    ] {
+        assert_eq!(
+            verdict(&home, &repository, command),
+            ("sandbox-required".to_owned(), CONTAINED.to_owned()),
+            "{command}"
+        );
+    }
+    for command in [
+        "find . -name '*.py' -delete",
+        "find . -delete",
+        "find / -name '*.pyc' -delete",
+        "find .. -name '*.pyc' -delete",
+        "find ~ -name '*.pyc' -delete",
+        "find -L . -name '*.pyc' -delete",
+    ] {
+        assert_ne!(
+            verdict(&home, &repository, command).1,
+            CONTAINED,
+            "{command}"
+        );
+    }
+}
