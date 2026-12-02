@@ -33,12 +33,7 @@ pub(in crate::pretool) fn safe_literal_bracket_listing_target(
     value: &str,
     context: ReadContext<'_>,
 ) -> bool {
-    (!value.starts_with('~')
-        || context.shell_home_matches
-            && super::expanded_operand("./~", context).is_some_and(|path| {
-                std::fs::symlink_metadata(path)
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            }))
+    home_spelling_names_home(value, context)
         && inert_bracket_class(value, context)
         && crate::pretool::read_paths::bounded_literal_bracket_target(
             value,
@@ -46,6 +41,20 @@ pub(in crate::pretool) fn safe_literal_bracket_listing_target(
             context.cwd,
             true,
         )
+}
+
+/// Whether a leading `~` in the word names the declared home whichever way the
+/// shell reads it. The shell expands an unquoted `~` from its own HOME, so
+/// that HOME has to be the declared one, and a quoted `~` stays literal and
+/// names `./~`, so the working directory must hold no `~` entry. A word with
+/// no leading `~` passes.
+fn home_spelling_names_home(value: &str, context: ReadContext<'_>) -> bool {
+    !value.starts_with('~')
+        || context.shell_home_matches
+            && super::expanded_operand("./~", context).is_some_and(|path| {
+                std::fs::symlink_metadata(path)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            })
 }
 
 /// A listing operand whose pattern characters may have been escaped, as in
@@ -120,12 +129,15 @@ pub(in crate::pretool) fn safe_literal_bracket_search_target(
 /// `"app/(group)/items/[slug]/page.tsx"`. The program opens only the name the
 /// shell hands it, and that name is screened as the same path without
 /// brackets would be, a directory admitted when `allow_directory` says so.
+/// A home spelling has to name the declared home either way the shell reads
+/// it, as for a listing.
 pub(in crate::pretool) fn safe_literal_bracket_metadata_target(
     value: &str,
     context: ReadContext<'_>,
     allow_directory: bool,
 ) -> bool {
-    inert_bracket_class(value, context)
+    home_spelling_names_home(value, context)
+        && inert_bracket_class(value, context)
         && crate::pretool::read_paths::bounded_literal_bracket_target(
             value,
             context.home_dir,
@@ -140,12 +152,14 @@ pub(in crate::pretool) fn safe_literal_bracket_metadata_target(
 /// `sed -n 1,40p app/[locale]/layout.tsx` another. The class matches nothing
 /// on disk, so the shell hands the program the word as it was typed, and the
 /// file it names is screened exactly as the same path without brackets would
-/// be: it has to resolve to a regular file this crate may read.
+/// be: it has to resolve to a regular file this crate may read, and a home
+/// spelling has to name the declared home either way the shell reads it.
 pub(in crate::pretool) fn safe_literal_bracket_read_target(
     value: &str,
     context: ReadContext<'_>,
 ) -> bool {
-    inert_bracket_class(value, context)
+    home_spelling_names_home(value, context)
+        && inert_bracket_class(value, context)
         && crate::pretool::read_paths::bounded_literal_bracket_target(
             value,
             context.home_dir,

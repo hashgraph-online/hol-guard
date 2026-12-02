@@ -99,3 +99,30 @@ fn unquoted_groups_and_secret_files_stay_reviewed() {
         assert_ne!(action(&home, &site, command), "allow", "{command}");
     }
 }
+
+/// A quoted `~` stays literal and names `./~`, so a home spelling of a route
+/// file is read as the home file only while the working directory holds no
+/// `~` entry.
+#[cfg(unix)]
+#[test]
+fn a_quoted_home_route_file_needs_no_tilde_entry_in_the_working_directory() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/pretool-route-tilde-reads")
+        .join(format!("home-{}", std::process::id()));
+    let file = root.join("site/app/(group)/items/[slug]/page.tsx");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "export default 1;\n").unwrap();
+    std::fs::create_dir_all(root.join("site/.git")).unwrap();
+    let home = root.canonicalize().unwrap();
+    let site = home.join("site");
+    let commands = [
+        r#"file "~/site/app/(group)/items/[slug]/page.tsx""#,
+        r#"stat "~/site/app/(group)/items/[slug]/page.tsx""#,
+        r#"du -h "~/site/app/(group)/items/[slug]/page.tsx""#,
+        r#"wc -l "~/site/app/(group)/items/[slug]/page.tsx""#,
+    ];
+    std::fs::create_dir_all(site.join("~/site/app/(group)/items/[slug]")).unwrap();
+    for command in commands {
+        assert_ne!(action(&home, &site, command), "allow", "{command}");
+    }
+}
