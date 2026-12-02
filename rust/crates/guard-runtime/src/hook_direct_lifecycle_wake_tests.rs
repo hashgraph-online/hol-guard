@@ -82,6 +82,9 @@ fn a_session_started_again_after_compaction_gets_its_code_again() {
     shown_for_test("devin", "devin-compacted");
     let compacted = json!({ "hook_event_name": "PostCompaction", "session_id": "devin-compacted" });
     let result = run_as(&lane, "devin", Some(HOME), compacted);
-    assert_eq!(result["outcome"], "answer", "devin PostCompaction: {result}");
+    assert_eq!(
+        result["outcome"], "answer",
+        "devin PostCompaction: {result}"
+    );
     assert!(!holds_for_test("devin", "devin-compacted"));
 }

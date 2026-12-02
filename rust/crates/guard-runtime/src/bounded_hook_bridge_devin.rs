@@ -16,8 +16,7 @@ const DEVIN_PROJECT_DIR_ENV: &str = "DEVIN_PROJECT_DIR";
 
 fn has_nonempty_string(entries: &[(String, PyVal)], key: &str) -> bool {
     entries.iter().any(|(name, value)| {
-        name == key
-            && matches!(value, PyVal::Str(text) if !py_strip(text).is_empty())
+        name == key && matches!(value, PyVal::Str(text) if !py_strip(text).is_empty())
     })
 }
 
@@ -90,7 +89,11 @@ mod tests {
             "prompt": "fix the cart calculation",
             "session_id": "synthetic-session"
         }));
-        stamp_cwd(&mut hook, Some(" /work/sample-app "), Some("/work/fallback"));
+        stamp_cwd(
+            &mut hook,
+            Some(" /work/sample-app "),
+            Some("/work/fallback"),
+        );
         let parsed: Value = serde_json::from_str(&hook.data).unwrap();
         assert_eq!(parsed["cwd"], "/work/sample-app");
         assert_eq!(parsed["prompt"], "fix the cart calculation");
@@ -148,5 +151,20 @@ mod tests {
         let before = hook.data.clone();
         apply("kimi", &mut hook);
         assert_eq!(hook.data, before);
+    }
+
+    #[test]
+    fn post_compaction_is_passive_when_unavailable() {
+        use crate::bounded_hook_bridge_render::{event_pauses_when_unavailable, failure_output};
+        assert!(!event_pauses_when_unavailable("PostCompaction"));
+        let (stdout, exit_code) = failure_output("devin", "PostCompaction", false);
+        assert_eq!(exit_code, 0, "{stdout}");
+        let parsed: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(parsed["continue"], true);
+        assert_eq!(
+            parsed["hookSpecificOutput"]["hookEventName"],
+            "PostCompaction"
+        );
+        assert!(parsed.get("decision").is_none(), "{parsed}");
     }
 }

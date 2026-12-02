@@ -154,7 +154,10 @@ pub(super) fn answer(
     // After compaction or `/clear` the session keeps its id without prior code.
     let restarted = compact == "postcompaction"
         || (compact == "sessionstart"
-            && matches!(payload.get("source").and_then(Value::as_str), Some("compact" | "clear")));
+            && matches!(
+                payload.get("source").and_then(Value::as_str),
+                Some("compact" | "clear")
+            ));
     if restarted {
         if let Some(id) = payload.get("session_id").and_then(Value::as_str) {
             crate::context_assistance_prompt::seen::restarted(harness, id.trim());

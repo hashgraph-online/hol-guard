@@ -16,13 +16,8 @@ const DEVIN_GREP_KEYS: &[&str] = &[
     "max_results",
 ];
 
-const ALTERNATE_INPUT_KEYS: &[&str] = &[
-    "toolInput",
-    "tool_args",
-    "arguments",
-    "input",
-    "parameters",
-];
+const ALTERNATE_INPUT_KEYS: &[&str] =
+    &["toolInput", "tool_args", "arguments", "input", "parameters"];
 
 /// True when Devin's `glob` call stays within a verified directory whose
 /// reachable tree holds no sensitive file.
@@ -37,7 +32,9 @@ pub(in crate::pretool) fn devin_glob_scope_proven(
 fn devin_grep_input(payload: &Value) -> Option<&Map<String, Value>> {
     let root = payload.as_object()?;
     if root.get("tool_name").and_then(Value::as_str) != Some("grep")
-        || ALTERNATE_INPUT_KEYS.iter().any(|key| root.contains_key(*key))
+        || ALTERNATE_INPUT_KEYS
+            .iter()
+            .any(|key| root.contains_key(*key))
     {
         return None;
     }
