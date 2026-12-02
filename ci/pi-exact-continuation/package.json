@@ -10,6 +10,7 @@
     "@oh-my-pi/pi-coding-agent": "19.2.0"
   },
   "overrides": {
+    "ws": "8.23.0",
     "sharp": "0.35.5",
     "lucide-react": "1.50.0",
     "undici": "8.12.3",
