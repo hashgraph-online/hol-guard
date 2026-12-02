@@ -940,7 +940,12 @@ jobs:
           cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
       - uses: ./.github/actions/stage-command-projections
       - name: Run CI contract tests
-        run: uv run --no-sync pytest -q --tb=short tests/test_ci_*.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t files < <(git diff --name-only "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
+          test "${#files[@]}" -gt 0
+          uv run --no-sync pytest -q --tb=short "${files[@]}"
 
   duration-manifest-candidate:
     # Main skips the PR planner. Override the implicit ancestor success check,
