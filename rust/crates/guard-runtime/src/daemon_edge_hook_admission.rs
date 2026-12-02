@@ -1,6 +1,8 @@
 //! The pure parts of admitting a runtime hook: its event, deadline, lane and
 //! client, and the directories it named, settled in process.
 
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -22,6 +24,8 @@ const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
 /// Claude Code gives Guard's `PreToolUse` hook 30 s, and its bridge waits up
 /// to 5.5 s for the daemon and hints what is left of that.
 const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 8.0;
+/// How long past its deadline a hook still waits for a review to finish.
+pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
 /// Whether a tool hook on this route may use the whole time its client
 /// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi and Claude Code,
@@ -94,9 +98,12 @@ pub(super) fn expires_at(
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
     } else if hinted_route {
+        // The client stops waiting when its hint runs out, so the late-answer
+        // grace has to fit inside the hint too.
+        let value = hint.map_or(hinted, |hint| hint - LATE_ANSWER_GRACE.as_secs_f64());
         (
             HINTED_MAX_TOOL_BUDGET_SECONDS,
-            hinted,
+            value,
             HINTED_MAX_TOOL_BUDGET_SECONDS,
         )
     } else {
