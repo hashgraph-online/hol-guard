@@ -33356,6 +33356,41 @@
       "expect": "not_allow"
     },
     {
+      "id": "worktree-config-checkout-remove-scratch-file",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm docs/notes.md && echo removed"
+      },
+      "cwd": "org_worktree_config",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-worktree-config-checkout-hooks-path-rewrite",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git config --worktree core.hooksPath .githooks"
+      },
+      "cwd": "org_worktree_config",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-worktree-add-implied-branch-existing",
       "fix_area": "negative",
       "harnesses": [
