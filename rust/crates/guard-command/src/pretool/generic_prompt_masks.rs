@@ -16,6 +16,13 @@ pub(super) use url_masks::mask_url_paths;
 /// and terminals in [`PSEUDO_DEVICE`] are taken out of the text first.
 const STORAGE_NOUN: &str = r"(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|media|file[\s_-]*systems?|mount[\s_-]*points?|mounted)\b|/(?:dev|mnt|media|volumes)/\w)";
 
+/// Anything in a prompt that names storage for a `format` key: the storage
+/// words of [`STORAGE_NOUN`] other than `media` (a media file is a video, not
+/// a disk), filesystem names (`ext4`, `ntfs`, `fat32`), bare device names
+/// (`sdb1`, `hda`, `mmcblk0p1`, `PhysicalDrive0`) and drive letters, quoted
+/// or not. Streams in [`PSEUDO_DEVICE`] are taken out of the text first.
+const KEY_STORAGE: &str = r#"(?i)(?:\b(?:disks?|disk\d+(?:s\d+)?|drives?|volumes?|partitions?|usb|ssd|hdd|nvme\w*|sd\s*cards?|file[\s_-]*systems?|mount[\s_-]*points?|mounted|ext[234]|ntfs|vfat|exfat|fat(?:12|16|32)|xfs|btrfs|apfs|hfs\+?|zfs|f2fs|(?:sd|hd|vd|xvd)[a-h]\d*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b|/(?:dev|mnt|media|volumes)/\w|(?:^|[^a-z0-9])[a-z]:(?:[\\/"']|\s|$))"#;
+
 /// `/dev` paths that are where output goes or comes from, not storage, such
 /// as `/dev/null` or `/dev/stderr`. Any other `/dev` path may be a disk.
 const PSEUDO_DEVICE: &str =
@@ -45,7 +52,9 @@ const PSEUDO_DEVICE: &str =
 /// format=yuv420p` or `"format": "json"`, names a field or a pixel layout: a
 /// storage word or a drive letter anywhere in its sentence, before or after
 /// it, keeps it (`format=C:`, `mkfs format=ext4 on /dev/sdb`, `on the backup
-/// disk set format=quick`). Only the word itself is masked, so a flag or a
+/// disk set format=quick`), and so does anything [`KEY_STORAGE`] reads as
+/// storage anywhere in the prompt (`format=ntfs on \\.\PhysicalDrive0`, a disk
+/// named on the line before `format=quick`). Only the word itself is masked, so a flag or a
 /// command before it stays visible to the action scan. `format` applied to source
 /// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
@@ -54,10 +63,13 @@ pub(super) fn mask_format_options(value: &str) -> String {
     static SENTENCE: OnceLock<Regex> = OnceLock::new();
     static PSEUDO: OnceLock<Regex> = OnceLock::new();
     static TOOL_SENTENCE: OnceLock<Regex> = OnceLock::new();
+    static KEY_STORAGE_ANYWHERE: OnceLock<Regex> = OnceLock::new();
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
+    let key_storage =
+        KEY_STORAGE_ANYWHERE.get_or_init(|| Regex::new(KEY_STORAGE).expect("bounded key storage"));
     let tool_sentence = TOOL_SENTENCE.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)^(?:[^.;!?\n]|\.\S)*?(?:\.?{STORAGE_NOUN}|(?:^|[^a-z0-9])[a-z]:(?:[\\/]|\s|$))"
+            r"(?i)^(?:[^.;!?\n]|\.\S)*?(?:\.?{STORAGE_NOUN}|(?:^|[^a-z0-9])[a-z]:(?:[\\/\x22\x27]|\s|$))"
         ))
         .expect("bounded formatter storage sentence")
     });
@@ -84,7 +96,10 @@ pub(super) fn mask_format_options(value: &str) -> String {
             if next.is_match(&rest)
                 || (verb && sentence.is_match(&rest))
                 || (tool && tool_sentence.is_match(&rest))
-                || (key && tool_sentence.is_match(sentence_before(&value[..whole.start()])))
+                || (key
+                    && (tool_sentence
+                        .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))
+                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))))
             {
                 return whole.as_str().to_owned();
             }

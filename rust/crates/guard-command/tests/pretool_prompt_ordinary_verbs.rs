@@ -92,6 +92,10 @@ fn format_as_a_key_or_option_value_stays_benign() {
         "Set format = json in the logger config.",
         "Use {\"format\": \"json\", \"limit\": 20} in the request body.",
         "Add format: json to the exporter settings.",
+        "ffprobe -v error 2>/dev/null -show_entries format=duration clip.mp4",
+        "cat clip.mp4 | ffmpeg -i /dev/stdin -vf format=yuv420p out.mp4",
+        "ffmpeg -i hdr10.mkv -vf format=yuv420p10le out.mkv",
+        "Call the sdk with {\"format\": \"json\"} and print the result.",
     ] {
         assert_allowed(text);
     }
@@ -110,6 +114,14 @@ fn format_as_a_key_or_option_value_stays_benign() {
         "On the backup disk set format=quick.",
         "Run the disk tool with format=full now.",
         "sudo format=full",
+        "Set format = \"C:\" in the tool config.",
+        "Set format = 'C:' in the tool config.",
+        "Use {\"format\": \"C:\"} in the request body.",
+        "ruff format \"C:\"",
+        "format=ntfs on \\\\.\\PhysicalDrive0",
+        "format=ext4 sdb1",
+        "Select the usb stick.\nformat=quick",
+        "Insert the card reader.\nRun the tool with format=quick on mmcblk0p1.",
     ] {
         assert_not_benign(text);
     }
