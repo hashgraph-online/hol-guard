@@ -83,6 +83,11 @@ pub(super) struct BoundedSubstitutions {
     /// Whether an `export` handed a kept value to the environment of every
     /// program the rest of the text starts.
     pub(super) exported: bool,
+    /// Whether every name an `export` gave a kept value is one no program
+    /// reads for itself, as [`ordinary_variable_setting`] reads it.
+    ///
+    /// [`ordinary_variable_setting`]: crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting
+    pub(super) exported_ordinary: bool,
 }
 
 /// The text with every `$(...)` read as the words it prints and every `<(...)`
@@ -275,8 +280,10 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut redirect_target = false;
     // The names standalone assignments gave a substitution's output.
     let mut assigned: BTreeSet<String> = BTreeSet::new();
-    // Whether an `export` handed a kept value to the environment.
+    // Whether an `export` handed a kept value to the environment, and
+    // whether every name it did so under steers nothing a program reads.
     let mut exported = false;
+    let mut exported_ordinary = true;
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -337,10 +344,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 command_continues(&chars, close + 1, double),
             )?;
             if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
+                let name = word.split_once('=').map(|(name, _)| name);
+                if let Some(name) = name {
                     assigned.insert(name.to_owned());
                 }
-                exported |= words.iter().any(|word| word == "export");
+                if words.iter().any(|word| word == "export") {
+                    exported = true;
+                    exported_ordinary &= name.is_some_and(exported_name_is_ordinary);
+                }
             }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
@@ -385,10 +396,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 command_continues(&chars, close + 1, double),
             )?;
             if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
+                let name = word.split_once('=').map(|(name, _)| name);
+                if let Some(name) = name {
                     assigned.insert(name.to_owned());
                 }
-                exported |= words.iter().any(|word| word == "export");
+                if words.iter().any(|word| word == "export") {
+                    exported = true;
+                    exported_ordinary &= name.is_some_and(exported_name_is_ordinary);
+                }
             }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
@@ -502,7 +517,16 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
         programs,
         receivers,
         exported,
+        exported_ordinary,
     })
+}
+
+/// A name an `export` may give a substitution's output without steering a
+/// later program: a plain name such as `VERSION` or `SDKROOT`, never one a
+/// program reads to choose its code, configuration, host, credentials or
+/// trust anchor (`PATH`, `LD_PRELOAD`, `GH_REPO`, `PGHOST`, `KUBECONFIG`).
+fn exported_name_is_ordinary(name: &str) -> bool {
+    crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
 }
 
 /// Whether another word of the same simple command follows the position.

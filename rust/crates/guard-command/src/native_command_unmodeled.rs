@@ -470,8 +470,17 @@ impl CompiledNativeCommandControls {
         // where a contributed program reads settings such as the host or
         // repository it acts on. A contributed owner of one of those
         // programs keeps the evaluation failure.
+        //
+        // A name no program reads for itself (`SDKROOT`, `VERSION`) steers
+        // nothing there: a later program sees it only where the text expands
+        // it, and the receivers already count every such program. Refusing
+        // it blocked `export SDKROOT=$(xcrun --show-sdk-path); cargo build`
+        // with no approval left to give, while the unexported spelling
+        // reached review. Such a chain still reviews at the owner's floor.
         if bounded.as_ref().is_some_and(|bounded| {
-            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+            bounded.exported
+                && !bounded.exported_ordinary
+                && self.contributed_owner_names_a_program(&bounded.receivers)
         }) {
             return None;
         }
@@ -1914,6 +1923,9 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "native_command_unmodeled_exported_substitution_tests.rs"]
+mod exported_substitution_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]
