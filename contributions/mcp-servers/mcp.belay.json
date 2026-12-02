@@ -22,6 +22,7 @@
   ],
   "riskClasses": [
     "external-network-read",
+    "external-shared-state-write",
     "external-content-ingestion"
   ],
   "saferAlternatives": [
