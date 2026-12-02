@@ -330,9 +330,7 @@ fn body_items_at<'a>(
                             // Only a reference that starts the quoted word
                             // starts the redirection target.
                             let position = match position {
-                                Position::RedirectTarget if item.len() != opened => {
-                                    Position::Other
-                                }
+                                Position::RedirectTarget if item.len() != opened => Position::Other,
                                 other => other,
                             };
                             item.push_str(&reference(&chars, &mut i, name, position, mode)?);

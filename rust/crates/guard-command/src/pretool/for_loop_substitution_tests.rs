@@ -80,8 +80,16 @@ fn a_quoted_piped_or_redirected_read_is_written_out_per_word() {
         "for f in README.md CHANGELOG.md; do echo \"$f: $(grep -c 'about' $f 2>/dev/null)\"; done";
     let unrolled = "echo \"README.md: $(grep -c 'about' README.md 2>/dev/null)\"; echo \"CHANGELOG.md: $(grep -c 'about' CHANGELOG.md 2>/dev/null)\"";
     assert_eq!(unroll(looped).as_deref(), Some(unrolled), "{looped}");
-    assert_eq!(reason("claude-code", unrolled, &ws, true), ALLOWED, "{unrolled}");
-    assert_eq!(reason("claude-code", looped, &ws, true), ALLOWED, "{looped}");
+    assert_eq!(
+        reason("claude-code", unrolled, &ws, true),
+        ALLOWED,
+        "{unrolled}"
+    );
+    assert_eq!(
+        reason("claude-code", looped, &ws, true),
+        ALLOWED,
+        "{looped}"
+    );
     let _ = std::fs::remove_dir_all(&ws);
 }
 

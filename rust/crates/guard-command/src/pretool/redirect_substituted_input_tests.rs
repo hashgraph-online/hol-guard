@@ -41,6 +41,11 @@ fn a_substitution_that_reads_one_file_is_spelled_as_a_pipe() {
             r#"echo "$(date) $(wc -l < out.log)""#,
             r#"echo "$(date) $(cat out.log | wc -l)""#,
         ),
+        // A quoted target is the same literal file.
+        (
+            r#"echo "$(wc -l < "out.log")""#,
+            r#"echo "$(cat "out.log" | wc -l)""#,
+        ),
     ] {
         assert_eq!(rewrite(raw).as_deref(), Some(spelled), "{raw}");
     }
@@ -71,7 +76,6 @@ fn other_shapes_keep_the_text_as_sent() {
         r#"echo "$(wc -l < $LOG)""#,
         r#"echo "$(wc -l < *.log)""#,
         r#"echo "$(wc -l < -x)""#,
-        r#"echo "$(wc -l < "out.log")""#,
         // Nested or arithmetic substitutions, backticks, escapes.
         r#"echo "$(wc -l < $(ls))""#,
         r#"echo "$((1 + 2)) $(wc -l < out.log)""#,

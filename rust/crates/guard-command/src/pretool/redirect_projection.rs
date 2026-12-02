@@ -100,10 +100,7 @@ pub(super) fn project(
 /// itself names none, so its own text never projects. Only a projection
 /// that writes nothing is kept: a loop that writes keeps the answer the
 /// construct had.
-fn looped_reads(
-    raw: &str,
-    context: super::super::PathContext<'_>,
-) -> Option<RedirectProjection> {
+fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
     if !raw.contains('<') {
         return None;
     }
@@ -111,10 +108,7 @@ fn looped_reads(
     project_text(&unrolled, context).filter(|projection| !projection.writes_file)
 }
 
-fn project_text(
-    raw: &str,
-    context: super::super::PathContext<'_>,
-) -> Option<RedirectProjection> {
+fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
