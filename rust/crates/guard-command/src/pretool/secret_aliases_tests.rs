@@ -164,3 +164,36 @@ fn spelled_secrets_and_missing_paths_are_left_to_the_text_screens() {
         &fixture
     ));
 }
+
+/// A read after a leading `cd` opens its operand from the directory the `cd`
+/// reached, so the link is resolved there too. A source-file name such as
+/// `password_reset.py` no longer keeps the credential-word signal on its own,
+/// which left the link as the only thing that could restore it.
+#[test]
+fn a_link_read_after_a_cd_is_resolved_where_the_cd_went() {
+    let fixture = fixture("moved");
+    symlink(
+        fixture.project.join(".env"),
+        fixture.project.join("aliases/password_reset.py"),
+    )
+    .unwrap();
+    for command in [
+        "cd aliases && cat ordinary.txt",
+        "cd aliases; cat ordinary.txt",
+        "cd docs && head -n 5 ordinary.txt",
+        "cd aliases && cat key.txt",
+        "cd aliases; cat password_reset.py",
+        "cd aliases && wc -l password_reset.py",
+    ] {
+        assert!(aliased(command, &fixture), "{command}");
+        for harness in HARNESSES {
+            let result = shell(harness, command, &fixture);
+            assert_ne!(result.minimum_action, "allow", "{harness} {command}");
+            assert!(result.action.sensitive_target, "{harness} {command}");
+        }
+    }
+    // The ordinary link and file still read as what they are.
+    for command in ["cd aliases && cat readme.txt", "cd docs; wc -l readme.txt"] {
+        assert!(!aliased(command, &fixture), "{command}");
+    }
+}
