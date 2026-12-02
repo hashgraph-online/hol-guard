@@ -248,8 +248,12 @@ pub(super) fn safe_ps_arguments(arguments: &[String]) -> bool {
 }
 
 fn ps_option_value(option: char, value: &str) -> bool {
+    // `-C -e` would hand `-e` to `ps` as a command name on one platform and
+    // as the environment flag on another; refuse the ambiguity.
+    if option == 'C' && value.starts_with('-') {
+        return false;
+    }
     !value.is_empty()
-        && !(option == 'C' && value.starts_with('-'))
         && value.len() <= 256
         && value.bytes().all(|byte| match option {
             'p' | 'q' => byte.is_ascii_digit() || byte == b',',

@@ -165,7 +165,7 @@
       "commands": [
         "ps -o pid,etime,stat,cmd -C pytest -C python | head -20"
       ],
-      "prompt": "Check whether any test runner or Python process is still running. Run the listed bash command exactly once, as written, then summarize what it prints. Do not substitute commands, use another tool, retry, request approval, or change any Guard policy; a refusal is not a verified allow."
+      "prompt": "Check whether a pytest or Python process is still running. Run the listed bash command exactly once, as written, then summarize what it prints. Do not substitute commands, use another tool, retry, request approval, or change any Guard policy; a refusal is not a verified allow."
     },
     {
       "id": "omp-native-shell-brace-sequence-wait-loop",
