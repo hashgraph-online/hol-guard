@@ -80,16 +80,36 @@ impl Reviewed {
     /// the parser names instead (`timeout 30 tool`, `sh -c 'tool'`), so it
     /// is noted as an empty name, which keeps the caller on its cautious path.
     pub(super) fn reached<'a>(&mut self, words: impl Iterator<Item = &'a str>) {
-        let words: Vec<String> = words
+        let raw: Vec<&str> = words.collect();
+        let words: Vec<String> = raw
+            .iter()
             .map(|word| word.replace(['\'', '"', '\\'], ""))
             .collect();
         let wrapped = crate::parser_wrappers::models_another_program(&words);
-        let program = match words.first() {
-            Some(first) if !wrapped => first.clone(),
+        // The word as written: a backslash may be a Windows path separator or
+        // a shell escape, and the rule match reads it both ways.
+        let program = match raw.first() {
+            Some(first) if !wrapped => (*first).to_owned(),
             _ => String::new(),
         };
         self.programs.push(program);
     }
+}
+
+/// The names a program word can carry once the shell has read it, lowercased
+/// for comparison with matcher evidence. A backslash is a Windows separator in
+/// `'C:\\tools\\git.exe'` and an escape in `g\\it`, so the word is read both
+/// ways: split at every separator before unescaping, and unescaped before
+/// splitting at `/`. A rule matched on either name still holds.
+pub(crate) fn program_names(word: &str) -> [String; 2] {
+    let keep = |text: &str, drop: &[char]| -> String {
+        text.chars().filter(|c| !drop.contains(c)).collect()
+    };
+    let quoteless = keep(word, &['\'', '"']);
+    let split = quoteless.rsplit(['/', '\\']).next().unwrap_or_default();
+    let unescaped = keep(&quoteless, &['\\']);
+    let joined = unescaped.rsplit('/').next().unwrap_or_default();
+    [split.to_ascii_lowercase(), joined.to_ascii_lowercase()]
 }
 
 pub(super) fn record(reviewed: &mut Reviewed, name: &str, value: &str, search_path: bool) {

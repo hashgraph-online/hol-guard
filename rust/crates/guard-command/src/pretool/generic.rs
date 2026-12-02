@@ -1557,17 +1557,12 @@ fn evaluate_envelope(
 /// reached, and program names compare without quotes or case so a spelling
 /// difference can only widen what counts as reached.
 fn extension_rule_matched_on(result: &PreToolResultV1, prefixed_programs: &[String]) -> bool {
-    let program = |word: &str| {
-        let word: String = word
-            .chars()
-            .filter(|character| !matches!(character, '\'' | '"' | '\\'))
-            .collect();
-        word.rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-    };
-    let prefixed: Vec<String> = prefixed_programs.iter().map(|word| program(word)).collect();
+    use env_prefix_projection::program_names;
+    let program = |word: &str| program_names(word)[0].clone();
+    let prefixed: Vec<String> = prefixed_programs
+        .iter()
+        .flat_map(|word| program_names(word))
+        .collect();
     if prefixed.is_empty() || prefixed.iter().any(String::is_empty) {
         return extension_rule_matched(result);
     }

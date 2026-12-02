@@ -27,7 +27,7 @@ mod values;
 mod words;
 pub(super) use git_isolation::project_git_config_isolation;
 pub(super) use leading::{code_loading_setting, credential_setting, substituted_setting};
-pub(super) use reviewed::join_reviewed;
+pub(super) use reviewed::{join_reviewed, program_names};
 pub use settings::bindable_setting;
 use settings::{inert_assignment, inert_unset, ordinary_project_setting};
 pub(super) use values::removes_values;

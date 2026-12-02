@@ -144,3 +144,27 @@ fn a_setting_in_front_of_a_wrapper_names_no_program() {
         }
     }
 }
+
+/// A rule's matcher evidence names the executable's basename, split at both
+/// separators. The program word in front of a setting must reach the same
+/// name, or a rule match on the prefixed form would be read as unrelated and
+/// skip the fail-closed path.
+#[test]
+fn a_program_word_names_the_basename_the_rule_evidence_holds() {
+    use super::program_names;
+    for (word, name) in [
+        ("git", "git"),
+        ("/usr/bin/git", "git"),
+        ("'C:\\tools\\git.exe'", "git.exe"),
+        ("\"C:\\Program Files\\Git\\bin\\git.exe\"", "git.exe"),
+        ("C:/tools/GIT.EXE", "git.exe"),
+        ("\\git", "git"),
+        ("g\\it", "git"),
+    ] {
+        assert!(
+            program_names(word).contains(&name.to_owned()),
+            "{word}: {:?}",
+            program_names(word)
+        );
+    }
+}
