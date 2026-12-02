@@ -109,7 +109,7 @@ const LAUNCHER_EXTENSIONS: [&str; 3] = [".exe", ".cmd", ".bat"];
 /// workspace, which is checked once it is known.
 fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
     if name.contains('/') || name.contains('\\') {
-        return crate::windows_readonly::canonical(&cwd.join(name)).filter(|path| path.is_file());
+        return located(&cwd.join(name));
     }
     let mut names = vec![name.to_owned()];
     names.extend(
@@ -129,10 +129,21 @@ fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
             })
             .flatten()
     });
-    found
-        .as_deref()
-        .and_then(crate::windows_readonly::canonical)
-        .filter(|path| path.is_file())
+    found.as_deref().and_then(located)
+}
+
+/// A launcher's place, with its directory resolved and its own name kept.
+///
+/// An environment's `bin/python3` is often a link to the install it was made
+/// from. Following that link would place the launcher in the install and lose
+/// the environment it was named through; Python itself finds `pyvenv.cfg`
+/// beside the name it was started by. The launcher is never run, only used to
+/// find that environment, whose recorded base install is checked on its own.
+fn located(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    let directory = crate::windows_readonly::canonical(path.parent()?)?;
+    let launcher = directory.join(name);
+    launcher.is_file().then_some(launcher)
 }
 
 /// `python3` and `python3.<minor>`, the names a POSIX environment gives its

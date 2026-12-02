@@ -293,6 +293,32 @@ fn resolves_a_python3_name_to_the_environment_interpreter() {
     );
 }
 
+/// An environment's `bin/python3` is commonly a link to the install it was
+/// made from. The launcher is still the environment's, as Python reads it, so
+/// resolving it keeps the link's own place instead of following it out.
+#[test]
+fn resolves_a_linked_launcher_to_the_environment_it_sits_in() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let root = canonical(directory.path()).expect("a canonical directory");
+    let install = root.join("install");
+    std::fs::create_dir_all(&install).expect("an install directory");
+    std::fs::write(install.join("python.exe"), b"MZ").expect("an install interpreter");
+    let binaries = root.join(".venv/bin");
+    std::fs::create_dir_all(&binaries).expect("a binaries directory");
+    std::os::windows::fs::symlink_file(install.join("python.exe"), binaries.join("python3"))
+        .expect("a linked launcher");
+    let search_path = binaries.to_string_lossy().into_owned();
+
+    let launcher = resolved("python3", &root, &search_path).expect("a resolved launcher");
+    assert_eq!(launcher, binaries.join("python3"));
+    assert_eq!(environment_root(&launcher), Some(root.join(".venv")));
+    let spelled = resolved(".venv/bin/python3", &root, "").expect("a resolved launcher");
+    assert_eq!(environment_root(&spelled), Some(root.join(".venv")));
+    // A link whose target is gone names no launcher.
+    std::fs::remove_file(install.join("python.exe")).expect("no install interpreter");
+    assert!(resolved("python3", &root, &search_path).is_none());
+}
+
 #[test]
 fn reads_the_environment_a_launcher_belongs_to() {
     assert_eq!(
