@@ -1,4 +1,5 @@
-//! Muse's bounded hook bridge and CLI hook output.
+//! Muse's bounded hook bridge and CLI hook output, and the approval wait
+//! Qoder shares (`qoder_waited`).
 //!
 //! A `PreToolUse` review the daemon queued waits inside the hook for the
 //! approvals it names, read back from the daemon: an approval lets the
@@ -49,9 +50,36 @@ pub(super) fn muse_answer(
         return unavailable(event_name);
     };
     let answer = daemon
-        .and_then(|daemon| waited(&parsed, event_name, guard_home, daemon, deadline))
+        .and_then(|daemon| waited("muse", &parsed, event_name, guard_home, daemon, deadline))
+        .map(|(answer, _)| answer)
         .unwrap_or(parsed);
     render_muse_document(&answer, event_name, unmap)
+}
+
+/// Qoder's wait before the generic renderer: only a settled allow crosses
+/// back, so a denial or an unresolved wait keeps the daemon's deny envelope
+/// byte-identical and the saved approval answers the retry. The caller skips
+/// this when a lone surrogate is present: the serde round-trip cannot carry
+/// one.
+pub(crate) fn qoder_waited(
+    entries: &[(String, PyVal)],
+    event_name: &str,
+    guard_home: &Path,
+    daemon: &DaemonTarget,
+    deadline: Instant,
+) -> Option<Vec<(String, PyVal)>> {
+    let Value::Object(parsed) = PyVal::Dict(entries.to_vec()).to_json()? else {
+        return None;
+    };
+    let (answer, settled) = waited("qoder", &parsed, event_name, guard_home, daemon, deadline)?;
+    if !settled || answer.get("decision").and_then(Value::as_str) != Some("allow") {
+        return None;
+    }
+    let text = serde_json::to_string(&Value::Object(answer)).ok()?;
+    match pyjson::parse(&text).ok()? {
+        PyVal::Dict(rewritten) => Some(rewritten),
+        _ => None,
+    }
 }
 
 /// Serialize a resolved daemon answer for Muse without starting an approval wait.
@@ -105,16 +133,18 @@ fn ascii_json(document: &Map<String, Value>, unmap: bool) -> Option<String> {
 }
 
 /// `apply_muse_pretool_approval_wait`: the answer rewritten to how the
-/// approvals it names were resolved, or `None` when it does not wait. A wait
-/// that runs out leaves the review as the daemon gave it, so the saved
-/// approval answers the retry.
+/// approvals it names were resolved, or `None` when it does not wait, and
+/// whether the wait settled on an allow or a block. A wait that runs out
+/// leaves the review as the daemon gave it, so the saved approval answers
+/// the retry.
 fn waited(
+    harness: &str,
     response: &Map<String, Value>,
     event_name: &str,
     guard_home: &Path,
     daemon: &DaemonTarget,
     deadline: Instant,
-) -> Option<Map<String, Value>> {
+) -> Option<(Map<String, Value>, bool)> {
     let configured = approval_wait_timeout_seconds(guard_home, None).ok()?;
     let left = remaining(deadline)
         .as_secs()
@@ -129,7 +159,7 @@ fn waited(
         .unwrap_or("");
     let plan = crate::hook_approval_wait::dispatch(&json!({
         "op": "plan",
-        "harness": "muse",
+        "harness": harness,
         "event": event_name,
         "policy_action": policy_action,
         "timeout": timeout,
@@ -151,17 +181,18 @@ fn waited(
     let (resolved, rows) = wait_for_requests(daemon, &request_ids, wait_deadline);
     let settled = crate::hook_approval_wait::dispatch(&json!({
         "op": "settle",
-        "harness": "muse",
+        "harness": harness,
         "resolved": resolved,
         "rows": rows,
         "request_id": first,
     }))
     .ok()?;
     let mut answer = response.clone();
-    if matches!(
+    let decided = matches!(
         settled.get("decision").and_then(Value::as_str),
         Some("allow" | "block")
-    ) {
+    );
+    if decided {
         if let Some(edits) = settled.get("edits").and_then(Value::as_object) {
             apply_edits(&mut answer, edits);
         }
@@ -176,7 +207,7 @@ fn waited(
             answer.insert(key.clone(), value.clone());
         }
     }
-    Some(answer)
+    Some((answer, decided))
 }
 
 /// `wait_for_approval_requests`: whether every request was resolved before

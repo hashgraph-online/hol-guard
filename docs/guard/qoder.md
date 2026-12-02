@@ -71,17 +71,24 @@ without authorizing anything.
 
 ## Approval resume
 
-Qoder cannot ask in chat and does not wait inside the hook. A review-tier
-`PreToolUse` verdict is denied at exit 0 (`permissionDecision: "deny"`) and
-Guard opens the approval center. Waiting inside the hook would be unsafe
-here: Qoder treats a timed-out or crashed hook as a non-blocking error and
-continues, so a held call would run unjudged when the host timeout fires.
+Qoder cannot ask in chat, so a review-tier `PreToolUse` verdict opens the
+approval center and the hook waits for the decision inside its own deadline.
+The wait is bounded three ways: it never outlasts the configured
+`approval_wait_timeout_seconds`, it reserves render time below the bounded
+hook's deadline, and Guard writes the host handler timeout one grace above
+that deadline (both grow with the configured wait). The deny envelope
+therefore always lands before Qoder could kill the hook — which matters
+because Qoder treats a timed-out or crashed hook as a non-blocking error and
+continues.
 
-The user approves in the Guard approval center (Allow once / Always allow).
-The original call was denied, so the identical command is retried; the
-saved approval answers that retry under the
+When the user approves in the Guard approval center (Allow once / Always
+allow), the wait settles and the identical call resumes without a manual
+retry; the one-time approval binding still rejects a call whose arguments
+changed while it waited. A denial keeps the call blocked. If the wait runs
+out first, the review stays denied as before and the saved approval answers
+the identical retry under the
 [approval invariant](./approval-invariant.md) until the user removes it or
-the command's hash changes. A denial keeps the call blocked.
+the command's hash changes.
 
 ## Known blind spots
 

@@ -18,12 +18,31 @@ use crate::zcode_hook_surface::render_file;
 
 const QODER_DIR: &str = ".qoder";
 const SETTINGS_FILE: &str = "settings.json";
-/// The bounded hook's own deadline; the host-side handler timeout below is
-/// comfortably above it so Qoder never kills a hook before Guard answers.
-const HOOK_INTERNAL_TIMEOUT_SECONDS: i64 = 25;
-const HOOK_TIMEOUT_SECONDS: u64 = 30;
+/// The host handler timeout floor. Both timeouts grow with the configured
+/// approval wait so an approved review resumes inside the hook; the bounded
+/// hook's own deadline stays one grace below the host timeout so Qoder never
+/// kills a hook before Guard's deny envelope lands.
+const MIN_HOOK_TIMEOUT_SECONDS: i64 = 30;
+const HOOK_GRACE_SECONDS: i64 = 5;
+const MAX_APPROVAL_WAIT_SECONDS: i64 = 600;
 const INSTALLED_NOTE: &str = "Guard hook entries added to ~/.qoder/settings.json";
 const REMOVED_NOTE: &str = "Guard hook entries removed from ~/.qoder/settings.json";
+
+/// `load_guard_config(...).approval_wait_timeout_seconds`.
+fn approval_wait(ctx: &Ctx) -> Step<i64> {
+    crate::guard_config_load::approval_wait_timeout_seconds(
+        &ctx.guard_home,
+        ctx.workspace.as_deref(),
+    )
+    .map_err(Failure::Refusal)
+}
+
+/// The host handler timeout: the approval wait plus the wait's two grace
+/// reserves, never below the fixed floor.
+fn hook_timeout(ctx: &Ctx) -> Step<i64> {
+    let wait = approval_wait(ctx)?.clamp(0, MAX_APPROVAL_WAIT_SECONDS);
+    Ok(MIN_HOOK_TIMEOUT_SECONDS.max(wait + 2 * HOOK_GRACE_SECONDS))
+}
 
 /// `QODER_CONFIG_DIR`, expanded and resolved, or `~/.qoder`.
 fn qoder_config_dir(ctx: &Ctx) -> PathBuf {
@@ -111,7 +130,7 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
         "op": "install",
         "text": existing,
         "hook_command": command,
-        "timeout": HOOK_TIMEOUT_SECONDS,
+        "timeout": hook_timeout(ctx)?,
     }))?;
     let mode = match &before {
         Some(_) => files::mode(ctx, &config).ok_or(Failure::Invalid)?,
@@ -232,7 +251,7 @@ pub(crate) fn dispatch(
         }
         "hook_spec" => Ok(json!({
             "cli_args": guard_hook_args(ctx, spec.harness),
-            "timeout_seconds": HOOK_INTERNAL_TIMEOUT_SECONDS,
+            "timeout_seconds": hook_timeout(ctx)? - HOOK_GRACE_SECONDS,
         })),
         "prepare_install" => prepare_install(spec, ctx, fields),
         "prepare_uninstall" => prepare_uninstall(ctx),

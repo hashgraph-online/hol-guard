@@ -23,7 +23,7 @@ fn queued(ids: &[&str]) -> Value {
 #[test]
 fn only_a_pretool_review_waits() {
     let response = queued(&["req-1"]);
-    for harness in ["grok", "muse"] {
+    for harness in ["grok", "muse", "qoder"] {
         for event in ["PreToolUse", "pre_tool_use", "pre-tool-use", "PRETOOLUSE"] {
             for action in ["review", "require-reapproval"] {
                 let answer = plan(harness, event, action, 4, response.clone());
@@ -62,7 +62,12 @@ fn grok_caps_the_wait_below_its_hook_deadline() {
         plan("muse", "PreToolUse", "review", 120, response.clone())["seconds"],
         120
     );
-    for harness in ["grok", "muse"] {
+    // Qoder's bridge already bounds the wait by its own hook deadline.
+    assert_eq!(
+        plan("qoder", "PreToolUse", "review", 120, response.clone())["seconds"],
+        120
+    );
+    for harness in ["grok", "muse", "qoder"] {
         for timeout in [0, -5] {
             let answer = plan(harness, "PreToolUse", "review", timeout, response.clone());
             assert_eq!(answer, json!({ "request_ids": [], "seconds": 0 }));
@@ -72,7 +77,7 @@ fn grok_caps_the_wait_below_its_hook_deadline() {
 
 #[test]
 fn no_named_request_means_no_wait() {
-    for harness in ["grok", "muse"] {
+    for harness in ["grok", "muse", "qoder"] {
         for response in [
             json!({}),
             json!({ "approval_requests": [] }),
@@ -108,6 +113,20 @@ fn grok_prefers_every_queued_request_over_one_single_id() {
     });
     let answer = plan("grok", "PreToolUse", "review", 4, singles);
     assert_eq!(answer["request_ids"], json!(["req-singular"]));
+}
+
+#[test]
+fn qoder_names_requests_like_grok() {
+    let response = json!({
+        "approval_requests": [{ "request_id": " req-a " }, { "request_id": "req-b" }],
+        "primary_approval_request_id": "req-primary",
+    });
+    let answer = plan("qoder", "PreToolUse", "review", 4, response);
+    assert_eq!(answer["request_ids"], json!(["req-a", "req-b"]));
+
+    let singles = json!({ "guardApprovalRequestId": "req-guard" });
+    let answer = plan("qoder", "PreToolUse", "require-reapproval", 4, singles);
+    assert_eq!(answer, json!({ "request_ids": ["req-guard"], "seconds": 4 }));
 }
 
 #[test]
@@ -172,6 +191,11 @@ fn an_unresolved_wait_stays_pending() {
         answer["fields"][0][1],
         "Approval is still pending in HOL Guard. Approve it, and Muse will resume this exact tool call."
     );
+    let answer = settle("qoder", json!(false), json!([]));
+    assert_eq!(
+        answer["fields"][0][1],
+        "Approval is still pending in HOL Guard. Approve it, and Qoder will resume this exact tool call."
+    );
 }
 
 #[test]
@@ -192,6 +216,18 @@ fn only_explicit_allows_resume_the_call() {
     assert_eq!(
         settle("grok", json!([0]), json!([{ "action": "allow" }]))["decision"],
         "allow"
+    );
+    let allowed = settle("qoder", json!(true), json!([{ "action": "allow" }]));
+    assert_eq!(allowed["decision"], "allow");
+    assert_eq!(
+        allowed["fields"],
+        json!([
+            ["browser_resolution_request_id", "req-1"],
+            [
+                "review_hint",
+                "Approval received in HOL Guard. Qoder is resuming this action."
+            ],
+        ])
     );
 
     for rows in [
@@ -227,15 +263,15 @@ fn rewrite(harness: &str, decision: &str) -> Value {
 
 #[test]
 fn an_allow_drops_the_reason_and_spells_the_harness_decision() {
-    assert_eq!(
-        rewrite("grok", "allow"),
-        json!({
-            "set": [["decision", "allow"], ["policy_action", "allow"]],
-            "drop": ["reason"],
-            "hook_set": [["permissionDecision", "allow"]],
-            "hook_drop": ["permissionDecisionReason"],
-        })
-    );
+    let grok_allow = json!({
+        "set": [["decision", "allow"], ["policy_action", "allow"]],
+        "drop": ["reason"],
+        "hook_set": [["permissionDecision", "allow"]],
+        "hook_drop": ["permissionDecisionReason"],
+    });
+    assert_eq!(rewrite("grok", "allow"), grok_allow);
+    // Qoder honors a bare allow, unlike Muse.
+    assert_eq!(rewrite("qoder", "allow"), grok_allow);
     // Muse rejects a bare `permissionDecision: "allow"`.
     assert_eq!(
         rewrite("muse", "allow"),
@@ -258,6 +294,7 @@ fn a_block_keeps_the_reason() {
     });
     assert_eq!(rewrite("grok", "deny"), blocked);
     assert_eq!(rewrite("muse", "deny"), blocked);
+    assert_eq!(rewrite("qoder", "deny"), blocked);
 }
 
 #[test]
