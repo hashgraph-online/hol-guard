@@ -395,6 +395,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         // keeps the environment's prefix and `site-packages`.
         let base = crate::windows_pytest::base_interpreter(&workspace.join(&environment))
             .map_err(|_| invalid())?;
+        let environment_interpreter =
+            crate::windows_pytest::relative_from(relative_cwd, &interpreter);
         return Ok(Launch {
             workspace,
             cwd,
@@ -405,10 +407,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: Some(environment),
             environment_binaries: Some(binaries),
-            environment_interpreter: Some(crate::windows_pytest::relative_from(
-                relative_cwd,
-                &interpreter,
-            )),
+            environment_interpreter: Some(environment_interpreter),
             workspace_writes: false,
         });
     }
