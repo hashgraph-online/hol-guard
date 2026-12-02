@@ -88,3 +88,7 @@ fn unblocked(
         matches!(evaluate(lookup), Ok(found) if !blocks(&found, selector))
     })
 }
+
+#[cfg(test)]
+#[path = "hook_render_site_grant_tests.rs"]
+mod tests;
