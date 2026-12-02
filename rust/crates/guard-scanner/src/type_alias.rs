@@ -12,8 +12,10 @@
 //! with at most generic parameters, and the whole right-hand side must read
 //! as a type: identifiers, paths, brackets and type operators. A quoted
 //! literal is accepted only as a short lowercase word with no digit, as in a
-//! literal union (`type TokenKind = "access" | "refresh";`), and a long
-//! identifier holding a digit is read as a token, not a type name.
+//! literal union (`type TokenKind = "access" | 'refresh';`). A word holding
+//! a digit passes only as letters with at most three trailing digits (`u8`,
+//! `Int32`, `float64`); any other digit-bearing word reads as a piece of a token,
+//! not a type name.
 
 use regex::Regex;
 use std::sync::LazyLock;
@@ -40,17 +42,17 @@ static LITERAL_WORD: LazyLock<Regex> = LazyLock::new(|| {
         .expect("literal word rule must compile")
 });
 
-/// A Rust lifetime (`'a`, `'static`), which is not a quote.
-static LIFETIME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"'[a-z_][a-z0-9_]*\b").expect("lifetime rule must compile"));
-
-/// A quoted literal, double or single.
-static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#""[^"\n]*"|'[^'\n]*'"#).expect("quoted literal rule must compile")
+/// A word that holds a digit and still reads as a type name: letters with
+/// at most three trailing digits (`u8`, `i128`, `Int32`, `float64`, `H256`).
+static DIGIT_TYPE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[A-Za-z_]*[A-Za-z][0-9]{1,3}$").expect("digit type word rule must compile")
 });
 
-/// Identifiers that are long and hold a digit read as a token.
-const LONG_IDENTIFIER: usize = 20;
+/// The longest word that holds a digit and still reads as a type name.
+const DIGIT_WORD_LIMIT: usize = 12;
+
+/// The longest word of any kind that still reads as a type name.
+const WORD_LIMIT: usize = 40;
 
 pub(crate) fn is_type_alias(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
     let Some(index) = matched.find('=') else {
@@ -69,26 +71,65 @@ pub(crate) fn is_type_alias(matched: &str, preceding: &str, rest_of_line: &str) 
 }
 
 /// Whether the right-hand side of the alias reads as a type.
+///
+/// One pass from the left reads each quote: `'a` followed by anything but a
+/// closing quote is a Rust lifetime, and every other quote opens a literal
+/// that must close on the line and read as a short lowercase word. Reading
+/// quotes in order keeps a lifetime-shaped piece inside a literal part of
+/// that literal.
 fn reads_as_type(value: &str) -> bool {
     if value.is_empty() || value.contains(['`', '$', '\\']) {
         return false;
     }
-    let without_lifetimes = LIFETIME.replace_all(value, "");
-    let mut literals_ok = true;
-    let without_literals = QUOTED.replace_all(&without_lifetimes, |quoted: &regex::Captures| {
-        literals_ok &= LITERAL_WORD.is_match(&quoted[0]);
-        " "
-    });
-    literals_ok
-        && !without_literals.contains(['"', '\''])
-        && without_literals.chars().all(|character| {
-            character.is_ascii_alphanumeric()
-                || character.is_ascii_whitespace()
-                || "_:<>()[]{},;&*|?!.=-+/".contains(character)
-        })
-        && without_literals
-            .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
-            .all(|word| word.len() < LONG_IDENTIFIER || !word.chars().any(|c| c.is_ascii_digit()))
+    let chars: Vec<char> = value.chars().collect();
+    let mut outside = String::with_capacity(value.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        if character != '"' && character != '\'' {
+            outside.push(character);
+            index += 1;
+            continue;
+        }
+        let name_end = (index + 1..chars.len())
+            .find(|&at| !(chars[at].is_ascii_alphanumeric() || chars[at] == '_'))
+            .unwrap_or(chars.len());
+        let lifetime = character == '\''
+            && chars
+                .get(index + 1)
+                .is_some_and(|next| next.is_ascii_lowercase() || *next == '_')
+            && chars.get(name_end) != Some(&'\'');
+        if lifetime {
+            outside.push(' ');
+            index = name_end;
+            continue;
+        }
+        let Some(close) = (index + 1..chars.len()).find(|&at| chars[at] == character) else {
+            return false;
+        };
+        let literal: String = chars[index..=close].iter().collect();
+        if !LITERAL_WORD.is_match(&literal) {
+            return false;
+        }
+        outside.push(' ');
+        index = close + 1;
+    }
+    outside.chars().all(|character| {
+        character.is_ascii_alphanumeric()
+            || character.is_ascii_whitespace()
+            || "_:<>()[]{},;&*|?!.=".contains(character)
+    }) && outside
+        .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+        .all(reads_as_type_word)
+}
+
+/// Whether one word of the right-hand side reads as a type name rather than
+/// a piece of a token.
+fn reads_as_type_word(word: &str) -> bool {
+    if !word.chars().any(|character| character.is_ascii_digit()) {
+        return word.len() <= WORD_LIMIT;
+    }
+    word.len() <= DIGIT_WORD_LIMIT && DIGIT_TYPE_WORD.is_match(word)
 }
 
 #[cfg(test)]

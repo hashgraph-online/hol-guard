@@ -21,6 +21,9 @@ fn a_type_alias_named_for_what_it_carries_is_not_a_credential() {
         "export type Token = { value: string; expiresAt: number };\n",
         "type Password = string | null;\n",
         "type TokenKind = \"access\" | \"refresh\";\n",
+        "export type TokenKind = 'access' | 'refresh';\n",
+        "type Width = u8 | i128 | Int32 | float64;\n",
+        "pub type Hashes<'a> = HashMap<&'a str, &'static [u8]>;\n",
         "declare type Credential = Record<string, unknown>;\n",
         "typealias Token = String\n",
         "public typealias AuthToken = [UInt8]\n",
@@ -48,6 +51,12 @@ fn a_value_after_a_type_keyword_that_reads_as_a_token_stays_flagged() {
         format!("Token = \"{token}\"\n"),
         format!("let type_token = \"{token}\";\n"),
         format!("my type Token = \"{token}\"\n"),
+        // A lifetime-shaped piece inside a quoted literal stays in the literal.
+        format!("type Token = \"access'{lower}\";\n"),
+        // A short or punctuation-split value holding digits.
+        "type Token = a9f3k2;\n".to_owned(),
+        "type Token = q8Wm3Kx7Pz2R;\n".to_owned(),
+        "type Token = 4f9a2c7e;\n".to_owned(),
         // An expansion is not a type.
         format!("type Token = $({token})\n"),
     ] {
