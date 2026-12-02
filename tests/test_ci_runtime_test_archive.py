@@ -22,7 +22,6 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
     assert upload["if"] == (
         "always() && "
         "matrix.check != 'clippy' && "
-        "!startsWith(matrix.check, 'test-runtime-') && "
         "steps.runtime-archive.outputs.cache-hit != 'true'"
     )
     assert upload["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
@@ -41,7 +40,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
         ("pull_request", "refs/pull/1/merge", False, True),
         ("push", "refs/heads/main", False, False),
         ("schedule", "refs/heads/main", False, True),
-        ("workflow_dispatch", "refs/heads/main", False, False),
+        ("workflow_dispatch", "refs/heads/main", False, True),
         ("push", "refs/heads/release/3.2", False, True),
         ("pull_request", "refs/pull/1/merge", True, False),
         ("push", "refs/heads/main", True, False),
