@@ -207,7 +207,7 @@ def test_final_pre_tool_submission_binds_receipt_before_activity(
     answer = _answer({"queued": True, "receipt_queued": True})
 
     def respond(*, required_feature: str, **kwargs: Any) -> dict[str, Any]:
-        assert required_feature == "hook-evidence-pre-tool-v1"
+        assert required_feature == "hook-evidence-final-pre-tool-v1"
         return answer(**kwargs)
 
     _install(monkeypatch, respond)

@@ -13,6 +13,7 @@ from ..native_hook_render import (
 )
 from ..native_resident_client import native_resident_client_failure_code
 from ..native_resident_revival import native_unavailable_reason
+from ..resident_evidence_client import ResidentEvidenceUnavailableError
 from ..resident_evidence_dispatch import run_resident_evidence
 
 if TYPE_CHECKING:
@@ -30,7 +31,12 @@ def _record_native_pre_activity(
 ) -> dict[str, object]:
     # Bind diagnostics to this call's accepted receipt, never the worker's
     # shared last-receipt slot (other HTTP requests may run concurrently).
-    final_submit = getattr(host.activity_writer, "submit_final_pre_tool_activity", None)
+    writer_type = type(host.activity_writer)
+    final_submit = (
+        getattr(host.activity_writer, "submit_final_pre_tool_activity", None)
+        if getattr(writer_type, "supports_final_pre_tool_activity", False) is True
+        else None
+    )
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
     # An edge that queued this activity behind its receipt says so.
     if (callable(final_submit) or callable(submit)) and not recorded:
@@ -39,16 +45,30 @@ def _record_native_pre_activity(
         # lives in the resident, so submitting here would spend a round trip
         # in front of the response rather than behind it.
         if callable(final_submit):
+
+            def submit_ordered() -> None:
+                try:
+                    final_submit(
+                        harness=harness,
+                        payload=payload,
+                        response=response,
+                        settled=True,
+                        receipt=None,
+                        receipt_id=receipt_id,
+                    )
+                except ResidentEvidenceUnavailableError:
+                    if callable(submit):
+                        submit(
+                            harness=harness,
+                            payload=payload,
+                            response=response,
+                            settled=True,
+                            receipt_id=receipt_id,
+                        )
+
             run_resident_evidence(
                 host,
-                lambda: final_submit(
-                    harness=harness,
-                    payload=payload,
-                    response=response,
-                    settled=True,
-                    receipt=receipt,
-                    receipt_id=receipt_id,
-                ),
+                submit_ordered,
             )
         elif callable(submit):
             run_resident_evidence(

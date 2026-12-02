@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
+_FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _REQUEST_SCHEMA: Final = "guard-hook-evidence-writer-request.v1"
 _RESULT_SCHEMA: Final = "guard-hook-evidence-writer-result.v1"
 # The writer queues bounded records; the resident's own submission bound plus
@@ -122,6 +123,8 @@ class ResidentEvidenceClient:
     Holds the ``GuardStore`` only to recover it: no evidence is written through
     it, and no verdict is recalculated here.
     """
+
+    supports_final_pre_tool_activity = True
 
     def __init__(self, *, store: GuardStore) -> None:
         self._store = store
@@ -326,7 +329,7 @@ class ResidentEvidenceClient:
                 "receipt_id": receipt_id,
                 "settled": settled,
             },
-            required_feature=_PRE_TOOL_FEATURE,
+            required_feature=_FINAL_PRE_TOOL_FEATURE,
         )
 
     def submit_composio_discovery(

@@ -53,6 +53,39 @@ fn activity_rows(home: &Path) -> Value {
     dump(&connection, "command_activity", "activity_id")
 }
 
+fn receipt_rows(home: &Path) -> Value {
+    let connection = Connection::open(home.join("guard.db")).unwrap();
+    dump(&connection, "native_hook_decision_receipts", "decision_id")
+}
+
+fn valid_receipt() -> Value {
+    json!({
+        "schema": "guard-native-hook-decision-receipt.v1",
+        "version": 1,
+        "authority": "rust",
+        "decision_id": "bb33d535a63d051d5df12716d83cefab5b6eb9f368ff082d79c274e378c4319c",
+        "request_id": "req.01jabc",
+        "request_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "harness": "claude-code",
+        "event_name": "PreToolUse",
+        "payload_kind": "inline",
+        "policy_generation": 7,
+        "policy_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "rule_digest": null,
+        "runtime_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "decision": "deny",
+        "model_output_action": "not_applicable",
+        "policy_action": "block",
+        "observed_policy_action": "review",
+        "reason_code": "native_command_policy_block",
+        "workspace_bound": true,
+        "source_ref_external_allowed": false,
+        "reviewed_output_sha256": null,
+        "observe_mode": false,
+        "deadline_budget_ms": 750
+    })
+}
+
 #[test]
 fn a_submitted_activity_lands_in_the_store_this_home_owns() {
     let home = store_home("writer-op-activity", "record_basic");
@@ -119,13 +152,14 @@ fn a_final_pre_tool_activity_is_projected_by_the_resident() {
         &home,
         json!({
             "action": "submit_final_pre_tool_activity",
-            "harness": "codex",
+            "harness": "claude-code",
             "payload": {
                 "tool_name": "Bash",
                 "tool_input": {"command": "echo example"},
             },
             "response": {"policy_action": "warn", "prompted": false},
-            "receipt_id": "decision-1",
+            "receipt": valid_receipt(),
+            "receipt_id": "bb33d535a63d051d5df12716d83cefab5b6eb9f368ff082d79c274e378c4319c",
             "settled": true,
         }),
     );
@@ -139,8 +173,34 @@ fn a_final_pre_tool_activity_is_projected_by_the_resident() {
     );
     let rows = activity_rows(&home);
     assert_eq!(rows.as_array().unwrap().len(), 1);
-    assert_eq!(rows[0]["harness"], json!("codex"));
+    assert_eq!(rows[0]["harness"], json!("claude-code"));
     assert_eq!(rows[0]["policy_action"], json!("warn"));
+    assert_eq!(
+        rows[0]["receipt_id"],
+        json!("bb33d535a63d051d5df12716d83cefab5b6eb9f368ff082d79c274e378c4319c")
+    );
+    assert_eq!(receipt_rows(&home).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_refused_final_receipt_does_not_queue_its_activity() {
+    let home = store_home("writer-op-final-pre-invalid", "record_basic");
+    let answer = call(
+        &home,
+        json!({
+            "action": "submit_final_pre_tool_activity",
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn"},
+            "receipt": {"not": "a receipt"},
+            "receipt_id": "decision-1",
+            "settled": true,
+        }),
+    );
+    assert_eq!(answer["payload"]["queued"], json!(false));
+    assert_eq!(answer["payload"]["receipt_queued"], json!(false));
+    call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+    assert!(activity_rows(&home).as_array().unwrap().is_empty());
 }
 
 #[test]

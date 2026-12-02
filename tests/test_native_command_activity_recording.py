@@ -251,10 +251,18 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
-    writer = SimpleNamespace(
-        submit_final_pre_tool_activity=lambda **kwargs: calls.append(kwargs) or True,
-        submit_pre_tool_activity=lambda **_kwargs: pytest.fail("legacy split handoff used"),
-    )
+
+    class _FinalWriter:
+        supports_final_pre_tool_activity = True
+
+        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+            calls.append(kwargs)
+            return True
+
+        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+            pytest.fail("legacy split handoff used")
+
+    writer = _FinalWriter()
     host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
     monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
 
@@ -273,7 +281,7 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
             "payload": {"tool_name": "Bash"},
             "response": {"policy_action": "warn", "prompted": False},
             "settled": True,
-            "receipt": {"decision_id": "decision-1"},
+            "receipt": None,
             "receipt_id": "decision-1",
         }
     ]
