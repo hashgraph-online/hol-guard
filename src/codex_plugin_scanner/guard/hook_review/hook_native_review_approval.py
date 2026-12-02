@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
-from ..native_hook_adapter import NativeHookAdapterError, native_review_query
+from ..native_hook_adapter import NativeHookAdapterError
 from ..native_hook_authority_state import hook_authority_integrity_key
 from ..native_hook_edge import review_evidence_parts
 from ..native_hook_render import native_exact_command_block_response, native_render_cli, native_saved_decision_response
 from ..native_hook_review_binding import admit_accepted_call, native_review_policy_binding, native_review_settle
+from ..native_hook_review_input import native_review_input
 from ..native_package_review_plan import native_package_review_response
 from ..native_payload_facts import native_connector_lookup, native_hook_facts
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
@@ -274,7 +275,13 @@ def queue_native_pre_tool_review(
         "package_approval": None if package_approval is None or exact_token is None else dict(package_approval),
     }
     try:
-        query = native_review_query(harness, payload, review, workspace=workspace, home_dir=home_dir)
+        review_input = native_review_input(
+            harness,
+            payload,
+            review,
+            workspace=workspace,
+            home_dir=home_dir,
+        )
     except (OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
         # Never make an action approvable when its details could not be safely presented.
         # Exception messages can contain private tool input; log only the error class and, for
@@ -292,8 +299,9 @@ def queue_native_pre_tool_review(
         claude_key = _claude_notice_key(store, deadline) if claude_notice else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
         stored = queue(
-            query,
+            None,
             now,
+            review_input=review_input,
             hint={"deadline_left_ms": remaining_ms},
             silent=silent,
             claude_key=claude_key,

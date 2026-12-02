@@ -38,9 +38,18 @@ class _ApprovalStore:
     def get_approval_request(self, request_id: str) -> dict[str, object]:
         return self.rows[request_id]
 
-    def queue_native_review(self, review: dict[str, object], now: str, **options: object) -> dict[str, object]:
+    def queue_native_review(
+        self,
+        review: dict[str, object] | None,
+        now: str,
+        *,
+        review_input: dict[str, object] | None = None,
+        **options: object,
+    ) -> dict[str, object]:
         self.options.append(options)
-        return self.get_approval_request(self.add_approval_request(SimpleNamespace(**review), now))  # type: ignore[arg-type]
+        built = review if review is not None else review_input
+        assert built is not None
+        return self.get_approval_request(self.add_approval_request(SimpleNamespace(**built), now))  # type: ignore[arg-type]
 
 
 def _native_request(harness: str, payload: dict[str, object], review: dict[str, object], **_k: object) -> dict:
@@ -77,7 +86,7 @@ def _queue(
 ) -> tuple[dict[str, object] | None, list[dict[str, object]]]:
     store = _ApprovalStore()
     monkeypatch.setattr(review, "native_review_policy_binding", lambda **_kwargs: None)
-    monkeypatch.setattr(review, "native_review_query", _native_request)
+    monkeypatch.setattr(review, "native_review_input", _native_request)
     queued = review.queue_native_pre_tool_review(
         store,
         harness="codex",

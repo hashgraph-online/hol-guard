@@ -49,6 +49,8 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
             ("ls src | head -1 && wc -l < run.log".to_owned(), true),
             ("ls src | head -1 || wc -l < run.log".to_owned(), true),
             ("ls | head -1; sort < run.log | head -1".to_owned(), true),
+            // Each step reads its own file through its own redirect.
+            ("wc -l < run.log; wc -l < src/main.rs".to_owned(), true),
             // The file read keeps the checks `cat` gets.
             ("echo x; wc -c < .env".to_owned(), false),
             ("echo x; wc -c < ~/.ssh/id_ed25519".to_owned(), false),
@@ -75,7 +77,6 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
             ("echo $(id); wc -l < run.log".to_owned(), false),
             ("(echo x); wc -l < run.log".to_owned(), false),
             ("echo x; wc -l < run.log < src/main.rs".to_owned(), false),
-            ("wc -l < run.log; wc -l < src/main.rs".to_owned(), false),
         ] {
             let result = evaluate_pre_tool_envelope_with_context(
                 harness,

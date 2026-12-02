@@ -128,6 +128,34 @@ fn a_prompted_review_becomes_the_plain_queue_write() {
 }
 
 #[test]
+fn a_transport_review_input_is_built_before_the_queue_write() {
+    let review = query(shell());
+    let envelope = review["envelope"].as_object().unwrap();
+    let mut input = review.as_object().unwrap().clone();
+    input.remove("envelope");
+    for key in [
+        "harness",
+        "event_name",
+        "payload",
+        "workspace",
+        "home_dir",
+        "devin_project_dir",
+        "path_env",
+        "host",
+    ] {
+        input.insert(key.to_owned(), envelope[key].clone());
+    }
+    let mut call = args(json!({}));
+    call.remove("review");
+    call.insert("review_input".to_owned(), Value::Object(input));
+
+    let delegated = delegate(&call).unwrap();
+    assert_eq!(delegated.method, "add_approval_request");
+    assert_eq!(delegated.args["request"]["request_id"], "req1");
+    assert_eq!(delegated.args["request"]["launch_target"], "rm -rf build");
+}
+
+#[test]
 fn a_review_without_a_policy_snapshot_falls_back_to_a_silent_block() {
     let guard_home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();

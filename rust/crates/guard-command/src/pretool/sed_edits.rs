@@ -3,8 +3,9 @@
 //! `sed -i '' 's|old|new|' src/app/page.tsx` is the same bounded file edit an
 //! agent's own edit tool makes. Each target gets the edit tool's workspace
 //! write screen and stricter checks on top:
-//! - an existing regular file inside the current workspace (no linked
-//!   worktree, home or temporary directory), not a symlink, not executable;
+//! - an existing regular file inside the current workspace or a linked
+//!   worktree its repository registers (no home or temporary directory),
+//!   not a symlink, not executable;
 //! - no hidden component in the spelled or resolved path, which keeps `.git`,
 //!   `.github/workflows`, hook directories and dotfiles reviewed;
 //! - no agent instruction file such as `AGENTS.md` or `CLAUDE.md`;
@@ -42,6 +43,8 @@ use std::path::{Component, Path};
 mod append_scripts;
 #[path = "sed_perl_edits.rs"]
 pub(super) mod perl;
+#[path = "sed_edit_roots.rs"]
+mod roots;
 
 const MAX_TARGETS: usize = 16;
 const MAX_SCRIPT: usize = 1024;
@@ -398,13 +401,10 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
         return false;
     }
     let supplied = Path::new(value);
-    let (joined, spelled) = if supplied.is_absolute() {
-        let Ok(spelled) = supplied.strip_prefix(workspace) else {
-            return false;
-        };
-        (supplied.to_path_buf(), spelled)
+    let joined = if supplied.is_absolute() {
+        supplied.to_path_buf()
     } else {
-        (workspace.join(supplied), supplied)
+        workspace.join(supplied)
     };
     // `symlink_metadata` refuses a symlink in the final component; the
     // resolved path below covers symlinked parent directories.
@@ -417,9 +417,19 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     let Ok(canonical) = std::fs::canonicalize(&joined) else {
         return false;
     };
-    canonical
-        .strip_prefix(workspace)
-        .is_ok_and(|resolved| plain_parts(resolved) && plain_parts(spelled))
+    let Some((root, resolved)) = roots::resolved_in_edit_root(&canonical, workspace) else {
+        return false;
+    };
+    if !plain_parts(resolved) {
+        return false;
+    }
+    if !supplied.is_absolute() {
+        return plain_parts(supplied);
+    }
+    // An absolute spelling must name the root itself and then exactly the
+    // names the file resolves to, so a link or a hidden name anywhere in it
+    // cannot hide behind the resolved path.
+    roots::spelled_at_root(value, root, resolved)
 }
 
 /// Every component is a plain name: no `..`, no hidden name and no agent
