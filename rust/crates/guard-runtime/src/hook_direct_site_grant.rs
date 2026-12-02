@@ -66,7 +66,9 @@ pub(crate) fn site_selectors(
     let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
         && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
         && super::overridable(result);
-    if !reviewed {
+    // A provider answer that upheld the review keeps the reason code, so the review it
+    // held for this call is what says another layer asked.
+    if !reviewed || provider_held(harness, payload) {
         return SiteSelectors::default();
     }
     let Some(intent) = super::review_request::browser::browser_intent(harness, payload, guard_home)
@@ -92,6 +94,14 @@ pub(crate) fn site_selectors(
         call_deny_selectors(text("target_origin"), text("target_url"))
     };
     SiteSelectors { deny, grant }
+}
+
+/// Whether a provider answer raised or upheld the review this call holds (BP-T064 overlays).
+fn provider_held(harness: &str, payload: &Map<String, Value>) -> bool {
+    use crate::mcp_tool_policy_provider::hook;
+    let session = hook::session_id_of(harness, payload);
+    let call = hook::call_id_of(payload);
+    !hook::held_signals(session.as_deref(), call.as_deref()).is_empty()
 }
 
 /// `result` allowed by a site grant.

@@ -252,3 +252,34 @@ fn only_the_approval_gates_allow_for_that_selector_covers() {
     assert!(!covers(&ignored, "s"));
     assert!(!covers(&json!({"decision": null}), "s"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_review_a_provider_upheld_is_never_answered_by_a_site_grant() {
+    use crate::mcp_tool_policy_provider::hook;
+    let (path, _connection) = local_store("site-grant-provider");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = super::super::tests::workspace("site-grant-provider");
+    let bound = binding();
+    let mut payload = navigation("https://docs.example.test/reference/api");
+    payload.insert(
+        "session_id".to_owned(),
+        json!("site-grant-provider-session"),
+    );
+    payload.insert("tool_use_id".to_owned(), json!("site-grant-provider-call"));
+    let call = Call {
+        payload,
+        home,
+        workspace,
+    };
+    let result = review(BROWSER_REVIEW_CODE);
+    assert!(!selectors(&context(&call, &bound), &result).is_empty());
+    // A provider's warning upheld the review and kept its reason code.
+    let session = hook::session_id_of(HARNESS, &call.payload).unwrap();
+    hook::hold_signals_for_test(
+        &session,
+        Some("site-grant-provider-call"),
+        vec!["provider-integration-review:synthetic-provider".to_owned()],
+    );
+    assert!(selectors(&context(&call, &bound), &result).is_empty());
+}
