@@ -40,6 +40,18 @@ def write_home_tree(home: Path) -> None:
         home / ".rustup" / "settings.toml",
         'version = "12"\ndefault_toolchain = "stable"\n\n[overrides]\n"/opt/other-checkout" = "nightly"\n',
     )
+    # A home Cargo configuration that caps parallel builds, as on a laptop
+    # shared with other work. It names no program, so Cargo's manifest
+    # questions keep their answer from every checkout below the home.
+    _write(home / ".cargo" / "config.toml", "[build]\njobs = 2\n")
+    # A checkout whose Cargo configuration hands `rustc` a codegen backend
+    # library, which `rustc` loads while it answers the target query.
+    _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
+    _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    _write(
+        home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
+        '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
+    )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
