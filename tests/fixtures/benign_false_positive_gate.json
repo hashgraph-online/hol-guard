@@ -30689,6 +30689,124 @@
       "requires_sandbox": true
     },
     {
+      "id": "session-git-worktree-add-then-sed-checkout-file",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-read-lane -b read-lane HEAD && sed -n 1,40p ../app-read-lane/scripts/report.ts"},
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-then-cd-cat-files",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-readme-lane -b readme-lane origin/main && cd ../app-readme-lane && cat README.md src/index.ts"},
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-then-grep-checkout-dir",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-grep-lane -b grep-lane HEAD && grep -rn REPORT_WINDOW ../app-grep-lane/scripts"},
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-tail-then-head-checkout-file",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-head-lane origin/main 2>&1 | tail -1; head -20 ../app-head-lane/src/app/page.tsx"},
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-then-cd-ls-and-count",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-count-lane -b count-lane HEAD && cd ../app-count-lane && ls && wc -l deploy.sh scripts/report.ts"},
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-worktree-add-then-read-checkout-credential",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-cred-lane -b cred-lane HEAD && cat ../app-cred-lane/.cargo/config.toml"},
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-worktree-add-then-cd-read-credential-name",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-cred-lane -b cred-lane HEAD && cd ../app-cred-lane && cat .codex-plugin/credentials.json"},
+      "cwd": "org_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-worktree-add-then-grep-following-links",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-cred-lane -b cred-lane HEAD && grep -R REPORT_WINDOW ../app-cred-lane"},
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-worktree-add-then-sed-in-place",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-edit-lane -b edit-lane HEAD && sed -i.bak s/OLD/NEW/ ../app-edit-lane/src/app/page.tsx"},
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-worktree-add-then-read-home-key",
+      "fix_area": "negative",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../app-cred-lane -b cred-lane HEAD && cat ../app-cred-lane/README.md ~/.ssh/id_ed25519"},
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-worktree-add-then-sed-readme",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../read-wt -b read-lane HEAD && sed -n 1,20p ../read-wt/README.md"},
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-tail-then-count-files",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../count-wt -b count-lane HEAD 2>&1 | tail -1; wc -l ../count-wt/README.md ../count-wt/src/one.ts"},
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-worktree-add-then-list-and-head-src",
+      "fix_area": "git",
+      "harnesses": ["codex", "zcode", "claude-code", "omp"],
+      "tool": "shell",
+      "tool_input": {"command": "git worktree add ../list-wt -b list-lane HEAD && ls ../list-wt/src && head -5 ../list-wt/src/one.ts"},
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-worktree-add-then-status-and-echo",
       "fix_area": "git",
       "harnesses": [

@@ -385,4 +385,10 @@ CONTAINED_OK_CASES = {
     "media-metadata-mdls-plist-export",
     "media-metadata-mediainfo-log-file",
     "media-metadata-sips-resample-writes-copy",
+    # A tracked credential-named file read after entering the checkout the
+    # same command adds: the read keeps its review, the same contained run a
+    # plain read of that file in the repository gets, and a contained run has
+    # no network and no home, so the file reaches nothing outside the
+    # workspace.
+    "neg-git-worktree-add-then-cd-read-credential-name",
 }
