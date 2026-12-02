@@ -1,7 +1,7 @@
 //! A `git remote` listing in front of a script run.
 //!
 //! Agents check which remote a checkout tracks before they try something in
-//! Python: `git remote -v; python - <<'PY' ...`. The listing only prints the
+//! Python: `git remote -v; python3 - <<'PY' ...`. The listing only prints the
 //! repository configuration, so the command runs in the workspace sandbox
 //! like the script alone does. A `git remote` spelling that contacts the
 //! remote keeps the review it had.
@@ -14,13 +14,12 @@ const CONTAINED: &str = "native_workspace_containment_required";
 
 fn verdict(home: &std::path::Path, cwd: &std::path::Path, command: &str) -> (String, String) {
     let controls = local_admin_controls(Vec::new());
-    let result = evaluate_pre_tool_envelope_with_context(
+    let result = evaluate_with_node_and_python(
         "codex",
         "PreToolUse",
         &json!({"tool_name":"bash", "tool_input":{"command":command}}),
         Some(&controls),
-        None,
-        home.to_str(),
+        home,
         cwd.to_str(),
     );
     (result.minimum_action, result.reason_code)
@@ -31,8 +30,11 @@ fn a_remote_listing_beside_a_script_runs_in_the_sandbox() {
     if !guard_command::pretool::workspace_sandbox_available() {
         return;
     }
-    let root = std::env::temp_dir().join(format!("guard remote listing {}", std::process::id()));
-    let _cleanup = FixtureCleanup(root.clone());
+    let root = tempfile::Builder::new()
+        .prefix("guard remote listing ")
+        .tempdir()
+        .unwrap();
+    let root = root.path();
     let home = root.join("home");
     let repository = root.join("repository");
     for directory in [&home, &repository] {
@@ -49,7 +51,7 @@ fn a_remote_listing_beside_a_script_runs_in_the_sandbox() {
     std::fs::write(repository.join("wrap.py"), "def wrap(s):\n    return s\n").unwrap();
 
     let script =
-        "python - <<'PY'\nimport textwrap\nprint(textwrap.wrap('foo-bar-baz', width=7))\nPY";
+        "python3 - <<'PY'\nimport textwrap\nprint(textwrap.wrap('foo-bar-baz', width=7))\nPY";
     for listing in [
         "git remote -v",
         "git remote",
