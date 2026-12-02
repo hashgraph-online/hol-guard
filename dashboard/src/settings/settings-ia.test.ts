@@ -8,8 +8,8 @@ function assert(condition: boolean, message: string): void {
 
 assert(localSettingsNavItems.length === 9, "settings should expose eight machine sections and one Guard Cloud section");
 assert(
-  localSettingsNavItems.filter((item) => item.group === "local").length === 7,
-  "machine settings should keep seven focused sections",
+  localSettingsNavItems.filter((item) => item.group === "local").length === 8,
+  "machine settings should keep eight focused sections",
 );
 assert(
   localSettingsNavGroups.map((group) => group.key).join(",") === "local,cloud",

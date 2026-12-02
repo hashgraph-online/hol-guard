@@ -112,20 +112,20 @@ export const localSettingsNavItems: readonly LocalSettingsNavItem[] = [
     icon: ICON_RISK,
   },
   {
-    key: "maintenance",
-    label: "Data & repair",
-    mobileLabel: "Data",
-    summary: "Export, reset, clear logs, and fix connection issues.",
-    group: "local",
-    icon: ICON_MAINTENANCE,
-  },
-  {
     key: "browser",
     label: "Browser",
     mobileLabel: "Browser",
     summary: "Security providers and the browser tools Guard has a profile for.",
     group: "local",
     icon: ICON_BROWSER,
+  },
+  {
+    key: "maintenance",
+    label: "Data & repair",
+    mobileLabel: "Data",
+    summary: "Export, reset, clear logs, and fix connection issues.",
+    group: "local",
+    icon: ICON_MAINTENANCE,
   },
   {
     key: "cloud-actions",
