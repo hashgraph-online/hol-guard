@@ -24678,6 +24678,38 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-worktree-add-then-read-beside-accented-names",
+      "fix_area": "worktree-add",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add ../app-portal-menu docs/menu-names 2>&1 | tail -1; wc -l ../app-portal-menu/scripts/report.ts ../app-portal-menu/deploy.sh"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-worktree-add-then-list-and-read-beside-accented-names",
+      "fix_area": "worktree-add",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add ../app-portal-menu-list -b menu-list docs/menu-names && ls ../app-portal-menu-list/scripts && head -5 ../app-portal-menu-list/scripts/report.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "git-worktree-add-home-variable-destination",
       "fix_area": "worktree-add",
       "harnesses": [
