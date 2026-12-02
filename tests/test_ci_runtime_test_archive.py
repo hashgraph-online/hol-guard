@@ -116,6 +116,7 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
 
 
 def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     action = yaml.safe_load((ROOT / ".github/actions/restore-runtime-tests/action.yml").read_text())
     stages = action["runs"]["steps"]
     restore = next(step for step in stages if step.get("id") == "archive")
@@ -137,12 +138,10 @@ def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
     assert 'rust_test_archive_inputs --partition "$ARCHIVE_PARTITION"' in identify["run"]
 
     consumers = workflow["jobs"]["native-workspace"]["steps"]
-    download = next(step for step in consumers if step.get("name") == "Download the producer runtime archive")
-    stage = next(step for step in consumers if step.get("name") == "Stage the producer runtime archive")
-    validate = next(step for step in consumers if step.get("name") == "Validate the locked Rust workspace")
-    assert download["if"] == "startsWith(matrix.check, 'test-runtime-')"
-    assert stage["if"] == download["if"]
-    assert "RUNTIME_ARCHIVE_HIT" in validate["env"]
+    restore_consumer = next(step for step in consumers if step.get("id") == "runtime-archive")
+    assert restore_consumer["if"] == "matrix.check != 'clippy'"
+    assert restore_consumer["uses"] == "./.github/actions/restore-runtime-tests"
+    assert "matrix.check == 'test-command'" in restore_consumer["with"]["partition"]
 
 
 def test_literal_rust_includes_are_covered_by_the_archive_key():
