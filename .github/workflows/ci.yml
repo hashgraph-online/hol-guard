@@ -32,7 +32,7 @@ env:
     docker-requirements.txt
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || (github.event.pull_request.number || github.ref) }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || (github.event.pull_request.number || github.ref) }}
   # Main is the source of truth: queue its runs instead of cancelling an
   # in-flight run on every push, so a main run can actually finish green.
   # Keep dispatch warmers in their own queue so a push cannot replace a
