@@ -45100,7 +45100,8 @@
         "command": "cargo metadata --no-deps --format-version 1"
       },
       "cwd": "cargo_codegen_backend",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
@@ -45116,7 +45117,8 @@
         "command": "cargo locate-project"
       },
       "cwd": "cargo_codegen_backend",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "setting-path-naming-a-private-key-file-is-not-allowed",
