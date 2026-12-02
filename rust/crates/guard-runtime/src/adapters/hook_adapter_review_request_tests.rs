@@ -276,9 +276,15 @@ fn requests_match_the_retired_daemon_builder() {
             }
         }
         let fields = built.as_object().unwrap();
-        assert_eq!(fields.len(), 22, "{name}");
+        // The browser intent and provider signals are filed by the resident (BP-T163, BP-T177);
+        // the retired daemon recorded neither, and no vector is a browser call.
+        assert_eq!(fields.len(), 24, "{name}");
         for (key, value) in fields {
-            if key.ends_with("guard_version") {
+            if key == "browser_intent" {
+                assert_eq!(value, &Value::Null, "{name}: {key}");
+            } else if key == "risk_signals" {
+                assert_eq!(value, &json!([]), "{name}: {key}");
+            } else if key.ends_with("guard_version") {
                 // The recorded daemon left it unset; the resident stamps its own.
                 assert_eq!(expected[key], Value::Null, "{name}: {key}");
                 assert_eq!(value, crate::PACKAGE_VERSION, "{name}: {key}");

@@ -911,6 +911,7 @@
       "src/pretool/workspace_git_config.rs",
       "src/pretool/workspace_git_config_echoed.rs",
       "src/pretool/workspace_git_config_entries.rs",
+      "src/pretool/workspace_git_config_repository.rs",
       "src/pretool/workspace_git_environment.rs",
       "src/pretool/workspace_git_keeps_work.rs",
       "src/pretool/workspace_git_remote_listing.rs",

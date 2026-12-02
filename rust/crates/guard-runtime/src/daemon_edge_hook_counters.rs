@@ -252,6 +252,7 @@ pub(super) fn capacity_harness(name: &str) -> &'static str {
         "zcode" | "zai" | "z-code" | "zai-zcode" => "zcode",
         "paseo" => "paseo",
         "muse" | "muse-code" => "muse",
+        "qoder" | "qoder-cli" | "qodercli" => "qoder",
         _ => OTHER,
     }
 }
