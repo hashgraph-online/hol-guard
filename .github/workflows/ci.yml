@@ -802,7 +802,7 @@ jobs:
   sonar-context:
     # PRs already run the full behavioral suite above; Sonar consumes the
     # authoritative instrumented main run and stays off the contributor path.
-    if: vars.SONAR_CI_ENABLED == 'true' && github.event_name != 'pull_request'
+    if: vars.SONAR_CI_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
