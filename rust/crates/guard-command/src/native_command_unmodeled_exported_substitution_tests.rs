@@ -15,6 +15,9 @@ fn an_exported_plain_name_before_an_owned_program_reaches_review() {
         "export BUILD_DATE=$(date -u +%Y-%m-%d); gh pr list",
         "export head=$(git rev-parse HEAD); gh pr checks 12",
         "export sha=$(git rev-parse HEAD)\ngh run list --commit \"$sha\"",
+        // `declare -x` and `typeset -x` export as `export` does.
+        "declare -x VERSION=$(git describe --tags); gh pr checks 12",
+        "typeset -x BUILD_DATE=$(date -u +%Y-%m-%d); gh pr list",
         // `export` as an argument of an earlier program exports nothing.
         "echo export label:=$(date); gh pr list",
     ] {
@@ -71,6 +74,12 @@ fn an_exported_name_the_owned_program_reads_keeps_its_block() {
         "if export PATH+=$(cat p.txt); then gh pr list; fi",
         "! export GH_REPO=$(cat repo.txt); gh pr list",
         "time export GH_REPO=$(cat repo.txt); gh pr list",
+        "command -- export GH_REPO=$(cat repo.txt); gh pr list",
+        "command -p export GH_REPO=$(cat repo.txt); gh pr list",
+        // Another declaration option changes what the assignment means.
+        "declare -n VERSION=$(git describe --tags); gh pr checks 12",
+        "declare -i VERSION=$(git describe --tags); gh pr checks 12",
+        "declare -xn VERSION=$(git describe --tags); gh pr checks 12",
     ] {
         let (action, _) = decision(&controls, command);
         assert_ne!(action, "review", "{command}");

@@ -1120,17 +1120,20 @@ fn moves_data(literal: &str) -> bool {
 /// exported value changes nothing a later program would act on beyond what
 /// it reads by name. The leading builtin made the whole text look as if it
 /// moved data, which blocked `export VERSION=$(git describe --tags)` with no
-/// approval left to give it. An option such as `export -f`, a second word or
-/// a builtin spelled with quotes keeps that refusal.
+/// approval left to give it. `declare -x` and `typeset -x` export the same
+/// way. Any other option, such as `export -f` or `declare -n`, a second word
+/// or a builtin spelled with quotes keeps that refusal.
 fn declares_substituted_output(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
         .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("export" | "local" | "readonly"), Some(word), None)
-            if keeps_substituted_output(word)
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("export" | "local" | "readonly"), Some(word), None, None)
+        | (Some("declare" | "typeset"), Some("-x"), Some(word), None) => {
+            keeps_substituted_output(word)
+        }
+        _ => false,
+    }
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as

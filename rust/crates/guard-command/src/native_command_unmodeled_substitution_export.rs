@@ -64,10 +64,12 @@ impl Exports {
 /// (`declare -x NAME=$(…)`). An `export` an earlier program receives as an
 /// argument, as in `echo export label:=$(date)`, exports nothing.
 fn exports_its_words(words: &[String]) -> bool {
-    // `command export …`, `if export …` and `! export …` still export.
+    // `command export …`, `if export …` and `! export …` still export, and
+    // so do `command -- export …` and `command -p export …`: an option or
+    // the `--` that ends them comes before the builtin's name.
     let mut read = words
         .iter()
-        .skip_while(|word| super::SHELL_PREFIXES.contains(&word.as_str()));
+        .skip_while(|word| super::SHELL_PREFIXES.contains(&word.as_str()) || word.starts_with('-'));
     match read.next().map(String::as_str) {
         Some("export") => true,
         Some("declare" | "typeset") => read

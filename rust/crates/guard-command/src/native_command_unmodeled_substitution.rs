@@ -870,10 +870,15 @@ fn declares(words: &[String], quoted: &[bool]) -> bool {
     let mut read = words.iter().zip(quoted).skip_while(|(word, quoted)| {
         !**quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
     });
-    matches!(
-        (read.next(), read.next()),
-        (Some((word, false)), None) if DECLARATIONS.contains(&word.as_str())
-    )
+    // `declare -x` and `typeset -x` export as `export` does. Any other option,
+    // such as `-n`, `-i` or `-a`, changes what the assignment means.
+    match (read.next(), read.next(), read.next()) {
+        (Some((word, false)), None, None) => DECLARATIONS.contains(&word.as_str()),
+        (Some((word, false)), Some((option, false)), None) => {
+            matches!(word.as_str(), "declare" | "typeset") && option == "-x"
+        }
+        _ => false,
+    }
 }
 
 /// Whether the word being read is an argument of a program the command
