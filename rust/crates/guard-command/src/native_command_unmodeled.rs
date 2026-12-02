@@ -310,8 +310,14 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
+            // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
+            // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
+            // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
+            // while the `~` spelling reached review.
             || synthesizes_program(
-                &unquoted_literal(&substitution::without_clock_arithmetic(shell)),
+                &unquoted_literal(&xargs::with_fixed_home(
+                    &substitution::without_clock_arithmetic(shell),
+                )),
                 sourced_bounded,
             )
         {
@@ -1863,6 +1869,10 @@ mod bounded_tests;
 mod heredoc_lead_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
+mod env_prefix_line_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
 mod fd_exec_tests;
 
@@ -1922,6 +1932,10 @@ mod shell_variable_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_substitution_tests.rs"]
 mod heredoc_substitution_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_home_program_tests.rs"]
+mod home_program_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted.
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {
