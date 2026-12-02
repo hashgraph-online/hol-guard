@@ -72,7 +72,12 @@ from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
-from .review_fixtures import GITHUB_ENABLED_CASES, GITHUB_STUB_CASES, WORKTREE_CASES, configure_github_review_controls
+from .review_fixtures import (
+    GITHUB_ENABLED_CASES,
+    GITHUB_STUB_CASES,
+    LINKED_WORKTREE_CASES,
+    configure_github_review_controls,
+)
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
@@ -164,8 +169,8 @@ def run_case(
     first_contact = scenario.oracle == "native-tools"
     fixture = create_fixture(
         root / case_fixture_name(scenario.id, attempt),
-        realistic=first_contact and scenario.id not in WORKTREE_CASES,
-        linked_worktree=scenario.id in WORKTREE_CASES,
+        realistic=first_contact and scenario.id not in LINKED_WORKTREE_CASES,
+        linked_worktree=scenario.id in LINKED_WORKTREE_CASES,
         scenario_id=scenario.id,
     )
     stage_supply_chain(fixture.workspace, scenario.id)

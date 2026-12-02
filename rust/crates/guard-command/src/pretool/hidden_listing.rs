@@ -216,7 +216,7 @@ pub(in crate::pretool) fn repository_hidden_marker_file(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    marker::numeric_marker_file(canonical)
+    (marker::numeric_marker_file(canonical) || marker::build_id_marker(canonical))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -321,8 +321,8 @@ fn repository_hidden_below(
     let Some((leaf, parents)) = names.split_last() else {
         return false;
     };
-    let manifest = plugin_manifest_names(leaf, parents);
-    if content_read && !working_in(repository, &home, home_dir, cwd, manifest) {
+    let linked = plugin_manifest_names(leaf, parents) || marker::build_output_parents(parents);
+    if content_read && !working_in(repository, &home, home_dir, cwd, linked) {
         return false;
     }
     if names
@@ -371,9 +371,10 @@ fn repository_hidden_below(
 /// work tree nearest the working directory has to be the file's repository, or
 /// an ancestor of it.
 ///
-/// A plugin manifest in a linked worktree of that same repository, which
-/// `git worktree add` often puts in a temporary directory, belongs to the
-/// repository checked out elsewhere rather than a sibling. Other hidden
+/// A plugin manifest or a build output file such as
+/// `.next/build-manifest.json` in a linked worktree of that same repository,
+/// which `git worktree add` often puts in a temporary directory, belongs to
+/// the repository checked out elsewhere rather than a sibling. Other hidden
 /// documents there, such as `.private/notes.md`, keep the sibling review.
 /// Git's common directory and the worktree's registered backlink have to
 /// agree, so a stray `.git` file cannot nominate a directory.
@@ -382,7 +383,7 @@ fn working_in(
     home: &Path,
     home_dir: Option<&str>,
     cwd: Option<&str>,
-    manifest: bool,
+    linked: bool,
 ) -> bool {
     let Some(cwd) = cwd.and_then(|value| std::fs::canonicalize(value).ok()) else {
         return false;
@@ -397,7 +398,7 @@ fn working_in(
         return false;
     }
     repository.starts_with(tree)
-        || (manifest && crate::pretool::worktree_writes::same_repository_worktree(tree, repository))
+        || (linked && crate::pretool::worktree_writes::same_repository_worktree(tree, repository))
 }
 
 /// What the repository's own path has to clear.

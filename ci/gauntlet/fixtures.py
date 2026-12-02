@@ -47,6 +47,7 @@ from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     PLAN_NOTE_PROTECTION_CASE,
+    add_build_output,
     add_linked_worktree,
     github_checks,
     seed_protected_codex_hooks,
@@ -446,7 +447,7 @@ def create_fixture(
     # before a realistic fixture moves the agent into a linked worktree.
     gh_log_root = workspace
     if linked_worktree:
-        add_linked_worktree(workspace, home, environment)
+        add_build_output(add_linked_worktree(workspace, home, environment), scenario_id)
     if realistic:
         workspace = _add_realistic_shapes(workspace, home, environment, scenario_id)
         # A linked worktree's .git is a pointer file, so it has no config to fingerprint.

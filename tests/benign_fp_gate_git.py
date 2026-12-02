@@ -72,6 +72,14 @@ def _session_worktree(org: Path, home: Path) -> None:
     worktree = org.parent / "app-portal-fix"
     _git(portal, "worktree", "add", "--quiet", "-b", "fix/report-lane", str(worktree), home=home)
     _git(home, "clone", "--quiet", str(portal), str(org.parent / "app-portal-clone"), home=home)
+    # A second linked worktree whose framework build output a session reads
+    # and sizes from the main checkout, beside hidden notes that stay reviewed.
+    build = home / "review-worktree"
+    _git(portal, "worktree", "add", "--quiet", "-b", "perf/cwv", str(build), home=home)
+    _write(build / ".next" / "BUILD_ID", "aB3_x-9QzK1\n")
+    _write(build / ".next" / "build-manifest.json", '{"pages": {}}\n')
+    _write(build / ".next" / "static" / "chunks" / "main.js", "console.log(1);\n")
+    _write(build / ".private" / "notes.md", "# Notes\nSynthetic notes.\n")
     _write(worktree / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '7d');\n")
     _git(worktree, "commit", "--quiet", "-am", "widen report window", home=home)
     # The lane this worktree left before it came back, so ``-`` names a

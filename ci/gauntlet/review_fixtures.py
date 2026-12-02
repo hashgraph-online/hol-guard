@@ -71,6 +71,9 @@ WORKTREE_CASE = "linked-worktree-edit-from-main-checkout"
 # A shell edit of the same worktree whose quoted perl pattern uses `|` delimiters.
 WORKTREE_DELIMITER_CASE = "linked-worktree-quoted-delimiter-edit"
 WORKTREE_CASES = frozenset({WORKTREE_CASE, WORKTREE_DELIMITER_CASE})
+# Reads and sizes the framework build output of the linked worktree.
+BUILD_OUTPUT_CASE = "omp-native-linked-worktree-build-output-reads"
+LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
@@ -256,6 +259,15 @@ def add_linked_worktree(main: Path, home: Path, environment: dict[str, str]) -> 
         timeout=15,
     )
     return worktree
+
+
+def add_build_output(worktree: Path, scenario_id: str | None) -> None:
+    """Leave the Next.js build output a production build writes in the linked worktree."""
+    if scenario_id != BUILD_OUTPUT_CASE:
+        return
+    for relative, text in ((".next/BUILD_ID", "aB3_x-9QzK1\n"), (".next/static/chunks/main.js", "console.log(1);\n")):
+        (worktree / relative).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (worktree / relative).write_text(text, encoding="utf-8", newline="\n")
 
 
 def worktree_checks(fixture_home: Path, workspace: Path, scenario_id: str, before: str, after: str) -> dict[str, bool]:
