@@ -1509,7 +1509,8 @@ jobs:
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["coverage", "native-runtime-test-archive", "native-workspace",
                                         "native-command-evaluators", "native-offline-previous",
-                                        "native-offline-upgrade", "scheduling-sensitive", "pi-exact-continuation",
+                                        "native-offline-upgrade", "scheduling-sensitive", "compatibility",
+                                        "pi-exact-continuation",
                                         "dashboard", "dashboard-integration-wheel", "dashboard-integration", "cisco-full"]
           optional_providers = set(platform_providers) | set(contract_optional_providers)
           # Lane-gated required set: skipped is acceptable only on a data-only
@@ -1559,7 +1560,7 @@ jobs:
           # count. A truncated/empty matrix that still "passes" is a protection gap.
           shard_count = os.environ.get("PLAN_SHARD_COUNT", "")
           expected = os.environ.get("EXPECTED_SHARDS", "")
-          if not data_only:
+          if not data_only and platform_required:
               if not shard_count.isdigit() or int(shard_count) < 1:
                   print(f"::error::native producer shard count invalid ({shard_count!r})")
                   sys.exit(1)

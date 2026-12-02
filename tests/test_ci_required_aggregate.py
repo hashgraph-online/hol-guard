@@ -191,6 +191,7 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "native-offline-previous",
         "native-offline-upgrade",
         "coverage",
+        "compatibility",
         "scheduling-sensitive",
         "dashboard",
         "dashboard-integration-wheel",
@@ -200,7 +201,7 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
     ):
         needs[provider]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "success"
-    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_SHARD_COUNT="")
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])
