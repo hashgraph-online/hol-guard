@@ -155,7 +155,14 @@ fn double_quoted(
             c => word.push(c),
         }
     }
+    // A bare word right before `<` or `>` would be read as a descriptor when
+    // it is, or becomes, all digits: `"$f"<x` opens a file named `0`, while
+    // `0<x` redirects standard input. Such a word keeps its quotes.
+    let before_redirect = chars
+        .get(*i)
+        .is_some_and(|(_, next)| matches!(next, '<' | '>'));
     let bare = !word.is_empty()
+        && !before_redirect
         && word
             .chars()
             .all(|c| c == MARKER || c.is_ascii_alphanumeric() || COMMAND.contains(c) || c == '=');
@@ -181,7 +188,9 @@ fn single_quoted(chars: &[(usize, char)], i: &mut usize, inner: &mut String) -> 
                 inner.push('\'');
                 return Some(());
             }
-            '(' | ')' => return None,
+            // A `"` or `\` here would put the other quote scanners, which do
+            // not track single quotes, out of step with the shell.
+            '(' | ')' | '"' | '\\' => return None,
             c if c.is_control() => return None,
             c => inner.push(c),
         }

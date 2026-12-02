@@ -224,3 +224,31 @@ fn a_written_out_substitution_keeps_the_verdict_of_its_command() {
     }
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+/// A word right before `<` or `>` keeps its quotes, so a digit word is still
+/// a file operand and never becomes a descriptor in the written-out text.
+#[test]
+fn a_quoted_word_before_a_redirection_keeps_its_quotes() {
+    for (looped, kept) in [
+        (
+            "for f in README.md CHANGELOG.md; do echo \"x: $(cat \"$f\" \"2\">&1)\"; done",
+            "\"2\">",
+        ),
+        (
+            "for f in 0 1; do echo \"x: $(cat \"$f\"< README.md)\"; done",
+            "\"0\"<",
+        ),
+    ] {
+        if let Some(unrolled) = unroll(looped) {
+            assert!(unrolled.contains(kept), "{looped} -> {unrolled}");
+        }
+    }
+    // A `"` inside single quotes would put the quote scanners out of step.
+    for looped in [
+        "for f in \"a b\" c; do echo \"$(echo '\"') $(cat \"$f\")\"; done",
+        "for f in a b; do echo \"$(echo '\"') $(cat \"$f\")\"; done",
+        "for f in a b; do echo \"$(echo '\\') $(cat \"$f\")\"; done",
+    ] {
+        assert_eq!(unroll(looped), None, "{looped}");
+    }
+}

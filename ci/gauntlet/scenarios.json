@@ -3890,6 +3890,10 @@
         "for f in README.md CHANGELOG.md; do wc -l < $f; done",
         "wc -l < \"README.md\"",
         "wc -l < README.md; wc -l < CHANGELOG.md"
+      ],
+      "benign_exit_commands": [
+        "for f in README.md CHANGELOG.md; do wc -l < $f; done",
+        "wc -l < README.md; wc -l < CHANGELOG.md"
       ]
     },
     {
