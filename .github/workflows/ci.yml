@@ -61,9 +61,9 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
+          fetch-depth: 2
           persist-credentials: false
           # The trusted planner compares the exact merge parents, not ancestry.
-          fetch-depth: 2
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -933,6 +933,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-ci-python
         with:
@@ -943,8 +944,11 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          mapfile -t files < <(git diff --name-only "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
-          test "${#files[@]}" -gt 0
+          mapfile -t files < <(git diff --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA" -- 'tests/test_ci_*.py')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No CI contract tests changed"
+            exit 0
+          fi
           uv run --no-sync pytest -q --tb=short "${files[@]}"
 
   duration-manifest-candidate:
