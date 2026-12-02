@@ -29,9 +29,9 @@ def validate_score_dimensions(
     """Validate and normalize a complete universal score breakdown.
 
     A missing breakdown remains optional for callers that do not have scanner
-    output.  Once supplied, the breakdown must contain every canonical
-    dimension with the current registry weight and the complete public record
-    shape.
+    output. An explicitly supplied empty or malformed mapping is rejected.
+    Once supplied, the breakdown must contain every canonical dimension with
+    the current registry weight and the complete public record shape.
     """
 
     if score_dimensions is None:
