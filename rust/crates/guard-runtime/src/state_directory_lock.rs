@@ -321,7 +321,10 @@ mod tests {
         let root = root("transition-held");
         let lock = acquire(&root).unwrap();
         let held = lock.try_transition().unwrap();
-        assert!(matches!(lock.try_transition(), Err(DirectoryLockError::Busy)));
+        assert!(matches!(
+            lock.try_transition(),
+            Err(DirectoryLockError::Busy)
+        ));
         drop(held);
         drop(lock.try_transition().unwrap());
         drop(lock);
