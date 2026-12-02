@@ -8,6 +8,18 @@
 CVE-2026-109869 exp:2027-01-01
 CVE-2023-54404 exp:2027-01-01
 
+# ws 8.21.0 via the same ci/pi-exact-continuation/package-lock.json, nested
+# under the Oh My Pi SDK and puppeteer-core. The advisory is a denial of
+# service: a WebSocket peer that floods pings drives unbounded automatic pong
+# replies until memory is exhausted. It needs an attacker-chosen peer, and the
+# Gauntlet lane only opens SDK sockets to our own catalog and fixtures. The
+# lock is CI-only tooling and ships in no release artifact. The fixed 8.23.0
+# keeps the pinned major, but moving it means regenerating the exact SDK lock
+# and re-running the actual-SDK qualification lane (see that fixture's README),
+# so it rides the next SDK refresh rather than this ignore. Revisit when the
+# pin moves.
+CVE-2026-140009 exp:2027-01-01
+
 # filelock 3.25.2 via huggingface-hub in the evaluation dependency group.
 # Nothing in the published wheel depends on it, so the insecure temporary file
 # is only reachable on a developer or CI machine that already runs our own

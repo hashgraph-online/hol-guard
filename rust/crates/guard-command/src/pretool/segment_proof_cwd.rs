@@ -415,11 +415,13 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                 npm_config_inert: context.npm_config_inert,
                 pip_config_inert: context.pip_config_inert,
                 python_environment_inert: context.python_environment_inert,
+                perl_environment_inert: context.perl_environment_inert,
                 shell_home_matches: context.shell_home_matches,
                 ripgrep_config_absent: context.ripgrep_config_absent,
                 gem_config_absent: context.gem_config_absent,
                 http_config_absent: context.http_config_absent,
                 openssl_config_absent: context.openssl_config_absent,
+                ffreport_absent: context.ffreport_absent,
                 psql_environment: context.psql_environment,
                 cwd: Some(&cwd),
                 creates_nothing: false,
@@ -444,11 +446,13 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
                     npm_config_inert: context.npm_config_inert,
                     pip_config_inert: context.pip_config_inert,
                     python_environment_inert: context.python_environment_inert,
+                    perl_environment_inert: context.perl_environment_inert,
                     shell_home_matches: context.shell_home_matches,
                     ripgrep_config_absent: context.ripgrep_config_absent,
                     gem_config_absent: context.gem_config_absent,
                     http_config_absent: context.http_config_absent,
                     openssl_config_absent: context.openssl_config_absent,
+                    ffreport_absent: context.ffreport_absent,
                     psql_environment: context.psql_environment,
                     cwd: Some(&cwd),
                     creates_nothing: context.creates_nothing,
@@ -523,6 +527,7 @@ fn cwd_effectful_executable(executable: Option<&str>) -> bool {
 pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool {
     if executable.is_some_and(|name| {
         super::super::digest_reads::digest_program(name)
+            || super::super::media_reads::media_program(name)
             || name == "openssl"
             // The text filters carry their own argument proof, which opens a
             // file operand only through the same read screen `cat` takes, so

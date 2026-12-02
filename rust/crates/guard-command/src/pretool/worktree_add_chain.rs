@@ -49,7 +49,7 @@ pub(in super::super) fn proven(
 }
 
 /// The `git worktree add` segment directly followed by a `cd`, a routed
-/// `git -C` read, a `mkdir`, or an `ln`.
+/// `git -C` read, a `mkdir`, an `ln`, or a read of the new checkout.
 fn worktree_index(model: &CanonicalCommandV1) -> Option<usize> {
     let index = model.segments.iter().position(|segment| {
         segment
@@ -60,7 +60,8 @@ fn worktree_index(model: &CanonicalCommandV1) -> Option<usize> {
     })?;
     let next = model.segments.get(after_creation(model, index))?;
     (matches!(next.executable.as_deref(), Some("cd" | "mkdir" | "ln"))
-        || super::chain_route::routed_position(next).is_some())
+        || super::chain_route::routed_position(next).is_some()
+        || super::checkout_reads::checkout_reader(next))
     .then_some(index)
 }
 

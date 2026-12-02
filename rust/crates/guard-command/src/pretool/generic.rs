@@ -17,6 +17,8 @@ mod env_prefix_projection;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
+#[cfg(unix)]
+pub(super) use env_prefix_projection::project_heredoc_script;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -305,11 +307,13 @@ pub fn evaluate_pre_tool_envelope_with_context(
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -327,6 +331,9 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
+    // A browser call on Guard's own approval center is read against the call's Guard home.
+    #[cfg(not(guard_source_bootstrap))]
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
     // The session is rebuilt from the execution environment; the Guard home
     // the hook reported is not part of it, so it is carried across.
     let mut context = super::PathContext {
@@ -738,7 +745,9 @@ fn evaluate_envelope(
         // An extension rule that governs the command was written for its
         // plain form; a setting in front can change what it acts on (a target
         // org, a profile), so that command keeps failing closed.
-        if let Some(projected) = projected.filter(|result| !extension_rule_matched(result)) {
+        if let Some(projected) =
+            projected.filter(|result| !extension_rule_matched_on(result, &reviewed.programs))
+        {
             let raw = evaluate_envelope(
                 harness,
                 event,
@@ -752,7 +761,7 @@ fn evaluate_envelope(
             // The workspace sandbox runs the exact text, settings included,
             // so a contained verdict needs no review for them.
             let mut projected = projected;
-            if matches!(raw.minimum_action.as_str(), "allow" | "warn" | "review")
+            if super::workspace_contained::settings_carry_admits(&raw)
                 && !raw.action.sensitive_target
                 && super::workspace_contained::carry_settings(
                     &mut projected,
@@ -1537,6 +1546,42 @@ fn evaluate_envelope(
         super::git_probe::probe_budget_spent(deadline),
     );
     result
+}
+
+/// Whether an extension rule matched a step a removed setting reaches.
+///
+/// A shell applies `NAME=value` to the simple command it stands in front of
+/// and to nothing else, so in `PYTHONPATH=. pytest -q && git status --short`
+/// the setting cannot change what `git status` does, and a rule that governs
+/// Git reads judged that step exactly as written. Only a rule matched on a
+/// step whose program carried a setting keeps the command failing closed. A
+/// step this check cannot place, or whose program it cannot name, counts as
+/// reached, and program names compare without quotes or case so a spelling
+/// difference can only widen what counts as reached.
+fn extension_rule_matched_on(result: &PreToolResultV1, prefixed_programs: &[String]) -> bool {
+    use env_prefix_projection::program_names;
+    let program = |word: &str| program_names(word)[0].clone();
+    let prefixed: Vec<String> = prefixed_programs
+        .iter()
+        .flat_map(|word| program_names(word))
+        .collect();
+    if prefixed.is_empty() || prefixed.iter().any(String::is_empty) {
+        return extension_rule_matched(result);
+    }
+    result.command_extensions.as_ref().is_some_and(|batch| {
+        batch.observations.iter().any(|row| {
+            row.effective_segment_indexes.iter().any(|index| {
+                let executable = row
+                    .matcher_evidence
+                    .iter()
+                    .find(|evidence| evidence.segment_index == *index)
+                    .and_then(|evidence| evidence.executable.as_deref())
+                    .map(program)
+                    .unwrap_or_default();
+                executable.is_empty() || prefixed.contains(&executable)
+            })
+        })
+    })
 }
 
 fn extension_rule_matched(result: &PreToolResultV1) -> bool {

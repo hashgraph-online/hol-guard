@@ -148,11 +148,15 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             } else {
                 safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
                     || (!dereference_arguments
-                        && super::read_paths::home_hidden_size_summary(
+                        && (super::read_paths::home_hidden_size_summary(
                             operand,
                             context.home_dir,
                             context.cwd,
-                        ))
+                        ) || super::read_paths::hidden_listing::repository_hidden_size_summary(
+                            operand,
+                            context.home_dir,
+                            context.cwd,
+                        )))
             };
             present || super::listing_reads::absent_listing_operand(operand, context)
         })

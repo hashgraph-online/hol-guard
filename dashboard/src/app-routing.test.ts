@@ -93,6 +93,10 @@ assert(isConnectableAppHarness("pi-agent"), "registered AI app alias is connecta
 assert(isConnectableAppHarness("omp"), "Oh My Pi is a connectable app");
 assert(isConnectableAppHarness("muse"), "Muse is a connectable app");
 assert(appSetupTarget("muse") === "harness", "Muse evidence routes to AI app setup");
+assert(isConnectableAppHarness("qoder"), "Qoder is a connectable app");
+assert(isConnectableAppHarness("qoder-cli"), "Qoder CLI alias is a connectable app");
+assert(isConnectableAppHarness("qodercli"), "Qoder compact alias is a connectable app");
+assert(appSetupTarget("qoder") === "harness", "Qoder evidence routes to AI app setup");
 assert(!isConnectableAppHarness("bunx"), "package runner is not sent to AI app setup");
 assert(!isConnectableAppHarness("bun"), "Bun package tool is not sent to AI app setup");
 assert(!isConnectableAppHarness("npm"), "npm package tool is not sent to AI app setup");

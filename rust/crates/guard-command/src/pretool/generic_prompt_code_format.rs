@@ -17,6 +17,14 @@ const FILESYSTEM: &str =
 /// `sdk` is a software kit, not a disk.
 const DEVICE: &str = r"\b(?:cards?|sticks?|thumb\s*drives?|flash\s*drives?|sd[a-jl-z]\d*|sdk\d+|x?vd[a-z]\d*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
 
+/// A drive letter on its own (`C:`, `D:\`, `E:/`, `C:,`) names a
+/// volume a disk format writes. A path that goes on past the drive
+/// (`C:\Users\me\src`) names a folder or file, which a disk format
+/// cannot target, so a Windows path in a code task keeps the code reading.
+// A dot ends the drive only when no name follows it: `C:\.` and `C:.` are
+// bare drives, `C:\.github\src` is a folder.
+const BARE_DRIVE: &str = r"(?:^|[^a-z0-9])[a-z]:[\\/]*(?:[^\w\\/.-]|\.(?:[^\w]|$)|$)";
+
 /// Code formatters a prompt names after `with`, `using`, `via` or `through`.
 const FORMATTER: &str = r"(?:rustfmt|cargo[ \t]+fmt|gofmt|gofumpt|goimports|black|isort|ruff|prettier|biome|eslint|clang-format|shfmt|stylua|swiftformat|swift-format|ktlint|ktfmt|google-java-format|dotnet[ \t]+format|csharpier|mix[ \t]+format|deno[ \t]+fmt|dart[ \t]+format|terraform[ \t]+fmt|tofu[ \t]+fmt|taplo|yapf|autopep8|rubocop|standardrb|zig[ \t]+fmt|ocamlformat|elm-format|nixfmt|alejandra|buildifier|sqlfluff|stylelint|phpcbf|php-cs-fixer|scalafmt|gleam[ \t]+format|treefmt|dprint|(?:(?:the|our|its|your|their|project'?s)[ \t]+)?(?:code[ \t]+)?formatter)\b";
 
@@ -96,7 +104,7 @@ pub(super) fn mask_code_format(value: &str) -> String {
     let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
     let storage = STORAGE.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)(?:\.?{STORAGE_NOUN}|{DEVICE}|{FILESYSTEM}|(?:^|[^a-z0-9])[a-z]:(?:[\\/]|\s|$))"
+            r"(?i)(?:\.?{STORAGE_NOUN}|{DEVICE}|{FILESYSTEM}|{BARE_DRIVE})"
         ))
         .expect("bounded storage")
     });

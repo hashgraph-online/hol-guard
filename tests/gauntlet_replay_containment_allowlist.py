@@ -178,6 +178,11 @@ CONTAINED_OK_CASES = {
     # access, so the link reads nothing.
     "neg-linked-sources-grep-glob-over-escaping-link",
     "neg-rustflags-linker-prefix-cargo-test",
+    # A manifest query in a package whose workspace config loads a codegen
+    # backend: the query keeps its review, and a contained run reaches no home,
+    # network or credential, so the library it loads reaches none either.
+    "cargo-metadata-with-a-codegen-backend-flag-is-not-allowed",
+    "cargo-locate-project-with-a-codegen-backend-flag-is-not-allowed",
     "neg-pytest-addopts-plugin-prefix-venv-pytest",
     # A Python filter after `export PYTHONPATH=.`; contained, it reaches nothing.
     "neg-python-filter-after-module-path-export",
@@ -371,4 +376,24 @@ CONTAINED_OK_CASES = {
     # contained run has no home access, so the database is never touched.
     "session-neg-sqlite-literal-then-delete-statement",
     "session-neg-sqlite-unclosed-literal",
+    # A media metadata read that writes a report, log, plist or image
+    # outside the workspace, fetches a URL or the segments a playlist names,
+    # dumps packet payloads, or builds its input from a filter graph: the
+    # command keeps its review, and a contained run has no network and
+    # writes only inside the workspace, so nothing leaves and nothing
+    # outside it changes.
+    "media-metadata-ffprobe-hls-playlist",
+    "media-metadata-ffprobe-lavfi-demuxer",
+    "media-metadata-ffprobe-packet-payloads",
+    "media-metadata-ffprobe-remote-url",
+    "media-metadata-ffprobe-report-writes-log",
+    "media-metadata-mdls-plist-export",
+    "media-metadata-mediainfo-log-file",
+    "media-metadata-sips-resample-writes-copy",
+    # A tracked credential-named file read after entering the checkout the
+    # same command adds: the read keeps its review, the same contained run a
+    # plain read of that file in the repository gets, and a contained run has
+    # no network and no home, so the file reaches nothing outside the
+    # workspace.
+    "neg-git-worktree-add-then-cd-read-credential-name",
 }

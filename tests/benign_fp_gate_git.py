@@ -57,6 +57,15 @@ def _session_worktree(org: Path, home: Path) -> None:
     _git(portal, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
     _git(portal, "branch", "feat/discovery-review", home=home)
+    # A branch that tracks names with non-ASCII letters beside the sources a
+    # session reads from a new worktree of it; no such name can fold into an
+    # ASCII one on a case-insensitive filesystem.
+    _git(portal, "switch", "--quiet", "-c", "docs/menu-names", home=home)
+    _write(portal / "scripts" / "caf\u00e9.ts", "export const menu = 1;\n")
+    _write(portal / "scripts" / "\u65e5\u672c.ts", "export const notes = 2;\n")
+    _git(portal, "add", "-A", home=home)
+    _git(portal, "commit", "--quiet", "-m", "menu names", home=home)
+    _git(portal, "switch", "--quiet", "-", home=home)
     # A branch fetched from origin but never checked out, which `git worktree add
     # <path> <name>` creates locally tracking origin.
     _git(portal, "update-ref", "refs/remotes/origin/feat/remote-only-review", "HEAD", home=home)
@@ -72,6 +81,14 @@ def _session_worktree(org: Path, home: Path) -> None:
     worktree = org.parent / "app-portal-fix"
     _git(portal, "worktree", "add", "--quiet", "-b", "fix/report-lane", str(worktree), home=home)
     _git(home, "clone", "--quiet", str(portal), str(org.parent / "app-portal-clone"), home=home)
+    # A second linked worktree whose framework build output a session reads
+    # and sizes from the main checkout, beside hidden notes that stay reviewed.
+    build = home / "review-worktree"
+    _git(portal, "worktree", "add", "--quiet", "-b", "perf/cwv", str(build), home=home)
+    _write(build / ".next" / "BUILD_ID", "aB3_x-9QzK1\n")
+    _write(build / ".next" / "build-manifest.json", '{"pages": {}}\n')
+    _write(build / ".next" / "static" / "chunks" / "main.js", "console.log(1);\n")
+    _write(build / ".private" / "notes.md", "# Notes\nSynthetic notes.\n")
     _write(worktree / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '7d');\n")
     _git(worktree, "commit", "--quiet", "-am", "widen report window", home=home)
     # The lane this worktree left before it came back, so ``-`` names a
@@ -87,6 +104,11 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(worktree / "vitest.config.ts", "export default { test: { environment: 'node' } };\n")
     # The one test file a session names when it runs a single case from here.
     _write(worktree / "src" / "index.test.ts", "import { test } from 'vitest';\ntest('report window', () => {});\n")
+    # Two names the Gauntlet workspace carries as well: one with spaces, which
+    # an unquoted loop variable splits into words, and one with a non-ASCII
+    # letter, which a `?` matches as one character or two bytes by locale.
+    _write(worktree / "src" / "path with spaces.ts", "export const spaced = 1;\n")
+    _write(worktree / "src" / "caf\u00e9.ts", "export const accented = 2;\n")
     # The worktree deliberately has no ``node_modules``. Cases link the main
     # checkout's tree in here and then list the worktree, which is what a
     # session does to skip a second install; if the directory were already

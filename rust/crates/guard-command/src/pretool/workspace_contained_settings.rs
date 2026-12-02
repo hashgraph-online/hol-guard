@@ -11,6 +11,22 @@ use super::{mark_contained, workspace_admissible, PathContext};
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use std::path::Path;
 
+/// Whether the verdict for the full command, settings included and judged
+/// without the extension controls, leaves the contained verdict for the
+/// command without them to stand. It must settle at review or below, as any
+/// command the sandbox takes does. The one stronger answer it may carry is the
+/// Git execution-context floor (`PYTHONPATH=. pytest -q && git status`): that
+/// floor exists because a configured Git helper could run unsandboxed, and the
+/// workspace route already lifts it the same way for the command without its
+/// settings, since inside the sandbox the configuration is write-denied and
+/// any helper runs contained. The floor only replaces a verdict that was at
+/// review or below, so nothing stronger hides behind it.
+pub(in crate::pretool) fn settings_carry_admits(raw: &PreToolResultV1) -> bool {
+    matches!(raw.minimum_action.as_str(), "allow" | "warn" | "review")
+        || (raw.minimum_action == "require-reapproval"
+            && raw.reason_code == "native_git_execution_context_review")
+}
+
 /// Move `projected`, the contained verdict for `command` without its
 /// settings (`projected_command`), to the workspace sandbox when its launcher
 /// admits `command` as written and `sandbox_host` says this hook runs the

@@ -52,12 +52,15 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
     if program == "sed" {
         return in_place_edit(&segment.arguments).then(|| (false, Vec::new()));
     }
-    // `find ... -type f -exec sed -i ... {} +` makes the same edit over each
-    // file the walk found; the reach check holds the walk to the workspace.
+    // `find ... -exec sed -i ... {} +` edits each file the walk found, and a
+    // regenerated `find` removal deletes cache names; the reach check holds
+    // the walk to the workspace. `-exec rm -r` counts as recursive.
     if program == "find" {
-        return crate::find_exec_sed(&segment.arguments)
-            .is_some_and(|edit| in_place_edit(&edit[1..]))
-            .then(|| (false, Vec::new()));
+        if let Some(found) = crate::find_regenerated_removal(&segment.arguments) {
+            return Some((found.recursive, Vec::new()));
+        }
+        let edit = crate::find_exec_sed(&segment.arguments).is_some_and(|e| in_place_edit(&e[1..]));
+        return edit.then(|| (false, Vec::new()));
     }
     // Perl runs its script in the sandbox whatever the switches; the reach
     // check still holds every operand to the workspace.
@@ -97,14 +100,12 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
 
 /// The file operands of a `truncate` segment, or `None` for an option neither
 /// GNU nor BSD documents, or a word the shell would expand. Truncating a file
-/// is the write `> file` performs, so the targets are held to the same bounds
-/// a plain removal is: the reach check still refuses one outside the
-/// workspace.
+/// is the write `> file` performs, so the targets are held to the bounds a
+/// plain removal is, and the reach check refuses one outside the workspace.
 ///
-/// That check reads the word it is given, so a pattern is refused here rather
-/// than accepted for its literal spelling: the shell picks the files, and
-/// `.*/*` names nothing outside the workspace while selecting what is inside
-/// `.git`.
+/// A pattern is refused rather than read for its literal spelling: the shell
+/// picks the files, and `.*/*` names nothing outside the workspace while
+/// selecting what is inside `.git`.
 fn truncate_targets(arguments: &[String]) -> Option<Vec<&str>> {
     let (mut options, mut operands) = (true, Vec::new());
     let mut words = arguments.iter();
@@ -265,32 +266,78 @@ pub(super) fn loses_work(
     if removals.is_empty() {
         return false;
     }
-    // An earlier command could create or move what the removal names, so the
-    // check below would describe the wrong tree.
+    // An earlier command could create or move what the removal names. A plain
+    // `cd` only changes where the removal runs, which the walk below follows.
     let first_other = model
         .segments
         .iter()
         .enumerate()
         .position(|(index, segment)| {
-            removal(model, index).is_none() || segment.executable.as_deref() == Some("perl")
+            !enters_directory(segment)
+                && (removal(model, index).is_none()
+                    || segment.executable.as_deref() == Some("perl"))
         })
         .unwrap_or(model.segments.len());
     if removals.iter().any(|(index, _)| *index > first_other) {
         return true;
     }
+    // Every directory each removal can run in (`cd app;` may also fail and
+    // stay put). A move the walk cannot follow keeps the review.
+    let (Some(locations), Ok(root)) = (super::cwd::locations(model, cwd), cwd.canonicalize())
+    else {
+        return true;
+    };
     let mut ignore = IgnoreProbe::new(context, execution_environment);
-    removals
-        .iter()
-        .flat_map(|(_, operands)| operands)
-        .any(|operand| {
-            if operand.contains(['*', '?', '[', '{']) {
-                return true;
-            }
-            if std::fs::symlink_metadata(cwd.join(operand)).is_err() {
-                return false;
-            }
-            !ignore.ignores(operand)
+    removals.iter().any(|(index, operands)| {
+        let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
+            return true;
+        };
+        let segment = &model.segments[*index];
+        if let Some(found) = crate::find_regenerated_removal(&segment.arguments) {
+            return super::find_delete::reaches_kept_files(&found, directories, &root, |query| {
+                ignore.output(query)
+            });
+        }
+        directories.iter().any(|directory| {
+            operands.iter().any(|operand| {
+                if operand.contains(['*', '?', '[', '{']) {
+                    return true;
+                }
+                let path = directory.join(operand);
+                if std::fs::symlink_metadata(&path).is_err() {
+                    return false;
+                }
+                resolved(&path)
+                    .as_deref()
+                    .and_then(|path| path.strip_prefix(&root).ok())
+                    .and_then(Path::to_str)
+                    .filter(|relative| !relative.is_empty())
+                    .is_none_or(|relative| !ignore.ignores(relative))
+            })
         })
+    })
+}
+
+/// Where the entry really sits, so a `cd` through a link, a `..` step, or a
+/// `link/` that `rm -r` follows cannot pass a tracked tree off as ignored.
+fn resolved(path: &Path) -> Option<std::path::PathBuf> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return std::fs::canonicalize(path).ok();
+    };
+    let entry = std::fs::canonicalize(parent).ok()?.join(name);
+    let end = path.as_os_str().as_encoded_bytes();
+    (!(end.ends_with(b"/") || end.ends_with(b"/.")) || !entry.is_symlink()).then_some(entry)
+}
+
+/// A bare `cd` to one literal directory; a `CDPATH`, wrapper or assignment
+/// could send it elsewhere.
+fn enters_directory(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref() == Some("cd")
+        && segment.arguments.len() == 1
+        && segment.wrapper_chain.is_empty()
+        && segment.environment_names.is_empty()
+        && !segment.path_overridden
+        && !segment.text.to_ascii_lowercase().contains("cdpath")
 }
 
 /// Whether a local `rsync` copy could replace a destination Git does not
@@ -331,7 +378,7 @@ impl<'a> IgnoreProbe<'a> {
         }
     }
 
-    fn ignores(&mut self, operand: &str) -> bool {
+    fn probe(&mut self) -> Option<&Probe> {
         let (context, environment) = (self.context, self.execution_environment);
         self.probe
             .get_or_insert_with(|| {
@@ -340,8 +387,18 @@ impl<'a> IgnoreProbe<'a> {
                 super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
             })
             .as_ref()
+    }
+
+    fn ignores(&mut self, operand: &str) -> bool {
+        self.probe()
             .and_then(|probe| probe.text(&["check-ignore", "--", operand]))
             .is_some()
+    }
+
+    /// Everything a successful read-only Git query prints.
+    fn output(&mut self, query: &[String]) -> Option<Vec<u8>> {
+        let query: Vec<&str> = query.iter().map(String::as_str).collect();
+        self.probe()?.output(&query)
     }
 }
 
@@ -399,30 +456,6 @@ fn broad_target(argument: &str, workspace: &Path, below: usize) -> bool {
     workspace.starts_with(&normal) || (root_glob && normal.parent() == Some(workspace.as_path()))
 }
 
-/// The files a `find ... -exec sed -i ... {} +` edits, spelled as the glob
-/// that names them: each root joined with the walk's first name test, or the
-/// bare root when it has none. `find . -name '*.py' -exec sed -i` then reads
-/// as `sed -i ./*.py`, an edit the wipe screen lets through, and `find .
-/// -type f -exec sed -i` as an edit of the whole root, which it does not.
-fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<String>> {
-    if segment.executable.as_deref() != Some("find") {
-        return None;
-    }
-    crate::find_exec_sed(&segment.arguments)?;
-    let at = segment.arguments.iter().position(|word| word == "-exec")?;
-    let shape = crate::read_only_fanout::find_shape(&segment.arguments[..at])?;
-    Some(
-        shape
-            .roots
-            .iter()
-            .map(|root| match shape.patterns.first() {
-                Some(pattern) => format!("{}/{pattern}", root.trim_end_matches('/')),
-                None => root.clone(),
-            })
-            .collect(),
-    )
-}
-
 pub(super) fn destroys_workspace(
     result: &PreToolResultV1,
     model: &CanonicalCommandV1,
@@ -440,7 +473,7 @@ pub(super) fn destroys_workspace(
         .any(|index| {
             model.segments.get(index).is_none_or(|segment| {
                 let below = below.get(index).copied().unwrap_or(0);
-                if let Some(targets) = found_targets(segment) {
+                if let Some(targets) = super::find_delete::found_targets(segment) {
                     return targets
                         .iter()
                         .any(|target| broad_target(target, workspace, below));
@@ -457,24 +490,5 @@ pub(super) fn destroys_workspace(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    /// A destructive operand is resolved from the directory its segment runs
-    /// in. `cd build && rm -f ../*` names every entry at the workspace root,
-    /// which is the loss this screen refuses, even though the same operand
-    /// read from the root would point at the root's parent.
-    #[test]
-    fn a_parent_glob_after_a_descent_names_the_workspace_root() {
-        let workspace = Path::new("/synthetic/workspace");
-        assert!(super::broad_target("../*", workspace, 1));
-        assert!(super::broad_target("..", workspace, 1));
-        assert!(super::broad_target("../../*", workspace, 2));
-        // Without a proven descent the same operand leaves the workspace, and
-        // the reach checks refuse it before this one is asked.
-        assert!(!super::broad_target("../*", workspace, 0));
-        // A named entry one level down is ordinary build output.
-        assert!(!super::broad_target("../target", workspace, 1));
-        assert!(!super::broad_target("out", workspace, 1));
-    }
-}
+#[path = "workspace_contained_removal_tests.rs"]
+mod tests;

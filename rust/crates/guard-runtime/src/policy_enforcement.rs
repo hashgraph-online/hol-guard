@@ -144,6 +144,7 @@ pub(crate) fn apply_pre_tool_policy_for_hook(
         result,
         inspection || guide,
         envelope.source.cwd.as_deref(),
+        Some(envelope.source.home_dir.as_str()),
     )
 }
 
@@ -170,20 +171,22 @@ pub(crate) fn apply_pre_tool_policy(
     payload: &Value,
     result: PreToolResultV1,
 ) -> Result<PreToolResultV1, String> {
-    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false, None)
+    apply_pre_tool_policy_with_inspection(snapshot, payload, result, false, None, None)
 }
 
 /// `apply_pre_tool_policy`, told whether the call is Guard's own approval
 /// inspection on this hook's Guard home ([`guard_approval_inspection`]). That
 /// wait is part of answering a review, so the execution floors an approval
 /// would lift (`subprocess_action`, the default and harness actions) do not
-/// send it to a second review. Every other floor still applies.
+/// send it to a second review. Every other floor still applies. `cwd` and
+/// `home_dir` are the session directory and user home the hook reports.
 pub(crate) fn apply_pre_tool_policy_with_inspection(
     snapshot: &AdmittedPolicySnapshot,
     payload: &Value,
     mut result: PreToolResultV1,
     guard_inspection: bool,
     cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Result<PreToolResultV1, String> {
     if !matches!(snapshot.mode.as_str(), "enforce" | "observe") {
         return Err("native_policy_mode_invalid".to_owned());
@@ -346,6 +349,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     &result.action.harness,
                     &result.action.event,
                     cwd,
+                    home_dir,
                 )
             {
                 browser::lift(&mut result);

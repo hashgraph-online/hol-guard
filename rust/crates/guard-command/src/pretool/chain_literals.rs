@@ -22,6 +22,8 @@ pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
 pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
+#[path = "chain_literals_exit_status.rs"]
+mod exit_status;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -88,6 +90,8 @@ fn listed(list: &str, word: &str) -> bool {
 
 struct Binding {
     value: String,
+    /// Bound from `$?`; see [`exit_status`].
+    exit_status: bool,
     /// Set by the first command of its `&&` list, so it also holds after a
     /// later `;`; an assignment behind `&&` holds only within its own list.
     unconditional: bool,
@@ -288,8 +292,8 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             // `A=1 B=2` sets shell variables in order.
             let mut names = Vec::new();
             for &(start, end) in words {
-                let (name, value) = assignment_in(&chars[start..end], home)?;
-                let known = value.is_some() && ordinary_shell_variable(&name);
+                let (name, value) = assignment_in(&chars[start..end], home.as_deref())?;
+                let known = value.as_deref().is_some_and(|value| bindable(&name, value));
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
             }
@@ -327,8 +331,10 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
                 }
                 // Words expand before the prefix settings apply, so they see
                 // the bindings that came before this command.
-                for &(start, end) in &stage[leading..] {
-                    let text = substitute_word(&chars[start..end], &bindings);
+                let receiver = exit_status::receiver(&chars, &stage[leading..]);
+                for (offset, &(start, end)) in stage[leading..].iter().enumerate() {
+                    let text =
+                        substitute_word(&chars[start..end], &bindings, receiver && offset == 1);
                     let word = text
                         .clone()
                         .unwrap_or_else(|| chars[start..end].iter().collect());
@@ -397,12 +403,14 @@ fn bind(
     value: Option<String>,
     unconditional: bool,
 ) -> Option<()> {
-    match value.filter(|_| ordinary_shell_variable(&name)) {
+    match value.filter(|value| bindable(&name, value)) {
         Some(value) => {
+            let exit_status = value == exit_status::EXIT_STATUS;
             bindings.insert(
                 name,
                 Binding {
-                    value,
+                    value: if exit_status { "0".to_owned() } else { value },
+                    exit_status,
                     unconditional,
                 },
             );
@@ -412,6 +420,14 @@ fn bind(
         }
     }
     Some(())
+}
+
+/// Whether `name` may carry `value` into later uses. zsh keeps the exit
+/// status in `status` and refuses to assign it, so `status=$?` errors there
+/// while bash binds the name; either way `$status` expands to the number of
+/// an exit status.
+fn bindable(name: &str, value: &str) -> bool {
+    ordinary_shell_variable(name) || (name == "status" && value == exit_status::EXIT_STATUS)
 }
 
 /// `NAME+=...` or `NAME[...]=...`, which change a variable in place.
@@ -442,6 +458,10 @@ fn assignment_in(word: &[char], home: Option<&str>) -> Option<(String, Option<St
     let raw = &word[equals + 1..];
     if raw.first() == Some(&'~') {
         return Some((name, start::home_value(&raw[1..], home)));
+    }
+    // `status=$?` keeps the previous step's exit status (see [`exit_status`]).
+    if exit_status::saved(raw) {
+        return Some((name, Some(exit_status::EXIT_STATUS.to_owned())));
     }
     let inner = match (raw.first(), raw.last()) {
         (Some(&open @ ('\'' | '"')), Some(&close)) if raw.len() >= 2 && open == close => {
@@ -520,7 +540,7 @@ fn word_text(
     (start, end): (usize, usize),
     bindings: &HashMap<String, Binding>,
 ) -> Option<String> {
-    let text = match substitute_word(&chars[start..end], bindings) {
+    let text = match substitute_word(&chars[start..end], bindings, false) {
         Some(text) => text,
         None => chars[start..end].iter().collect(),
     };
@@ -536,7 +556,12 @@ fn word_text(
 /// followed by `[` or `:` is a zsh subscript or modifier and stays as is. A
 /// word with `~` or a leading `=` is left alone: bash expands those before the
 /// variable, so the literal would expand where the variable did not.
-fn substitute_word(word: &[char], bindings: &HashMap<String, Binding>) -> Option<String> {
+/// A saved `$?` is replaced only in a `status_receiver` word.
+fn substitute_word(
+    word: &[char],
+    bindings: &HashMap<String, Binding>,
+    status_receiver: bool,
+) -> Option<String> {
     if word.contains(&'~') || word.first() == Some(&'=') {
         return None;
     }
@@ -588,7 +613,11 @@ fn substitute_word(word: &[char], bindings: &HashMap<String, Binding>) -> Option
                 } else {
                     !matches!(after, Some('[' | ':'))
                 };
-                if let Some(binding) = bindings.get(&name).filter(|_| usable) {
+                if let Some(binding) = bindings.get(&name).filter(|binding| {
+                    usable
+                        && (!binding.exit_status
+                            || (status_receiver && exit_status::whole_word(word, &name)))
+                }) {
                     out.push_str(&binding.value);
                     index = from + length + usize::from(braced);
                     replaced = true;

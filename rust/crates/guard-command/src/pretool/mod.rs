@@ -43,6 +43,9 @@ pub struct PathContext<'a> {
     /// another interpreter option to a `python3 -c` filter. Literal contexts
     /// leave this false.
     pub python_environment_inert: bool,
+    /// No inherited `PERL5OPT`, `PERL5LIB`, `PERLLIB` or `PERL5DB` can load
+    /// code before a Perl script runs. Literal contexts leave this false.
+    pub perl_environment_inert: bool,
     /// The shell expands `~` to `home_dir`: its HOME names the same
     /// directory. Literal contexts leave this false.
     pub shell_home_matches: bool,
@@ -65,6 +68,9 @@ pub struct PathContext<'a> {
     /// configuration that loads a provider or engine library before it
     /// hashes a file. Literal contexts leave this false.
     pub openssl_config_absent: bool,
+    /// No inherited `FFREPORT` makes `ffprobe` write a report file as
+    /// `-report` does. Literal contexts leave this false.
+    pub ffreport_absent: bool,
     /// No step of this command creates a filesystem entry, so a path with
     /// nothing at it now still has nothing at it when a read runs and cannot
     /// be a link a peer step planted. Literal contexts leave this false.
@@ -226,6 +232,7 @@ mod listing_temporary;
 mod liveness_probes;
 mod lookup_reads;
 mod manager_usage;
+mod media_reads;
 mod metadata_reads;
 mod network_facts;
 mod npm_environment;
@@ -270,6 +277,7 @@ mod planted_instructions;
 mod pure_expression;
 mod python_filter;
 mod read_paths;
+mod source_file_words;
 mod source_reads;
 use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
 mod recursive_copy;
@@ -922,7 +930,13 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
         _ => lowered,
     };
-    let keyword_needles = [
+    !plain_source_code_path(value) && holds_credential_keyword(&lowered)
+}
+
+/// Whether lowered `text` holds one of the credential words, wherever it
+/// stands.
+fn holds_credential_keyword(lowered: &str) -> bool {
+    [
         "aws_secret_access_key",
         "private_key",
         "api key",
@@ -930,11 +944,9 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         "api-key",
         "password",
         "secret",
-    ];
-    !plain_source_code_path(value)
-        && keyword_needles
-            .iter()
-            .any(|needle| lowered.contains(needle))
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,

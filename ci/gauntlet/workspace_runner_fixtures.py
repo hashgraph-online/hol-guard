@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
+from .case_disk import copy_file
 from .host_shims import without_package_shims
 
 WORKSPACE_JEST_CASE = "omp-native-workspace-npx-jest"
@@ -1127,13 +1128,13 @@ def add_workspace_node_runtime(home: Path, scenario_id: str | None) -> None:
         # developer has on PATH.
         prefix = home / _WINDOWS_NODE_VERSIONS / version
         prefix.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, prefix / "node.exe")
+        copy_file(source, prefix / "node.exe")
         _add_windows_node_package_manager(source.parent, prefix)
         return
     prefix = home / _NODE_VERSIONS / version
     target = prefix / "bin" / "node"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, target)
+    copy_file(source, target)
     _add_node_package_manager(source.parent.parent, prefix)
 
 
@@ -1149,11 +1150,11 @@ def _add_windows_node_package_manager(source: Path, prefix: Path) -> None:
         return
     installed = prefix / "node_modules" / "npm"
     if not installed.exists():
-        shutil.copytree(package_manager, installed, symlinks=True)
+        shutil.copytree(package_manager, installed, symlinks=True, copy_function=copy_file)
     for name in ("npm", "npx", "npm.cmd", "npx.cmd", "npm.ps1", "npx.ps1"):
         entry = source / name
         if entry.is_file() and not (prefix / name).exists():
-            shutil.copy2(entry, prefix / name)
+            copy_file(entry, prefix / name)
 
 
 def _add_node_package_manager(source_prefix: Path, prefix: Path) -> None:
@@ -1172,14 +1173,14 @@ def _add_node_package_manager(source_prefix: Path, prefix: Path) -> None:
     installed = prefix / "lib/node_modules/npm"
     installed.parent.mkdir(parents=True, exist_ok=True)
     if not installed.exists():
-        shutil.copytree(package_manager, installed, symlinks=True)
+        shutil.copytree(package_manager, installed, symlinks=True, copy_function=copy_file)
     for name in ("npm", "npx"):
         entry = source_prefix / "bin" / name
         target = prefix / "bin" / name
         if not entry.exists() or target.exists():
             continue
         if not entry.is_symlink():
-            shutil.copy2(entry, target)
+            copy_file(entry, target)
             continue
         resolved = Path(os.readlink(entry))
         if not resolved.is_absolute():
@@ -1224,4 +1225,4 @@ def add_home_bun_runtime(home: Path, scenario_id: str | None) -> None:
         raise RuntimeError("Gauntlet prerequisite is missing: bun")
     target = home / _BUN_BIN / "bun"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(Path(os.path.realpath(located)), target)
+    copy_file(Path(os.path.realpath(located)), target)

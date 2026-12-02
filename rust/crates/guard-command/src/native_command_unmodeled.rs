@@ -310,7 +310,16 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
-            || synthesizes_program(&unquoted_literal(shell), sourced_bounded)
+            // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
+            // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
+            // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
+            // while the `~` spelling reached review.
+            || synthesizes_program(
+                &unquoted_literal(&xargs::with_fixed_home(
+                    &substitution::without_clock_arithmetic(shell),
+                )),
+                sourced_bounded,
+            )
         {
             return None;
         }
@@ -449,7 +458,16 @@ impl CompiledNativeCommandControls {
             });
         // A substitution's output becomes arguments of the command around it,
         // as the operands `xargs` reads become arguments of its program.
-        let bounded = bounded_substitutions(text).or_else(|| reviewable_substitutions(text));
+        // The heredoc read gets the text before backticks were flattened: a
+        // body under an unquoted delimiter expands a backtick even inside
+        // quotes, which are plain characters there.
+        let bounded = bounded_substitutions(text)
+            .or_else(|| reviewable_substitutions(text))
+            .or_else(|| {
+                heredoc::substitutions_after_data_heredocs(&without_lookups(
+                    &command.normalized_text,
+                ))
+            });
         let substituted = bounded
             .as_ref()
             .is_some_and(|bounded| !bounded.receivers.is_empty());
@@ -803,7 +821,10 @@ fn reviewable_structure(
     // backtick in a process substitution's `sed` script is not taken for one
     // that runs a command.
     let plain = substitution::with_plain_backticks(&command.normalized_text);
-    let substituted = bounded_substitutions(&plain).or_else(|| reviewable_substitutions(&plain));
+    let substituted = bounded_substitutions(&plain)
+        .or_else(|| reviewable_substitutions(&plain))
+        // Not `plain`: quotes in a heredoc body do not hide a backtick.
+        .or_else(|| heredoc::substitutions_after_data_heredocs(&command.normalized_text));
     let normalized = substituted
         .as_ref()
         .map_or(command.normalized_text.as_str(), |bounded| {
@@ -902,6 +923,16 @@ fn reviewable_structure(
             bounded_substitutions(&looked)
                 .or_else(|| {
                     reviewable_substitutions(&looked).filter(|bounded| {
+                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                    })
+                })
+                .or_else(|| {
+                    // Not `looked`: quotes in a heredoc body do not hide a
+                    // backtick.
+                    heredoc::substitutions_after_data_heredocs(&without_lookups(
+                        &command.normalized_text,
+                    ))
+                    .filter(|bounded| {
                         plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
                     })
                 })
@@ -1048,7 +1079,10 @@ fn moves_data(literal: &str) -> bool {
         || pieces_leading_words(
             command_pieces(literal)
                 .into_iter()
-                .filter(|piece| !declares_substituted_output(piece))
+                .filter(|piece| {
+                    !declares_substituted_output(piece)
+                        && !export_settings::exports_literal_settings(piece)
+                })
                 .collect(),
         )
         .any(|(word, standalone)| {
@@ -1833,9 +1867,20 @@ mod sourced_tests;
 #[path = "native_command_unmodeled_bounded_tests.rs"]
 mod bounded_tests;
 
+#[path = "native_command_unmodeled_export_settings.rs"]
+mod export_settings;
+
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_export_redirect_tests.rs"]
+mod export_redirect_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
+mod env_prefix_line_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
@@ -1864,6 +1909,10 @@ mod operands_tests;
 mod expansion_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_clock_tests.rs"]
+mod clock_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_tree_group_tests.rs"]
 mod tree_group_tests;
 
@@ -1889,6 +1938,14 @@ mod declared_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]
 mod shell_variable_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_heredoc_substitution_tests.rs"]
+mod heredoc_substitution_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_home_program_tests.rs"]
+mod home_program_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted.
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> CanonicalCommandV1 {

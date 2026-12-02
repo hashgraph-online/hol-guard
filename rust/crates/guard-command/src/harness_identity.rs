@@ -6,7 +6,7 @@
 //! without a second, partial copy of the table.
 
 /// `(harness id, install aliases)` of every registered harness contract.
-const HARNESS_ALIASES: [(&str, &[&str]); 18] = [
+const HARNESS_ALIASES: [(&str, &[&str]); 19] = [
     ("codex", &["codex"]),
     ("claude-code", &["claude-code", "claude"]),
     ("opencode", &["opencode"]),
@@ -28,6 +28,7 @@ const HARNESS_ALIASES: [(&str, &[&str]); 18] = [
     ("devin", &["devin", "devin-cli", "cognition-devin"]),
     ("muse", &["muse", "muse-code"]),
     ("paseo", &["paseo"]),
+    ("qoder", &["qoder", "qoder-cli", "qodercli"]),
 ];
 
 /// Number of registered harness contracts.

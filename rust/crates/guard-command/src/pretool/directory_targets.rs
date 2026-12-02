@@ -533,11 +533,13 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert: fields.npm_config_inert,
             pip_config_inert: fields.pip_config_inert,
             python_environment_inert: fields.python_environment_inert,
+            perl_environment_inert: fields.perl_environment_inert,
             shell_home_matches: fields.shell_home_matches,
             ripgrep_config_absent: fields.ripgrep_config_absent,
             gem_config_absent: fields.gem_config_absent,
             http_config_absent: fields.http_config_absent,
             openssl_config_absent: fields.openssl_config_absent,
+            ffreport_absent: fields.ffreport_absent,
             // A session knows its environment, not the command, so the
             // proof that no step creates a filesystem entry is set where a
             // command model is in hand.
@@ -676,6 +678,8 @@ impl<'a> super::PathContext<'a> {
             super::pip_reads::environment_configuration_inert(execution_environment);
         let python_environment_inert =
             super::python_filter::environment_inert(execution_environment);
+        let perl_environment_inert =
+            super::sed_edits::perl::environment_inert(execution_environment);
         // ripgrep reads RIPGREP_CONFIG_PATH unless the command passes
         // `--no-config`, and ignores it only when it is empty. A stamped
         // environment carries names without values, so any name counts.
@@ -777,6 +781,21 @@ impl<'a> super::PathContext<'a> {
                 .iter()
                 .all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty())),
         };
+        // `ffprobe` writes a report file whenever `FFREPORT` is set, the way
+        // `-report` does. A stamped environment carries names without
+        // values, so the name alone counts.
+        let ffreport_absent = match execution_environment {
+            Some(environment) => {
+                environment.has_valid_shape()
+                    && !environment
+                        .environment_names
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case("FFREPORT"))
+            }
+            // FFmpeg checks that the variable exists, so an empty value
+            // still writes a report.
+            None => std::env::var_os("FFREPORT").is_none(),
+        };
         let shell_home_matches = Self::shell_home_matches_for(home_dir, execution_environment);
         let psql_environment =
             super::safe_scalar::psql_environment(execution_environment, shell_home_matches);
@@ -789,11 +808,13 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert,
             pip_config_inert,
             python_environment_inert,
+            perl_environment_inert,
             shell_home_matches,
             ripgrep_config_absent,
             gem_config_absent,
             http_config_absent,
             openssl_config_absent,
+            ffreport_absent,
             psql_environment,
         }
     }
@@ -810,11 +831,13 @@ pub(super) struct SessionFields {
     npm_config_inert: bool,
     pip_config_inert: bool,
     python_environment_inert: bool,
+    perl_environment_inert: bool,
     shell_home_matches: bool,
     ripgrep_config_absent: bool,
     gem_config_absent: bool,
     http_config_absent: bool,
     openssl_config_absent: bool,
+    ffreport_absent: bool,
     psql_environment: super::PsqlEnvironment,
 }
 
@@ -915,7 +938,10 @@ fn cargo_selector(name: &str) -> bool {
 /// executable it runs for that answer. A `[target.<triple>]` linker or runner
 /// names one the same way, which is why the manifest proof reads the `build`
 /// and `target` configuration tables; the environment spells the same
-/// settings and has to be read with them.
+/// settings and has to be read with them. `RUST_TARGET_PATH` is where `rustc`
+/// looks for a target specification file when the configured target is not
+/// one it builds in, so a target name could otherwise reach a file the
+/// workspace wrote.
 ///
 /// Only the names that carry a program are read. `CARGO_TARGET_DIR`,
 /// `CARGO_BUILD_TARGET` and `CARGO_BUILD_JOBS` describe where output goes,
@@ -931,6 +957,7 @@ fn cargo_compiler_selector(name: &str) -> bool {
         "CARGO_BUILD_RUSTC",
         "CARGO_BUILD_RUSTC_WRAPPER",
         "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "RUST_TARGET_PATH",
     ]
     .contains(&name.as_str())
         || (name.starts_with("CARGO_TARGET_")
@@ -979,6 +1006,7 @@ mod tests {
             "CARGO_BUILD_RUSTC_WRAPPER",
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
             "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER",
+            "RUST_TARGET_PATH",
         ] {
             assert!(cargo_compiler_selector(name), "{name}");
         }

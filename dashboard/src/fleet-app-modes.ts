@@ -13,7 +13,7 @@ export type AppModes = { guard: boolean; cigar: boolean };
  * Grok drop what an allowing prompt hook adds, Cursor's prompt hook can only
  * allow or block, and Guard has no prompt hook in the rest.
  */
-const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "cline"]);
+const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"]);
 
 /**
  * True when CIGAR adds project context on this machine: the person turned it

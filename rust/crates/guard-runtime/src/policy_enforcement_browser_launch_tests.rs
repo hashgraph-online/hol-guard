@@ -27,7 +27,8 @@ impl Fixture {
 
     fn launches(&self, harness: &str, cwd: Option<&str>) -> bool {
         set_test_home(Some(self.home.path().to_path_buf()));
-        let found = server_launches(harness, LaunchLookup::Server("playwright"), cwd).is_some();
+        let found =
+            server_launches(harness, LaunchLookup::Server("playwright"), cwd, None).is_some();
         set_test_home(None);
         found
     }
@@ -147,7 +148,7 @@ fn packages(
         std::fs::write(path, config.to_string()).expect("config");
     }
     set_test_home(Some(home.path().to_path_buf()));
-    let found = server_launches(harness, lookup, session.to_str());
+    let found = server_launches(harness, lookup, session.to_str(), None);
     set_test_home(None);
     found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
 }
@@ -241,6 +242,7 @@ fn a_harness_whose_configuration_the_hook_does_not_read_keeps_the_review() {
         (".mcp.json", json!({"playwright": plain()})),
     ];
     for harness in ["zcode", "pi", "cline"] {
+        // Z Code reads only its own `mcp.servers`, so a `mcpServers` table elsewhere is not one.
         assert_eq!(
             packages(harness, LaunchLookup::Server("playwright"), &files),
             None,
@@ -248,7 +250,112 @@ fn a_harness_whose_configuration_the_hook_does_not_read_keeps_the_review() {
         );
     }
     let command = LaunchLookup::Command("npx @playwright/mcp@latest");
-    for harness in ["claude-code", "codex", "omp"] {
+    for harness in ["claude-code", "codex", "omp", "zcode"] {
         assert_eq!(packages(harness, command, &files), None, "{harness}");
+    }
+}
+
+/// The packages Z Code finds for `playwright` in a home whose files hold the given `mcp.servers`
+/// tables, seen from `project/app`.
+fn zcode_packages(files: &[(&str, Value)]) -> Option<Vec<String>> {
+    let home = tempfile::tempdir().expect("temp home");
+    let session = home.path().join("project/app");
+    std::fs::create_dir_all(&session).expect("session");
+    for (file, servers) in files {
+        let path = home.path().join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("config dir");
+        let config = json!({"mcp": {"servers": servers}, "plugins": {}});
+        std::fs::write(path, config.to_string()).expect("config");
+    }
+    set_test_home(Some(home.path().to_path_buf()));
+    let found = server_launches(
+        "zcode",
+        LaunchLookup::Server("playwright"),
+        session.to_str(),
+        None,
+    );
+    set_test_home(None);
+    found.map(|launches| launches.into_iter().map(|launch| launch.package).collect())
+}
+
+#[test]
+fn zcode_reads_its_desktop_cli_and_project_server_tables() {
+    let playwright = || vec!["@playwright/mcp".to_owned()];
+    for file in [
+        ".zcode/cli/config.json",
+        ".zcode/cli/setting.json",
+        "project/.zcode/cli/config.json",
+        "project/app/.zcode/cli/config.json",
+    ] {
+        let only = (file, json!({"playwright": plain()}));
+        assert_eq!(zcode_packages(&[only]), Some(playwright()), "{file}");
+    }
+    let user = (".zcode/cli/config.json", json!({"playwright": plain()}));
+    let cli = (".zcode/cli/setting.json", json!({"playwright": plain()}));
+    assert_eq!(
+        zcode_packages(&[user.clone(), cli]).map(|found| found.len()),
+        Some(2)
+    );
+    // Any layer that attaches the server to an existing browser keeps the review.
+    let attached = json!({"command": "npx", "args": ["@playwright/mcp@latest"], "env": {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://localhost:9222"}});
+    for file in [".zcode/cli/setting.json", "project/.zcode/cli/config.json"] {
+        let layer = (file, json!({"playwright": attached.clone()}));
+        assert_eq!(zcode_packages(&[user.clone(), layer]), None, "{file}");
+    }
+    // So does a remote server, a layer that is not JSON and a server no layer declares.
+    let remote = (
+        "project/.zcode/cli/config.json",
+        json!({"playwright": {"url": "https://browser.example.test/mcp"}}),
+    );
+    assert_eq!(zcode_packages(&[user.clone(), remote]), None);
+    let other = (".zcode/cli/config.json", json!({"devtools": plain()}));
+    assert_eq!(zcode_packages(&[other]), None);
+    let home = tempfile::tempdir().expect("temp home");
+    let session = home.path().join("project");
+    std::fs::create_dir_all(home.path().join(".zcode/cli")).expect("cli dir");
+    std::fs::create_dir_all(&session).expect("session");
+    let config = json!({"mcp": {"servers": {"playwright": plain()}}});
+    std::fs::write(
+        home.path().join(".zcode/cli/config.json"),
+        config.to_string(),
+    )
+    .expect("config");
+    std::fs::write(home.path().join(".zcode/cli/setting.json"), "{not json").expect("setting");
+    set_test_home(Some(home.path().to_path_buf()));
+    let found = server_launches(
+        "zcode",
+        LaunchLookup::Server("playwright"),
+        session.to_str(),
+        None,
+    );
+    set_test_home(None);
+    assert!(found.is_none());
+}
+
+#[test]
+fn the_home_the_hook_reports_wins_over_the_resident_home() {
+    // The resident can run with another HOME than the harness, for example when the Desktop app
+    // started it. The launch is read from the harness's own home, which the hook reports.
+    // The session sits outside both homes, so neither is read as a project layer.
+    let fixture = Fixture::new(&plain());
+    let elsewhere = tempfile::tempdir().expect("session");
+    let session = elsewhere.path().to_str().expect("printable").to_owned();
+    let resident = tempfile::tempdir().expect("resident home");
+    let reported = fixture.home.path().to_str().expect("printable");
+    for harness in ["claude-code", "codex"] {
+        set_test_home(Some(resident.path().to_path_buf()));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_hook = server_launches(harness, lookup, Some(&session), Some(reported));
+        let lookup = LaunchLookup::Server("playwright");
+        let from_resident = server_launches(harness, lookup, Some(&session), None);
+        let lookup = LaunchLookup::Server("playwright");
+        let relative = server_launches(harness, lookup, Some(&session), Some("home"));
+        set_test_home(None);
+        assert!(from_hook.is_some(), "{harness}");
+        assert!(from_resident.is_none(), "{harness}");
+        assert!(
+            relative.is_none(),
+            "{harness}: a relative home is not a home"
+        );
     }
 }

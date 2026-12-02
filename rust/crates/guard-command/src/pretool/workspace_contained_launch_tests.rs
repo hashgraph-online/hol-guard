@@ -105,3 +105,19 @@ fn many_directory_changes_leave_the_position_unknown() {
 
     assert_eq!(places(&command, "./b", true), [None]);
 }
+
+#[test]
+fn the_program_find_starts_over_what_it_found_is_a_launch() {
+    // `find` looks `rm` and `sed` up on the same `PATH`, so a wrapper the
+    // sandbox could not run must be seen too.
+    for (command, program) in [
+        ("find . -type d -name __pycache__ -exec rm -rf {} +", "rm"),
+        (r"find . -name '*.pyc' -exec rm -f {} \;", "rm"),
+        (
+            "find . -type f -name '*.py' -exec sed -i s/a/b/ {} +",
+            "sed",
+        ),
+    ] {
+        assert_eq!(places(command, program, true), [workspace()], "{command}");
+    }
+}

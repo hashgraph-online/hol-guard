@@ -6,6 +6,8 @@ use std::time::Instant;
 pub(super) mod chain;
 #[path = "worktree_add_chain_route.rs"]
 mod chain_route;
+#[path = "worktree_add_checkout_reads.rs"]
+mod checkout_reads;
 #[path = "worktree_add_search_path.rs"]
 mod search_path;
 pub(crate) use chain::entered_checkouts;
@@ -76,11 +78,13 @@ fn proven_command(
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         cwd: cwd_proof
             .as_ref()

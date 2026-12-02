@@ -460,6 +460,20 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
     )
 }
 
+/// How long a recovery caller waits between attempts after the resident
+/// refused a request as retryable, such as `native_overloaded`.
+pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Whether a reply is an [`error_response`] the resident marked retryable.
+/// A recovery caller retries such a refusal instead of treating it as no
+/// answer, since a burst can briefly fill the queue a small frame lands in.
+pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
+        value.get("error").is_some_and(serde_json::Value::is_string)
+            && value.get("retryable").and_then(serde_json::Value::as_bool) == Some(true)
+    })
+}
+
 pub(crate) fn safe_error_response(code: &str, retryable: bool) -> Vec<u8> {
     if NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES.contains(&code)
         || NATIVE_APPROVAL_ERROR_CODES.contains(&code)

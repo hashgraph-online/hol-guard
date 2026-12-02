@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
-from .cargo_package_fixtures import add_cargo_package, add_rustup_home
+from .cargo_package_fixtures import add_cargo_package, add_home_cargo_config, add_rustup_home
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .design_token_fixtures import add_design_token_documents
@@ -25,6 +25,7 @@ from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
 from .feature_folder_fixtures import add_feature_folder
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
+from .fixture_keychain import stage_fixture_keychain
 from .fixture_remotes import INSTEAD_OF_CASE, add_checkout_origin
 from .git_allow_fixtures import add_git_allow_shape, add_unstaged_source_edit, git_allow_checks
 from .git_rules_cases import git_rules_checks
@@ -39,14 +40,15 @@ from .realism_fixtures import (
     add_home_tools,
     add_ignore_negation_template,
     add_main_shapes,
-    add_worktree_venv,
     borrow_main_modules,
     write_windows_launcher,
 )
+from .realism_venv import add_worktree_venv
 from .review_fixtures import (
     CODEX_HOOKS,
     GH_LOG,
     PLAN_NOTE_PROTECTION_CASE,
+    add_build_output,
     add_linked_worktree,
     github_checks,
     seed_protected_codex_hooks,
@@ -429,6 +431,8 @@ def create_fixture(
     add_feature_folder(workspace, scenario_id)
     environment = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ}
     environment.update(HOME=str(home), USERPROFILE=str(home), GIT_CONFIG_NOSYSTEM="1")
+    # Guard and the harness write keychain items; keep them out of the operator's login keychain.
+    stage_fixture_keychain(home)
     commands = [
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),
@@ -446,7 +450,7 @@ def create_fixture(
     # before a realistic fixture moves the agent into a linked worktree.
     gh_log_root = workspace
     if linked_worktree:
-        add_linked_worktree(workspace, home, environment)
+        add_build_output(add_linked_worktree(workspace, home, environment), scenario_id)
     if realistic:
         workspace = _add_realistic_shapes(workspace, home, environment, scenario_id)
         # A linked worktree's .git is a pointer file, so it has no config to fingerprint.
@@ -471,6 +475,7 @@ def create_fixture(
     add_design_token_documents(workspace, scenario_id)
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
+    add_home_cargo_config(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)

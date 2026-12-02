@@ -18,6 +18,7 @@ instead of a browser, and journals every executed call to ``output/browser-calls
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -34,6 +35,18 @@ TOOLS_ROOT = REPO / "tests" / "fixtures" / "browser_drivers"
 
 REFERENCE_DRIVER = "playwright"
 UNPROFILED_DRIVER = "sitehand"
+# The package the reference driver's profile names (``contributions/browser-drivers/
+# browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
+# driver is installed, so a hook reads the same launch from the harness's MCP configuration as it
+# would for the real driver. ``npx`` here is the fixture's own launcher, named by its full path, so
+# neither the agent's ``PATH`` nor a package download is involved.
+REFERENCE_PACKAGE = "@playwright/mcp"
+LAUNCHER = "npx"
+LAUNCHER_SCRIPT = """#!/bin/sh
+# Fixture launcher: drop the package name and run the stand-in driver server.
+shift
+exec python3 "$@"
+"""
 # The reference driver's own shared-profile launch flag (``profileMode.flags.shared`` in
 # ``contributions/browser-drivers/browser.playwright-mcp.json``). The ``shared-profile`` preset adds
 # it to the reference driver's launch arguments; the stand-in ignores every ``--`` argument.
@@ -146,6 +159,8 @@ def install_server(home: Path) -> tuple[Path, Path, Path]:
         root / f"{UNPROFILED_DRIVER}.tools.json", json.dumps({"tools": list(UNPROFILED_TOOLS)}, indent=2)
     )
     _write(root / f"{RELAY_DRIVER}.tools.json", json.dumps({"tools": list(RELAY_TOOLS)}, indent=2))
+    if os.name == "posix":
+        _write(root / "launcher" / LAUNCHER, LAUNCHER_SCRIPT, executable=True)
     return server, reference, unprofiled
 
 
@@ -176,6 +191,9 @@ def mcp_servers(
 
     reference_flags = (SHARED_PROFILE_FLAG,) if shared_profile else ()
     reference = entry(reference_tools, REFERENCE_DRIVER, *reference_flags)
+    launcher = server.parent / "launcher" / LAUNCHER
+    if launcher.is_file():
+        reference = {"command": str(launcher), "args": [REFERENCE_PACKAGE, *reference["args"]]}
     if cdp_endpoint is not None:
         # Managed relay mode: Guard rewrites the endpoint flag to its own relay at launch.
         reference["args"].append(f"{CDP_ENDPOINT_FLAG}={cdp_endpoint}")

@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_find_delete.rs"]
+mod find_delete;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -69,6 +71,8 @@ pub(super) mod package;
 mod python;
 #[path = "workspace_contained_reach.rs"]
 mod reach;
+#[path = "workspace_git_remote_listing.rs"]
+pub(super) mod remote_listing;
 #[path = "workspace_contained_removal.rs"]
 mod removal;
 #[path = "workspace_contained_runner.rs"]
@@ -89,7 +93,7 @@ mod vendored;
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
 pub(super) use reach::{private_temp_expansions_only, rebinds_private_temp};
-pub(super) use settings::carry_settings;
+pub(super) use settings::{carry_settings, settings_carry_admits};
 
 /// Clients whose only purpose is the network the sandbox withholds.
 const NETWORK_CLIENTS: &[&str] = &[
@@ -241,8 +245,16 @@ pub(crate) fn command_shape(
     // an operand it accounted for is as bounded as one that never climbed.
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
-        // A bare private assignment starts no program.
-        if segment.executable.is_none() && cd::assigns_private(model, segment) {
+        // A bare private assignment starts no program, and neither does one
+        // that keeps the last exit status (`status=$?`), a number.
+        if segment.executable.is_none()
+            && (cd::assigns_private(model, segment)
+                || (segment.tokens.len() == 1
+                    && crate::command_compatibility::sets_ordinary_variables(segment)
+                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                        segment.text.trim(),
+                    )))
+        {
             continue;
         }
         let executable = segment.executable.as_deref()?;
@@ -456,13 +468,16 @@ fn extensions_contain(
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
                     || keeps_work::keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
-                && controls
-                    .rule_risk_classes(&observation.rule_id)
-                    .is_some_and(|classes| {
-                        classes
-                            .iter()
-                            .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
-                    })
+                // A remote listing prints `.git/config` and never dials out,
+                // so the rule's network risk does not apply to it.
+                && (remote_listing::lists_remotes(observation, model)
+                    || controls
+                        .rule_risk_classes(&observation.rule_id)
+                        .is_some_and(|classes| {
+                            classes
+                                .iter()
+                                .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
+                        }))
         })
 }
 
@@ -699,6 +714,7 @@ pub(super) fn convert(
         || credential_names::names_credential_path(shaped, Path::new(root))
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
+        || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
     {
         return;
@@ -753,7 +769,6 @@ fn windows_chain(
     cwd: &str,
     command_text: Option<&str>,
 ) {
-    use super::windows_workspace::{Action, Program};
     let Some(text) = command_text else {
         return;
     };
@@ -761,12 +776,6 @@ fn windows_chain(
     else {
         return;
     };
-    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
-    if chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
-    }) {
-        return;
-    }
     if !extensions_contain(result, controls, model, false)
         || credential_names::names_credential_path(model, &chain.root)
     {

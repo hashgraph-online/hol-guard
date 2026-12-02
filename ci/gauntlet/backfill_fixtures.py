@@ -18,6 +18,7 @@ REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
+CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # `cat` of a one-off script kept as a dotfile in a checkout beside the project.
 HIDDEN_SCRIPT_CASE = "omp-native-cat-hidden-project-script-in-sibling-checkout"
 # The sibling checkout that case reads, below the fixture home.
@@ -82,6 +83,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         return {
             "runner/README.md": b"Test runner notes. Retries are set in the runner settings.\n",
             "runner/.config/nextest.toml": b"[profile.default]\nretries = 2\n",
+        }
+    if scenario_id == CREDENTIAL_NAMED_SOURCE_CASE:
+        # Code named for what it handles; no file holds a credential.
+        return {
+            "src/scanner/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+            "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
+            "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
         }
     return {}
 

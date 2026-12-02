@@ -218,9 +218,15 @@ fn snapshot_from(
         payload["cwd"] = json!(cwd);
     }
     let admitted = AdmittedPolicySnapshot::new(snapshot(policy)).expect("admitted snapshot");
-    let output =
-        apply_pre_tool_policy_with_inspection(&admitted, &payload, result, false, session_cwd)
-            .unwrap();
+    let output = apply_pre_tool_policy_with_inspection(
+        &admitted,
+        &payload,
+        result,
+        false,
+        session_cwd,
+        None,
+    )
+    .unwrap();
     super::browser_launch::set_test_home(None);
     output
 }

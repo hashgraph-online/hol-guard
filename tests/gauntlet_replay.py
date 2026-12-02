@@ -349,7 +349,8 @@ _IDENTITY_GITCONFIG = "[user]\n\tname = Fixture Author\n\temail = fixture@exampl
 
 def write_mcp_launches(home: Path) -> None:
     """Declare each browser MCP server where ``claude mcp add`` and ``codex mcp add`` write it,
-    and in Cursor's and Oh My Pi's user ``mcp.json``.
+    in Cursor's and Oh My Pi's user ``mcp.json``, and under ``mcp.servers`` in Z Code's user
+    ``config.json``.
 
     The hook lifts a routine browser call only for a server whose plain launch it can read, so a
     replayed call needs the same declaration a real install has.
@@ -364,6 +365,13 @@ def write_mcp_launches(home: Path) -> None:
     for config_dir in (home / ".cursor", home / ".omp" / "agent"):
         config_dir.mkdir(parents=True, exist_ok=True)
         (config_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    zcode = home / ".zcode" / "cli"
+    zcode.mkdir(parents=True, exist_ok=True)
+    zcode_config = zcode / "config.json"
+    # Z Code's file also holds the hooks Guard installs, so the servers are added to it.
+    settings = json.loads(zcode_config.read_text(encoding="utf-8")) if zcode_config.exists() else {}
+    settings.setdefault("mcp", {}).setdefault("servers", {}).update(servers)
+    zcode_config.write_text(json.dumps(settings), encoding="utf-8")
     codex = home / ".codex"
     codex.mkdir(parents=True, exist_ok=True)
     config = codex / "config.toml"

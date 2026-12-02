@@ -44,6 +44,8 @@ BACKFILLED_CASES = (
     "omp-native-cd-folder-grep-unmatched-glob",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
+    "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
     "python-heredoc-accented-text-in-strings-and-comments",
@@ -52,7 +54,9 @@ BACKFILLED_CASES = (
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-recursive-project-config-folder",
+    "omp-native-read-source-files-named-for-credentials",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-git-worktree-add-then-read-new-checkout",
 )
 
 

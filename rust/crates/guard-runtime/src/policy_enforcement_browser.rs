@@ -21,8 +21,9 @@ use guard_command::hook_adapter_paths::PathEnv;
 use guard_command::hook_adapter_value::parse_python_json;
 use std::collections::BTreeMap;
 
+use super::AdmittedPolicySnapshot;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
-use guard_contracts::PreToolResultV1;
+use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
 use guard_policy_snapshot::EffectiveNativePolicyV3;
 use serde_json::Value;
 
@@ -35,12 +36,14 @@ const BROWSER_ROUTINE_TEXT: &str =
 
 /// Whether `payload` is a routine browser MCP call the shipped browser policy allows. A payload
 /// the hook adapter cannot read is not. The launch lookup reads the payload's `cwd`, or
-/// `session_cwd` (the hook envelope's directory) when the payload names none.
+/// `session_cwd` (the hook envelope's directory) when the payload names none, and the harness's
+/// user configuration below `home_dir`, the home the hook reports.
 pub(super) fn routine_browser_call(
     payload: &Value,
     harness: &str,
     event: &str,
     session_cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> bool {
     let Ok(parsed) = parse_python_json(&payload.to_string()) else {
         return false;
@@ -62,7 +65,39 @@ pub(super) fn routine_browser_call(
         .and_then(Value::as_str)
         .filter(|cwd| !cwd.trim().is_empty())
         .or(session_cwd);
-    hook_browser_routine(&request, |server| server_launches(harness, server, cwd)).unwrap_or(false)
+    hook_browser_routine(&request, |server| {
+        server_launches(harness, server, cwd, home_dir)
+    })
+    .unwrap_or(false)
+}
+
+/// Whether a completed call is a routine browser call whose output the browser decision lets
+/// through, as [`routine_browser_call`] let the call itself run: no custom setting for the tool,
+/// the shipped unreviewed-tool setting, and a routine call to a server launched as the harness's
+/// MCP configuration declares. The output scan's own findings still apply.
+pub(super) fn routine_browser_output(
+    snapshot: &AdmittedPolicySnapshot,
+    request: &NativeHookRequestV1,
+    harness: &str,
+    tool: &str,
+) -> bool {
+    guard_policy_snapshot::observed_mcp_tool_action(
+        &snapshot.effective_policy.mcp_tool_actions,
+        harness,
+        tool,
+    )
+    .is_none()
+        && shipped_mcp_tool_setting(
+            &snapshot.effective_policy,
+            snapshot.compiled.harness_risk_actions.get(harness),
+        )
+        && routine_browser_call(
+            &request.payload,
+            &request.harness,
+            &request.event_name,
+            request.cwd.as_deref(),
+            Some(request.home_dir.as_str()),
+        )
 }
 
 /// Whether the unreviewed-MCP-tool setting, global and for `harness_risks` (this harness's
