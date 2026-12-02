@@ -27,13 +27,14 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guard_contracts::{BrowserProfileModeV1, GuardHookEnvelopeV2, PreToolResultV1};
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::browser_session_store::{
-    ensure_browser_session_schema, known_debugging_ports, prune_idle_browser_sessions,
-    record_browser_session, BrowserSessionObservation, MAX_DEBUGGING_PORTS_PER_SESSION,
+    ensure_browser_session_schema, expire_harness_session, known_debugging_ports,
+    prune_idle_browser_sessions, record_browser_session, BrowserSessionObservation,
+    MAX_DEBUGGING_PORTS_PER_SESSION,
 };
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 use crate::policy_enforcement::ActionFloor;
@@ -367,6 +368,48 @@ fn record(guard_home: &Path, harness: &str, harness_session: &str, ports: &[u16]
             },
         );
     }
+}
+
+/// Ends the harness session's browser sessions when `compact_event` (the lifecycle event name,
+/// lowercased without `_` or `-`) reports the session ended.
+pub(crate) fn on_lifecycle_event(
+    compact_event: &str,
+    guard_home: &str,
+    harness: &str,
+    payload: &serde_json::Map<String, Value>,
+) {
+    if compact_event == "sessionend" {
+        end_harness_session(
+            Path::new(guard_home),
+            harness,
+            &Value::Object(payload.clone()),
+        );
+    }
+}
+
+/// Drops the browser sessions of the harness session `payload` names, once the harness reports
+/// that session ended (BP-T040). The idle bound still drops a session whose end Guard never hears.
+/// A store with no browser session table has nothing to drop, and none is created for it.
+pub(crate) fn end_harness_session(guard_home: &Path, harness: &str, payload: &Value) -> usize {
+    let Some(harness_session) = harness_session_digest(harness, payload) else {
+        return 0;
+    };
+    let store = guard_home.join(STORE_FILE_NAME);
+    let has_sessions = open_read_only(&store)
+        .ok()
+        .flatten()
+        .is_some_and(|connection| table_exists(&connection, SESSIONS_TABLE).unwrap_or(false));
+    if !has_sessions {
+        return 0;
+    }
+    let Ok(connection) = Connection::open_with_flags(&store, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    else {
+        return 0;
+    };
+    if connection.busy_timeout(WRITE_BUSY_TIMEOUT).is_err() {
+        return 0;
+    }
+    expire_harness_session(&connection, harness, &harness_session).unwrap_or(0)
 }
 
 fn recorded_ports(

@@ -428,3 +428,37 @@ fn recording_a_launch_drops_idle_sessions() {
         .unwrap();
     assert_eq!(ports, 1, "its port rows go with it");
 }
+
+/// BP-T040: when the harness reports its session ended, that session's browser sessions and their
+/// debugging ports go with it. Another session, and any other lifecycle event, leave them.
+#[test]
+fn an_ended_harness_session_drops_its_debugging_ports() {
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().to_str().unwrap();
+    // No store yet: nothing to drop, and no store is created.
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &end("session-a"));
+    assert!(!home.path().join(STORE_FILE_NAME).exists());
+
+    run(home.path(), &bash("session-a", LAUNCH), "allow");
+    run(home.path(), &bash("session-b", LAUNCH), "allow");
+    let held = |session: &str| run(home.path(), &bash(session, READ), "allow").minimum_action;
+    assert_eq!(held("session-a"), "review");
+
+    on_lifecycle_event("stop", guard_home, HARNESS, &end("session-a"));
+    on_lifecycle_event("sessionend", guard_home, "codex", &end("session-a"));
+    assert_eq!(held("session-a"), "review");
+
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &end("session-a"));
+    assert_eq!(held("session-a"), "allow");
+    assert_eq!(held("session-b"), "review");
+    // A payload that names no session ends none.
+    on_lifecycle_event("sessionend", guard_home, HARNESS, &serde_json::Map::new());
+    assert_eq!(held("session-b"), "review");
+}
+
+fn end(session: &str) -> serde_json::Map<String, Value> {
+    json!({"session_id": session, "hook_event_name": "SessionEnd", "reason": "exit"})
+        .as_object()
+        .unwrap()
+        .clone()
+}
