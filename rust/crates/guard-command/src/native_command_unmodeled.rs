@@ -1048,7 +1048,9 @@ fn moves_data(literal: &str) -> bool {
         || pieces_leading_words(
             command_pieces(literal)
                 .into_iter()
-                .filter(|piece| !declares_substituted_output(piece))
+                .filter(|piece| {
+                    !declares_substituted_output(piece) && !exports_literal_settings(piece)
+                })
                 .collect(),
         )
         .any(|(word, standalone)| {
@@ -1088,6 +1090,43 @@ fn declares_substituted_output(piece: &str) -> bool {
         (Some("export" | "local" | "readonly"), Some(word), None)
             if keeps_substituted_output(word)
     )
+}
+
+/// `export CARGO_INCREMENTAL=0`: one plain `export` of literal settings, each
+/// one a name the shell may keep for itself ([`compound::binds_a_scratch_name`]),
+/// a setting an environment prefix may carry into a review
+/// ([`crate::pretool::bindable_setting`]), or a `NODE_OPTIONS` that only sizes
+/// the engine or changes what it prints.
+///
+/// The export puts each value in the environment of every program the rest of
+/// the text starts, as the same setting in front of each of them would. That
+/// prefix spelling already reaches review, while the leading builtin made the
+/// whole text look as if it moved data: `export CARGO_INCREMENTAL=0; cargo
+/// test -q > /tmp/b.log 2>&1` blocked with no approval left to give it. A
+/// value that expands anything or keeps a substitution's output (one such
+/// assignment alone is [`declares_substituted_output`]'s question), a name that steers lookup, loading or a
+/// credential (`PATH`, `LD_PRELOAD`, `NODE_OPTIONS=--require=...`), a search
+/// path such as `PYTHONPATH=src` that a later `cd` would move, an option
+/// such as `export -f`, a bare name and a builtin spelled with quotes keep
+/// that refusal.
+fn exports_literal_settings(piece: &str) -> bool {
+    let mut words = piece
+        .split_whitespace()
+        .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
+    if words.next() != Some("export") {
+        return false;
+    }
+    let mut settings = words.peekable();
+    settings.peek().is_some()
+        && settings.all(|word| {
+            word.split_once('=').is_some_and(|(name, value)| {
+                !value.contains(['$', '`', '~', '\\'])
+                    && !value.contains(substitution::OUTPUT)
+                    && (compound::binds_a_scratch_name(word)
+                        || crate::pretool::bindable_setting(name, value)
+                        || (name == "NODE_OPTIONS" && guard_contracts::node_options_inert(value)))
+            })
+        })
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1836,6 +1875,10 @@ mod bounded_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_export_redirect_tests.rs"]
+mod export_redirect_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
