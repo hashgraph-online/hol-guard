@@ -810,7 +810,8 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the instrumented shard. Five minutes can
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
@@ -895,6 +896,7 @@ jobs:
             --deselect tests/test_python_capability_cleanup_gate.py::test_cleanup_contract_covers_every_scoped_hook_capability \
             --deselect tests/test_guard_daemon_policy_authority.py::test_package_reuses_native_signed_policy_through_running_daemon \
             "${coverage_args[@]}"
+
       - name: Upload pytest coverage data artifact
         if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -912,6 +914,42 @@ jobs:
           path: pytest-durations.json
           if-no-files-found: warn
           retention-days: 7
+
+  ci-contract-tests:
+    name: ci-contract-tests
+    needs: [plan, native-command-evaluators]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.data_only != 'true' &&
+      needs.plan.outputs.platform_required == 'false' &&
+      needs.native-command-evaluators.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: ${{ env.CI_PYTHON_VERSION }}
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      - name: Download native command evaluators
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pytest-native-command-evaluators
+          path: rust/target/release
+      - uses: ./.github/actions/restore-command-projections
+      - name: Configure native test bindings
+        run: |
+          chmod 0755 rust/target/release/guard-command-source rust/target/release/hol-guard-runtime
+          echo "HOL_GUARD_NATIVE_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+          echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"
+      - name: Run CI contract tests
+        run: uv run --no-sync pytest -q --tb=short tests/test_ci_*.py
 
   duration-manifest-candidate:
     # Main skips the PR planner. Override the implicit ancestor success check,
@@ -1441,7 +1479,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, coverage, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1477,9 +1515,11 @@ jobs:
           platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
+          contract_optional_providers = ["coverage"]
+          optional_providers = set(platform_providers) | set(contract_optional_providers)
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
-          required = ["coverage","compatibility","scheduling-sensitive",
+          required = ["coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
@@ -1498,15 +1538,17 @@ jobs:
                   return result in ("success", "skipped")
               if data_only and name in data_only_providers:
                   return result in ("success", "skipped")
-              if not platform_required and name in platform_providers:
+              if not platform_required and name in optional_providers:
                   return result in ("success", "skipped")
               return result == "success"
           bad_providers = [j for j in always_on + data_only_providers if not _provider_ok(j)]
           allowed_required = {"success", "skipped"} if data_only else {"success"}
           bad_required = [j for j in required
                           if needs.get(j, {}).get("result") not in allowed_required
-                          and not (not platform_required and j in platform_providers
+                          and not (not platform_required and j in optional_providers
                                    and needs.get(j, {}).get("result") == "skipped")
+                           and not (platform_required and j == "ci-contract-tests"
+                                    and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
           print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required}")
@@ -1544,10 +1586,11 @@ jobs:
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
           SCHEDULING_SENSITIVE_RESULT: ${{ needs.scheduling-sensitive.result }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
+          PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
         run: |
           # Plan-aware: a lane-eligible job that the planner skipped is acceptable
           # only on a data-only plan. On a full plan skipped still fails.
-          if [ "$PLAN_DATA_ONLY" = "true" ]; then
+          if [ "$PLAN_DATA_ONLY" = "true" ] || [ "$PLAN_PLATFORM_REQUIRED" = "false" ]; then
             ok_set='success skipped'
           else
             ok_set='success'
