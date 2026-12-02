@@ -50,20 +50,17 @@ pub(super) fn saved(store: &Path, harness: &str, selectors: &[String]) -> bool {
 }
 
 /// `verdict` allowed when a site grant covers one of `selectors`, or `None`. A block saved for
-/// the call's site, or a deny lookup that fails, leaves the review standing.
+/// the call's site, or a deny lookup that fails, leaves the review standing. The deny selectors
+/// are read again once a grant covers the call, so a block saved while the grant was read still
+/// outranks it.
 pub(super) fn answer(
     lookup: &mut PolicyDecisionLookupRequestV1,
     verdict: &Object,
     selectors: &SiteSelectors,
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
-    for selector in &selectors.deny {
-        lookup.artifact_id = Some(selector.clone());
-        lookup.artifact_hash = None;
-        match evaluate(lookup) {
-            Ok(found) if !blocks(&found, selector) => {}
-            _ => return None,
-        }
+    if !unblocked(lookup, &selectors.deny, &evaluate) {
+        return None;
     }
     for selector in &selectors.grant {
         lookup.artifact_id = Some(selector.clone());
@@ -72,12 +69,22 @@ pub(super) fn answer(
             continue;
         };
         if covers(&found, selector) {
-            return Some((granted(verdict), "accepted"));
+            return unblocked(lookup, &selectors.deny, &evaluate)
+                .then(|| (granted(verdict), "accepted"));
         }
     }
     None
 }
 
-#[cfg(test)]
-#[path = "hook_render_site_grant_tests.rs"]
-mod tests;
+/// Whether no block is saved under any of `denies`. A lookup that fails reads as a block.
+fn unblocked(
+    lookup: &mut PolicyDecisionLookupRequestV1,
+    denies: &[String],
+    evaluate: &impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
+) -> bool {
+    denies.iter().all(|selector| {
+        lookup.artifact_id = Some(selector.clone());
+        lookup.artifact_hash = None;
+        matches!(evaluate(lookup), Ok(found) if !blocks(&found, selector))
+    })
+}

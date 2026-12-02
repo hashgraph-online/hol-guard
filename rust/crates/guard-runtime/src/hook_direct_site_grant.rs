@@ -122,20 +122,8 @@ pub(super) fn answer(
     result: &Object,
     selectors: &SiteSelectors,
 ) -> Result<Option<Value>, HookDirectDefer> {
-    for selector in &selectors.deny {
-        let saved = StoreShape {
-            connection,
-            harness: context.harness,
-            artifact_id: selector,
-        };
-        if saved.decided(None)?
-            && blocks(
-                &lookup::policy_lookup(context, connection, selector, None)?,
-                selector,
-            )
-        {
-            return Ok(None);
-        }
+    if denied(context, connection, &selectors.deny)? {
+        return Ok(None);
     }
     for selector in &selectors.grant {
         // Only a selector with a saved row is looked up, so a call no grant names reads as before.
@@ -151,11 +139,39 @@ pub(super) fn answer(
         if !covers(&found, selector) {
             continue;
         }
+        // A block saved while the grant was read still outranks it.
+        if denied(context, connection, &selectors.deny)? {
+            return Ok(None);
+        }
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);
     }
     Ok(None)
+}
+
+/// Whether a block is saved under any of `denies`.
+fn denied(
+    context: &Context<'_>,
+    connection: &Connection,
+    denies: &[String],
+) -> Result<bool, HookDirectDefer> {
+    for selector in denies {
+        let saved = StoreShape {
+            connection,
+            harness: context.harness,
+            artifact_id: selector,
+        };
+        if saved.decided(None)?
+            && blocks(
+                &lookup::policy_lookup(context, connection, selector, None)?,
+                selector,
+            )
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `lookup` found the approval gate's allow saved for exactly `selector`.

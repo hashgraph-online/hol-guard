@@ -195,4 +195,25 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
         Ok(found(&id, "allow", "approval-gate"))
     };
     assert!(answer(&mut lookup, &verdict, &wanted, unreadable_deny).is_none());
+    // A block saved after the deny pass, while the grant was read, still outranks the grant.
+    let deny = wanted.deny[0].clone();
+    let deny_reads = std::cell::Cell::new(0);
+    let blocked_late = |request: &PolicyDecisionLookupRequestV1| -> Result<Value, String> {
+        let id = request.artifact_id.clone().unwrap();
+        if id == deny {
+            deny_reads.set(deny_reads.get() + 1);
+            return Ok(if deny_reads.get() > 1 {
+                found(&id, "block", "approval-gate")
+            } else {
+                json!({"decision": null})
+            });
+        }
+        Ok(if id == site {
+            found(&id, "allow", "approval-gate")
+        } else {
+            json!({"decision": null})
+        })
+    };
+    assert!(answer(&mut lookup, &verdict, &wanted, blocked_late).is_none());
+    assert_eq!(deny_reads.get(), 2);
 }
