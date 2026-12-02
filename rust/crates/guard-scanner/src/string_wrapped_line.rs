@@ -49,7 +49,10 @@ fn unwrapped(line: &str, match_start: usize) -> Option<String> {
     if match_start < line.len() - body.len() {
         return None;
     }
-    let quote = body.chars().next().filter(|c| matches!(c, '"' | '\'' | '`'))?;
+    let quote = body
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\'' | '`'))?;
     let mut decoded = String::new();
     let mut characters = body[1..].char_indices();
     while let Some((at, character)) = characters.next() {
