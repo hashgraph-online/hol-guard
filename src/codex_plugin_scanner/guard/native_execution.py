@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
+_SECRET_EXECUTION_FEATURE = "secret-exec-v1"
+_SECRET_EXECUTION_RESULT_SCHEMA = "guard.secret-exec-result.v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
 _MCP_STDIO_SESSION_FEATURE = "mcp-stdio-session-v1"
 _MCP_STDIO_SESSION_OPEN_SCHEMA = "guard-mcp-stdio-session-open-request.v1"
@@ -44,6 +46,9 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    # Secret execution deliberately returns only child status and redacted
+    # metadata. The secret value never crosses this bridge.
+    "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
 }
 
 
@@ -251,6 +256,30 @@ def _resident_request(
 # ---------------------------------------------------------------------------
 # Contained execution ops
 # ---------------------------------------------------------------------------
+
+
+def secret_execute_native(
+    request: Mapping[str, object],
+    *,
+    guard_home: Path,
+    timeout_seconds: float = 35.0,
+) -> dict[str, object] | None:
+    """Run one approval-bound secret delivery through the resident.
+
+    ``request`` is the complete resident secret-execution request, including
+    the native approval envelope and artifact. Callers cannot construct an
+    execution binding locally. A missing feature, malformed response, or
+    unavailable resident returns ``None`` so callers fail closed.
+    """
+
+    return _resident_request(
+        operation="secret_execute",
+        request=dict(request),
+        guard_home=guard_home,
+        timeout_seconds=timeout_seconds,
+        required_feature=_SECRET_EXECUTION_FEATURE,
+        response_schema=_SECRET_EXECUTION_RESULT_SCHEMA,
+    )
 
 
 class ContainedVerdictUnavailableError(RuntimeError):
