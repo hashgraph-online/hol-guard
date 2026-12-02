@@ -15,7 +15,12 @@ from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError
 from ..native_hook_authority_state import hook_authority_integrity_key
 from ..native_hook_edge import review_evidence_parts
-from ..native_hook_render import native_exact_command_block_response, native_render_cli, native_saved_decision_response
+from ..native_hook_render import (
+    native_exact_command_block_response,
+    native_render_cli,
+    native_render_fail_closed_verdict,
+    native_saved_decision_response,
+)
 from ..native_hook_review_binding import admit_accepted_call, native_review_policy_binding, native_review_settle
 from ..native_hook_review_input import native_review_input
 from ..native_package_review_plan import native_package_review_response
@@ -43,6 +48,9 @@ def _policy_binding_failed(harness: str, native_result: Mapping[str, object], gu
         reason_code="native_review_policy_binding_invalid",
         reason="HOL Guard could not bind this review to its native policy.",
     )
+    rendered = native_render_fail_closed_verdict(harness, failed, guard_home=guard_home)
+    if rendered is not None:
+        return rendered
     return render_pre_tool(harness, failed, guard_home=guard_home)
 
 
