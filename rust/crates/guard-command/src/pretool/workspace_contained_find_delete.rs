@@ -267,9 +267,8 @@ fn holds_another_repository(root: &Path, listed: &[u8]) -> bool {
         let mut pending = vec![root.join(relative)];
         while let Some(directory) = pending.pop() {
             if started.elapsed() >= std::time::Duration::from_millis(100)
-                || !std::fs::symlink_metadata(&directory).is_ok_and(|metadata| {
-                    metadata.is_dir() && !metadata.file_type().is_symlink()
-                })
+                || !std::fs::symlink_metadata(&directory)
+                    .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
                 || repository_marker(&directory)
             {
                 return true;
