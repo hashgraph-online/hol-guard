@@ -753,7 +753,6 @@ fn windows_chain(
     cwd: &str,
     command_text: Option<&str>,
 ) {
-    use super::windows_workspace::{Action, Program};
     let Some(text) = command_text else {
         return;
     };
@@ -761,12 +760,6 @@ fn windows_chain(
     else {
         return;
     };
-    // The snapshot runner stages `node.exe` only, so a Bun run keeps its review.
-    if chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. }))
-    }) {
-        return;
-    }
     if !extensions_contain(result, controls, model, false)
         || credential_names::names_credential_path(model, &chain.root)
     {

@@ -46,9 +46,11 @@ fn run_plan(
     root: &Path,
     backend: &Path,
     node: &Path,
+    bun: Option<&Path>,
 ) -> Result<Value, RestrictedPytestError> {
     let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
     let staged = dependencies(&workspace, &cwd)?;
+    let mut executable = node;
     let (runtime, entry) = match &run.program {
         Program::Node {
             runtime_arguments,
@@ -70,8 +72,13 @@ fn run_plan(
             )
         }
         Program::Shim { tool } => (Vec::new(), tool_entry(tool, &workspace, &cwd)?),
-        // Bun has no snapshot runtime here, so the list keeps its review.
-        Program::Bun { .. } => return Err(unavailable()),
+        // The runner launches a trusted `bun.exe` the same way, with the
+        // staged entry and no Node options.
+        Program::Bun { entry } => {
+            executable =
+                bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?;
+            (Vec::new(), canonical(entry).ok_or_else(unavailable)?)
+        }
     };
     if staged_entry(
         &entry,
@@ -82,7 +89,7 @@ fn run_plan(
     {
         return Err(unavailable());
     }
-    let mut command = vec![node.to_string_lossy().into_owned()];
+    let mut command = vec![executable.to_string_lossy().into_owned()];
     command.extend(runtime);
     command.push(entry.to_string_lossy().replace('\\', "/"));
     command.extend(run.arguments.iter().cloned());
@@ -92,9 +99,9 @@ fn run_plan(
         "backend_executable": backend,
         "workspace": workspace,
         "cwd": cwd,
-        "executable": node,
+        "executable": executable,
         "command": command,
-        "allowed_executables": [node],
+        "allowed_executables": [executable],
         "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
     }))
 }
@@ -125,6 +132,17 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let node = first_on_path(&["node.exe".to_owned()], search_path)
         .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
     let node = node_executable(&node)?;
+    // Only a list that runs Bun needs it on the path.
+    let bun = chain
+        .steps
+        .iter()
+        .any(|step| matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Bun { .. })))
+        .then(|| {
+            first_on_path(&["bun.exe".to_owned()], search_path).and_then(|found| {
+                crate::windows_node_test::bun_executable(&found, &canonical(&chain.root)?)
+            })
+        })
+        .flatten();
     let backend: PathBuf = std::env::current_exe()
         .ok()
         .and_then(|path| canonical(&path))
@@ -151,7 +169,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",
-                "plan": run_plan(run, &chain.root, &backend, &node)?,
+                "plan": run_plan(run, &chain.root, &backend, &node, bun.as_deref())?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
             }),
