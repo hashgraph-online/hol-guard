@@ -140,11 +140,11 @@ def pause_native_pre_tool_for_approval(
     # spent on an answer nobody reads.
     remaining = None if deadline is None else deadline - time.monotonic()
     peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
-    # A spend that the store only reaches after the deadline is a peek too.
+    # A spend that the store only reaches after the deadline is a peek too. A
+    # claimed retry always carries the time, past or not: the resident's
+    # claimed settle makes the same check before it claims.
     spend_before_ms = (
-        None
-        if remaining is None or peek or claimed_saved_allow_hash is not None
-        else int((time.time() + remaining) * 1000)
+        None if remaining is None or peek or not claim_saved_approval else int((time.time() + remaining) * 1000)
     )
     reuse = native_review_settle(
         store,

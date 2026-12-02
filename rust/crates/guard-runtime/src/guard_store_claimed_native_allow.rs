@@ -41,13 +41,27 @@ pub(crate) fn settle(
     guard_home: &str,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    settle_with(
+        connection,
+        guard_home,
+        args,
+        args.flag("claim_saved_approval")?,
+    )
+}
+
+/// `settle` with whether the retry claims given by the caller.
+fn settle_with(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    claim: bool,
+) -> StoreResult<Value> {
     let harness = args.str("harness")?;
     let artifact_id = args.str("artifact_id")?;
     let workspace = args.opt_str("workspace")?;
     let identity = args.opt_str("identity")?;
     let claimed_hash = args.str("claimed_saved_allow_hash")?;
     let request_id = args.opt_str("claimed_approval_request_id")?;
-    let claim = args.flag("claim_saved_approval")?;
     let now = guard_contracts::canonical_utc_timestamp(args.str("now")?)
         .ok_or(StoreError::Invalid("claimed_native_allow_time_invalid"))?;
     let Some(identity) =
@@ -159,6 +173,11 @@ pub(crate) fn settle(
 /// check, the claimed allow (`settle`), then, for a retry that claims, the
 /// approve-once spend under the write lock it takes itself. Answers
 /// `"blocked"`, `"allowed"` or `null`, as `settle_native_review_reuse` does.
+///
+/// A claiming retry may carry `spend_before_ms`. One that reaches the store
+/// after that time claims and spends nothing: an approval it would have used
+/// answers `"pending"` and stays for the next retry, because the harness has
+/// stopped waiting for this one.
 pub(crate) fn settle_review(
     connection: &Connection,
     guard_home: &str,
@@ -168,15 +187,27 @@ pub(crate) fn settle_review(
     if consume::matching_block(connection, args)? == Value::Bool(true) {
         return Ok(json!("blocked"));
     }
+    let claim = args.flag("claim_saved_approval")?;
+    let late = claim && consume::past_spend_deadline(args)?;
     // A claimed allow that cannot be read is no allow; the approve-once spend
     // still runs, as it did when the daemon asked for each step on its own.
-    match settle(connection, guard_home, args) {
-        Ok(Value::Bool(true)) => return Ok(json!("allowed")),
+    // A late retry only reads it, so nothing is claimed.
+    match settle_with(connection, guard_home, args, claim && !late) {
+        Ok(Value::Bool(true)) => return Ok(json!(if late { "pending" } else { "allowed" })),
         Err(_) if !connection.is_autocommit() => connection.execute_batch("ROLLBACK")?,
         Ok(_) | Err(_) => {}
     }
-    if !args.flag("claim_saved_approval")? {
+    if !claim {
         return Ok(Value::Null);
+    }
+    if late {
+        return Ok(
+            if consume::unspent_allow(connection, args)? == Value::Bool(true) {
+                json!("pending")
+            } else {
+                Value::Null
+            },
+        );
     }
     // The block check runs again with the spend, as one transaction.
     connection.execute_batch("BEGIN IMMEDIATE")?;

@@ -608,6 +608,8 @@ mod guard_store_approval_sweep;
 mod guard_store_approval_write;
 mod guard_store_args;
 mod guard_store_claimed_native_allow;
+#[cfg(test)]
+mod guard_store_claimed_native_review_late_tests;
 mod guard_store_claude_review;
 mod guard_store_clients;
 mod guard_store_cloud_events;

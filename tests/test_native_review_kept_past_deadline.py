@@ -24,14 +24,17 @@ from tests.test_native_review_exact_action_always import _HARNESS, _verdict, _wr
 _DEADLINE = time.monotonic() + 1_000_000.0
 
 
-def _pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, object], list[dict[str, object]]]:
+def _pause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **claimed: str
+) -> tuple[dict[str, object], list[dict[str, object]]]:
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
     store = GuardStore(tmp_path / "guard-home")
     calls: list[dict[str, object]] = []
 
     def _settle(*_args: object, **kwargs: object) -> str | None:
         calls.append(kwargs)
-        return "pending" if kwargs.get("peek") else None
+        late = isinstance(kwargs.get("spend_before_ms"), int) and kwargs["spend_before_ms"] <= 0
+        return "pending" if kwargs.get("peek") or late else None
 
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
     result, receipt = _verdict()
@@ -45,7 +48,7 @@ def _pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, o
         "home_dir": workspace.parent / "home",
     }
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
-        store, **review, review_evidence=resident_review_evidence(**review), deadline=_DEADLINE
+        store, **review, review_evidence=resident_review_evidence(**review), deadline=_DEADLINE, **claimed
     )
     return response, calls
 
@@ -71,3 +74,16 @@ def test_a_retry_in_time_spends_with_its_answer_by_time(
     )
     _response, calls = _pause(tmp_path, monkeypatch)
     assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(True, False, 1_002_500)]
+
+
+def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
+) -> None:
+    # The resident's claimed settle makes the check itself, so the claimed
+    # retry spends with an answer-by time that has already passed.
+    monkeypatch.setattr(
+        hook_native_review_approval, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
+    )
+    response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
+    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(True, False, -500)]
+    assert "native_review_approval_kept_for_retry" in json.dumps(response)
