@@ -413,9 +413,9 @@ fn inside_braces(text: &str, start: usize) -> bool {
 /// blanks between it and a `;`, `&`, line break or the start of the text, and
 /// a blank, operator or the end of the text after it.
 fn closes_group(chars: &[char], index: usize) -> bool {
-    let after = chars
-        .get(index + 1)
-        .is_none_or(|next| next.is_whitespace() || matches!(next, ';' | '&' | '|' | ')' | '<' | '>'));
+    let after = chars.get(index + 1).is_none_or(|next| {
+        next.is_whitespace() || matches!(next, ';' | '&' | '|' | ')' | '<' | '>')
+    });
     let before = chars[..index]
         .iter()
         .rev()
