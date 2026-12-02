@@ -122,7 +122,11 @@ fn a_variable_holding_a_home_path_reads_as_its_file_on_windows() {
         "f=~/notes/plan.md; grep -n Steps ${f}",
     ] {
         for harness in HARNESSES {
-            assert_eq!(action(&f, harness, command), "allow", "{harness}: {command}");
+            assert_eq!(
+                action(&f, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
         }
     }
 }
@@ -138,7 +142,11 @@ fn a_tilde_variable_the_shell_may_not_hold_keeps_its_review_on_windows() {
         "f=~; sed -n 1,5p ${f}/notes/plan.md",
     ] {
         for harness in HARNESSES {
-            assert_ne!(action(&f, harness, command), "allow", "{harness}: {command}");
+            assert_ne!(
+                action(&f, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
         }
     }
 }
