@@ -161,6 +161,11 @@ fn other_hidden_content_near_a_linked_worktree_keeps_its_review() {
 fn size_summary_over_an_unreadable_nested_directory_keeps_its_review() {
     use std::os::unix::fs::PermissionsExt;
 
+    // Root opens a directory whose mode is 0o000, so `du` run as root would
+    // print no error either, and the size summary is rightly admitted.
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
     let (layout, cwd) = build_layout("unreadable");
     let private = layout.org.join("service-api/.next/cache/private-name");
     std::fs::create_dir_all(&private).unwrap();
