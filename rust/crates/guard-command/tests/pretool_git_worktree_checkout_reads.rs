@@ -141,6 +141,34 @@ fn reads_of_the_new_checkout_are_allowed() {
     }
 }
 
+/// Tracked names with accents or other scripts beside the files read cannot
+/// fold into an ASCII name on any filesystem, so the read stays proven. A
+/// name that only differs by a character some filesystems ignore could, and
+/// keeps the review.
+#[test]
+fn non_ascii_neighbours_of_the_read_files() {
+    let (_cleanup, home, repository) = repository("unicode");
+    std::fs::write(repository.join("docs/caf\u{e9}.md"), "menu\n").unwrap();
+    std::fs::write(repository.join("\u{65e5}\u{672c}.md"), "notes\n").unwrap();
+    git(&home, &repository, &["add", "."]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "names"]);
+    for command in [
+        "git worktree add ../app-x -b br-x HEAD 2>&1 | tail -1; wc -l ../app-x/README.md ../app-x/docs/guide.md",
+        "git worktree add ../app-x -b br-x HEAD && ls ../app-x/docs && head -5 ../app-x/docs/guide.md",
+        "git worktree add ../app-x -b br-x HEAD && cd ../app-x && cat README.md docs/guide.md",
+    ] {
+        assert_allowed(&home, &repository, command);
+    }
+    std::fs::write(repository.join("docs/gui\u{200d}de.md"), "joined\n").unwrap();
+    git(&home, &repository, &["add", "."]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "joiner"]);
+    assert_reviewed(
+        &home,
+        &repository,
+        "git worktree add ../app-x -b br-x HEAD && head -5 ../app-x/docs/guide.md",
+    );
+}
+
 /// A sensitive name, a tracked link on the way, a name the commit does not
 /// track, a path that leaves the checkout, a dereferencing search, an
 /// in-place edit, a redirect or another program keeps its review.

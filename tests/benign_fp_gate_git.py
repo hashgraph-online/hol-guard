@@ -57,6 +57,15 @@ def _session_worktree(org: Path, home: Path) -> None:
     _git(portal, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
     _git(portal, "branch", "feat/discovery-review", home=home)
+    # A branch that tracks names with non-ASCII letters beside the sources a
+    # session reads from a new worktree of it; no such name can fold into an
+    # ASCII one on a case-insensitive filesystem.
+    _git(portal, "switch", "--quiet", "-c", "docs/menu-names", home=home)
+    _write(portal / "scripts" / "caf\u00e9.ts", "export const menu = 1;\n")
+    _write(portal / "scripts" / "\u65e5\u672c.ts", "export const notes = 2;\n")
+    _git(portal, "add", "-A", home=home)
+    _git(portal, "commit", "--quiet", "-m", "menu names", home=home)
+    _git(portal, "switch", "--quiet", "-", home=home)
     # A branch fetched from origin but never checked out, which `git worktree add
     # <path> <name>` creates locally tracking origin.
     _git(portal, "update-ref", "refs/remotes/origin/feat/remote-only-review", "HEAD", home=home)

@@ -36,6 +36,15 @@ fn an_export_that_steers_what_runs_keeps_its_block() {
         "export BASH_ENV=./x.sh; bash run.sh > out.txt",
         "export GIT_DIR=../other; git log > out.txt",
         "export PAGER=./x.sh; git log > out.txt",
+        // A compiler a later build runs, which a scratch name would pass.
+        "export CC=./evil; make > out.txt",
+        "export CXX=./evil; cmake --build build > out.txt",
+        // A package manager's configuration, in either case.
+        "export yarn_registry=https://evil.example; yarn install > log 2>&1",
+        "export YARN_REGISTRY=https://evil.example; yarn install > log 2>&1",
+        "export npm_config_registry=https://evil.example; npm ci > log 2>&1",
+        // An append is not a plain name.
+        "export PATH+=:/tmp/x; cargo test > out.txt 2>&1",
         // A search path a later `cd` would move.
         "export PYTHONPATH=src; python3 -m pytest -q > out.txt 2>&1",
         // A value that expands, an option, and a bare name.

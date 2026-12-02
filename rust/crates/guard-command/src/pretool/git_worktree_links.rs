@@ -8,6 +8,9 @@
 use std::path::Path;
 use std::time::Instant;
 
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
+
 use super::{git_query_with_args, prepared_git_command};
 
 /// Whether `parent` (`""` for the checkout root) is a directory the commit
@@ -361,8 +364,85 @@ fn listed_entries(
 }
 
 /// Whether a case-insensitive filesystem could store `entry` and the ASCII
-/// `wanted` as one name. Unicode case folding and normalization can map a
-/// non-ASCII name onto an ASCII one, so any such entry counts as colliding.
+/// `wanted` as one name.
+///
+/// Unicode case folding and normalization can map a non-ASCII name onto an
+/// ASCII one: the Kelvin sign folds to `k`, `ſ` to `s`, `ﬁ` to `fi`, and
+/// some filesystems skip joiners and other ignorable code points when they
+/// compare names. A non-ASCII name is therefore treated as colliding unless
+/// its decomposed, case-folded form still holds a non-ASCII letter, digit or
+/// combining mark that no filesystem ignores. Such a character survives
+/// every fold, so the name can never equal an ASCII one: `café.ts` keeps the
+/// accent's combining mark and stays apart from `one.ts`. A name that is not
+/// UTF-8 is treated as colliding.
 fn may_collide(entry: &[u8], wanted: &str) -> bool {
-    !entry.is_ascii() || entry.eq_ignore_ascii_case(wanted.as_bytes())
+    if entry.is_ascii() {
+        return entry.eq_ignore_ascii_case(wanted.as_bytes());
+    }
+    let Ok(name) = std::str::from_utf8(entry) else {
+        return true;
+    };
+    let decomposed: String = name.nfd().collect();
+    !caseless::default_case_fold_str(&decomposed)
+        .nfd()
+        .any(sets_name_apart)
+}
+
+/// A character no case fold, normalization or ignorable-character rule turns
+/// into ASCII or drops from a name. The dotless `i` is left out too: its
+/// upper case, which some filesystems compare instead of the folded name, is
+/// ASCII `I`.
+fn sets_name_apart(character: char) -> bool {
+    !character.is_ascii()
+        && character != '\u{131}'
+        && !default_ignorable(character)
+        && (character.is_alphanumeric() || is_combining_mark(character))
+}
+
+/// Default-ignorable code points that are letters or combining marks:
+/// Hangul fillers, the combining grapheme joiner, Khmer inherent vowels,
+/// Mongolian free variation selectors and the variation selectors.
+fn default_ignorable(character: char) -> bool {
+    matches!(
+        character,
+        '\u{034F}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
+}
+
+#[cfg(test)]
+mod collision_tests {
+    use super::may_collide;
+
+    #[test]
+    fn an_accented_name_cannot_take_an_ascii_name() {
+        assert!(!may_collide("caf\u{e9}.ts".as_bytes(), "one.ts"));
+        assert!(!may_collide("cafe\u{301}.ts".as_bytes(), "cafe.ts"));
+        assert!(!may_collide("\u{65e5}\u{672c}.md".as_bytes(), "README.md"));
+    }
+
+    #[test]
+    fn names_that_fold_or_normalize_to_ascii_still_collide() {
+        assert!(may_collide("ONE.TS".as_bytes(), "one.ts"));
+        assert!(may_collide("\u{212A}eep.ts".as_bytes(), "keep.ts"));
+        assert!(may_collide("\u{17F}rc".as_bytes(), "src"));
+        assert!(may_collide("\u{FB01}le.ts".as_bytes(), "file.ts"));
+        assert!(may_collide("\u{131}ndex.ts".as_bytes(), "index.ts"));
+        assert!(may_collide("o\u{200D}ne.ts".as_bytes(), "one.ts"));
+        assert!(may_collide("o\u{34F}ne.ts".as_bytes(), "one.ts"));
+        assert!(may_collide("one\u{FE0F}.ts".as_bytes(), "one.ts"));
+        assert!(may_collide("one\u{FF0E}ts".as_bytes(), "one.ts"));
+        assert!(may_collide(b"one\xff.ts", "one.ts"));
+    }
+
+    #[test]
+    fn a_different_ascii_name_does_not_collide() {
+        assert!(!may_collide(b"two.ts", "one.ts"));
+    }
 }
