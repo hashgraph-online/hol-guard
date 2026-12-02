@@ -66,8 +66,8 @@ pub(crate) fn stuck_after() -> Duration {
 /// takes a request holds it, standing in for a review that never returns. The
 /// end-to-end recovery test uses it to drive a real stuck resident through
 /// `resident-recover`. Compiled out of release builds.
+#[cfg(debug_assertions)]
 pub(crate) fn hold_for_test() {
-    #[cfg(debug_assertions)]
     if let Some(marker) = std::env::var_os("HOL_GUARD_TEST_HOLD_EVALUATION_FILE") {
         let until = Instant::now() + Duration::from_secs(600);
         while Instant::now() < until && std::path::Path::new(&marker).exists() {

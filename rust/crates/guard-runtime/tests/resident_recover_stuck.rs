@@ -93,15 +93,16 @@ impl Home {
     /// Start a resident. The prewarm holds a client lease for two minutes so
     /// an ownerless resident does not retire under the test; it runs in the
     /// background and is reaped once the test is done with that resident.
-    fn start(&self) -> Child {
-        let prewarm = self
-            .command()
-            .args(["resident-prewarm", "--state-dir"])
-            .arg(self.state())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+    fn start(&self) -> Reaped {
+        let prewarm = Reaped(Some(
+            self.command()
+                .args(["resident-prewarm", "--state-dir"])
+                .arg(self.state())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        ));
         self.wait_for("serving", Duration::from_secs(30));
         prewarm
     }
@@ -119,24 +120,25 @@ impl Home {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
-    /// Send one evaluation-lane request without waiting for its answer.
-    fn send_evaluation(&self) -> Child {
+    /// Send the resident's evaluation-lane `health` operation, the one the
+    /// prewarm uses, without waiting for its answer.
+    fn send_evaluation(&self) -> Reaped {
         let mut child = self
             .command()
             .args(["resident-client", "--stdin"])
             .arg(self.state())
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        child
-            .stdin
-            .take()
+        let stdin = child.stdin.take();
+        let reaped = Reaped(Some(child));
+        stdin
             .unwrap()
-            .write_all(br#"{"operation":"command_model","request":{}}"#)
+            .write_all(br#"{"operation":"health","request":{}}"#)
             .unwrap();
-        child
+        reaped
     }
 
     fn wait_for(&self, state: &str, within: Duration) -> Value {
@@ -165,9 +167,26 @@ impl Drop for Home {
     }
 }
 
-fn reap(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+/// A child process killed and reaped when dropped, so a failed assertion
+/// leaves no client or prewarm running behind the test.
+struct Reaped(Option<Child>);
+
+impl Reaped {
+    /// Wait for the client and return the reply it printed.
+    fn answer(mut self) -> Value {
+        let output = self.0.take().unwrap().wait_with_output().unwrap();
+        assert!(output.status.success(), "the client failed: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 fn published_pids(state: &Path) -> Vec<u64> {
@@ -219,7 +238,7 @@ fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
     assert_eq!(stuck["stopped"], false, "a dry run must not stop it");
 
     let recovery = home.recover(false);
-    reap(held);
+    drop(held);
     assert_eq!(recovery["state"], "stuck", "{recovery}");
     assert_eq!(recovery["stopped"], true, "{recovery}");
     assert!(recovery.get("stop_error").is_none(), "{recovery}");
@@ -235,15 +254,14 @@ fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
     // The prewarm's client lease stayed held throughout, as a live session's
     // would, so the resident went because recover stopped it, not because it
     // ran out of clients.
-    reap(prewarm);
+    drop(prewarm);
 
     fs::remove_file(home.hold_marker()).unwrap();
     let prewarm = home.start();
-    let served = home.send_evaluation();
-    let status = served.wait_with_output().unwrap().status;
-    assert!(
-        status.success(),
-        "the fresh resident did not answer: {status:?}"
+    let reply = home.send_evaluation().answer();
+    assert_eq!(
+        reply["status"], "ready",
+        "the fresh resident did not serve: {reply}"
     );
     let fresh = home.recover(true);
     assert_eq!(fresh["state"], "serving", "{fresh}");
@@ -253,5 +271,5 @@ fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
         after.iter().any(|pid| !before.contains(pid)),
         "no fresh resident replaced the stopped one: {before:?} -> {after:?}"
     );
-    reap(prewarm);
+    drop(prewarm);
 }
