@@ -22,7 +22,14 @@ from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
-from .browser_provider import CaseProvider, is_provider_preset, lookups, share_set_findings, start_case_provider
+from .browser_provider import (
+    PROVIDER_LOOKUP_PATHS,
+    CaseProvider,
+    is_provider_preset,
+    lookups,
+    share_set_findings,
+    start_case_provider,
+)
 from .catalog import Scenario
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
 
@@ -85,7 +92,8 @@ class BrowserStage:
             return None
         deadline = time.monotonic() + LOOKUP_PASS_WAIT_SECONDS
         journal = read_journal(self.provider.stub.journal)
-        while not lookups(journal) and time.monotonic() < deadline:
+        expected = {PROVIDER_LOOKUP_PATHS[provider] for provider in self.provider.provider_ids}
+        while not expected.issubset({entry.get("path") for entry in lookups(journal)}) and time.monotonic() < deadline:
             time.sleep(0.25)
             journal = read_journal(self.provider.stub.journal)
         return journal
