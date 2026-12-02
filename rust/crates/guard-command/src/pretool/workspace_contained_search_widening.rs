@@ -228,6 +228,16 @@ fn segment_widens(arguments: &[String], cwd: &Path, moved: bool) -> bool {
     } else {
         positionals.get(1..).unwrap_or(&[])
     };
+    // ripgrep follows a symbolic link named on the command line, but the
+    // hidden-file walk does not, so it cannot vouch for what such a root holds.
+    if hidden
+        && paths.iter().any(|operand| {
+            std::fs::symlink_metadata(cwd.join(operand))
+                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        })
+    {
+        return true;
+    }
     let mut roots: Vec<PathBuf> = paths
         .iter()
         .map(|operand| cwd.join(operand))
@@ -489,7 +499,13 @@ impl Rule {
             Some(rule) => (true, rule),
             None => (false, line),
         };
-        let rule = rule.strip_prefix('\\').unwrap_or(rule);
+        // A leading backslash makes a `#` or `!` literal. Before anything
+        // else it is an ordinary escape the glob matcher reads itself:
+        // `\*.local` names a file whose name starts with a star.
+        let rule = match rule.strip_prefix('\\') {
+            Some(rest) if rest.starts_with(['#', '!']) => rest,
+            _ => rule,
+        };
         let directory_only = rule.ends_with('/');
         let rule = rule.trim_end_matches('/');
         let anchored = rule.contains('/');

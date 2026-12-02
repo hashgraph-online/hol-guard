@@ -298,3 +298,31 @@ fn hidden_reaches_only_unignored_hidden_files() {
         plain.path()
     ));
 }
+
+/// A backslash before a wildcard in an ignore rule makes it literal, so the
+/// rule cannot hide a hidden file the walk would otherwise have to check.
+#[test]
+fn an_escaped_wildcard_in_an_ignore_rule_matches_only_itself() {
+    let star = super::Rule::parse("\\*.local").unwrap();
+    assert_eq!(star.matches(None, ".private.local", false), Some(false));
+    assert_eq!(star.matches(None, "*.local", false), Some(true));
+    let hash = super::Rule::parse("\\#notes").unwrap();
+    assert_eq!(hash.matches(None, "#notes", false), Some(true));
+    let bang = super::Rule::parse("\\!keep").unwrap();
+    assert!(!bang.negated);
+    assert_eq!(bang.matches(None, "!keep", false), Some(true));
+}
+
+/// ripgrep follows a symbolic link named as a search root; the hidden walk
+/// does not, so such a root keeps the review.
+#[cfg(unix)]
+#[test]
+fn a_hidden_search_through_a_linked_root_keeps_review() {
+    let root = tree(true);
+    std::fs::create_dir_all(root.path().join(".local")).unwrap();
+    std::os::unix::fs::symlink(root.path().join(".local"), root.path().join("cfg")).unwrap();
+    assert!(widens(
+        &["-n", "--hidden", "-g", "!.git", "KEY", "cfg"],
+        root.path()
+    ));
+}

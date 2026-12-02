@@ -116,7 +116,7 @@ fn walk(
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name == ".git" {
-                if excludes_git(&path, cwd, exclusions) {
+                if excludes_git(&path, cwd, kind.is_dir(), exclusions) {
                     continue;
                 }
                 return true;
@@ -143,30 +143,35 @@ fn walk(
     false
 }
 
-/// Whether an exclusion glob keeps ripgrep out of this `.git`: a glob naming
-/// it (`.git`, `**/.git`) or everything inside it (`.git/**`). A glob the
-/// matcher cannot read excludes nothing.
-fn excludes_git(path: &Path, cwd: &Path, exclusions: &[String]) -> bool {
-    let Some(relative) = path
+/// Whether an exclusion glob keeps ripgrep out of this `.git` directory and
+/// everything inside it. Only the spellings that provably cover all of it
+/// count: `.git` and `**/.git` (the name anywhere), `**/.git/**` (everything
+/// below one anywhere) and, for the `.git` at the top of the working
+/// directory, `/.git`, `.git/` and `.git/**`. A glob that merely matches some
+/// names inside it, such as `.git/?` or `.git/[!c]*`, leaves `.git/config`
+/// searched, and so does a glob the matcher cannot expand.
+fn excludes_git(path: &Path, cwd: &Path, is_dir: bool, exclusions: &[String]) -> bool {
+    let top = path
         .strip_prefix(cwd)
-        .ok()
-        .and_then(|relative| relative.to_str())
-        .map(|relative| relative.replace('\\', "/"))
-    else {
-        return false;
-    };
-    let inside = format!("{relative}/\u{1}");
+        .is_ok_and(|relative| relative == Path::new(".git"));
     exclusions.iter().any(|exclusion| {
-        let glob = exclusion.trim_start_matches('/').trim_end_matches('/');
-        let Ok(alternatives) = expand_braces(glob) else {
+        let Ok(alternatives) = expand_braces(exclusion) else {
             return false;
         };
         alternatives.iter().any(|alternative| {
-            let matches = |subject: &str| glob_matches(alternative, subject).unwrap_or(false);
-            if alternative.contains('/') || exclusion.starts_with('/') {
-                matches(&relative) || matches(&inside)
-            } else {
-                matches(".git")
+            // `\.git` escapes the dot, which then matches only itself.
+            let alternative = alternative.replace("\\.", ".");
+            let anchored = alternative.starts_with('/');
+            let directory_only = alternative.ends_with('/');
+            if directory_only && !is_dir {
+                return false;
+            }
+            match alternative.trim_start_matches('/').trim_end_matches('/') {
+                ".git" => !anchored || top,
+                "**/.git" => true,
+                "**/.git/**" => is_dir,
+                ".git/**" => is_dir && top,
+                _ => false,
             }
         })
     })
