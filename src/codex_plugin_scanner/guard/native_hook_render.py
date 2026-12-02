@@ -115,6 +115,7 @@ def native_unavailable_event_response(
     reason_code: str | None = None,
     reason: str | None = None,
     prompt_reason: str | None = None,
+    watch_continue: bool = False,
 ) -> dict[str, object] | None:
     """Ask Rust for the canonical event and its outage response.
 
@@ -134,6 +135,8 @@ def native_unavailable_event_response(
         params["reason"] = reason
     if prompt_reason is not None:
         params["prompt_reason"] = prompt_reason
+    if watch_continue:
+        params["watch_continue"] = True
     rendered = native_render_cli(
         "unavailable_event",
         harness,
@@ -148,11 +151,14 @@ def native_unavailable_event_response(
     response = document.get("response")
     if not isinstance(event_name, str) or not event_name or not isinstance(response, Mapping):
         return None
-    return {
+    result: dict[str, object] = {
         "event_name": event_name,
         "response": {str(key): value for key, value in response.items()},
         "activity_recorded": document.get("activity_recorded") is True,
     }
+    if document.get("watch_continue") is True:
+        result["watch_continue"] = True
+    return result
 
 
 def native_render_cli(
