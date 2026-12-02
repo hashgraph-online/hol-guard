@@ -41,12 +41,18 @@ impl Exports {
             }
             if exports {
                 self.exported = true;
-                self.ordinary &= name.is_some_and(exported_name_is_ordinary);
+                // `export $(cat n.txt)=$(cat v.txt)`: a name another
+                // substitution spelled is the placeholder here, not the name
+                // the shell exports.
+                self.ordinary &= name.is_some_and(|name| {
+                    !name.contains(super::OUTPUT) && exported_name_is_ordinary(name)
+                });
             }
-        } else if exports && word.contains('=') {
-            // `export PATH+=$(cat p.txt)`: a word that is no plain assignment
-            // makes the builtin its receiver, and the value still reaches
-            // every later program.
+        } else if exports {
+            // `export PATH+=$(cat p.txt)`, a word that is no plain assignment,
+            // or `export $(cat env.txt)`, whose output names its own
+            // settings: the builtin receives the word, and what it sets still
+            // reaches every later program.
             self.exported = true;
             self.ordinary = false;
         }
@@ -58,9 +64,10 @@ impl Exports {
 /// (`declare -x NAME=$(…)`). An `export` an earlier program receives as an
 /// argument, as in `echo export label:=$(date)`, exports nothing.
 fn exports_its_words(words: &[String]) -> bool {
+    // `command export …`, `if export …` and `! export …` still export.
     let mut read = words
         .iter()
-        .skip_while(|word| matches!(word.as_str(), "do" | "then" | "else" | "elif"));
+        .skip_while(|word| super::SHELL_PREFIXES.contains(&word.as_str()));
     match read.next().map(String::as_str) {
         Some("export") => true,
         Some("declare" | "typeset") => read
