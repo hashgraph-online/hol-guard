@@ -70,6 +70,24 @@ pub struct ReadonlySnapshotRun<'a> {
     /// a per-user install the LPAC token cannot read still starts, and request
     /// `registryRead`, without which Winsock and so Node fail to start.
     pub stage_executable: bool,
+    /// A virtual environment outside the workspace that the run imports from,
+    /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
+    pub environment: Option<StagedEnvironment<'a>>,
+}
+
+/// The directory beside the snapshot that holds a staged environment, so a run
+/// names it as `..\environment` from the snapshot root.
+pub const STAGED_ENVIRONMENT: &str = "environment";
+
+/// A virtual environment the run imports from that does not sit in the
+/// workspace. It is copied whole, links included: it is an installed tree, not
+/// a checkout that could hold a second name for a withheld file.
+pub struct StagedEnvironment<'a> {
+    pub source: &'a Path,
+    /// Environment-relative paths that never enter the copy.
+    pub withhold: &'a dyn Fn(&Path) -> bool,
+    pub max_entries: usize,
+    pub max_bytes: usize,
 }
 
 pub struct BuildRun<'a> {
@@ -173,6 +191,24 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             let source = Directory::open(source)?;
             copy_tree(&source, Path::new("."), &target, &limits, &mut budget)?;
         }
+    }
+    if let Some(environment) = &run.environment {
+        let target = staging.path().join(STAGED_ENVIRONMENT);
+        fs::create_dir(&target)?;
+        let source = Directory::open(environment.source)?;
+        copy_tree(
+            &source,
+            Path::new("."),
+            &target,
+            &Limits {
+                withhold: environment.withhold,
+                skip_linked: false,
+                max_entries: environment.max_entries,
+                max_bytes: environment.max_bytes,
+            },
+            &mut Budget::default(),
+        )?;
+        grant_snapshot(&container, &target)?;
     }
     if run.build.is_some() || run.stage_executable {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;

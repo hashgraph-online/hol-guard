@@ -71,6 +71,7 @@ fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<Capture
             },
             build: None,
             stage_executable: false,
+            environment: None,
         })
         .unwrap(),
     )
@@ -113,6 +114,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         },
         build: None,
         stage_executable: false,
+        environment: None,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -248,6 +250,7 @@ fn snapshot_budget_fails_closed() {
         job_limits: Default::default(),
         build: None,
         stage_executable: false,
+        environment: None,
     });
     assert!(result.is_err());
 }
@@ -367,6 +370,7 @@ fn build_run_publishes_only_declared_output() {
         },
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
         stage_executable: false,
+        environment: None,
     })
     .unwrap();
     assert_eq!(
@@ -428,6 +432,7 @@ fn failed_build_publishes_nothing() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
+        environment: None,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -476,6 +481,7 @@ fn build_network_is_unavailable() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
+        environment: None,
     })
     .unwrap();
     assert_eq!(
@@ -519,4 +525,84 @@ fn publish_refuses_a_withheld_output() {
     let result =
         super::super::publish::publish_outputs(&workspace, staged.path(), &build, &withhold);
     assert!(result.is_err());
+}
+
+/// An environment outside the workspace is copied beside the snapshot, where
+/// the run reads it as `..\\environment`; withheld names stay out of the copy
+/// and the live directory is never written.
+#[test]
+fn stages_an_outside_environment_beside_the_snapshot() {
+    let Some(python) = installed_python() else {
+        eprintln!("skipped: no Python installed under Program Files");
+        return;
+    };
+    let (_directory, workspace) = workspace();
+    let outside = tempfile::tempdir().unwrap();
+    let environment = PathBuf::from(
+        outside
+            .path()
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\"),
+    );
+    fs::create_dir_all(environment.join("Lib")).unwrap();
+    fs::write(
+        environment.join("Lib").join("marker.txt"),
+        "staged-sentinel",
+    )
+    .unwrap();
+    fs::write(environment.join(".env"), "withheld").unwrap();
+    let code = concat!(
+        "import os;p=os.path.join('..','environment');",
+        "print(open(os.path.join(p,'Lib','marker.txt')).read());",
+        "print(os.path.exists(os.path.join(p,'.env')))",
+    );
+    let cancel = AtomicBool::new(false);
+    let arguments = [
+        OsString::from("-I"),
+        OsString::from("-c"),
+        OsString::from(code),
+    ];
+    let variables: Vec<(OsString, OsString)> = ["SystemRoot", "PATH", "PATHEXT"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| ((*name).into(), value)))
+        .collect();
+    let withhold = |path: &Path| path.file_name().is_some_and(|name| name == ".env");
+    let output = run_readonly_snapshot(ReadonlySnapshotRun {
+        workspace: &workspace,
+        cwd: &workspace,
+        executable: &python,
+        arguments: &arguments,
+        environment: &variables,
+        withhold: &withhold,
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+        output_cap: 64 * 1024,
+        deadline: Instant::now() + Duration::from_secs(60),
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            active_processes: Some(8),
+            ..Default::default()
+        },
+        build: None,
+        stage_executable: false,
+        environment: Some(StagedEnvironment {
+            source: &environment,
+            withhold: &withhold,
+            max_entries: 100,
+            max_bytes: 1024 * 1024,
+        }),
+    })
+    .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("staged-sentinel"), "{stdout}");
+    assert!(stdout.contains("False"), "{stdout}");
+    assert!(environment.join(".env").is_file());
 }

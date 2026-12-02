@@ -300,6 +300,9 @@ struct Launch {
     /// itself; this is the path from the run's directory to the environment's
     /// own `python.exe`, handed over as `__PYVENV_LAUNCHER__`.
     environment_interpreter: Option<PathBuf>,
+    /// A contained pytest launch whose environment sits outside the
+    /// workspace: its live directory, copied beside the snapshot.
+    outside_environment: Option<PathBuf>,
     /// A workspace-contained launch: every change the run made in the private
     /// copy is published back to the workspace afterwards.
     workspace_writes: bool,
@@ -376,12 +379,32 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
     if pytest {
+        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
         // The interpreter is the environment's own copy inside the snapshot,
         // so the run keeps that environment's prefix, `site-packages` and
-        // `.pth` processing; the plan named it relative to the workspace.
-        let (environment, interpreter) =
-            crate::windows_pytest::staged_interpreter(Path::new(executable)).ok_or_else(invalid)?;
-        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
+        // `.pth` processing; the plan named it relative to the workspace. An
+        // environment outside the workspace is named by its live path and
+        // copied beside the snapshot, under `STAGED_ENVIRONMENT`.
+        let (environment, live_environment, interpreter, outside) =
+            match crate::windows_pytest::staged_interpreter(Path::new(executable)) {
+                Some((environment, interpreter)) => {
+                    let live = workspace.join(&environment);
+                    (Some(environment), live, interpreter, None)
+                }
+                None => {
+                    let (live, interpreter) =
+                        crate::windows_pytest::outside_interpreter(Path::new(executable))
+                            .ok_or_else(invalid)?;
+                    let live = canonical(&live).ok_or_else(invalid)?;
+                    if live.starts_with(&workspace) || workspace.starts_with(&live) {
+                        return Err(invalid());
+                    }
+                    let staged = Path::new("..")
+                        .join(guard_contained_process::STAGED_ENVIRONMENT)
+                        .join(interpreter);
+                    (None, live.clone(), staged, Some(live))
+                }
+            };
         let binaries = crate::windows_pytest::relative_from(
             relative_cwd,
             interpreter.parent().ok_or_else(invalid)?,
@@ -393,8 +416,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         // required, and names the environment's own `python.exe` in
         // `__PYVENV_LAUNCHER__` exactly as the launcher would, so the run
         // keeps the environment's prefix and `site-packages`.
-        let base = crate::windows_pytest::base_interpreter(&workspace.join(&environment))
-            .map_err(|_| invalid())?;
+        let base =
+            crate::windows_pytest::base_interpreter(&live_environment).map_err(|_| invalid())?;
         let environment_interpreter =
             crate::windows_pytest::relative_from(relative_cwd, &interpreter);
         return Ok(Launch {
@@ -405,7 +428,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             arguments: rest.iter().map(OsString::from).collect(),
             node: false,
             build: None,
-            environment: Some(environment),
+            environment,
+            outside_environment: outside,
             environment_binaries: Some(binaries),
             environment_interpreter: Some(environment_interpreter),
             workspace_writes: false,
@@ -428,6 +452,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: true,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
             environment_interpreter: None,
             workspace_writes: false,
@@ -446,6 +471,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: false,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
             environment_interpreter: None,
             workspace_writes: false,
@@ -495,6 +521,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             outputs,
         }),
         environment: None,
+        outside_environment: None,
         environment_binaries: None,
         environment_interpreter: None,
         workspace_writes,
@@ -611,6 +638,14 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         Some(_) => (MAX_DEPENDENCY_ENTRIES, MAX_DEPENDENCY_BYTES),
         None => (MAX_ENTRIES, MAX_BYTES),
     };
+    let outside = launch.outside_environment.as_deref().map(|source| {
+        guard_contained_process::StagedEnvironment {
+            source,
+            withhold: &withhold_dependency,
+            max_entries: MAX_DEPENDENCY_ENTRIES,
+            max_bytes: MAX_DEPENDENCY_BYTES,
+        }
+    });
     let cancel = AtomicBool::new(false);
     if let Some(build) = &launch.build {
         if build.outputs.iter().any(|output| withhold(output)) {
@@ -658,6 +693,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             },
             build,
             stage_executable: launch.node,
+            environment: outside,
         },
     )
     .map_err(|failure| {

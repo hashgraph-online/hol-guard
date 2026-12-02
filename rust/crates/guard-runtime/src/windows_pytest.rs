@@ -355,6 +355,35 @@ fn probe_links(directory: &Path, depth: usize, remaining: &mut usize) -> bool {
     false
 }
 
+/// Whether an environment outside the workspace may be copied for a run.
+///
+/// The copy is read by the project's own code, so it must be an environment
+/// and nothing more: a directory that holds the workspace or the home folder
+/// would carry the project's siblings or the user's files into the container.
+fn stageable_outside(environment: &Path, workspace: &Path) -> bool {
+    let holds = |path: &Path| {
+        crate::windows_readonly::canonical(path).is_some_and(|path| path.starts_with(environment))
+    };
+    environment.is_absolute()
+        && environment.join("pyvenv.cfg").is_file()
+        && !workspace.starts_with(environment)
+        && ["USERPROFILE", "HOME"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .all(|home| !holds(Path::new(&home)))
+}
+
+/// The interpreter of an environment outside the workspace, read back from a
+/// launch plan's own argv: the live path the planner checked.
+pub(crate) fn outside_interpreter(executable: &Path) -> Option<(PathBuf, PathBuf)> {
+    if !executable.is_absolute() || !interpreter_named(executable.file_name()?.to_str()?) {
+        return None;
+    }
+    let environment = environment_root(executable)?;
+    let interpreter = executable.strip_prefix(&environment).ok()?.to_path_buf();
+    Some((environment, interpreter))
+}
+
 /// The snapshot-relative interpreter and its environment, read back from a
 /// launch plan's own argv.
 pub(crate) fn staged_interpreter(executable: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -435,37 +464,49 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "Contained pytest on Windows runs a virtual environment's own launcher; this command names none.",
         )
     })?;
-    let relative = relative_within(&environment, &workspace)
-        // An environment equal to the workspace root leaves nothing for the
-        // runner to read the environment back out of its own launch plan, and
-        // a directory holding a project is not a virtual environment anyway.
-        .filter(|relative| !relative.as_os_str().is_empty())
-        .ok_or_else(|| {
-            unavailable(
-                "Contained pytest on Windows runs a virtual environment inside the workspace; this one is outside it.",
-            )
-        })?;
     base_interpreter(&environment)?;
     let interpreter = environment_interpreter(&environment)?;
-    if stages_incompletely(&environment, &interpreter) {
-        return Err(unavailable(
-            "The virtual environment is built from hardlinked files, which a read-only snapshot does not carry; execution was not started.",
-        ));
-    }
     if imports_outside_itself(&environment) {
         return Err(unavailable(
             "The virtual environment imports through an absolute path outside itself, which the snapshot does not hold; execution was not started.",
         ));
     }
+    let live = environment.join(&interpreter);
+    // An environment inside the workspace travels with the snapshot, so the
+    // plan names its interpreter by its place in the workspace copy. One
+    // outside it, such as a tool or cache directory's, is copied beside the
+    // snapshot at launch, and the plan names its live interpreter instead.
+    let staged = match relative_within(&environment, &workspace)
+        // An environment equal to the workspace root leaves nothing for the
+        // runner to read the environment back out of its own launch plan, and
+        // a directory holding a project is not a virtual environment anyway.
+        .filter(|relative| !relative.as_os_str().is_empty())
+    {
+        Some(relative) => {
+            if stages_incompletely(&environment, &interpreter) {
+                return Err(unavailable(
+                    "The virtual environment is built from hardlinked files, which a read-only snapshot does not carry; execution was not started.",
+                ));
+            }
+            relative
+                .join(&interpreter)
+                .to_string_lossy()
+                .replace('\\', "/")
+        }
+        None => {
+            if !stageable_outside(&environment, &workspace) {
+                return Err(unavailable(
+                    "Contained pytest on Windows copies a virtual environment from outside the workspace only when it holds neither the workspace nor the home folder; execution was not started.",
+                ));
+            }
+            live.to_string_lossy().into_owned()
+        }
+    };
     let backend = std::env::current_exe()
         .ok()
         .and_then(|path| crate::windows_readonly::canonical(&path))
         .ok_or_else(|| unavailable("The Guard runtime path is unavailable."))?;
-    // The snapshot root is created at launch, so the plan names the
-    // interpreter by its place inside the workspace copy.
-    let staged = relative.join(&interpreter);
-    let live = environment.join(&interpreter);
-    let mut launch = vec![staged.to_string_lossy().replace('\\', "/")];
+    let mut launch = vec![staged];
     launch.extend(arguments);
     Ok(json!({
         "profile_version": PROFILE,

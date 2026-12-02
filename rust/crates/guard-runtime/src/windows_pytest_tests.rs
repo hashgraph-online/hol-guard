@@ -319,6 +319,46 @@ fn resolves_a_linked_launcher_to_the_environment_it_sits_in() {
     assert!(resolved("python3", &root, &search_path).is_none());
 }
 
+/// An environment outside the workspace is copied for the run only when it is
+/// an environment and holds neither the workspace nor the home folder.
+#[test]
+fn stages_an_outside_environment_only_when_it_holds_nothing_else() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let root = canonical(directory.path()).expect("a canonical directory");
+    let workspace = root.join("project");
+    let environment = root.join("tools").join("env");
+    std::fs::create_dir_all(&workspace).expect("a workspace");
+    std::fs::create_dir_all(&environment).expect("an environment");
+    assert!(!stageable_outside(&environment, &workspace));
+    std::fs::write(environment.join("pyvenv.cfg"), "home = C:\\Python\n").expect("a config");
+    assert!(stageable_outside(&environment, &workspace));
+    // A directory that holds the workspace is not copied, whatever it holds.
+    std::fs::write(root.join("pyvenv.cfg"), "home = C:\\Python\n").expect("a config");
+    assert!(!stageable_outside(&root, &workspace));
+}
+
+/// A plan names an outside environment's interpreter by its live path, which
+/// the launch reads back into the environment and the interpreter within it.
+#[test]
+fn reads_an_outside_interpreter_back_from_a_plan() {
+    assert_eq!(
+        outside_interpreter(Path::new(r"C:\tools\env\Scripts\python.exe")),
+        Some((
+            PathBuf::from(r"C:\tools\env"),
+            PathBuf::from(r"Scripts\python.exe")
+        ))
+    );
+    assert_eq!(
+        outside_interpreter(Path::new(r"C:\tools\env\Scripts\node.exe")),
+        None
+    );
+    assert_eq!(outside_interpreter(Path::new(r"C:\tools\python.exe")), None);
+    assert_eq!(
+        outside_interpreter(Path::new(r".venv\Scripts\python.exe")),
+        None
+    );
+}
+
 #[test]
 fn reads_the_environment_a_launcher_belongs_to() {
     assert_eq!(
