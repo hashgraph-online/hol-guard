@@ -226,7 +226,7 @@ pub(crate) fn prepare_vitest(input: &Value) -> Value {
 /// A `bun.exe` image from outside the workspace. The runner copies it, so it
 /// has to be one self-contained native image; a workspace could supply a
 /// `bun.exe` of its own on a `PATH` entry, which is never approved.
-fn bun_executable(path: &Path, workspace: &Path) -> Option<PathBuf> {
+pub(crate) fn bun_executable(path: &Path, workspace: &Path) -> Option<PathBuf> {
     let executable = canonical(path).filter(|path| path.is_file())?;
     let named = executable
         .file_name()

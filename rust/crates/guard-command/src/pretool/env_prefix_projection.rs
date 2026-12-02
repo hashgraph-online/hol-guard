@@ -153,6 +153,20 @@ pub(super) fn project(command: &str, context: PathContext<'_>) -> Option<String>
     project_with(command, None, context)
 }
 
+/// [`project`] for a heredoc script alone: one first line whose settings
+/// sit in front of the program fed the body. The sandbox re-derives its shape
+/// from the raw text, and only this projection reads the first line apart
+/// from the body, so it is the one the sandbox must repeat to plan what the
+/// decision sent it.
+#[cfg(unix)]
+pub(in crate::pretool) fn project_heredoc_script(
+    command: &str,
+    context: PathContext<'_>,
+) -> Option<String> {
+    heredoc::split(command)?;
+    project(command, context)
+}
+
 /// The command with its literal environment prefixes removed when at least
 /// one of them is not inert but none can swap the program, its loader or its
 /// credentials. `None` when [`project`] applies or nothing qualifies.
