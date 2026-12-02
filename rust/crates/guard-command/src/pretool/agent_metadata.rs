@@ -37,6 +37,11 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
             return false;
         }
     }
+    if let Some(context) = envelope.remove("skill_context") {
+        if tool_name != Some("Skill") || !skill_context::bounded_skill_context(&context) {
+            return false;
+        }
+    }
     if !host_envelope_only(&envelope) {
         return false;
     }
@@ -102,6 +107,8 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
                 | "user_email"
                 | "workspace_roots"
                 | "workspaceRoots"
+                // Qoder's list of the folders its window opened, checked below.
+                | "workspace_dirs"
                 // The model the host picked for the turn, and who provides it.
                 | "model"
                 | "model_provider"
@@ -130,6 +137,10 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
     }) && root
         .get("toolInputTruncated")
         .is_none_or(|truncated| truncated == &Value::Bool(false))
+        && root.get("workspace_dirs").is_none_or(|dirs| {
+            dirs.as_array()
+                .is_some_and(|dirs| dirs.iter().all(Value::is_string))
+        })
 }
 
 fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<&str>) -> bool {
@@ -195,12 +206,13 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
             let Some(item) = todo.as_object() else {
                 return false;
             };
-            item.contains_key("content")
+            // Qoder names an item's text `description`, Claude Code `content`.
+            (item.contains_key("content") || item.contains_key("description"))
                 && item.contains_key("status")
                 && item.keys().all(|key| {
                     matches!(
                         key.as_str(),
-                        "content" | "status" | "priority" | "activeForm" | "id"
+                        "content" | "description" | "status" | "priority" | "activeForm" | "id"
                     )
                 })
                 && item.iter().all(|(key, value)| {
@@ -208,7 +220,10 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
                         return false;
                     };
                     match key.as_str() {
-                        "status" => matches!(text, "pending" | "in_progress" | "completed"),
+                        "status" => matches!(
+                            text,
+                            "pending" | "in_progress" | "completed" | "cancelled" | "blocked"
+                        ),
                         "priority" => matches!(text, "low" | "medium" | "high"),
                         _ => !text.is_empty() && text.len() <= 2048,
                     }
@@ -464,3 +479,10 @@ fn bounded_task_id(value: Option<&Value>) -> bool {
 #[cfg(test)]
 #[path = "agent_metadata_subagent_tests.rs"]
 mod subagent_tests;
+
+#[path = "agent_metadata_skill_context.rs"]
+mod skill_context;
+
+#[cfg(test)]
+#[path = "qoder_tools_tests.rs"]
+mod qoder_tests;

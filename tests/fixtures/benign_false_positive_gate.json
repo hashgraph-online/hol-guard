@@ -11017,6 +11017,112 @@
       "expect": "allow"
     },
     {
+      "id": "qoder-glob-project-names",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-glob-project-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${WORKTREE}"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-grep-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${WORKTREE}",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-skill-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "skill",
+      "tool_input": {
+        "skill": "review-loop",
+        "args": "tidy the header"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-todo-description-items",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "claude_todo_write",
+      "tool_input": {
+        "todos": [
+          {
+            "description": "Fix the header",
+            "status": "in_progress"
+          },
+          {
+            "description": "Check the menu",
+            "status": "blocked"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "qoder-glob-home-keys-negative",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/id_*",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "qoder-grep-include-negative",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "include_pattern": "*.env"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-eval-print",
       "fix_area": "omp",
       "harnesses": [

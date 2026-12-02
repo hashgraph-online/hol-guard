@@ -341,6 +341,7 @@
       "src/powershell_parser.rs",
       "src/powershell_reads.rs",
       "src/pretool/agent_metadata.rs",
+      "src/pretool/agent_metadata_skill_context.rs",
       "src/pretool/apple_developer_tools.rs",
       "src/pretool/apply_patch_writes.rs",
       "src/pretool/archive_listing.rs",
