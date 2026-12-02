@@ -42536,6 +42536,74 @@
       "expect": "allow"
     },
     {
+      "id": "wait-then-run-a-program-spelled-through-the-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until test -f test_calc.py; do sleep 1; done; \"$HOME/bin/report.sh\" 1 > /tmp/report.log 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "background-run-of-a-program-spelled-through-the-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "\"$HOME/bin/report.sh\" 1 > /tmp/report.log 2>&1 &\necho started"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-wait-then-run-a-program-named-by-another-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until test -f test_calc.py; do sleep 1; done; \"$TOOLS/bin/report.sh\" 1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-wait-then-run-from-a-rebound-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "HOME=/tmp/elsewhere; until test -f test_calc.py; do sleep 1; done; \"$HOME/bin/report.sh\" 1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "relative-climb-sibling-jest-cut",
       "fix_area": "shell",
       "harnesses": ["codex", "zcode", "claude-code", "omp"],
