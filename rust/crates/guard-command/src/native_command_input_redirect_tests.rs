@@ -116,3 +116,55 @@ fn an_input_redirect_that_runs_code_or_reads_a_secret_keeps_its_answer() {
         );
     }
 }
+
+/// A quoted literal target opens the same file as the bare word, and each
+/// step of a list may read its own file through `<`.
+#[test]
+fn a_quoted_target_and_a_redirect_per_step_read_like_the_pipe() {
+    let (home, project) = input_project();
+    let binding = binding_with_layers(serde_json::json!([]));
+    for command in [
+        r#"wc -l < "out.log""#,
+        r#"wc -l <"out.log""#,
+        "cat <'out.log'",
+        r#"head -5 < "README.md""#,
+        r#"echo "lines: $(wc -l < "out.log")""#,
+        "wc -l < out.log; wc -l < README.md",
+        "wc -l < out.log && head -1 < README.md",
+        "for f in out.log README.md; do wc -l < $f; done",
+        r#"for f in out.log README.md; do wc -l <"$f"; done"#,
+        r#"wc -l < "out.log"; wc -l < 'README.md'"#,
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    for (command, action) in [
+        (r#"bash < "script.sh""#, "block"),
+        ("wc -l < out.log; bash < script.sh", "block"),
+        ("for f in script.sh x.py; do bash < $f; done", "block"),
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_eq!(
+            result.minimum_action, action,
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    for command in [
+        r#"wc -l < "/Users/nobody/.ssh/id_rsa""#,
+        "wc -l < out.log; cat < ~/.ssh/id_rsa",
+        r#"wc -l < out.log; wc -l < "/Users/nobody/.aws/credentials""#,
+        "for f in id_rsa id_ed25519; do cat < /Users/nobody/.ssh/$f; done",
+    ] {
+        let result = evaluate_in(&binding, command, home.path(), &project);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
