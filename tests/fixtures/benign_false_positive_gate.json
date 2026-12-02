@@ -84224,7 +84224,7 @@
         "method": "Network.getCookies",
         "params": {}
       },
-      "expect": "setup",
+      "expect": "block",
       "state": "none"
     },
     {
@@ -84235,7 +84235,7 @@
         "method": "Page.captureScreenshot",
         "params": {}
       },
-      "expect": "setup",
+      "expect": "block",
       "state": "none"
     },
     {
@@ -84248,7 +84248,7 @@
           "expression": "document.title"
         }
       },
-      "expect": "setup",
+      "expect": "block",
       "state": "none"
     },
     {
