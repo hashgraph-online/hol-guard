@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_find_delete.rs"]
+mod find_delete;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -712,6 +714,7 @@ pub(super) fn convert(
         || credential_names::names_credential_path(shaped, Path::new(root))
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
+        || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
     {
         return;

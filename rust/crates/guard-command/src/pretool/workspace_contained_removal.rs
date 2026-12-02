@@ -52,11 +52,12 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
     if program == "sed" {
         return in_place_edit(&segment.arguments).then(|| (false, Vec::new()));
     }
-    // `find ... -type f -exec sed -i ... {} +` makes the same edit over each
-    // file the walk found; the reach check holds the walk to the workspace.
+    // `find ... -exec sed -i ... {} +` edits each file the walk found, and
+    // `find ... -name '*.pyc' -delete` removes regenerated ones; the reach check
+    // holds the walk to the workspace.
     if program == "find" {
-        return crate::find_exec_sed(&segment.arguments)
-            .is_some_and(|edit| in_place_edit(&edit[1..]))
+        let edit = crate::find_exec_sed(&segment.arguments).is_some_and(|e| in_place_edit(&e[1..]));
+        return (edit || super::find_delete::regenerated_only(&segment.arguments))
             .then(|| (false, Vec::new()));
     }
     // Perl runs its script in the sandbox whatever the switches; the reach
@@ -437,30 +438,6 @@ fn broad_target(argument: &str, workspace: &Path, below: usize) -> bool {
     workspace.starts_with(&normal) || (root_glob && normal.parent() == Some(workspace.as_path()))
 }
 
-/// The files a `find ... -exec sed -i ... {} +` edits, spelled as the glob
-/// that names them: each root joined with the walk's first name test, or the
-/// bare root when it has none. `find . -name '*.py' -exec sed -i` then reads
-/// as `sed -i ./*.py`, an edit the wipe screen lets through, and `find .
-/// -type f -exec sed -i` as an edit of the whole root, which it does not.
-fn found_targets(segment: &crate::CommandSegmentV1) -> Option<Vec<String>> {
-    if segment.executable.as_deref() != Some("find") {
-        return None;
-    }
-    crate::find_exec_sed(&segment.arguments)?;
-    let at = segment.arguments.iter().position(|word| word == "-exec")?;
-    let shape = crate::read_only_fanout::find_shape(&segment.arguments[..at])?;
-    Some(
-        shape
-            .roots
-            .iter()
-            .map(|root| match shape.patterns.first() {
-                Some(pattern) => format!("{}/{pattern}", root.trim_end_matches('/')),
-                None => root.clone(),
-            })
-            .collect(),
-    )
-}
-
 pub(super) fn destroys_workspace(
     result: &PreToolResultV1,
     model: &CanonicalCommandV1,
@@ -478,7 +455,7 @@ pub(super) fn destroys_workspace(
         .any(|index| {
             model.segments.get(index).is_none_or(|segment| {
                 let below = below.get(index).copied().unwrap_or(0);
-                if let Some(targets) = found_targets(segment) {
+                if let Some(targets) = super::find_delete::found_targets(segment) {
                     return targets
                         .iter()
                         .any(|target| broad_target(target, workspace, below));
