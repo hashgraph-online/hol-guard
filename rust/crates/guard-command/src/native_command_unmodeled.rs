@@ -310,13 +310,18 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
+            // Reading `$((...))` as arithmetic rather than a program holds
+            // only while every name it reads is bound to a number: a name
+            // bound by `read`, `for` or another name may hold a subscript
+            // whose substitution runs.
+            || (shell.contains("$((") && substitution::arithmetic_reads_unbounded_text(shell))
             // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
             // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
             // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
             // while the `~` spelling reached review.
             || synthesizes_program(
-                &unquoted_literal(&xargs::with_fixed_home(
-                    &substitution::without_clock_arithmetic(shell),
+                &unquoted_literal(&substitution::without_arithmetic_brackets(
+                    &xargs::with_fixed_home(&substitution::without_clock_arithmetic(shell)),
                 )),
                 sourced_bounded,
             )
@@ -1877,6 +1882,10 @@ mod export_settings;
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]
 mod heredoc_lead_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_locate_read_tests.rs"]
+mod locate_read_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_export_redirect_tests.rs"]
