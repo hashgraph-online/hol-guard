@@ -118,14 +118,22 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
 }
 
 /// Whether `path` is a launcher shim Guard wrote: a readable UTF-8 file that
-/// names its CLI module and the `guard run` command.
+/// runs Guard's `run` command.
+///
+/// A source install's shim names the CLI module. A durable install (Desktop
+/// Core, a frozen build) has no module to name: its `/bin/sh` shim execs the
+/// durable `hol-guard` it records as `guard_cli`, and its Windows shim calls
+/// `run-shim`. Missing those left every frozen install without its launcher,
+/// so a harness whose detector sets Guard's hooks aside read as unmanaged.
 pub(crate) fn is_launcher_shim(path: &Path) -> bool {
-    path.is_file()
-        && std::fs::read_to_string(path).is_ok_and(|text| {
-            ["codex_plugin_scanner.cli", "guard", "run"]
-                .iter()
-                .all(|needle| text.contains(needle))
-        })
+    path.is_file() && std::fs::read_to_string(path).is_ok_and(|text| runs_guard(&text))
+}
+
+fn runs_guard(text: &str) -> bool {
+    let all = |needles: &[&str]| needles.iter().all(|needle| text.contains(needle));
+    all(&["codex_plugin_scanner.cli", "guard", "run"])
+        || all(&["\nguard_cli=", "\nexec \"$guard_cli\" run "])
+        || all(&["@echo off", "\"run-shim\" \"--guard-home\""])
 }
 
 pub(crate) struct Adapter<'a> {
