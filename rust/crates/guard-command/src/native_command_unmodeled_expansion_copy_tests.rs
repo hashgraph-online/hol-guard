@@ -1,0 +1,65 @@
+//! An assignment that copies one inert expansion reaches review.
+use super::tests::{controls, decision, github};
+
+const FAILED: &str = "native_command_extension_evaluation_failed";
+
+/// `name=${path##*/}` keeps the last segment of a value the shell already
+/// holds. The same copy without braces, `name=$path`, reached review, while the
+/// braced spelling, the default and trimming forms, and a pattern holding a
+/// space each blocked with no approval to give.
+#[test]
+fn copying_one_inert_expansion_reaches_review() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        // The benign gate's rows, verbatim.
+        "for f in src/app.py docs/README.md; do name=${f##*/}; echo \"$name\"; done",
+        "for f in src/app.py docs/README.md; do dir=\"${f%/*}\"; echo \"$dir\"; done",
+        "for f in src/app.py docs/README.md; do n=${#f}; echo \"$n\"; done",
+        "for b in main release; do ref=${b:-main}; echo \"$ref\"; done",
+        "REF=abc123:refs/heads/main; SHA=${REF%%:*}; echo \"$SHA\"",
+        "for l in src/a.rs src/b.rs; do j=${l}; echo \"$j\"; done",
+        "for l in src/a.rs src/b.rs; do j=${l##*/}; echo \"$j\"; done",
+        "for l in src/a.rs src/b.rs; do j=\"${l##*/}\"; wc -l \"$l\"; echo \"$j\"; done",
+        "for l in src/a.rs src/b.rs; do d=${l%/*}; ls \"$d\"; done",
+        "for l in src/a.rs src/b.rs; do n=${#l}; echo \"$n\"; done",
+        "for l in a b; do v=${l:-none}; echo \"$v\"; done",
+        "SHA=abc123:refs/heads/main; st=${SHA%%:*}; echo \"$st\"",
+        "SHA=abc123:refs/heads/main; SHA=${SHA#*:}; echo \"$SHA\"",
+        "for l in src/a.rs src/b.rs; do echo ${l##*/}; done",
+        "for l in src/a.rs src/b.rs; do j=${l%% *}; echo \"$j\"; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+}
+
+/// The copy changes nothing for an expansion that evaluates, a name a program
+/// reads for itself, a value handed to the program beside it, or a command
+/// word built from the copy.
+#[test]
+fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "for l in a b; do j=${l/a/$(gh pr merge 17)}; echo \"$j\"; done",
+        "for l in a b; do j=${l:-$(gh pr merge 17)}; echo \"$j\"; done",
+        "for l in a b; do j=${!l}; echo \"$j\"; done",
+        "for l in a b; do j=${l@P}; echo \"$j\"; done",
+        "for l in /tmp/bin; do PATH=${l}; ls; done",
+        "for l in a b; do j=${l##*/}; $j --force; done",
+        "for l in a b; do j=${l##*/}; ${j} --force; done",
+        "for l in a b; do X=${l} gh pr merge 17; done",
+        "for f in a b; do name=${f/a/$(rm -rf ~/notes)}; echo \"$name\"; done",
+        "for f in /tmp/tools; do PATH=${f}; ls; done",
+        "for f in a b; do name=${f##*/}; $name --force; done",
+        // A copy of a name the text never sets holds a value it does not spell.
+        "h=${y##*/}; for f in a b; do cp $f $h/; done",
+        "H=${Y}; for f in a b; do cp $f $H/; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert!(
+            code == FAILED || action == "deny" || action == "block",
+            "{command}: {action} {code}"
+        );
+    }
+}

@@ -10,6 +10,8 @@
 //! reaches those forms without an assignment the text shows (`printf -v`),
 //! so only the forms whose bodies cannot evaluate are read as values.
 
+use std::collections::BTreeSet;
+
 /// Every `${...}` in the text substitutes a value and nothing else.
 pub(super) fn expansions_are_inert(text: &str) -> bool {
     let mut rest = text;
@@ -64,17 +66,37 @@ fn inert_body(body: &str) -> bool {
     !word.contains(['$', '`'])
 }
 
-/// The text with each literal subscript, `${PIPESTATUS[0]}` or
-/// `${#ITEMS[@]}`, read as the plain `${NAME}` it selects from. The word
-/// scans split at braces, so the subscript alone would look like a command
-/// word built from a pattern; the plain spelling reads exactly as it did.
-pub(super) fn without_literal_subscripts(text: &str) -> String {
+/// The text with each inert expansion read as the plain `${NAME}` it takes
+/// its value from: a literal subscript, `${PIPESTATUS[0]}` or `${#ITEMS[@]}`,
+/// and a default, alternate or trimming operator, `${BRANCH:-main}` or
+/// `${SHA%% *}`. The word scans split at spaces and braces, so the operator's
+/// word alone would look like a command word built from a pattern: the `*/`
+/// of `${path##*/}` read as a glob in command position and the space in
+/// `${SHA%% *}` cut the expansion in two. Each of those forms substitutes a
+/// value and evaluates nothing (see [`inert_body`]), so the plain spelling
+/// reads exactly as the shell does. Any other form is kept as written.
+pub(super) fn as_plain_parameters(text: &str) -> String {
+    plain_parameters(text, false)
+}
+
+/// [`as_plain_parameters`], with each plain `${NAME}` the shell ends where
+/// its brace does also spelled `$NAME`. The leading-word scans split at
+/// braces, so `j=${path}` read as the assignment `j=$` followed by a command
+/// word `path`, while `j=$path` read as the one assignment it is. A brace a
+/// letter, digit or underscore follows is kept, since `${NAME}x` and
+/// `$NAMEx` are different names.
+pub(super) fn as_bare_parameters(text: &str) -> String {
+    plain_parameters(text, true)
+}
+
+fn plain_parameters(text: &str, bare: bool) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("${") {
-        kept.push_str(&rest[..at + 2]);
+        kept.push_str(&rest[..at]);
         let body = &rest[at + 2..];
         let Some(close) = body.find('}') else {
+            kept.push_str("${");
             rest = body;
             break;
         };
@@ -83,13 +105,24 @@ pub(super) fn without_literal_subscripts(text: &str) -> String {
         let end = named
             .find(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
             .unwrap_or(named.len());
-        if end > 0 && literal_subscript(&named[end..]) {
-            kept.push_str(&inner[..inner.len() - named.len() + end]);
+        let after = &body[close + 1..];
+        let ends_the_name = !after
+            .starts_with(|character: char| character.is_ascii_alphanumeric() || character == '_');
+        if end > 0 && inert_body(inner) {
+            if bare && ends_the_name && !named.starts_with(|c: char| c.is_ascii_digit()) {
+                kept.push('$');
+                kept.push_str(&named[..end]);
+            } else {
+                kept.push_str("${");
+                kept.push_str(&inner[..inner.len() - named.len() + end]);
+                kept.push('}');
+            }
         } else {
+            kept.push_str("${");
             kept.push_str(inner);
+            kept.push('}');
         }
-        kept.push('}');
-        rest = &body[close + 1..];
+        rest = after;
     }
     kept.push_str(rest);
     kept
@@ -107,6 +140,70 @@ fn literal_subscript(operator: &str) -> bool {
             matches!(index, "@" | "*")
                 || (!index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
         })
+}
+
+/// `name=${path}` or `SHA="$SHA"`: an assignment whose whole value is one
+/// other ordinary variable, as the parameter read leaves an inert expansion
+/// such as `${path##*/}` or `${SHA%% *}` (see `expansion::as_plain_parameters`).
+///
+/// The value is text this shell already holds, copied between two names that
+/// steer nothing, so the copy moves no data a program did not already have
+/// through the source name. `ordinary_shell_variable` refuses both a target
+/// the shell or a program reads for itself (`PATH`, `LD_*`, `GIT_*`) and a
+/// source naming a credential, and a command word built from the copy is
+/// still refused wherever it stands. The target must be lowercase, which no
+/// program reads from its environment, or the statement must hold only
+/// assignments, which exports nothing: `FOO=${x} sort` still hands the value
+/// to `sort`. The source must be a name the text itself binds, a loop
+/// variable or an earlier assignment, so `H=$Y` keeps copying a value the
+/// text never spells. Without this, `name=${path##*/}` inside a loop blocked
+/// with no approval left to give, while `name=$path` reached review.
+pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<&str>) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| {
+        let value = value
+            .strip_prefix('"')
+            .and_then(|inner| inner.strip_suffix('"'))
+            .unwrap_or(value);
+        let source = value
+            .strip_prefix("${")
+            .and_then(|inner| inner.strip_suffix('}'))
+            .or_else(|| value.strip_prefix('$'));
+        let ordinary =
+            crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable;
+        (standalone || name.chars().any(|character| character.is_ascii_lowercase()))
+            && ordinary(name)
+            && source.is_some_and(|source| {
+                source.starts_with(|character: char| {
+                    character.is_ascii_alphabetic() || character == '_'
+                }) && source
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || character == '_')
+                    && ordinary(source)
+                    && bound.contains(source)
+            })
+    })
+}
+
+/// The names the text binds for its own later words: each `for` or `select`
+/// loop variable and each assignment's name, wherever it stands.
+pub(super) fn names_the_text_binds(literal: &str) -> BTreeSet<&str> {
+    let mut names = BTreeSet::new();
+    let mut words = literal
+        .split(|character: char| {
+            character.is_whitespace() || matches!(character, ';' | '&' | '|' | '(' | ')')
+        })
+        .filter(|word| !word.is_empty())
+        .peekable();
+    while let Some(word) = words.next() {
+        if matches!(word, "for" | "select") {
+            if let Some(name) = words.peek() {
+                names.insert(*name);
+            }
+        } else if let Some((name, _)) = word.split_once('=') {
+            names.insert(name);
+        }
+    }
+    names
 }
 
 #[cfg(test)]
