@@ -153,6 +153,7 @@ pub mod cursor_shell_command;
 pub mod editor_task_risk;
 pub mod instruction_file_risk;
 pub mod policy_document;
+pub mod python_heredoc_eval;
 pub use codex_output_env::{Ctx, GitCheck, GitProbe, InspectionHost};
 pub use codex_output_inspection::is_bounded_read_only_filter;
 pub mod codex_output_fnmatch;

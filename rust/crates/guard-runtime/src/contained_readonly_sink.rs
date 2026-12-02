@@ -19,7 +19,9 @@
 
 use serde::Deserialize;
 
-use super::program::{carried_program, inline_program, plain_program, Carried, Kind, Program};
+use super::program::{
+    carried_program, heredoc_program, inline_program, plain_program, Carried, Kind, Program,
+};
 use super::*;
 
 #[path = "contained_readonly_backend.rs"]
@@ -149,7 +151,7 @@ fn plain_call(
 /// of it when there are any. An inline shell is read first: split as raw
 /// text, `bash -ec 'pytest -q'` names `bash`, which no planner runs.
 fn program(command: &str) -> Option<(Option<Carried>, Program)> {
-    if let Some((carried, program)) = inline_program(command) {
+    if let Some((carried, program)) = inline_program(command).or_else(|| heredoc_program(command)) {
         return Some((Some(carried), program));
     }
     match plain_program(command) {

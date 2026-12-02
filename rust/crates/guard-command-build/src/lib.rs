@@ -253,6 +253,8 @@ pub mod pretool;
 pub mod prompt_analysis;
 #[path = "../../guard-command/src/pytest_argv.rs"]
 pub mod pytest_argv;
+#[path = "../../guard-command/src/python_heredoc_eval.rs"]
+pub mod python_heredoc_eval;
 #[path = "../../guard-command/src/read_only_fanout.rs"]
 mod read_only_fanout;
 #[path = "../../guard-command/src/redacted_command_tokens.rs"]

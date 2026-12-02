@@ -142,6 +142,26 @@ pub(crate) fn inline_program(command: &str) -> Option<(Carried, Program)> {
     ))
 }
 
+/// The inline run a single Python heredoc is, read the way the review read
+/// it: `python3 - <<'PY'` with its body runs what `python3 -c BODY` runs. The
+/// heredoc is the command as issued and draws the receipt; the inline argv,
+/// which must itself be a plain or carried read-only run, is what runs.
+pub(crate) fn heredoc_program(command: &str) -> Option<(Carried, Program)> {
+    let behind = guard_command::python_heredoc_eval::python_heredoc_argv(command)?;
+    let inline = crate::mcp_proxy_shlex::join(&behind);
+    match plain_program(&inline) {
+        Some(program) => Some((
+            Carried {
+                settings: Vec::new(),
+                behind,
+            },
+            program,
+        )),
+        // Settings in front carry into the run as they do for any command.
+        None => carried_program(&inline),
+    }
+}
+
 /// The kind of run `core` is, as native authority reads it.
 pub(super) fn kind(core: &[String]) -> Option<Kind> {
     let kinds = native("contained_kind", json!({ "command": core })).ok()?;
