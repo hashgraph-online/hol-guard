@@ -79,6 +79,21 @@ fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
 }
 
 #[test]
+fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // The Claude Code bridge waits up to 5.5 s for the daemon and hints what
+    // is left; Claude Code itself gives the hook 30 s. A review that stopped at
+    // 3 s denied tool calls on a loaded host while the bridge still waited.
+    assert!(uses_hinted_tool_budget("claude-code"));
+    assert!(uses_hinted_tool_budget("omp"));
+    for route in ["codex", "pi", "cursor", "opencode", "claude", ""] {
+        assert!(!uses_hinted_tool_budget(route), "{route}");
+    }
+    let claude = uses_hinted_tool_budget("claude-code");
+    assert!((expires_at(100.0, Some(5.5), false, false, claude) - 105.25).abs() < 1e-9);
+    assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
+}
+
+#[test]
 fn the_client_key_digests_workspace_and_session() {
     let payload = object(json!({"session_id": "", "thread_id": "t"}));
     let key = client_key(&payload, Some("/w"));

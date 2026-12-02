@@ -21,8 +21,8 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
     client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
-    reply_event, runtime_event, take_hint, Directories, Rejection, MAX_PAYLOAD_REFERENCE_BYTES,
-    MISSING_WORKDIR_CODE,
+    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
+    MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
@@ -342,7 +342,7 @@ impl Hook<'_> {
             hint,
             missing,
             event == "UserPromptSubmit",
-            self.harness == "omp",
+            uses_hinted_tool_budget(self.harness),
         );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);

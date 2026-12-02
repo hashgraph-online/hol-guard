@@ -19,8 +19,17 @@ const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
 /// Oh My Pi stops an extension's `tool_call` handler only after 30 s
 /// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
 /// 7.35 s for a tool hook, so a loaded host may take that long to review one.
-/// Other hosts stop a hook within a few seconds and keep the window above.
-const OMP_MAX_TOOL_BUDGET_SECONDS: f64 = 8.0;
+/// Claude Code gives Guard's `PreToolUse` hook 30 s, and its bridge waits up
+/// to 5.5 s for the daemon and hints what is left of that.
+const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 8.0;
+
+/// Whether a tool hook on this route may use the whole time its client
+/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi and Claude Code,
+/// whose hosts wait far longer than the client does. Other routes keep the
+/// 3 s window, so their clients' shorter waits stay covered.
+pub(super) fn uses_hinted_tool_budget(harness: &str) -> bool {
+    matches!(harness, "omp" | "claude-code")
+}
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";
 
@@ -67,13 +76,14 @@ pub(super) fn take_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool)
 
 /// `RuntimeHookDeadline.for_admission`: the hint bounded to the event's
 /// budget, less the transport reserve, and never past the admission window.
-/// A tool hook on the Oh My Pi route (`omp`) may use its whole hinted budget.
+/// A tool hook on a route [`uses_hinted_tool_budget`] names may use its whole
+/// hinted budget.
 pub(super) fn expires_at(
     now: f64,
     hint: Option<f64>,
     missing: bool,
     prompt: bool,
-    omp: bool,
+    hinted_route: bool,
 ) -> f64 {
     let hinted = hint.unwrap_or(TOOL_ADMISSION_SECONDS);
     let (admission, value, maximum) = if prompt {
@@ -83,11 +93,11 @@ pub(super) fn expires_at(
             hinted
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
-    } else if omp {
+    } else if hinted_route {
         (
-            OMP_MAX_TOOL_BUDGET_SECONDS,
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
             hinted,
-            OMP_MAX_TOOL_BUDGET_SECONDS,
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
         )
     } else {
         (TOOL_ADMISSION_SECONDS, hinted, MAX_TOOL_BUDGET_SECONDS)
