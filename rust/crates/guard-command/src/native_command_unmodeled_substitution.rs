@@ -35,7 +35,11 @@ use std::collections::BTreeSet;
 mod clock;
 #[path = "native_command_unmodeled_substitution_export.rs"]
 mod export;
-pub(super) use clock::without_clock_arithmetic;
+pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
+pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
+
+#[path = "native_command_unmodeled_arithmetic_value.rs"]
+mod arithmetic_value;
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -280,7 +284,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut quoted: Vec<bool> = Vec::new();
     let mut word_quoted = false;
     let mut redirect_target = false;
-    // What assignments and exports did with a substitution's output.
+    // What assignments and exports did with a substitution's output, and
+    // which kept names hold a value not read here as a number.
     let mut exports = export::Exports::default();
     let mut index = 0;
     while index < chars.len() {
@@ -341,7 +346,17 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            exports.record(&words, &word, receiver.is_some());
+            // The number must be the whole value: `n=$(nproc)$m` and
+            // `n=x$(nproc)` hold text Bash evaluates as well.
+            let number = word.split_once('=').is_some_and(|(_, value)| {
+                value.trim_start_matches('"').is_empty()
+                    && arithmetic_value::value_ends(&chars, close + 1, double)
+                    && (arithmetic.is_some()
+                        || arithmetic_value::prints_a_number(
+                            &chars[index + 2..close].iter().collect::<String>(),
+                        ))
+            });
+            exports.record(&words, &word, receiver.is_some(), number);
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
             //
@@ -384,7 +399,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 flow,
                 command_continues(&chars, close + 1, double),
             )?;
-            exports.record(&words, &word, receiver.is_some());
+            exports.record(&words, &word, receiver.is_some(), false);
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
             programs.extend(receiver.clone());
@@ -478,11 +493,25 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     if single || double {
         return None;
     }
+    // Bash evaluates a name's text inside arithmetic, and a subscript there
+    // runs its substitutions, so a kept value read through `$((...))` must
+    // be one this read knows prints a number.
+    // A name bound to another name (`n=m`) or by `read`/`for` reaches the
+    // same evaluation, so with any kept text in play every name arithmetic
+    // reads must be bound to a number.
+    if !exports.unproven.is_empty()
+        && (!arithmetic_value::arithmetic_names(text).is_disjoint(&exports.unproven)
+            || arithmetic_value::arithmetic_reads_unbounded_text(text))
+    {
+        return None;
+    }
     // The rewrite read never records an assignment, so this reader is reached
     // only by the reviewability read and the `Arguments` negatives stay exactly
     // where they were.
     if !exports.assigned.is_empty() {
-        let consumers = value_consumers(text, &exports.assigned)?;
+        // A name in an arithmetic expansion reaches the program around it as
+        // a number, and the expansion's brackets end no statement.
+        let consumers = value_consumers(&without_arithmetic_brackets(text), &exports.assigned)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }

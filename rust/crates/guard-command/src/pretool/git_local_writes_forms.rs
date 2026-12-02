@@ -333,9 +333,6 @@ pub(super) fn stash_free(
             stdout_piped,
         ) == Some(true)
     };
-    let pager_off = |value: &String| {
-        value.is_empty() || value == "cat" || super::super::git_remote_ops::pull::disabled(value)
-    };
     let merge_driver = effective.keys().any(|key| {
         let key = key.to_ascii_lowercase();
         key.starts_with("merge.") && key.ends_with(".driver")
@@ -391,12 +388,47 @@ pub(super) fn created_branch(original: &CommandSegmentV1) -> Option<&str> {
 }
 
 /// Whether a write other than a branch creation may change what a push would
-/// send: any `checkout`, `switch` or `branch` form, and a `reset`, which moves
-/// the checked-out branch to another commit.
+/// send: any `checkout`, `switch` or `branch` form, a `reset`, which moves
+/// the checked-out branch to another commit, and a `git bisect` step that
+/// checks one out. `git bisect terms` and `log` move nothing.
 pub(super) fn moves_head(original: &CommandSegmentV1) -> bool {
-    original.arguments.first().is_none_or(|command| {
-        matches!(command.as_str(), "checkout" | "switch" | "branch" | "reset")
-    })
+    original
+        .arguments
+        .first()
+        .is_none_or(|command| ["checkout", "switch", "branch", "reset"].contains(&command.as_str()))
+        || bisect_checkout(original)
+}
+
+/// A `git bisect start` or `reset`, which checks out the commit the session
+/// began from.
+pub(super) fn bisect_checkout(original: &CommandSegmentV1) -> bool {
+    bisect_step(original)
+        && matches!(
+            original.arguments.get(1).map(String::as_str),
+            Some("start" | "reset")
+        )
+}
+
+pub(super) fn bisect_step(original: &CommandSegmentV1) -> bool {
+    original.arguments.first().map(String::as_str) == Some("bisect")
+}
+
+/// Whether a `git bisect` step starts no pager. Git pages a builtin only
+/// under its own `pager.bisect` setting; a value that turns paging off, or
+/// output that goes to a pipe, starts none.
+pub(super) fn bisect_unpaged(
+    effective: &GitConfig,
+    model: &CanonicalCommandV1,
+    index: usize,
+) -> bool {
+    super::super::git_helper_context::stdout_piped(model, index)
+        || effective
+            .get("pager.bisect")
+            .is_none_or(|values| values.iter().all(pager_off))
+}
+
+fn pager_off(value: &String) -> bool {
+    value.is_empty() || value == "cat" || super::super::git_remote_ops::pull::disabled(value)
 }
 
 #[cfg(test)]

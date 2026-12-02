@@ -17,6 +17,8 @@ pub(super) struct Exports {
     /// Whether every name an `export` gave a kept value steers nothing a
     /// program reads.
     pub(super) ordinary: bool,
+    /// The kept names whose value is not read here as a number.
+    pub(super) unproven: BTreeSet<String>,
 }
 
 impl Default for Exports {
@@ -25,19 +27,25 @@ impl Default for Exports {
             assigned: BTreeSet::new(),
             exported: false,
             ordinary: true,
+            unproven: BTreeSet::new(),
         }
     }
 }
 
 impl Exports {
     /// Records the word holding a substitution. `received` is whether a
-    /// program of the same simple command receives the word.
-    pub(super) fn record(&mut self, words: &[String], word: &str, received: bool) {
+    /// program of the same simple command receives the word, and `number`
+    /// whether the assigned value is wholly one this read knows prints a
+    /// number.
+    pub(super) fn record(&mut self, words: &[String], word: &str, received: bool, number: bool) {
         let exports = exports_its_words(words);
         if !received {
             let name = word.split_once('=').map(|(name, _)| name);
             if let Some(name) = name {
                 self.assigned.insert(name.to_owned());
+                if !number {
+                    self.unproven.insert(name.to_owned());
+                }
             }
             if exports {
                 self.exported = true;

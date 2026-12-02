@@ -90,6 +90,42 @@ def test_settle_spends_an_approve_once_only_when_asked(tmp_path: Path) -> None:
     assert _effects(store) == 1
 
 
+def test_a_peek_keeps_the_approve_once_for_the_next_retry(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    _resolved_allow(store, str(tmp_path))
+    kwargs = {
+        "harness": "claude-code",
+        "artifact_id": _ARTIFACT,
+        "tool_name": "Bash",
+        "launch_target": "cat .env",
+        "workspace": tmp_path,
+        "identity": _IDENTITY,
+    }
+
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "pending"
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "pending"
+    assert _effects(store) == 0
+    assert native_review_settle(store, **kwargs, spend=True) == "allowed"
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) is None
+    assert _effects(store) == 1
+
+
+def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    _resolved_allow(store, str(tmp_path), action="block")
+    kwargs = {
+        "harness": "claude-code",
+        "artifact_id": _ARTIFACT,
+        "tool_name": "Bash",
+        "launch_target": "cat .env",
+        "workspace": tmp_path,
+        "identity": _IDENTITY,
+    }
+
+    assert native_review_settle(store, **kwargs, spend=False, peek=True) == "blocked"
+    assert _effects(store) == 0
+
+
 def _claimed(
     store: GuardStore,
     tmp_path: Path,
