@@ -150,7 +150,16 @@ pub(super) fn reaches_kept_files(
     let Some(nested) = kept_or_nested(root, &roots, |query| list(None, query)) else {
         return true;
     };
-    if nested.len() > NESTED_REPOSITORIES {
+    // A repository at or under a cache-named folder goes with that folder,
+    // whatever its own Git keeps, and the workspace may ignore the folder.
+    let under_cache = |repository: &std::path::PathBuf| {
+        repository.strip_prefix(root).ok().is_none_or(|relative| {
+            relative
+                .components()
+                .any(|part| part.as_os_str().to_str().is_none_or(is_cache_name))
+        })
+    };
+    if nested.len() > NESTED_REPOSITORIES || nested.iter().any(under_cache) {
         return true;
     }
     nested.iter().any(|repository| {
@@ -198,9 +207,7 @@ fn kept_or_nested(
                 Component::Normal(part) => part,
                 _ => return None,
             };
-            let Some(part) = part.to_str() else {
-                return None;
-            };
+            let part = part.to_str()?;
             directory.push(part);
             if repository_marker(&directory) {
                 return None;

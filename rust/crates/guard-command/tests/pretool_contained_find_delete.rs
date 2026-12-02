@@ -189,6 +189,16 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     std::fs::write(repository.join("linked/__pycache__/notes.txt"), "keep\n").unwrap();
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     std::fs::remove_dir_all(repository.join("linked")).unwrap();
+    // A repository inside a cache-named folder the workspace ignores is
+    // removed with that folder, so its own clean listing proves nothing.
+    let cached = repository.join("pkg/__pycache__/project");
+    std::fs::create_dir_all(&cached).unwrap();
+    git(&home, &cached, &["init", "--quiet"]);
+    std::fs::write(cached.join("app.py"), "VALUE = 1\n").unwrap();
+    git(&home, &cached, &["add", "app.py"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(&cached).unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
     // More nested repositories than the proof checks keep the review.
     for index in 0..5 {
         git(
