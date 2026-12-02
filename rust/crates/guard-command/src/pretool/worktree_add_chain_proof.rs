@@ -110,10 +110,18 @@ pub(super) fn prove(
     }
     // Reads are proven in the repository the checkout belongs to. If the
     // `cd` fails, a read after `;` runs in the shell's own directory, so `;`
-    // is accepted only when that directory is the proven repository. A
+    // is accepted only when that directory is the proven repository root. A
     // routed read has no such fallback: after a failed add, `-C` could enter
     // a directory someone else made in the meantime.
-    let fallback_proven = entered && (chdir.is_none() || chdir.as_deref() == context.cwd);
+    let fallback_proven = entered
+        && (chdir.is_none() || chdir.as_deref() == context.cwd)
+        && context
+            .cwd
+            .and_then(|cwd| std::fs::canonicalize(cwd).ok())
+            .is_some_and(|cwd| {
+                super::super::super::worktree_writes::repository_common_directory(&cwd)
+                    .is_some_and(|(root, _)| root == cwd)
+            });
     let repository = super::super::super::PathContext {
         cwd: chdir.as_deref().or(context.cwd),
         ..context
