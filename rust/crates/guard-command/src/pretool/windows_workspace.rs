@@ -191,7 +191,7 @@ fn is_git(tokens: &[Token]) -> bool {
 
 fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
     let (tokens, exact) = lex(command).ok()?;
-    if !exact || tokens.is_empty() {
+    if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
         return None;
     }
     let items = items(&tokens)?;
@@ -204,7 +204,17 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
         .collect();
     let workspace = std::fs::canonicalize(workspace).ok()?;
     let mut roots = vec![workspace.clone()];
-    if let Some(root) = sibling_candidate(&commands, &workspace, home) {
+    // A subshell puts back the directory it started in. Rooted at a sibling,
+    // the planner would start there rather than in the workspace the shell
+    // starts in, so a step after the subshell would run in the wrong
+    // directory. Such a chain is read from the workspace only.
+    let subshell = items
+        .iter()
+        .any(|item| matches!(item, Item::Open { subshell: true }));
+    if let Some(root) = (!subshell)
+        .then(|| sibling_candidate(&commands, &workspace, home))
+        .flatten()
+    {
         if !roots.contains(&root) {
             roots.push(root);
         }
@@ -212,6 +222,57 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
     roots
         .into_iter()
         .find_map(|root| rooted(&items, &root, home, hosts))
+}
+
+/// Whether every `{` and `}` word the lexer read is a bare word in the
+/// command text. The lexer drops quotes, so `"{"` reads as the group keyword
+/// a shell would run as a command name; such a command is not read.
+fn braces_unquoted(command: &str, tokens: &[Token]) -> bool {
+    let lexed = tokens
+        .iter()
+        .filter(|token| matches!(word(token), "{" | "}"))
+        .count();
+    let mut bare = 0usize;
+    let mut current = String::new();
+    let mut marked = false;
+    let mut quote: Option<char> = None;
+    let mut characters = command.chars();
+    let mut finish = |current: &mut String, marked: &mut bool| {
+        if !*marked && matches!(current.as_str(), "{" | "}") {
+            bare += 1;
+        }
+        current.clear();
+        *marked = false;
+    };
+    while let Some(character) = characters.next() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some('"') if character == '\\' => {
+                current.push(character);
+                if let Some(next) = characters.next() {
+                    current.push(next);
+                }
+            }
+            Some(_) => current.push(character),
+            None if character == '\\' => {
+                marked = true;
+                current.push(character);
+                if let Some(next) = characters.next() {
+                    current.push(next);
+                }
+            }
+            None if character == '\'' || character == '"' => {
+                marked = true;
+                quote = Some(character);
+            }
+            None if character == ' ' || character == '\t' || "();<>|&\n".contains(character) => {
+                finish(&mut current, &mut marked);
+            }
+            None => current.push(character),
+        }
+    }
+    finish(&mut current, &mut marked);
+    bare == lexed
 }
 
 /// One element of a command list: a command with the operator that joined

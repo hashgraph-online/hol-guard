@@ -357,3 +357,24 @@ def test_a_list_step_outside_the_root_is_refused(windows_sink, tmp_path_factory)
     state["steps"] = [{"link": "first", "kind": "list", "directory": str(outside)}]
     with pytest.raises(RestrictedPytestError):
         call()
+
+
+def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "list", "directory": str(root / "src")},
+        {"link": "then", "kind": "print", "text": "done\n"},
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert len(launches) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "done\n"
+    assert "ls: cannot access" in captured.err
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "list", "directory": str(root / "src")},
+    ]
+    state["codes"] = [0, 0]
+    assert call() == 2

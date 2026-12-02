@@ -389,6 +389,14 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
         "node node_modules/jest/bin/jest.js && ls | head -2",
         // Nothing to run.
         "(cd dashboard && ls)",
+        // A quoted or escaped brace is a command name, not a group keyword.
+        "\"{\" node node_modules/jest/bin/jest.js; \"}\"",
+        "'{' node node_modules/jest/bin/jest.js; '}'",
+        "{ node node_modules/jest/bin/jest.js; \"}\"",
+        "{ node node_modules/jest/bin/jest.js; \\}",
+        // A subshell that enters a sibling puts the workspace back when it
+        // ends, so the step after it is not the sibling's.
+        "(cd ../other-project && node node_modules/jest/bin/jest.js) ; node node_modules/jest/bin/jest.js",
     ] {
         assert!(chain(&f, command).is_none(), "{command}");
     }

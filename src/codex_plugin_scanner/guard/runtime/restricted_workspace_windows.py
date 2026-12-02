@@ -128,9 +128,16 @@ def _host_step(
 def _list_step(step: Mapping[str, object], *, root: Path) -> int:
     """List a directory inside the root the way `ls` prints to a pipe."""
     directory = Path(str(step["directory"])).resolve()
-    if not directory.is_relative_to(root.resolve()) or not directory.is_dir():
+    if not directory.is_relative_to(root.resolve()):
         raise _reject("Invalid workspace sandbox plan.")
-    names = sorted(entry.name for entry in directory.iterdir() if not entry.name.startswith("."))
+    # A directory removed or unreadable since planning fails this step the
+    # way `ls` does, and the list goes on as the shell would.
+    try:
+        names = sorted(entry.name for entry in directory.iterdir() if not entry.name.startswith("."))
+    except OSError as error:
+        sys.stderr.write(f"ls: cannot access '{directory}': {error.strerror or 'unreadable'}\n")
+        sys.stderr.flush()
+        return 2
     sys.stdout.write("".join(f"{name}\n" for name in names))
     sys.stdout.flush()
     return 0
