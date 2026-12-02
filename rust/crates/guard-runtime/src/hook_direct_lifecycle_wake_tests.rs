@@ -5,7 +5,7 @@ use serde_json::json;
 #[test]
 fn a_new_session_that_wakes_cigar_still_gets_the_constant() {
     let lane = lane("lifecycle-session-start", json!({}));
-    for harness in ["codex", "claude-code"] {
+    for harness in ["codex", "claude-code", "devin"] {
         let start = json!({ "hook_event_name": "SessionStart", "session_id": "synthetic" });
         let result = run_as(&lane, harness, Some(HOME), start);
         assert_eq!(result["outcome"], "answer", "{harness}: {result}");
@@ -29,7 +29,7 @@ fn a_finished_turn_that_wakes_cigar_still_gets_the_constant() {
              );",
         )
         .unwrap();
-    for harness in ["codex", "claude-code"] {
+    for harness in ["codex", "claude-code", "devin"] {
         let stop = json!({ "hook_event_name": "Stop", "session_id": "synthetic" });
         let result = run_as(&lane, harness, Some(HOME), stop);
         assert_eq!(result["outcome"], "answer", "{harness}: {result}");
@@ -79,4 +79,9 @@ fn a_session_started_again_after_compaction_gets_its_code_again() {
             "{source}"
         );
     }
+    shown_for_test("devin", "devin-compacted");
+    let compacted = json!({ "hook_event_name": "PostCompaction", "session_id": "devin-compacted" });
+    let result = run_as(&lane, "devin", Some(HOME), compacted);
+    assert_eq!(result["outcome"], "answer", "devin PostCompaction: {result}");
+    assert!(!holds_for_test("devin", "devin-compacted"));
 }

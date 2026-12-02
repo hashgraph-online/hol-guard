@@ -151,14 +151,11 @@ pub(super) fn answer(
         return Err(HookDirectDefer::EventUnsupported);
     }
     let compact = event.replace(['_', '-'], "").to_ascii_lowercase();
-    // A session started again after compaction or `/clear` keeps its id but
-    // no longer holds the code CIGAR showed it, so later notes send it again.
-    if compact == "sessionstart"
-        && matches!(
-            payload.get("source").and_then(Value::as_str),
-            Some("compact" | "clear")
-        )
-    {
+    // After compaction or `/clear` the session keeps its id without prior code.
+    let restarted = compact == "postcompaction"
+        || (compact == "sessionstart"
+            && matches!(payload.get("source").and_then(Value::as_str), Some("compact" | "clear")));
+    if restarted {
         if let Some(id) = payload.get("session_id").and_then(Value::as_str) {
             crate::context_assistance_prompt::seen::restarted(harness, id.trim());
         }

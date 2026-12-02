@@ -4,7 +4,7 @@ import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./a
 import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION, C as ConfirmDialog, u as useConfirmDialog } from "./integrations-workspace-K3QkTn0C.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C3tcQeZb.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
-import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-hR3eI7UO.js";
+import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-BxcThTvD.js";
 function describeAffectedHarness(item) {
   const count2 = item.hook_count ?? item.swept_hook_count;
   if (typeof count2 === "number" && count2 > 0) {
@@ -4309,7 +4309,7 @@ function ContextSettingsControls(props) {
           SettingsToggleRow,
           {
             label: "Context for AI apps",
-            description: "CIGAR adds relevant context to prompts in Claude Code, Codex, Pi and Oh My Pi, and apps you allow can ask it for more. Project files are included only when workspace documents are allowed below.",
+            description: "CIGAR adds relevant context to prompts in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps, and apps you allow can ask it for more. Project files are included only when workspace documents are allowed below.",
             checked: value.features.agent_context,
             disabled: editingDisabled,
             onChange: (agent_context) => props.onChange({ ...value, features: { ...value.features, agent_context, shared_agents: agent_context && value.features.shared_agents } })
@@ -4635,7 +4635,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-end justify-between gap-x-6 gap-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: versionHeading, children: "Connect another app" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Claude Code, Codex, Pi and Oh My Pi need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: versionLead, children: "Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project." })
       ] }),
       allowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: versionQuiet, type: "button", disabled: busy, onClick: () => {
         setError(null);
@@ -6300,7 +6300,7 @@ const CIGAR_TUTORIALS = [
       },
       {
         title: "Ask your AI something specific",
-        description: "Use Claude Code, Codex, Pi or Oh My Pi in your project, the way you always do.",
+        description: "Use Claude Code, Codex, Devin, Pi, Oh My Pi or another supported app in your project, the way you always do.",
         instructions: ["Copy the example below, or write your own about a real file, feature or word in your project.", "Send it in your AI app. CIGAR adds the parts that match before your AI starts."],
         expect: "Your AI's answer points at the right files. A vague prompt may get no files, which is expected.",
         target: "access",
@@ -6331,7 +6331,7 @@ const CIGAR_TUTORIALS = [
     id: "ai-apps",
     title: "Connect another app, like Cursor",
     level: "Optional",
-    description: "Claude Code, Codex, Pi and Oh My Pi need nothing extra. Other apps can ask CIGAR for files once you connect them.",
+    description: "Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing extra. Other apps can ask CIGAR for files once you connect them.",
     outcome: "One app connected to one project, that you can disconnect at any time.",
     steps: [
       {
@@ -6428,7 +6428,7 @@ function CigarGuide({ onSelect, walkthroughs }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cigar-guide", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "cigar-card", "aria-labelledby": "cigar-explained-heading", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "cigar-explained-heading", children: "CIGAR in one minute" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "When CIGAR is on, each prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few parts of your project that match it. Ask about the header color and your AI gets the header and its styles. Ask something that matches nothing, like “build a to-do app” in an empty folder, and nothing is added." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "When CIGAR is on, each prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder or Cline gets the few parts of your project that match it. Ask about the header color and your AI gets the header and its styles. Ask something that matches nothing, like “build a to-do app” in an empty folder, and nothing is added." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "CIGAR works out the project from the folder your AI app is open in, so there is nothing to set up for each app. Secrets, keys, hidden files, build folders and anything your .gitignore leaves out are always skipped. To stop it, use the button at the top of this page." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-caption", children: [
         "CIGAR stands for ",
@@ -6474,7 +6474,18 @@ function CigarGuide({ onSelect, walkthroughs }) {
     walkthroughs
   ] });
 }
-const CIGAR_PROMPT_APPS = ["Claude Code", "Codex", "Pi", "Oh My Pi"];
+const CIGAR_PROMPT_APPS = [
+  "Claude Code",
+  "Codex",
+  "Devin",
+  "Pi",
+  "Oh My Pi",
+  "Muse",
+  "ZCode",
+  "Kimi",
+  "Qoder",
+  "Cline"
+];
 const STEPS = [
   { icon: HiMiniChatBubbleLeftEllipsis, title: "You ask", text: "Type a prompt in your AI app, the way you always do." },
   { icon: HiMiniDocumentMagnifyingGlass, title: "CIGAR finds the parts that match", text: "It looks through the project your app is open in and picks the few parts your prompt is about." },
@@ -7469,7 +7480,7 @@ function CigarSetupProof({ setup, gate }) {
       mode: "verify-save",
       gate,
       title: "Approve turning on CIGAR",
-      detail: "Guard will start CIGAR, which is built into Guard, on this computer. After that, each prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few files from that project that match it. CIGAR skips secrets, keys, generated folders and anything the project's .gitignore files leave out. Turn off Context for AI apps in Settings to stop it. One approval covers everything.",
+      detail: "Guard will start CIGAR, which is built into Guard, on this computer. After that, each prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi and other supported apps gets the few files from that project that match it. CIGAR skips secrets, keys, generated folders and anything the project's .gitignore files leave out. Turn off Context for AI apps in Settings to stop it. One approval covers everything.",
       confirmLabel: "Turn on CIGAR",
       error: run.phase === "proof" ? run.error : null,
       pending: false,
