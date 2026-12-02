@@ -6,7 +6,7 @@ function assert(condition: boolean, message: string): void {
   }
 }
 
-assert(localSettingsNavItems.length === 8, "settings should expose seven machine sections and one Guard Cloud section");
+assert(localSettingsNavItems.length === 9, "settings should expose eight machine sections and one Guard Cloud section");
 assert(
   localSettingsNavItems.filter((item) => item.group === "local").length === 7,
   "machine settings should keep seven focused sections",
