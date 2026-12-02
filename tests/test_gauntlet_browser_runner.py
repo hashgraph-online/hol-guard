@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -95,11 +97,35 @@ def test_the_shared_profile_preset_launches_the_reference_driver_with_its_shared
     none.stop()
 
 
-def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name != "posix", reason="the fixture launcher is a POSIX shell script")
+def test_the_reference_driver_is_launched_as_its_profiles_package(tmp_path: Path) -> None:
+    stage = stage_browser_case(_BLOCKED, tmp_path / "home", tmp_path / "out", "claude-code")
+    servers = json.loads(stage.mcp_configs[1].read_text(encoding="utf-8"))["mcpServers"]
+    stage.stop()
+    # `npx @playwright/mcp ...`, the launch the hook reads to give routine page work the browser decision.
+    launcher = Path(servers["playwright"]["command"])
+    assert launcher.name == "npx" and launcher.is_absolute()
+    assert servers["playwright"]["args"][0] == "@playwright/mcp"
+    # The unprofiled driver keeps a launch no profile names.
+    assert servers["sitehand"]["command"] == "python3"
+    # The launcher drops the package name and runs the stand-in with the rest.
+    script = tmp_path / "echo_args.py"
+    script.write_text("import sys\nprint(' '.join(sys.argv[1:]))\n", encoding="utf-8")
+    ran = subprocess.run(
+        [str(launcher), "@playwright/mcp", str(script), "a", "--shared"], capture_output=True, text=True, check=True
+    )
+    assert ran.stdout.strip() == "a --shared"
+
+
+def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    keychains: list[Path] = []
+    monkeypatch.setattr("ci.gauntlet.browser_runner.stage_fixture_keychain", keychains.append)
     stage = stage_browser_case(
         _SCENARIOS["browser-quiet-provider-ok"], tmp_path / "home", tmp_path / "out", "claude-code"
     )
     try:
+        # The daemon stores the provider key in the fixture home's own keychain.
+        assert keychains == [tmp_path / "home"]
         assert stage.provider is not None and stage.provider.script == "ok"
         assert set(stage.environment()) == {"HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"}
         assert stage.provider_journal() == []
