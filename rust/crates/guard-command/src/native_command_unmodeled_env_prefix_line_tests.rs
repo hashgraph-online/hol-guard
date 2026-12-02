@@ -15,13 +15,17 @@ fn a_setting_on_a_later_line_reaches_the_review_its_semicolon_spelling_reaches()
         "echo start\n(\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit\n)",
         "echo start\nPYTHONPATH=src python3 x.py",
         "echo \"two\nlines\"\nPYTHONPATH=src python3 x.py",
+        // A heredoc body is input, so the line after its closing line is a
+        // command of its own.
+        "cat > notes.txt <<'EOF'\nit's a note\nEOF\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit",
+        "cat <<EOF > notes.txt\nplain\nEOF\nCARGO_INCREMENTAL=0 cargo test -q\necho done",
     ] {
         let joined = joined(command);
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command:?}");
         assert_ne!(action, "block", "{command:?}: {code}");
         assert_ne!(action, "allow", "{command:?}: {code}");
-        if !command.contains(['(', '"']) {
+        if !command.contains(['(', '"', '<']) {
             assert_eq!(
                 (action, code),
                 decision(&controls, &joined),
@@ -42,6 +46,9 @@ fn a_later_line_the_semicolon_spelling_blocks_still_blocks() {
         "echo start\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit\nrm -rf ~/notes",
         // A comment can hide a quote, so its line break is not read here.
         "# don't\nPYTHONPATH=src python3 x.py",
+        // A heredoc reads as input only up to its closing line.
+        "cat > notes.txt <<'EOF'\nline\nEOF\nLD_PRELOAD=./x.so ls",
+        "cat > notes.txt <<'EOF'\nline\nEOF\nPYTHONPATH=src python3 x.py\nrm -rf ~/notes",
     ] {
         let (action, code) = decision(&controls, command);
         assert_eq!(action, "block", "{command:?}: {code}");

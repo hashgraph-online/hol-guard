@@ -202,9 +202,9 @@ fn project_with(
     if command.len() > MAX_PROJECTED_CHARS || command.contains(['\r', '\0']) {
         return None;
     }
-    // A heredoc body after the first line is kept byte for byte.
-    if command.contains("<<") && command.contains('\n') {
-        let (head, body) = heredoc::split(command)?;
+    // One heredoc opened on the first line, with nothing after its closing
+    // line, is read on that line alone and its body is kept byte for byte.
+    if let Some((head, body)) = heredoc::split(command) {
         return project_with(head, setting, context).map(|head| format!("{head}{body}"));
     }
     let chars: Vec<char> = command.chars().collect();

@@ -21,7 +21,8 @@ use crate::shell_structure::{extract_heredocs, heredoc_operators};
 /// The first line and the rest (body and closing line, starting at the line
 /// break) when the command is one simple line that opens exactly one heredoc,
 /// the body is closed by its delimiter and nothing follows the closing line.
-/// `None` for any other multi-line text, which stays unprojected.
+/// `None` for any other multi-line text, which [`line_breaks_as_separators`]
+/// reads instead.
 pub(super) fn split(command: &str) -> Option<(&str, &str)> {
     let newline = command.find('\n')?;
     let (head, rest) = command.split_at(newline);
@@ -65,10 +66,16 @@ pub(super) fn split(command: &str) -> Option<(&str, &str)> {
 /// part of its word. A backslash before a line break joins the two lines into
 /// one word, and a comment can hide a quote from the shell, so text with
 /// either keeps its settings.
+///
+/// A heredoc body and its closing line are a program's input, not shell, so
+/// they read as blank space: the line after the closing line starts a command
+/// of its own, as it does in the shell. Text whose heredocs cannot all be
+/// placed, one left open or a body holding `<<`, keeps its settings.
 pub(super) fn line_breaks_as_separators(chars: &[char]) -> Option<Vec<char>> {
     if !chars.contains(&'\n') {
         return Some(chars.to_vec());
     }
+    let chars = &without_heredoc_bodies(chars)?;
     let mut scan = chars.to_vec();
     let mut quote: Option<char> = None;
     let mut word_start = true;
@@ -98,6 +105,30 @@ pub(super) fn line_breaks_as_separators(chars: &[char]) -> Option<Vec<char>> {
         index += 1;
     }
     quote.is_none().then_some(scan)
+}
+
+/// `chars` with each heredoc body and closing line read as blank space;
+/// `None` when a heredoc is left open, a body holds `<<`, or a `<<` opens
+/// nothing this can place.
+fn without_heredoc_bodies(chars: &[char]) -> Option<Vec<char>> {
+    let text: String = chars.iter().collect();
+    if !text.contains("<<") {
+        return Some(chars.to_vec());
+    }
+    let heredocs = extract_heredocs(&text);
+    let mut masked = chars.to_vec();
+    for heredoc in &heredocs {
+        let body = chars.get(heredoc.body_start..heredoc.body_end)?;
+        let closed = heredoc.body_end < chars.len();
+        if !closed || body.windows(2).any(|pair| pair == ['<', '<']) {
+            return None;
+        }
+        for character in masked.get_mut(heredoc.body_start..heredoc.end)? {
+            *character = ' ';
+        }
+    }
+    let shell: String = masked.iter().collect();
+    (!heredocs.is_empty() && heredoc_operators(&shell) == heredocs.len()).then_some(masked)
 }
 
 #[cfg(test)]
