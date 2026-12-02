@@ -41,8 +41,12 @@ const PSEUDO_DEVICE: &str =
 /// formatter named before `format`, as in `ruff format --check .` or a
 /// `ruff-format` step: it rewrites source files, not storage, unless a
 /// storage word or a drive letter (`ruff format C:`) follows in the same
-/// sentence. `format` applied to source code is masked first, by
-/// [`code_format::mask_code_format`].
+/// sentence. `format` as a key or an option value, as in `-show_entries
+/// format=duration`, `-vf format=yuv420p`, `"format": "json"` or
+/// `-show_entries format`, names a field or a pixel layout and is read the
+/// same way: a storage word or a drive letter later in its sentence keeps it
+/// (`format=C:`, `mkfs format=ext4 on /dev/sdb`). `format` applied to source
+/// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
     static OPTION: OnceLock<Regex> = OnceLock::new();
     static NEXT: OnceLock<Regex> = OnceLock::new();
@@ -67,13 +71,13 @@ pub(super) fn mask_format_options(value: &str) -> String {
     let value = &code_format::mask_code_format(value);
     let masked = OPTION
         .get_or_init(|| {
-            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
+            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|(?P<key>\bformat[ \t]*=|\x22format\x22[ \t]*:|\bformat:[ \t]|(?:^|[ \t])--?[a-z][a-z0-9_-]*[ \t]+format\b)|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
                 .expect("bounded format option")
         })
         .replace_all(value, |captures: &Captures| {
             let whole = captures.get(0).expect("whole match present");
             let rest = pseudo.replace_all(&value[whole.end()..], "stream");
-            let tool = captures.name("tool").is_some();
+            let tool = captures.name("tool").is_some() || captures.name("key").is_some();
             let verb = (whole.as_str().get(..6)).is_some_and(|w| w.eq_ignore_ascii_case("format"));
             if next.is_match(&rest)
                 || (verb && sentence.is_match(&rest))
