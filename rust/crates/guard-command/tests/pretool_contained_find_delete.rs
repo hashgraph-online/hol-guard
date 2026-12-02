@@ -150,7 +150,14 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     // workspace listing does not show.
     git(&home, &repository, &["init", "--quiet", "nested"]);
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Even one the workspace ignores.
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\nnested/\n").unwrap();
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     std::fs::remove_dir_all(repository.join("nested")).unwrap();
+    // An ignored folder that is no repository is fine.
+    std::fs::create_dir_all(repository.join("nested/__pycache__")).unwrap();
+    std::fs::write(repository.join("nested/__pycache__/m.pyc"), "x").unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
     let gitlink = "160000,0123456789abcdef0123456789abcdef01234567,vendor";
     git(
         &home,

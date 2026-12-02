@@ -146,7 +146,11 @@ pub(super) fn reaches_kept_files(
             .collect()
     };
     let mut kept = words(&["--cached", "--others", "--exclude-standard"]);
-    let mut walked = words(&["-z", "--stage", "--others", "--exclude-standard"]);
+    // Modes only, so a large checkout stays far below the probe's output cap.
+    let mut gitlinks = words(&["-z", "--cached", "--format=%(objectmode)"]);
+    // No ignore rules: `find` walks ignored trees too. Git lists a directory
+    // holding no tracked file as one entry.
+    let mut untracked = words(&["-z", "--others", "--directory", "--no-empty-directory"]);
     for operand in shape.roots {
         let base = operand.trim_start_matches("./").trim_end_matches('/');
         let prefix = match base {
@@ -163,17 +167,20 @@ pub(super) fn reaches_kept_files(
             kept.push(format!(":(glob,icase){prefix}**/{name}"));
             kept.push(format!(":(glob,icase){prefix}**/{name}/**"));
         }
-        walked.push(format!(
-            ":(literal){}",
-            if base.is_empty() { "." } else { base }
-        ));
+        let literal = format!(":(literal){}", if base.is_empty() { "." } else { base });
+        gitlinks.push(literal.clone());
+        untracked.push(literal);
     }
     if list(&kept).is_none_or(|listed| !listed.is_empty()) {
         return true;
     }
     // The listing above stops at a submodule or a nested repository, but
     // `find` walks into both; their files are work it cannot see.
-    list(&walked).is_none_or(|listed| enters_another_repository(&listed))
+    let submodule = |modes: Vec<u8>| modes.split(|byte| *byte == 0).any(|mode| mode == b"160000");
+    if list(&gitlinks).is_none_or(submodule) {
+        return true;
+    }
+    list(&untracked).is_none_or(|listed| holds_another_repository(root, &listed))
 }
 
 fn is_cache_name(name: &str) -> bool {
@@ -182,11 +189,17 @@ fn is_cache_name(name: &str) -> bool {
         .any(|cache| cache.eq_ignore_ascii_case(name))
 }
 
-/// Whether a `git ls-files -z --stage --others` listing names a submodule
-/// (a staged gitlink, mode `160000`) or an untracked nested repository,
-/// which Git lists as one entry ending in `/` instead of its files.
-fn enters_another_repository(listed: &[u8]) -> bool {
-    listed
-        .split(|byte| *byte == 0)
-        .any(|entry| entry.starts_with(b"160000 ") || entry.ends_with(b"/"))
+/// Whether a `git ls-files -z --others --directory` listing names a directory
+/// that is a repository of its own, ignored or not. A repository deeper
+/// inside an ignored tree is not looked for: like every ignored file, that
+/// tree is outside the workspace's history.
+fn holds_another_repository(root: &Path, listed: &[u8]) -> bool {
+    listed.split(|byte| *byte == 0).any(|entry| {
+        let Some(directory) = entry.strip_suffix(b"/") else {
+            return false;
+        };
+        std::str::from_utf8(directory).map_or(true, |directory| {
+            root.join(directory).join(".git").symlink_metadata().is_ok()
+        })
+    })
 }
