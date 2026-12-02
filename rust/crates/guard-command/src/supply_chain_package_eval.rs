@@ -285,7 +285,7 @@ use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
     package_from_cloud_result,
 };
-use cloud_rule_ids::set_cloud_rule_ids;
+use cloud_rule_ids::set_cloud_matched_rule_id;
 #[path = "supply_chain_package_eval/local_manifests.rs"]
 mod local_manifests;
 use local_manifests::{local_package_manifest_result, local_python_build_result};

@@ -370,7 +370,7 @@ impl CloudContext<'_> {
             },
             ..Default::default()
         };
-        set_cloud_rule_ids(&mut draft, payload);
+        set_cloud_matched_rule_id(&mut draft, payload);
         let package_intent_hash = self
             .artifact
             .artifact_id
