@@ -116,12 +116,15 @@ fn windows_wildcard_name_error(_value: &str, _error: &std::io::Error) -> bool {
 /// and hands `rg` the word as typed, so what is searched is the path spelled
 /// out, and it is screened exactly as the same path without brackets would
 /// be: the whole tree below it is walked, and an Oh My Pi agent-state tree is
-/// refused as for a literal search root.
+/// refused as for a literal search root. A home spelling has to name the
+/// declared home either way the shell reads it, as for a listing.
 pub(in crate::pretool) fn safe_literal_bracket_search_target(
     value: &str,
     context: ReadContext<'_>,
 ) -> bool {
-    inert_bracket_class(value, context) && literal_bracket_walk(value, context)
+    home_spelling_names_home(value, context)
+        && inert_bracket_class(value, context)
+        && literal_bracket_walk(value, context)
 }
 
 /// A metadata lookup (`stat`, `file`, `du -s`) of a path whose bracket class
