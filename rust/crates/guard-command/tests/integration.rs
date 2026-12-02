@@ -199,6 +199,7 @@ pub mod pretool_git_rebase_then_read;
 pub mod pretool_git_redirect_commit_chain;
 pub mod pretool_git_ref_listings;
 pub mod pretool_git_ref_reads;
+pub mod pretool_git_remote_listing_contained;
 pub mod pretool_git_rev_list;
 pub mod pretool_git_session_ops;
 pub mod pretool_git_sibling_local_writes;
@@ -366,6 +367,7 @@ pub mod pretool_request_path_context;
 pub mod pretool_rg_files_name_only;
 pub mod pretool_rg_glob_committed;
 pub mod pretool_rg_glob_under_search_root;
+pub mod pretool_rg_hidden_tracked;
 pub mod pretool_rg_inclusion_globs;
 pub mod pretool_rg_linked_cwd_spelling;
 pub mod pretool_rg_literal_route_search;
@@ -475,5 +477,6 @@ fn every_test_file_is_compiled() {
         "declare these test files in tests/integration.rs: {missing:?}"
     );
 }
+pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_xargs_kill;

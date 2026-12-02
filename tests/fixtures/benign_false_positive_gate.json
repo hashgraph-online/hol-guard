@@ -2017,6 +2017,24 @@
       "expect": "allow"
     },
     {
+      "id": "rg-hidden-excluding-git-over-committed-files",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n --hidden --glob '!.git' REPORT_WINDOW scripts src"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "rg-regex-credential-word-then-wildcard",
       "fix_area": "shell",
       "harnesses": [
@@ -7051,6 +7069,24 @@
         "command": "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY"
       },
       "cwd": "org_app",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "test-run-keeping-its-exit-status-in-a-variable",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'print(1)' > out.log 2>&1; status=$?; tail -1 out.log; exit $status"
+      },
+      "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
     },
@@ -31363,6 +31399,23 @@
       "tool": "shell",
       "tool_input": {
         "command": "python3 - <<'PY'\n# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\ndef sentinel():\n    \"\"\"Make a sentinel.\n\n    .. note::\n\n      Each call makes a new one.\n    \"\"\"\n    return object()\n\nprint(sentinel() is not sentinel())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "git-remote-listing-then-python-heredoc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git remote -v; python3 - <<'PY'\nimport textwrap\nprint(textwrap.wrap('foo-bar-baz', width=7))\nPY"
       },
       "cwd": "worktree",
       "expect": "allow",

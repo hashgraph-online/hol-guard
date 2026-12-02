@@ -251,7 +251,8 @@ fn post_tool_policy(
         request.cwd.as_deref(),
     )?;
     // The operator's exact-tool allow answers the unreviewed-tool setting for
-    // the call's output as it does for the call.
+    // the call's output as it does for the call, and so does the browser
+    // decision for routine page work (BP-T163).
     let operator_allowed_mcp_tool = action_type == PreToolActionTypeV1::McpTool
         && !facts.sensitive_target
         && !facts.changed_hash
@@ -261,7 +262,7 @@ fn post_tool_policy(
                     &snapshot.effective_policy.mcp_tool_actions,
                     &harness,
                     &tool,
-                )
+                ) || super::browser::routine_browser_output(snapshot, request, &harness, &tool)
             });
     // As on the call, the allow is the review a `review` unknown-publisher
     // setting asks for; a stronger setting still holds.
