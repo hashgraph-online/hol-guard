@@ -113,3 +113,47 @@ fn escapes(directory: &Path, operand: &str, root: &Path) -> bool {
     }
     !path.starts_with(root)
 }
+
+/// Whether a recursive cache removal could take a file Git still keeps: a
+/// tracked file, or an untracked one no ignore rule covers, at or under any
+/// entry with a cache name below the walk's roots. One `git ls-files` lists
+/// them all; Git skips ignored trees, so a large ignored `.venv` costs
+/// nothing. The query runs from the workspace root, so a walk that may start
+/// anywhere else keeps the review, as does a query that fails.
+pub(super) fn reaches_kept_files(
+    removal: &crate::parser_find_removal::FindRemoval<'_>,
+    directories: &[std::path::PathBuf],
+    root: &Path,
+    mut list: impl FnMut(&[String]) -> Option<Vec<u8>>,
+) -> bool {
+    if directories
+        .iter()
+        .any(|directory| directory.canonicalize().ok().as_deref() != Some(root))
+    {
+        return true;
+    }
+    let Some(shape) = crate::read_only_fanout::find_shape(removal.walk) else {
+        return true;
+    };
+    let mut query: Vec<String> = [
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for operand in shape.roots {
+        let base = operand.trim_start_matches("./").trim_end_matches('/');
+        let prefix = match base {
+            "" | "." => String::new(),
+            base => format!("{base}/"),
+        };
+        for name in crate::parser_find_removal::CACHE_DIRECTORIES {
+            query.push(format!(":(glob,icase){prefix}**/{name}"));
+            query.push(format!(":(glob,icase){prefix}**/{name}/**"));
+        }
+    }
+    list(&query).is_none_or(|listed| !listed.is_empty())
+}

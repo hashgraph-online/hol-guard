@@ -26,7 +26,7 @@ const REGENERATED: [&str; 8] = [
 ];
 
 /// Directories whose entire contents a tool writes and rewrites.
-const CACHE_DIRECTORIES: [&str; 5] = [
+pub(crate) const CACHE_DIRECTORIES: [&str; 5] = [
     "__pycache__",
     ".pytest_cache",
     ".mypy_cache",
@@ -40,6 +40,10 @@ pub(crate) struct FindRemoval<'a> {
     pub walk: &'a [String],
     /// The regenerated name that bounds the walk.
     pub name: &'a str,
+    /// The program `-exec` starts (`rm`), or `None` for `-delete`.
+    pub exec: Option<&'a str>,
+    /// Whether that program removes a directory's contents too.
+    pub recursive: bool,
 }
 
 /// `find ROOTS WALK -delete`, or `find ROOTS WALK -exec rm [OPTIONS] {} +`
@@ -47,8 +51,8 @@ pub(crate) struct FindRemoval<'a> {
 /// shape only; workspace containment still holds each root to the workspace
 /// and runs the removal in the sandbox.
 pub(crate) fn find_regenerated_removal(arguments: &[String]) -> Option<FindRemoval<'_>> {
-    let (walk, recursive) = match arguments.split_last()? {
-        (last, walk) if last == "-delete" => (walk, false),
+    let (walk, exec, recursive) = match arguments.split_last()? {
+        (last, walk) if last == "-delete" => (walk, None, false),
         _ => exec_rm(arguments)?,
     };
     let shape = crate::read_only_fanout::find_shape(walk)?;
@@ -77,13 +81,18 @@ pub(crate) fn find_regenerated_removal(arguments: &[String]) -> Option<FindRemov
                 .find(|group| !group.is_empty() && group.iter().all(|name| listed(name)))
                 .map(|group| group[0])
         })?;
-    Some(FindRemoval { walk, name })
+    Some(FindRemoval {
+        walk,
+        name,
+        exec,
+        recursive,
+    })
 }
 
 /// `-exec rm OPTIONS {} +` (or `;`) as the walk's only action: the walk and
 /// whether `rm` recurses. Only `-r`, `-R`, `-f` and `-v` (alone, combined or
 /// spelled long) are read; any other word keeps the review.
-fn exec_rm(arguments: &[String]) -> Option<(&[String], bool)> {
+fn exec_rm(arguments: &[String]) -> Option<(&[String], Option<&str>, bool)> {
     let at = arguments.iter().position(|argument| argument == "-exec")?;
     let (terminator, body) = arguments[at + 1..].split_last()?;
     let (marker, child) = body.split_last()?;
@@ -108,7 +117,7 @@ fn exec_rm(arguments: &[String]) -> Option<(&[String], bool)> {
             _ => return None,
         }
     }
-    Some((&arguments[..at], recursive))
+    Some((&arguments[..at], Some(program.as_str()), recursive))
 }
 
 /// A root the shell or find would read differently from its spelling, or one

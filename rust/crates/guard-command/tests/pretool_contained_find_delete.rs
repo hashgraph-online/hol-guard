@@ -43,6 +43,11 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
     git(&home, &repository, &["init", "--quiet"]);
     std::fs::write(repository.join("pkg/app.py"), "VALUE = 1\n").unwrap();
     std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    std::fs::write(
+        repository.join(".gitignore"),
+        "__pycache__/\n.pytest_cache/\n",
+    )
+    .unwrap();
 
     for command in [
         "find . -name '*.pyc' -delete",
@@ -91,4 +96,58 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("guard find rm kept {}", std::process::id()));
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [
+        &home,
+        &repository.join("src"),
+        &repository.join("pkg/__pycache__"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&home, &repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("src/app.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\n").unwrap();
+    std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    let clean = "find . -type d -name __pycache__ -exec rm -rf {} +";
+    assert_eq!(
+        verdict(&home, &repository, clean),
+        ("sandbox-required".to_owned(), CONTAINED.to_owned())
+    );
+    // An earlier command can move work under a cache name first.
+    assert_ne!(
+        verdict(
+            &home,
+            &repository,
+            &format!("mv src __pycache__ && {clean}")
+        )
+        .1,
+        CONTAINED
+    );
+    // Untracked work in a cache folder no ignore rule covers.
+    std::fs::create_dir_all(repository.join("lib/.pytest_cache")).unwrap();
+    std::fs::write(repository.join("lib/.pytest_cache/notes.txt"), "keep\n").unwrap();
+    let pytest_cache = "find . -type d -name .pytest_cache -exec rm -rf {} +";
+    assert_ne!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("lib")).unwrap();
+    assert_eq!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
+    // A file Git tracks under a cache name, even an ignored one.
+    std::fs::write(repository.join("pkg/__pycache__/kept.txt"), "keep\n").unwrap();
+    git(
+        &home,
+        &repository,
+        &["add", "-f", "pkg/__pycache__/kept.txt"],
+    );
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
 }
