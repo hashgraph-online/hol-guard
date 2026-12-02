@@ -3,10 +3,12 @@
 //! macOS and Linux hand the whole command text to a shell inside the sandbox.
 //! An AppContainer has no shell to hand it to, so the Windows sandbox runs a
 //! command list this module reads itself: `cd` steps that only move the
-//! directory the next step runs in, and local tool runs, each with the
-//! `2>&1`, `2>/dev/null` and bounded output filter the sink can apply to its
-//! captured output. Anything else in the text is not read, and the command
-//! keeps its review.
+//! directory the next step runs in, local tool runs, each with the `2>&1`,
+//! `2>/dev/null` and bounded output filter the sink can apply to its captured
+//! output, and the `echo` and `ls` steps the sink answers itself. `{ ...; }`
+//! and `( ... )` groups are read as the steps they hold; a subshell group
+//! puts the directory back when it ends. Anything else in the text is not
+//! read, and the command keeps its review.
 //!
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
@@ -96,6 +98,15 @@ pub enum Action {
     Run(Run),
     /// A Git step run outside the sandbox. Only [`split_with_hosts`] reads one.
     Host(Host),
+    /// `echo <words>`: the sink prints `text` itself.
+    Print {
+        text: String,
+    },
+    /// `ls [directory]`: the sink lists `directory`, a directory inside the
+    /// root, itself. Every run before it has already copied its changes back.
+    List {
+        directory: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,7 +194,14 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
     if !exact || tokens.is_empty() {
         return None;
     }
-    let commands = commands(&tokens)?;
+    let items = items(&tokens)?;
+    let commands: Vec<(Link, &[Token])> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Command(link, tokens) => Some((*link, *tokens)),
+            _ => None,
+        })
+        .collect();
     let workspace = std::fs::canonicalize(workspace).ok()?;
     let mut roots = vec![workspace.clone()];
     if let Some(root) = sibling_candidate(&commands, &workspace, home) {
@@ -193,34 +211,156 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&commands, &root, home, hosts))
+        .find_map(|root| rooted(&items, &root, home, hosts))
 }
 
-/// The commands of a list, each with the operator that joined it.
-fn commands(tokens: &[Token]) -> Option<Vec<(Link, &[Token])>> {
+/// One element of a command list: a command with the operator that joined
+/// it, or the edge of a group. The first command inside a group carries the
+/// operator that joined the group.
+#[derive(Debug, Clone, Copy)]
+enum Item<'a> {
+    Command(Link, &'a [Token]),
+    /// `(` when `subshell`, else `{`.
+    Open {
+        subshell: bool,
+    },
+    Close {
+        subshell: bool,
+    },
+}
+
+/// The deepest group nesting a list may hold.
+const MAX_GROUP_DEPTH: usize = 4;
+
+/// The commands of a list, each with the operator that joined it, and the
+/// groups around them.
+///
+/// A group is read as the commands it holds. That keeps the shell's meaning
+/// except for a group joined by `&&` that holds a `;`: `a && { b; c; }`
+/// leaves `c` out when `a` fails, while the flat list would run it. Such a
+/// group is not read.
+fn items(tokens: &[Token]) -> Option<Vec<Item<'_>>> {
     let mut found = Vec::new();
     let mut link = Link::First;
-    let mut start = 0;
-    for (index, token) in tokens.iter().enumerate() {
-        let joiner = match operator(token) {
-            Some("&&") => Link::And,
-            Some(";") => Link::Then,
-            _ => continue,
-        };
-        if index == start {
-            return None;
+    // Each open group: whether it is a subshell, the operator that joined
+    // it, and whether a `;` inside it joins two commands.
+    let mut groups: Vec<(bool, Link, bool)> = Vec::new();
+    let mut commands = 0usize;
+    let mut index = 0;
+    // `true` while the next token must start a command.
+    let mut expect = true;
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if expect {
+            let open = match (operator(token), word(token)) {
+                (Some("("), _) => Some(true),
+                (None, "{") => Some(false),
+                _ => None,
+            };
+            if let Some(subshell) = open {
+                if groups.len() >= MAX_GROUP_DEPTH {
+                    return None;
+                }
+                groups.push((subshell, link, false));
+                found.push(Item::Open { subshell });
+                index += 1;
+                continue;
+            }
+            // `{ a; }` and `( a; )`: a `;` ends the last command.
+            let close = match (operator(token), word(token)) {
+                (Some(")"), _) => Some(true),
+                (None, "}") => Some(false),
+                _ => None,
+            };
+            if let Some(subshell) = close {
+                if link != Link::Then || !close_group(&mut groups, &mut found, subshell)? {
+                    return None;
+                }
+                index += 1;
+                expect = false;
+                continue;
+            }
+            if operator(token).is_some() {
+                return None;
+            }
+            let start = index;
+            while index < tokens.len()
+                && !matches!(operator(&tokens[index]), Some("&&" | ";" | "(" | ")"))
+            {
+                index += 1;
+            }
+            commands += 1;
+            found.push(Item::Command(link, &tokens[start..index]));
+            expect = false;
+            continue;
         }
-        found.push((link, &tokens[start..index]));
-        link = joiner;
-        start = index + 1;
+        match operator(token) {
+            Some("&&") => {
+                link = Link::And;
+                expect = true;
+            }
+            Some(";") => {
+                link = Link::Then;
+                expect = true;
+                // A `;` right before a group's end only ends its last command.
+                let ends_group = tokens.get(index + 1).is_some_and(|next| {
+                    operator(next) == Some(")") || (operator(next).is_none() && word(next) == "}")
+                });
+                if !ends_group {
+                    if let Some(group) = groups.last_mut() {
+                        group.2 = true;
+                    }
+                }
+            }
+            Some(")") => {
+                if !close_group(&mut groups, &mut found, true)? {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        index += 1;
     }
     // A trailing `;` ends the list; a trailing `&&` waits for a command.
-    if start < tokens.len() {
-        found.push((link, &tokens[start..]));
-    } else if link == Link::And {
+    if !groups.is_empty() || (expect && link == Link::And) || commands == 0 {
         return None;
     }
-    (!found.is_empty() && found.len() <= MAX_STEPS).then_some(found)
+    (commands <= MAX_STEPS).then_some(found)
+}
+
+/// Close the innermost group, which must be a `subshell` one. A group joined
+/// by `&&` may not hold a joining `;`, and its parent learns of one inside it.
+fn close_group(
+    groups: &mut Vec<(bool, Link, bool)>,
+    found: &mut Vec<Item<'_>>,
+    subshell: bool,
+) -> Option<bool> {
+    let (kind, link, joins) = groups.pop()?;
+    if kind != subshell || matches!(found.last(), Some(Item::Open { .. })) {
+        return Some(false);
+    }
+    if joins && link == Link::And {
+        return Some(false);
+    }
+    if joins {
+        if let Some(parent) = groups.last_mut() {
+            parent.2 = true;
+        }
+    }
+    found.push(Item::Close { subshell });
+    Some(true)
+}
+
+/// The commands of a list without groups, each with the operator that
+/// joined it.
+fn commands(tokens: &[Token]) -> Option<Vec<(Link, &[Token])>> {
+    items(tokens)?
+        .into_iter()
+        .map(|item| match item {
+            Item::Command(link, tokens) => Some((link, tokens)),
+            Item::Open { .. } | Item::Close { .. } => None,
+        })
+        .collect()
 }
 
 /// The sibling repository root the first `cd` or the first absolute entry
@@ -269,21 +409,42 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
     !(root == home || home.starts_with(root))
 }
 
-fn rooted(
-    commands: &[(Link, &[Token])],
-    root: &Path,
-    home: Option<&str>,
-    hosts: bool,
-) -> Option<Chain> {
+fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
     }
     let mut current = root.to_path_buf();
     let mut previous: Option<PathBuf> = None;
     let mut steps = Vec::new();
+    // Where each step's directory stops counting: the end of the subshell
+    // it runs in, or the end of the list.
+    let mut scope_ends: Vec<Option<usize>> = Vec::new();
+    // Each open group: the directories to put back when a subshell ends and
+    // the first step inside it.
+    let mut groups: Vec<(Option<(PathBuf, Option<PathBuf>)>, usize)> = Vec::new();
     let mut runs = 0usize;
-    for (link, tokens) in commands {
-        let action = if word(tokens.first()?) == "cd" {
+    for item in items {
+        let (link, tokens) = match *item {
+            Item::Open { subshell } => {
+                let saved = subshell.then(|| (current.clone(), previous.clone()));
+                groups.push((saved, steps.len()));
+                continue;
+            }
+            Item::Close { .. } => {
+                let (saved, first) = groups.pop()?;
+                if let Some((directory, before)) = saved {
+                    current = directory;
+                    previous = before;
+                    for end in &mut scope_ends[first..] {
+                        end.get_or_insert(steps.len());
+                    }
+                }
+                continue;
+            }
+            Item::Command(link, tokens) => (link, tokens),
+        };
+        let first = word(tokens.first()?);
+        let action = if first == "cd" {
             let (directory, announce) = enter(tokens, &current, previous.as_deref(), root)?;
             previous = Some(std::mem::replace(&mut current, directory.clone()));
             Action::Enter {
@@ -295,16 +456,27 @@ fn rooted(
                 return None;
             }
             Action::Host(host(tokens, &current)?)
+        } else if first == "echo" {
+            Action::Print {
+                text: print(tokens)?,
+            }
+        } else if first == "ls" {
+            let directory = list(tokens, &current, root)?;
+            Action::List {
+                directory: python_resolved(&directory, directory.clone()),
+            }
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root)?)
         };
-        steps.push(Step {
-            link: *link,
-            action,
-        });
+        steps.push(Step { link, action });
+        scope_ends.push(None);
     }
-    (runs > 0 && directories_follow_the_plan(&steps)).then(|| Chain {
+    let scope_ends: Vec<usize> = scope_ends
+        .into_iter()
+        .map(|end| end.unwrap_or(steps.len()))
+        .collect();
+    (runs > 0 && directories_follow_the_plan(&steps, &scope_ends)).then(|| Chain {
         root: python_resolved(root, root.to_path_buf()),
         steps,
     })
@@ -313,18 +485,19 @@ fn rooted(
 /// Whether every step starts in the directory it was planned in.
 ///
 /// The plan moves through every `cd`, as the shell does when each step
-/// succeeds. A `cd` after `&&` is left out when an earlier run failed, which
-/// would leave a later step in a directory the plan did not give it; only a
-/// `cd` no step follows is harmless.
-fn directories_follow_the_plan(steps: &[Step]) -> bool {
+/// succeeds. A `cd` after `&&` is left out when an earlier step failed, and
+/// so is every `&&` step after it; a step joined by `;` would then run in a
+/// directory the plan did not give it. A `cd` is harmless when no such step
+/// follows before its subshell ends and puts the directory back.
+fn directories_follow_the_plan(steps: &[Step], scope_ends: &[usize]) -> bool {
     let mut ran = false;
     for (index, step) in steps.iter().enumerate() {
         match step.action {
             Action::Enter { .. } => {
-                let steps_follow = steps[index + 1..]
+                let runs_anyway = steps[index + 1..scope_ends[index]]
                     .iter()
-                    .any(|later| !matches!(later.action, Action::Enter { .. }));
-                if ran && step.link == Link::And && steps_follow {
+                    .any(|later| later.link == Link::Then);
+                if ran && step.link == Link::And && runs_anyway {
                     return false;
                 }
             }
@@ -332,6 +505,51 @@ fn directories_follow_the_plan(steps: &[Step]) -> bool {
         }
     }
     true
+}
+
+/// Characters an `echo` word may hold: nothing a shell expands or globs.
+fn printable(word: &str) -> bool {
+    !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " _./:=@%+,-#!".contains(c))
+}
+
+/// The line `echo <words>` prints. Options and words a shell would expand
+/// are not read.
+fn print(tokens: &[Token]) -> Option<String> {
+    let words = &tokens[1..];
+    if words.iter().any(|token| operator(token).is_some()) {
+        return None;
+    }
+    if words.first().is_some_and(|token| token.0.starts_with('-')) {
+        return None;
+    }
+    if !words.iter().all(|token| printable(&token.0)) {
+        return None;
+    }
+    let text: Vec<&str> = words.iter().map(|token| token.0.as_str()).collect();
+    Some(format!("{}\n", text.join(" ")))
+}
+
+/// The directory `ls [-1] [directory]` lists, which must lie inside `root`.
+fn list(tokens: &[Token], current: &Path, root: &Path) -> Option<PathBuf> {
+    let mut target: Option<&str> = None;
+    for token in &tokens[1..] {
+        if operator(token).is_some() {
+            return None;
+        }
+        match token.0.as_str() {
+            "-1" => {}
+            word if word.starts_with('-') || target.is_some() || !plain(word) => return None,
+            word => target = Some(word),
+        }
+    }
+    let directory = match target {
+        Some(target) => std::fs::canonicalize(current.join(target)).ok()?,
+        None => current.to_path_buf(),
+    };
+    (directory.is_dir() && within(&directory, root)).then_some(directory)
 }
 
 /// A Git step of plain words only: nothing the sandbox could not read back
