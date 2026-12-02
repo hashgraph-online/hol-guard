@@ -435,3 +435,27 @@ fn feature_is_advertised() {
 #[cfg(unix)]
 #[path = "codex_hook_file_identity_op_posix_tests.rs"]
 mod posix;
+
+/// The digest crosses read-buffer boundaries the way a large runtime does, and
+/// matches the published SHA-256 test vector for one million `a` bytes.
+#[test]
+fn sha256_file_hashes_across_buffer_boundaries() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let path = root.path().join("large");
+    let mut file = fs::File::create(&path).expect("create");
+    for _ in 0..1000 {
+        file.write_all(&[b'a'; 1000]).expect("write");
+    }
+    drop(file);
+    let size = fs::metadata(&path).expect("stat").len();
+    let digest = sha256_file(fs::File::open(&path).expect("open"), size);
+    assert_eq!(
+        digest.as_deref(),
+        Some("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+    );
+    let short = sha256_file(fs::File::open(&path).expect("open"), 3);
+    assert_eq!(
+        short.as_deref(),
+        Some("9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0")
+    );
+}
