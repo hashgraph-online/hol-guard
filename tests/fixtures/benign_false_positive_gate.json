@@ -11069,8 +11069,55 @@
         "skill": "review-loop",
         "args": "tidy the header"
       },
+      "skill_context": {
+        "activation_source": "model",
+        "plugin": {
+          "displayName": "Review loop",
+          "itemKind": "skill",
+          "marketItemId": "item-1",
+          "marketSourceId": "source-1",
+          "orgId": "org-1",
+          "version": "1.0.0"
+        },
+        "requested_skill_name": "review-loop",
+        "skill_location": "/skills/review-loop/SKILL.md",
+        "skill_name": "review-loop",
+        "skill_source": "user",
+        "skill_type": "prompt"
+      },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "neg-qoder-skill-context-carrying-a-command",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder"
+      ],
+      "tool": "skill",
+      "tool_input": {
+        "skill": "review-loop",
+        "args": "tidy the header"
+      },
+      "skill_context": {
+        "activation_source": "model",
+        "plugin": {
+          "displayName": "Review loop",
+          "itemKind": "skill",
+          "marketItemId": "item-1",
+          "marketSourceId": "source-1",
+          "orgId": "org-1",
+          "version": "1.0.0"
+        },
+        "requested_skill_name": "review-loop",
+        "skill_location": "/skills/review-loop/SKILL.md",
+        "skill_name": "review-loop",
+        "skill_source": "user",
+        "skill_type": "prompt",
+        "command": "echo unsafe"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "qoder-todo-description-items",

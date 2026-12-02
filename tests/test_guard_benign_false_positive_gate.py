@@ -167,6 +167,8 @@ class GateCase:
     # The server record a Claude app tool call carries, such as
     # `{"name": "ccd_turn", "source": "sdk"}`.
     mcp_server: dict[str, object] | None = None
+    # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
+    skill_context: object = None
 
 
 def _expand() -> list[GateCase]:
@@ -195,6 +197,7 @@ def _expand() -> list[GateCase]:
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
+                    skill_context=entry.get("skill_context"),
                 )
             )
     return expanded
@@ -311,6 +314,8 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
         payload["mcp_server"] = case.mcp_server
+    if case.skill_context is not None:
+        payload["skill_context"] = case.skill_context
     if case.source_ref:
         tool_input = payload["tool_input"]
         assert isinstance(tool_input, dict)
