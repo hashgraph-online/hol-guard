@@ -50,6 +50,37 @@ const BUSY_SLOTS: usize = 64;
 /// session lock, and repair must never stop a resident for serving one.
 pub(crate) const STUCK_AFTER: Duration = Duration::from_secs(300);
 
+/// The stuck limit health reports against. Debug builds read
+/// `HOL_GUARD_TEST_STUCK_AFTER_MS` so the end-to-end recovery test can see a
+/// stuck worker in seconds; release builds always use [`STUCK_AFTER`].
+pub(crate) fn stuck_after() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = test_millis("HOL_GUARD_TEST_STUCK_AFTER_MS") {
+        return Duration::from_millis(ms);
+    }
+    STUCK_AFTER
+}
+
+/// Debug builds only: while the file named by
+/// `HOL_GUARD_TEST_HOLD_EVALUATION_FILE` exists, an evaluation worker that
+/// takes a request holds it, standing in for a review that never returns. The
+/// end-to-end recovery test uses it to drive a real stuck resident through
+/// `resident-recover`. Compiled out of release builds.
+pub(crate) fn hold_for_test() {
+    #[cfg(debug_assertions)]
+    if let Some(marker) = std::env::var_os("HOL_GUARD_TEST_HOLD_EVALUATION_FILE") {
+        let until = Instant::now() + Duration::from_secs(600);
+        while Instant::now() < until && std::path::Path::new(&marker).exists() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+fn test_millis(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
 /// When each busy worker took its request, in milliseconds after
 /// [`busy_origin`] plus one, so zero can mean idle.
 static EVALUATION_BUSY: [AtomicU64; BUSY_SLOTS] = [const { AtomicU64::new(0) }; BUSY_SLOTS];

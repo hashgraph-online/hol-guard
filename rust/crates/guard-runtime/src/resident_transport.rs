@@ -590,6 +590,7 @@ pub(crate) fn start_resident_workers(
         move |pending| {
             counters::leave_queue(QueueLane::Evaluation);
             let _busy = counters::enter_busy(QueueLane::Evaluation);
+            counters::hold_for_test();
             handle_pending_request(
                 pending,
                 evaluation_policy_store.clone(),

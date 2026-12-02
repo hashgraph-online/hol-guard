@@ -1,0 +1,257 @@
+//! `resident-recover` stops a real managed resident whose evaluation worker is
+//! stuck, and the next resident serves normally.
+//!
+//! Debug builds let a test hold an evaluation worker
+//! (`HOL_GUARD_TEST_HOLD_EVALUATION_FILE`) and shorten the stuck limit
+//! (`HOL_GUARD_TEST_STUCK_AFTER_MS`). Release builds compile both out, so this
+//! file only runs in debug builds.
+#![cfg(all(unix, debug_assertions))]
+
+use std::ffi::OsString;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+/// See `optional_command_authoring.rs`: nextest archives move the binary.
+fn runtime_binary() -> OsString {
+    [
+        "NEXTEST_BIN_EXE_hol-guard-runtime",
+        "NEXTEST_BIN_EXE_hol_guard_runtime",
+    ]
+    .into_iter()
+    .find_map(std::env::var_os)
+    .unwrap_or_else(|| env!("CARGO_BIN_EXE_hol-guard-runtime").into())
+}
+
+struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = tempfile::Builder::new()
+            .prefix("recover-stuck")
+            .tempdir_in("/tmp")
+            .unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let state = dir.path().join(".hol-guard").join("native-runtime");
+        fs::create_dir_all(&state).unwrap();
+        for folder in [dir.path().join(".hol-guard"), state] {
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let home = Self { dir };
+        home.provision_verifier_key();
+        home
+    }
+
+    /// The resident refuses to serve until the policy verifier key exists.
+    fn provision_verifier_key(&self) {
+        let mut child = self
+            .command()
+            .args(["provision-verifier-key", "--stdin"])
+            .arg(self.state())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let master = "5a".repeat(32);
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!(r#"{{"policy_integrity_key":"{master}"}}"#).as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "key provision failed: {output:?}");
+    }
+
+    fn state(&self) -> PathBuf {
+        self.dir.path().join(".hol-guard").join("native-runtime")
+    }
+
+    /// While this file exists, the resident's evaluation workers hold every
+    /// request they take.
+    fn hold_marker(&self) -> PathBuf {
+        self.dir.path().join("hold-evaluation")
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(runtime_binary());
+        command
+            .env("HOME", self.dir.path())
+            .env("HOL_GUARD_TEST_STUCK_AFTER_MS", "300")
+            .env("HOL_GUARD_TEST_HOLD_EVALUATION_FILE", self.hold_marker());
+        command
+    }
+
+    /// Start a resident. The prewarm holds a client lease for two minutes so
+    /// an ownerless resident does not retire under the test; it runs in the
+    /// background and is reaped once the test is done with that resident.
+    fn start(&self) -> Child {
+        let prewarm = self
+            .command()
+            .args(["resident-prewarm", "--state-dir"])
+            .arg(self.state())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        self.wait_for("serving", Duration::from_secs(30));
+        prewarm
+    }
+
+    fn recover(&self, dry_run: bool) -> Value {
+        let mut command = self.command();
+        command
+            .args(["resident-recover", "--state-dir"])
+            .arg(self.state());
+        if dry_run {
+            command.arg("--dry-run");
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "recover failed: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// Send one evaluation-lane request without waiting for its answer.
+    fn send_evaluation(&self) -> Child {
+        let mut child = self
+            .command()
+            .args(["resident-client", "--stdin"])
+            .arg(self.state())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(br#"{"operation":"command_model","request":{}}"#)
+            .unwrap();
+        child
+    }
+
+    fn wait_for(&self, state: &str, within: Duration) -> Value {
+        let deadline = Instant::now() + within;
+        loop {
+            let recovery = self.recover(true);
+            if recovery["state"] == state {
+                return recovery;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "resident never reached {state}: {recovery}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = Command::new(runtime_binary())
+            .env("HOME", self.dir.path())
+            .args(["resident-stop", "--state-dir"])
+            .arg(self.state())
+            .output();
+    }
+}
+
+fn reap(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn published_pids(state: &Path) -> Vec<u64> {
+    let mut pids = Vec::new();
+    for entry in walk(state) {
+        let Ok(text) = fs::read_to_string(&entry) else {
+            continue;
+        };
+        if let Ok(Value::Object(record)) = serde_json::from_str::<Value>(&text) {
+            if let Some(pid) = record.get("process_id").and_then(Value::as_u64) {
+                pids.push(pid);
+            }
+        }
+    }
+    pids
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn alive(pid: u64) -> bool {
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok()
+}
+
+#[test]
+fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
+    let home = Home::new();
+    let prewarm = home.start();
+    let before = published_pids(&home.state());
+    assert!(!before.is_empty(), "no resident record was published");
+
+    fs::write(home.hold_marker(), b"").unwrap();
+    let held = home.send_evaluation();
+    let stuck = home.wait_for("stuck", Duration::from_secs(15));
+    assert!(stuck["stuck_workers"].as_u64().unwrap() >= 1, "{stuck}");
+    assert_eq!(stuck["stopped"], false, "a dry run must not stop it");
+
+    let recovery = home.recover(false);
+    reap(held);
+    assert_eq!(recovery["state"], "stuck", "{recovery}");
+    assert_eq!(recovery["stopped"], true, "{recovery}");
+    assert!(recovery.get("stop_error").is_none(), "{recovery}");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // An ownerless resident retires on its own about a second after its last
+    // lease goes, so a stop that did nothing would still pass a later check.
+    while before.iter().any(|pid| alive(*pid)) {
+        assert!(Instant::now() < deadline, "the stuck resident kept running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_ne!(home.recover(true)["state"], "stuck");
+    // The prewarm's client lease stayed held throughout, as a live session's
+    // would, so the resident went because recover stopped it, not because it
+    // ran out of clients.
+    reap(prewarm);
+
+    fs::remove_file(home.hold_marker()).unwrap();
+    let prewarm = home.start();
+    let served = home.send_evaluation();
+    let status = served.wait_with_output().unwrap().status;
+    assert!(
+        status.success(),
+        "the fresh resident did not answer: {status:?}"
+    );
+    let fresh = home.recover(true);
+    assert_eq!(fresh["state"], "serving", "{fresh}");
+    assert_eq!(fresh["stuck_workers"], 0, "{fresh}");
+    let after = published_pids(&home.state());
+    assert!(
+        after.iter().any(|pid| !before.contains(pid)),
+        "no fresh resident replaced the stopped one: {before:?} -> {after:?}"
+    );
+    reap(prewarm);
+}
