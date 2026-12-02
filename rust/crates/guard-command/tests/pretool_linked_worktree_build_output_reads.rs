@@ -152,3 +152,23 @@ fn other_hidden_content_near_a_linked_worktree_keeps_its_review() {
         false,
     );
 }
+
+/// `du -sh` walks the whole tree to add it up, and prints the full path of
+/// any directory it cannot open. A size summary is admitted only when every
+/// directory below can be opened, so no error names a nested entry.
+#[cfg(unix)]
+#[test]
+fn size_summary_over_an_unreadable_nested_directory_keeps_its_review() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (layout, cwd) = build_layout("unreadable");
+    let private = layout.org.join("service-api/.next/cache/private-name");
+    std::fs::create_dir_all(&private).unwrap();
+    assert_decision(&cwd, &layout.home, "du -sh ../service-api/.next", true);
+    std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let held = std::panic::catch_unwind(|| {
+        assert_decision(&cwd, &layout.home, "du -sh ../service-api/.next", false);
+    });
+    std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o755)).unwrap();
+    held.unwrap();
+}

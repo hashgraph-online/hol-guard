@@ -152,7 +152,7 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
                             operand,
                             context.home_dir,
                             context.cwd,
-                        ) || super::read_paths::hidden_listing::repository_hidden_directory(
+                        ) || super::read_paths::hidden_listing::repository_hidden_size_summary(
                             operand,
                             context.home_dir,
                             context.cwd,

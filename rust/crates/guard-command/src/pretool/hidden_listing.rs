@@ -11,7 +11,7 @@ pub(in crate::pretool) use home::{
     absent_below_home_tool_directory, absent_home_hidden_tool_path, home_hidden_content_read,
     home_hidden_directory, home_hidden_link_names, home_hidden_size_summary,
     home_hidden_tool_directory, home_hidden_walk_clears_stores, resolved_home_hidden_content_read,
-    resolved_home_hidden_listing,
+    resolved_home_hidden_listing, size_walk_succeeds,
 };
 
 /// Agent state and tool trees whose entry names reveal agent state inside a
@@ -33,6 +33,24 @@ pub(in crate::pretool) fn repository_hidden_directory(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    repository_hidden_canonical(value, home_dir, cwd).is_some()
+}
+
+/// A size summary of a [`repository_hidden_directory`] operand whose whole
+/// walk succeeds, so `du` names nothing below it in an error.
+pub(in crate::pretool) fn repository_hidden_size_summary(
+    value: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    repository_hidden_canonical(value, home_dir, cwd).is_some_and(size_walk_succeeds)
+}
+
+fn repository_hidden_canonical(
+    value: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> Option<std::path::PathBuf> {
     let path = value.trim();
     // The kernel resolves `..` physically, as the canonical path below does,
     // except on Windows; a `~` spelling is the shell's to expand.
@@ -45,7 +63,7 @@ pub(in crate::pretool) fn repository_hidden_directory(
         || (parent_component
             && (path.starts_with('~') || (!cfg!(unix) && !lexical_parent_is_physical(path, cwd))))
     {
-        return false;
+        return None;
     }
     let expanded = super::expand_home_read_path(path, home_dir).unwrap_or_else(|| path.to_owned());
     let expanded = Path::new(&expanded);
@@ -54,17 +72,15 @@ pub(in crate::pretool) fn repository_hidden_directory(
     } else if let Some(root) = cwd.filter(|root| Path::new(root).is_absolute()) {
         Path::new(root).join(expanded)
     } else {
-        return false;
+        return None;
     };
-    let Ok(canonical) = std::fs::canonicalize(candidate) else {
-        return false;
-    };
+    let canonical = std::fs::canonicalize(candidate).ok()?;
     // A listing prints names and metadata only, so an existing regular file
     // is as safe as a directory under the same screens.
     if !canonical.is_dir() && !canonical.is_file() {
-        return false;
+        return None;
     }
-    repository_hidden_below(&canonical, home_dir, cwd, false)
+    repository_hidden_below(&canonical, home_dir, cwd, false).then_some(canonical)
 }
 
 /// Windows resolves `..` lexically, so the directory a listing reaches is the
