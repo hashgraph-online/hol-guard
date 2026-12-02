@@ -405,15 +405,21 @@ fn stays_offline(projected: &str, single: bool) -> bool {
             };
             match crate::pretool::executable_basename(executable) {
                 "gh" | "curl" | "kubectl" => true,
-                "git" => any(&[
-                    "fetch",
-                    "pull",
-                    "push",
-                    "ls-remote",
-                    "clone",
-                    "remote",
-                    "submodule",
-                ]),
+                // `git remote -v` and `git remote get-url` print the
+                // configuration; only the other remote verbs dial out.
+                "git" => {
+                    any(&[
+                        "fetch",
+                        "pull",
+                        "push",
+                        "ls-remote",
+                        "clone",
+                        "remote",
+                        "submodule",
+                    ]) && !crate::pretool::workspace_contained::remote_listing::listing(
+                        &segment.arguments,
+                    )
+                }
                 "npm" | "pnpm" | "yarn" | "bun" => any(&[
                     "view", "info", "show", "v", "outdated", "search", "ping", "whoami", "audit",
                 ]),
