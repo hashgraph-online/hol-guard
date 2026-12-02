@@ -85,7 +85,7 @@ The resident returns metadata and a stable error code to the agent. It never ret
 
 ### 5.2 Native storage and device-bound encryption
 
-The native store now generates a fresh random data-encryption key for each record write and stores that key as a separate item in the operating-system secure store. The record contains only an authenticated AES-256-GCM envelope with a schema version, key id, random nonce, ciphertext, and associated data bound to the reference account. A new write creates a new key and removes the old referenced key after verification. Values are zeroized after the operation.
+The native store now generates a fresh random data-encryption key for each record write and stores that key as a separate item in the operating-system secure store. The record contains only an authenticated AES-256-GCM envelope with a schema version, key id, random nonce, ciphertext, and associated data bound to the reference account. A new write creates a new key and attempts best-effort cleanup of the old referenced key after verification. Guaranteed key cleanup and orphan detection remain part of the outstanding platform qualification work. Values are zeroized after the operation.
 
 On macOS, use a generic-password item with a device-only, unlocked access class where supported and an optional user-presence policy. A Secure Enclave key can protect the wrapping key, but arbitrary secret bytes cannot be stored directly in the Secure Enclave. On Windows, use Credential Manager with the user profile and DPAPI or an equivalent device-bound primitive. On Linux, use Secret Service with a clear unavailable result when no session or unlocked collection exists. Unsupported, headless, and denied environments fail closed.
 
