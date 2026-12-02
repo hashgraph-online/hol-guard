@@ -938,7 +938,10 @@ fn cargo_selector(name: &str) -> bool {
 /// executable it runs for that answer. A `[target.<triple>]` linker or runner
 /// names one the same way, which is why the manifest proof reads the `build`
 /// and `target` configuration tables; the environment spells the same
-/// settings and has to be read with them.
+/// settings and has to be read with them. `RUST_TARGET_PATH` is where `rustc`
+/// looks for a target specification file when the configured target is not
+/// one it builds in, so a target name could otherwise reach a file the
+/// workspace wrote.
 ///
 /// Only the names that carry a program are read. `CARGO_TARGET_DIR`,
 /// `CARGO_BUILD_TARGET` and `CARGO_BUILD_JOBS` describe where output goes,
@@ -954,6 +957,7 @@ fn cargo_compiler_selector(name: &str) -> bool {
         "CARGO_BUILD_RUSTC",
         "CARGO_BUILD_RUSTC_WRAPPER",
         "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "RUST_TARGET_PATH",
     ]
     .contains(&name.as_str())
         || (name.starts_with("CARGO_TARGET_")
@@ -1002,6 +1006,7 @@ mod tests {
             "CARGO_BUILD_RUSTC_WRAPPER",
             "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
             "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER",
+            "RUST_TARGET_PATH",
         ] {
             assert!(cargo_compiler_selector(name), "{name}");
         }

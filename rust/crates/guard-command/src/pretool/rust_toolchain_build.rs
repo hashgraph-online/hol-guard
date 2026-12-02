@@ -16,7 +16,16 @@
 //! `rustdoc` and `rustdocflags` are not read by the query, and they stay
 //! reviewed anyway because a key this reading has not been written against
 //! is no proof. A `target` given as a spec file path or a `.json` name keeps
-//! the review too. Only built-in triple names are read.
+//! the review too.
+//!
+//! A `target` spelled as a triple is read without checking that `rustc`
+//! builds it in. For a name it does not build in, `rustc` looks for
+//! `<name>.json` only in the directories `RUST_TARGET_PATH` lists and in the
+//! toolchain's own sysroot. The environment proof keeps the review whenever
+//! `RUST_TARGET_PATH` is set, and the sysroot belongs to the official
+//! toolchain the proxy check already selected, so such a name reaches no file
+//! the workspace wrote. A name that is not built in at all only makes the
+//! query fail.
 
 /// `[build]` keys that set how much of the machine a build uses, where its
 /// output goes, or which built-in target it is for.
@@ -53,7 +62,8 @@ fn names_triples(value: &toml::Value) -> bool {
     }
 }
 
-/// A target triple, not a path to a target specification file.
+/// A name spelled as a target triple, not a path to a target specification
+/// file. Whether `rustc` builds it in is not checked; see the module notes.
 fn triple_name(name: &str) -> bool {
     name.split('-').count() >= 2
         && !name.to_ascii_lowercase().ends_with(".json")
