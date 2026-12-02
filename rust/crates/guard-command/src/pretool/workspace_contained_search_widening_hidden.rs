@@ -166,7 +166,11 @@ fn excludes_git(path: &Path, cwd: &Path, is_dir: bool, exclusions: &[String]) ->
             if directory_only && !is_dir {
                 return false;
             }
-            match alternative.trim_start_matches('/').trim_end_matches('/') {
+            // Strip at most one anchor and one directory suffix. Repeated
+            // separators are not equivalent exclusions in ripgrep.
+            let pattern = alternative.strip_prefix('/').unwrap_or(&alternative);
+            let pattern = pattern.strip_suffix('/').unwrap_or(pattern);
+            match pattern {
                 ".git" => !anchored || top,
                 "**/.git" => true,
                 "**/.git/**" => is_dir,
