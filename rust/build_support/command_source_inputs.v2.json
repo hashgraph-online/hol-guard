@@ -264,6 +264,7 @@
       "src/native_command_substituted_producers.rs",
       "src/native_command_unmodeled.rs",
       "src/native_command_unmodeled_ansi_c_tests.rs",
+      "src/native_command_unmodeled_arithmetic_value.rs",
       "src/native_command_unmodeled_case.rs",
       "src/native_command_unmodeled_clock.rs",
       "src/native_command_unmodeled_compound.rs",
