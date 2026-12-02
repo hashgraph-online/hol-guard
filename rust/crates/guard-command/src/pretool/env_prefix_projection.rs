@@ -143,6 +143,8 @@ pub(super) struct ReviewedProjection {
     pub(super) setting: String,
     /// Whether every such setting is data the read-only profiles drop.
     pub(super) data_only: bool,
+    /// The program word of each simple command that carried such a setting.
+    pub(super) programs: Vec<String>,
 }
 
 /// The command with every inert environment prefix removed, or `None` when
@@ -164,6 +166,7 @@ pub(super) fn project_reviewed(
         command,
         setting: settings.first?,
         data_only: settings.data_only,
+        programs: settings.programs,
     })
 }
 
@@ -313,6 +316,7 @@ fn strip_prefixes(
 ) -> Option<usize> {
     let mut stripped = false;
     let mut required = Vec::new();
+    let recorded_before = setting.as_deref().map_or(0, |reviewed| reviewed.recorded);
     // A bare `exec` hands the shell's process to the command that follows, so
     // the program the rest of the words run, and the arguments it runs with,
     // are the ones the bare spelling runs. Read past it so a setting behind it
@@ -401,6 +405,9 @@ fn strip_prefixes(
     // own it is the command the caller wrote, and nothing here has read it.
     if let (Some(at), true) = (launcher, stripped) {
         removed[at] = true;
+    }
+    if let Some(reviewed) = setting.filter(|reviewed| reviewed.recorded > recorded_before) {
+        reviewed.programs.push(tokens[index].value.clone());
     }
     Some(index)
 }

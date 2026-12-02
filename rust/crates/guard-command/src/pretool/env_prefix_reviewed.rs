@@ -52,6 +52,13 @@ pub(super) struct Reviewed {
     pub(super) first: Option<String>,
     /// Whether every one is plain data the read-only profiles drop.
     pub(super) data_only: bool,
+    /// How many have been recorded, so the projection can tell which simple
+    /// command carried one.
+    pub(super) recorded: usize,
+    /// The program word of each simple command that carried one. A shell
+    /// applies a prefix to its own simple command only, so these are the
+    /// only programs a removed setting can reach.
+    pub(super) programs: Vec<String>,
 }
 
 impl Default for Reviewed {
@@ -59,6 +66,8 @@ impl Default for Reviewed {
         Self {
             first: None,
             data_only: true,
+            recorded: 0,
+            programs: Vec::new(),
         }
     }
 }
@@ -67,6 +76,7 @@ impl Default for Reviewed {
 /// picks where a toolchain finds its modules.
 pub(super) fn record(reviewed: &mut Reviewed, name: &str, value: &str, search_path: bool) {
     reviewed.first.get_or_insert_with(|| name.to_owned());
+    reviewed.recorded += 1;
     reviewed.data_only &= !search_path && plain_data(name, value);
 }
 

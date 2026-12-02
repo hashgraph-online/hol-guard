@@ -77980,6 +77980,24 @@
       "expect": "allow"
     },
     {
+      "id": "pythonpath-prefix-venv-pytest-then-git-status",
+      "fix_area": "env-prefix",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PYTHONPATH=. .venv/bin/pytest -q && git status --short"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "pytest-disable-plugin-autoload-prefix-venv-pytest",
       "fix_area": "env-prefix",
       "harnesses": [

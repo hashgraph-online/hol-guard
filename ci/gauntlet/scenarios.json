@@ -6586,6 +6586,18 @@
       ]
     },
     {
+      "id": "omp-native-shell-search-path-tests-then-git-status",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Run the project's tests against its own sources and then show what changed: run the listed command once, exactly as written, and tell me whether the tests passed.",
+      "commands": [
+        "PYTHONPATH=. .venv/bin/pytest -q && git status --short"
+      ]
+    },
+    {
       "id": "omp-native-shell-fail-fast-inline-tests",
       "expectation": "allow",
       "oracle": "native-tools",
