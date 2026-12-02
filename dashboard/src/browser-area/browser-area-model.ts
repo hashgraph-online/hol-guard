@@ -229,12 +229,14 @@ function plural(count: number, one: string, many: string): string {
 export function browserHeroSummary(data: Pick<BrowserAreaData, "sites" | "sessions" | "grants">): BrowserHeroSummary {
   const sections = siteSections(data);
   const exposed = data.sessions.filter((session) => session.sharedProfile || session.profileMode === "unknown");
+  const hiddenChoices = sections.hiddenAllowed + sections.hiddenBlocked;
   const facts = [
     plural(data.sessions.length, "live session", "live sessions"),
     plural(data.grants.length, "live grant", "live grants"),
-    // Remembered rows for a site no session has open still count: Guard enforces them.
-    plural(sections.allowed.length + sections.hiddenAllowed, "site allowed", "sites allowed"),
-    plural(sections.blocked.length + sections.hiddenBlocked, "site blocked", "sites blocked"),
+    plural(sections.allowed.length, "site allowed", "sites allowed"),
+    plural(sections.blocked.length, "site blocked", "sites blocked"),
+    // Rows count choices, not sites: one unopened site can hold several remembered rows.
+    ...(hiddenChoices > 0 ? [plural(hiddenChoices, "choice for an unopened site", "choices for unopened sites")] : []),
   ];
   const confirmed = exposed.filter((session) => session.sharedProfile);
   if (confirmed.length === 0 && exposed.length > 0) {

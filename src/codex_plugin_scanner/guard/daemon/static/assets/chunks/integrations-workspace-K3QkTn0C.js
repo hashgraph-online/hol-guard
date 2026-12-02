@@ -487,12 +487,14 @@ function plural$1(count, one, many) {
 function browserHeroSummary(data) {
   const sections = siteSections(data);
   const exposed = data.sessions.filter((session) => session.sharedProfile || session.profileMode === "unknown");
+  const hiddenChoices = sections.hiddenAllowed + sections.hiddenBlocked;
   const facts = [
     plural$1(data.sessions.length, "live session", "live sessions"),
     plural$1(data.grants.length, "live grant", "live grants"),
-    // Remembered rows for a site no session has open still count: Guard enforces them.
-    plural$1(sections.allowed.length + sections.hiddenAllowed, "site allowed", "sites allowed"),
-    plural$1(sections.blocked.length + sections.hiddenBlocked, "site blocked", "sites blocked")
+    plural$1(sections.allowed.length, "site allowed", "sites allowed"),
+    plural$1(sections.blocked.length, "site blocked", "sites blocked"),
+    // Rows count choices, not sites: one unopened site can hold several remembered rows.
+    ...hiddenChoices > 0 ? [plural$1(hiddenChoices, "choice for an unopened site", "choices for unopened sites")] : []
   ];
   const confirmed = exposed.filter((session) => session.sharedProfile);
   if (confirmed.length === 0 && exposed.length > 0) {

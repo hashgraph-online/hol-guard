@@ -242,7 +242,11 @@ assert.match(
   renderToStaticMarkup(createElement(SessionsSection, { sessions: [{ ...sessions[1], profileMode: "unknown", sharedProfile: false }], density: "simple" })),
   /text-brand-attention-text/,
 );
-assert.deepEqual(browserHeroSummary({ sites: unnamed, sessions: [], grants: [] }).facts.slice(2), ["2 sites allowed", "1 site blocked"]);
+assert.deepEqual(browserHeroSummary({ sites: unnamed, sessions: [], grants: [] }).facts.slice(2), [
+  "0 sites allowed",
+  "0 sites blocked",
+  "3 choices for unopened sites",
+]);
 const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
 assert.equal(idle.badge, "Ready");
 const heroMarkup = renderToStaticMarkup(createElement(BrowserHero, { summary: exposed }));
