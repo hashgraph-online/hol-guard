@@ -59,6 +59,7 @@ pub(super) fn launch(
         }),
         environment: None,
         environment_binaries: None,
+        environment_interpreter: None,
         workspace_writes: contained,
     }))
 }

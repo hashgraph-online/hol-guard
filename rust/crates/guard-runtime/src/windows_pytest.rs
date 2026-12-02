@@ -170,12 +170,11 @@ fn environment_root(launcher: &Path) -> Option<PathBuf> {
 
 /// The all-users install a `pyvenv.cfg` records as the environment's base.
 ///
-/// The interpreter the container runs is the environment's own copy, so this
-/// does not decide which bytes execute. It decides whether the directory is a
-/// virtual environment of a Python the machine installed for every user at
-/// all: an environment that cannot name one is not a shape this profile
-/// contains, and it keeps its review.
-fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
+/// The container runs this install, not the environment's own `python.exe`,
+/// which on Windows is a launcher that would start it as a child process. An
+/// environment that cannot name an install the machine made for every user is
+/// not a shape this profile contains, and it keeps its review.
+pub(crate) fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
     let configuration = environment.join("pyvenv.cfg");
     let unreadable = || {
         unavailable("Contained pytest on Windows runs from a virtual environment; this directory has no readable `pyvenv.cfg`.")

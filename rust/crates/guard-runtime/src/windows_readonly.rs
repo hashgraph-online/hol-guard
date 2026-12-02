@@ -296,6 +296,10 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A contained pytest launch starts the environment's base interpreter
+    /// itself; this is the path from the run's directory to the environment's
+    /// own `python.exe`, handed over as `__PYVENV_LAUNCHER__`.
+    environment_interpreter: Option<PathBuf>,
     /// A workspace-contained launch: every change the run made in the private
     /// copy is published back to the workspace afterwards.
     workspace_writes: bool,
@@ -382,16 +386,29 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             relative_cwd,
             interpreter.parent().ok_or_else(invalid)?,
         );
+        // A Windows environment's `python.exe` is a launcher that starts the
+        // base interpreter as a child process, which the container refuses
+        // (`Unable to create process`, exit 101). The run starts that base
+        // interpreter directly, an all-users install the planner already
+        // required, and names the environment's own `python.exe` in
+        // `__PYVENV_LAUNCHER__` exactly as the launcher would, so the run
+        // keeps the environment's prefix and `site-packages`.
+        let base = crate::windows_pytest::base_interpreter(&workspace.join(&environment))
+            .map_err(|_| invalid())?;
         return Ok(Launch {
             workspace,
             cwd,
             timeout: Duration::from_secs(timeout),
-            executable: interpreter,
+            executable: base,
             arguments: rest.iter().map(OsString::from).collect(),
             node: false,
             build: None,
             environment: Some(environment),
             environment_binaries: Some(binaries),
+            environment_interpreter: Some(crate::windows_pytest::relative_from(
+                relative_cwd,
+                &interpreter,
+            )),
             workspace_writes: false,
         });
     }
@@ -413,6 +430,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+        environment_interpreter: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -430,6 +449,8 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+        environment_interpreter: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -478,6 +499,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }),
         environment: None,
         environment_binaries: None,
+        environment_interpreter: None,
         workspace_writes,
     })
 }
@@ -578,11 +600,14 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let withhold = withheld(&patterns, launch.environment.as_deref());
     let withhold_dependency = dependency_withheld(&patterns);
-    let environment = environment(
+    let mut environment = environment(
         &launch.executable,
         launch.node,
         launch.environment_binaries.as_deref(),
     );
+    if let Some(interpreter) = &launch.environment_interpreter {
+        environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
+    }
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
