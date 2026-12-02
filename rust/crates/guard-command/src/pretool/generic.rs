@@ -17,6 +17,8 @@ mod env_prefix_projection;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 pub use env_prefix_projection::bindable_setting;
+#[cfg(unix)]
+pub(super) use env_prefix_projection::project_heredoc_script;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;

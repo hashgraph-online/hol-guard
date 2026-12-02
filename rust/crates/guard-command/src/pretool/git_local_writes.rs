@@ -84,11 +84,15 @@ const READ_PERMISSION: &str = "command.github.permission.read-remote";
 
 /// Rules the packaged catalog ships disabled; they count only on segments
 /// proven as reads (`git worktree list`), never raising a review of their own.
+/// `git reflog expire` and `delete` are never proven reads, so they stay reviewed.
 const READ_RULES: &[&str] = &[
     "command.git.status",
     "command.git.log",
     "command.git.diff",
     "command.git.show",
+    "command.git.blame",
+    "command.git.describe",
+    "command.git.reflog",
     "command.git.ls-files",
     "command.git.grep",
     "command.git.worktree",
@@ -460,15 +464,13 @@ pub(in crate::pretool) fn configured_read(
 /// `git add` or an unsigned `git commit -m` in a form proven here, given the
 /// words after `git`; the steps `git_init_chain` runs in a new repository.
 pub(in crate::pretool) fn index_or_commit(words: &[&str]) -> bool {
-    match words.split_first() {
-        Some((first, rest)) => {
-            match crate::command_compatibility::canonical_git_subcommand(first) {
-                "add" => forms::add(rest),
-                "commit" => forms::commit_form(rest) == Some(false),
-                _ => false,
-            }
-        }
-        None => false,
+    let Some((first, rest)) = words.split_first() else {
+        return false;
+    };
+    match crate::command_compatibility::canonical_git_subcommand(first) {
+        "add" => forms::add(rest),
+        "commit" => forms::commit_form(rest) == Some(false),
+        _ => false,
     }
 }
 

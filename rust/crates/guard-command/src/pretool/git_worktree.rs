@@ -3,8 +3,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+#[path = "git_worktree_attributes.rs"]
+mod attributes;
 #[path = "git_worktree_hooks.rs"]
 mod hooks;
+#[path = "git_worktree_line_endings.rs"]
+mod line_endings;
 #[path = "git_worktree_links.rs"]
 mod links;
 #[path = "git_worktree_config.rs"]
@@ -12,10 +16,14 @@ mod sources;
 #[path = "git_worktree_tracking.rs"]
 mod tracking;
 
+use attributes::{attribute_sources_free, mentions_filter};
 pub(super) use hooks::tree_names_any;
 use hooks::{hooks_are_inert, repository_hooks_inert};
-pub(super) use links::tracked_directory_with_free_name;
-use sources::{expand_config_path, safe_worktree_config, ConfigFacts};
+pub(super) use links::{
+    checkout_matches_working_tree, checkout_writes_blob_bytes, tracked_checkout_entry,
+    tracked_directory_with_free_name, CheckoutEntry,
+};
+use sources::{safe_worktree_config, ConfigFacts};
 
 /// The whole configuration listing, every entry of which the screen below
 /// judges. Long-lived repositories collect a `branch.<name>` section for each
@@ -59,25 +67,7 @@ pub(super) fn worktree_add_execution_free(
         Ok(_) => return Some(false),
         Err(_) => return None,
     }
-    let (status, output) = git_query(
-        &base,
-        leading,
-        [
-            "--no-pager",
-            "config",
-            "--includes",
-            "--show-scope",
-            "--null",
-            "--get-regexp",
-            "^.*$",
-        ],
-        deadline,
-        CONFIG_LIMIT,
-    )?;
-    if !(status.success() || status.code() == Some(1) && output.is_empty()) {
-        return None;
-    }
-    let Some(facts) = safe_worktree_config(&output, &git_home)? else {
+    let Some(facts) = config_facts(&base, leading, &git_home, deadline)? else {
         return Some(false);
     };
     let [git_dir, common_dir] = git_paths(
@@ -221,7 +211,7 @@ pub(super) fn worktree_add_execution_free(
         return Some(facts.only_standard_lfs);
     }
     let commit = commit_id(&output)?;
-    let attribute_sources_free = no_filter_attributes(
+    let free = attribute_sources_free(
         &base,
         leading,
         commit,
@@ -230,114 +220,38 @@ pub(super) fn worktree_add_execution_free(
         &git_home,
         execution_environment?,
         deadline,
+        &mentions_filter,
     )?;
-    Some(attribute_sources_free)
+    Some(free)
 }
 
-const ATTRIBUTES_LIMIT: u64 = 1024 * 1024;
-const MAX_TREE_ATTRIBUTE_FILES: usize = 16;
-
-fn mentions_filter(bytes: &[u8]) -> bool {
-    bytes
-        .windows(6)
-        .any(|window| window.eq_ignore_ascii_case(b"filter"))
-}
-
-/// A global filter driver only runs for paths whose attributes assign
-/// `filter=`. Prove no attribute source of this checkout mentions `filter`:
-/// the checked-out tree's `.gitattributes` files, `info/attributes`, and the
-/// global attributes file. `None` is doubt and keeps review.
-#[allow(clippy::too_many_arguments)]
-fn no_filter_attributes(
+/// The screened configuration the new checkout runs under. `Some(None)`
+/// when a setting could run a program or redirect the checkout.
+fn config_facts(
     base: &Command,
     leading: &[String],
-    commit: &str,
-    common_dir: &Path,
-    facts: &ConfigFacts,
     git_home: &Path,
-    environment: &guard_contracts::GuardExecutionEnvironmentV1,
     deadline: Instant,
-) -> Option<bool> {
-    if facts.attribute_source_override {
-        return Some(false);
-    }
-    // Tree `.gitattributes` files.
-    let (status, listing) = git_query_with_args(
+) -> Option<Option<ConfigFacts>> {
+    let (status, output) = git_query(
         base,
         leading,
-        &["ls-tree", "-r", "-z", "--name-only", commit],
+        [
+            "--no-pager",
+            "config",
+            "--includes",
+            "--show-scope",
+            "--null",
+            "--get-regexp",
+            "^.*$",
+        ],
         deadline,
-        super::git_probe::LISTING_LIMIT,
+        CONFIG_LIMIT,
     )?;
-    if !status.success() {
+    if !(status.success() || status.code() == Some(1) && output.is_empty()) {
         return None;
     }
-    let mut seen = 0;
-    for path in listing
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-    {
-        let name = path.rsplit(|byte| *byte == b'/').next().unwrap_or(path);
-        if name != b".gitattributes" {
-            continue;
-        }
-        seen += 1;
-        if seen > MAX_TREE_ATTRIBUTE_FILES {
-            return None;
-        }
-        let object = format!("{commit}:{}", std::str::from_utf8(path).ok()?);
-        let (status, content) = git_query_with_args(
-            base,
-            leading,
-            &["cat-file", "blob", &object],
-            deadline,
-            ATTRIBUTES_LIMIT,
-        )?;
-        if !status.success() {
-            return None;
-        }
-        if mentions_filter(&content) {
-            return Some(false);
-        }
-    }
-    // Repository-wide and user-wide attribute files.
-    let global = match facts.attributes_file.as_deref() {
-        Some(value) => expand_config_path(value, git_home)?,
-        None => match environment.xdg_config_home.as_deref() {
-            Some(directory) => Path::new(directory).join("git/attributes"),
-            None => git_home.join(".config/git/attributes"),
-        },
-    };
-    // Git also reads the system attributes file.
-    let system = sources::system_attribute_files(base, leading, deadline)?;
-    for file in [common_dir.join("info/attributes"), global]
-        .into_iter()
-        .chain(system)
-    {
-        if attributes_file_mentions_filter(&file)? {
-            return Some(false);
-        }
-    }
-    Some(true)
-}
-
-fn attributes_file_mentions_filter(path: &Path) -> Option<bool> {
-    use std::io::Read;
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(false),
-        Err(_) => return None,
-    };
-    if !metadata.is_file() || metadata.len() > ATTRIBUTES_LIMIT {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    crate::pretool::regular_file::open_regular(path)
-        .ok()?
-        .take(ATTRIBUTES_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= ATTRIBUTES_LIMIT).then(|| mentions_filter(&bytes))
+    safe_worktree_config(&output, git_home)
 }
 
 pub(super) fn trusted_pipeline_command(

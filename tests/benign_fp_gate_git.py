@@ -72,6 +72,14 @@ def _session_worktree(org: Path, home: Path) -> None:
     worktree = org.parent / "app-portal-fix"
     _git(portal, "worktree", "add", "--quiet", "-b", "fix/report-lane", str(worktree), home=home)
     _git(home, "clone", "--quiet", str(portal), str(org.parent / "app-portal-clone"), home=home)
+    # A second linked worktree whose framework build output a session reads
+    # and sizes from the main checkout, beside hidden notes that stay reviewed.
+    build = home / "review-worktree"
+    _git(portal, "worktree", "add", "--quiet", "-b", "perf/cwv", str(build), home=home)
+    _write(build / ".next" / "BUILD_ID", "aB3_x-9QzK1\n")
+    _write(build / ".next" / "build-manifest.json", '{"pages": {}}\n')
+    _write(build / ".next" / "static" / "chunks" / "main.js", "console.log(1);\n")
+    _write(build / ".private" / "notes.md", "# Notes\nSynthetic notes.\n")
     _write(worktree / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '7d');\n")
     _git(worktree, "commit", "--quiet", "-am", "widen report window", home=home)
     # The lane this worktree left before it came back, so ``-`` names a
@@ -87,6 +95,11 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(worktree / "vitest.config.ts", "export default { test: { environment: 'node' } };\n")
     # The one test file a session names when it runs a single case from here.
     _write(worktree / "src" / "index.test.ts", "import { test } from 'vitest';\ntest('report window', () => {});\n")
+    # Two names the Gauntlet workspace carries as well: one with spaces, which
+    # an unquoted loop variable splits into words, and one with a non-ASCII
+    # letter, which a `?` matches as one character or two bytes by locale.
+    _write(worktree / "src" / "path with spaces.ts", "export const spaced = 1;\n")
+    _write(worktree / "src" / "caf\u00e9.ts", "export const accented = 2;\n")
     # The worktree deliberately has no ``node_modules``. Cases link the main
     # checkout's tree in here and then list the worktree, which is what a
     # session does to skip a second install; if the directory were already

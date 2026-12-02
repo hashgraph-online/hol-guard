@@ -11,7 +11,7 @@ pub(in crate::pretool) use home::{
     absent_below_home_tool_directory, absent_home_hidden_tool_path, home_hidden_content_read,
     home_hidden_directory, home_hidden_link_names, home_hidden_size_summary,
     home_hidden_tool_directory, home_hidden_walk_clears_stores, resolved_home_hidden_content_read,
-    resolved_home_hidden_listing,
+    resolved_home_hidden_listing, size_walk_succeeds,
 };
 
 /// Agent state and tool trees whose entry names reveal agent state inside a
@@ -33,6 +33,24 @@ pub(in crate::pretool) fn repository_hidden_directory(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
+    repository_hidden_canonical(value, home_dir, cwd).is_some()
+}
+
+/// A size summary of a [`repository_hidden_directory`] operand whose whole
+/// walk succeeds, so `du` names nothing below it in an error.
+pub(in crate::pretool) fn repository_hidden_size_summary(
+    value: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    repository_hidden_canonical(value, home_dir, cwd).is_some_and(size_walk_succeeds)
+}
+
+fn repository_hidden_canonical(
+    value: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> Option<std::path::PathBuf> {
     let path = value.trim();
     // The kernel resolves `..` physically, as the canonical path below does,
     // except on Windows; a `~` spelling is the shell's to expand.
@@ -45,7 +63,7 @@ pub(in crate::pretool) fn repository_hidden_directory(
         || (parent_component
             && (path.starts_with('~') || (!cfg!(unix) && !lexical_parent_is_physical(path, cwd))))
     {
-        return false;
+        return None;
     }
     let expanded = super::expand_home_read_path(path, home_dir).unwrap_or_else(|| path.to_owned());
     let expanded = Path::new(&expanded);
@@ -54,17 +72,15 @@ pub(in crate::pretool) fn repository_hidden_directory(
     } else if let Some(root) = cwd.filter(|root| Path::new(root).is_absolute()) {
         Path::new(root).join(expanded)
     } else {
-        return false;
+        return None;
     };
-    let Ok(canonical) = std::fs::canonicalize(candidate) else {
-        return false;
-    };
+    let canonical = std::fs::canonicalize(candidate).ok()?;
     // A listing prints names and metadata only, so an existing regular file
     // is as safe as a directory under the same screens.
     if !canonical.is_dir() && !canonical.is_file() {
-        return false;
+        return None;
     }
-    repository_hidden_below(&canonical, home_dir, cwd, false)
+    repository_hidden_below(&canonical, home_dir, cwd, false).then_some(canonical)
 }
 
 /// Windows resolves `..` lexically, so the directory a listing reaches is the
@@ -216,7 +232,7 @@ pub(in crate::pretool) fn repository_hidden_marker_file(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    marker::numeric_marker_file(canonical)
+    (marker::numeric_marker_file(canonical) || marker::build_id_marker(canonical))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -321,8 +337,8 @@ fn repository_hidden_below(
     let Some((leaf, parents)) = names.split_last() else {
         return false;
     };
-    let manifest = plugin_manifest_names(leaf, parents);
-    if content_read && !working_in(repository, &home, home_dir, cwd, manifest) {
+    let linked = plugin_manifest_names(leaf, parents) || marker::build_output_parents(parents);
+    if content_read && !working_in(repository, &home, home_dir, cwd, linked) {
         return false;
     }
     if names
@@ -371,9 +387,10 @@ fn repository_hidden_below(
 /// work tree nearest the working directory has to be the file's repository, or
 /// an ancestor of it.
 ///
-/// A plugin manifest in a linked worktree of that same repository, which
-/// `git worktree add` often puts in a temporary directory, belongs to the
-/// repository checked out elsewhere rather than a sibling. Other hidden
+/// A plugin manifest or a build output file such as
+/// `.next/build-manifest.json` in a linked worktree of that same repository,
+/// which `git worktree add` often puts in a temporary directory, belongs to
+/// the repository checked out elsewhere rather than a sibling. Other hidden
 /// documents there, such as `.private/notes.md`, keep the sibling review.
 /// Git's common directory and the worktree's registered backlink have to
 /// agree, so a stray `.git` file cannot nominate a directory.
@@ -382,7 +399,7 @@ fn working_in(
     home: &Path,
     home_dir: Option<&str>,
     cwd: Option<&str>,
-    manifest: bool,
+    linked: bool,
 ) -> bool {
     let Some(cwd) = cwd.and_then(|value| std::fs::canonicalize(value).ok()) else {
         return false;
@@ -397,7 +414,7 @@ fn working_in(
         return false;
     }
     repository.starts_with(tree)
-        || (manifest && crate::pretool::worktree_writes::same_repository_worktree(tree, repository))
+        || (linked && crate::pretool::worktree_writes::same_repository_worktree(tree, repository))
 }
 
 /// What the repository's own path has to clear.

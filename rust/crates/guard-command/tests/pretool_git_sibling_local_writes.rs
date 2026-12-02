@@ -150,6 +150,12 @@ fn stash_restores_and_identity_variables_are_local_writes() {
         "git stash pop -q 0",
         "git stash pop",
         "git stash pop 2>&1 | tail -2; git log --oneline -3",
+        // A proven reflog, blame or describe beside a stash read adds nothing.
+        "git reflog && git stash list",
+        "git reflog -10; git stash show",
+        "git stash list && git reflog show HEAD",
+        "git blame README.md && git stash list",
+        "git describe --always && git stash list",
         "GIT_AUTHOR_NAME=dev GIT_AUTHOR_EMAIL=dev@example.com git commit -m \"fix: x\"",
         "GIT_COMMITTER_NAME=dev GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit --amend --no-edit",
     ] {
@@ -161,6 +167,9 @@ fn stash_restores_and_identity_variables_are_local_writes() {
         "git stash apply stash@{0} stash@{1}",
         "git stash list -p",
         "git stash show --ext-diff",
+        "git reflog expire --expire=now --all && git stash list",
+        "git reflog delete HEAD@{1}; git stash list",
+        "git reflog --ext-diff -p && git stash list",
         "git stash show --textconv stash@{0}",
         "git stash show stash@{0} stash@{1}",
         "git config core.pager 'sh -c id'; git log",
@@ -188,6 +197,12 @@ fn stash_restores_and_identity_variables_are_local_writes() {
         ("pager.diff", "sh -c id", "git stash show --stat"),
         ("diff.external", "sh -c id", "git stash show -p"),
         ("pager.log", "sh -c id", "git stash list"),
+        ("pager.reflog", "sh -c id", "git reflog && git stash list"),
+        (
+            "pager.blame",
+            "sh -c id",
+            "git blame README.md && git stash list",
+        ),
         ("pager.status", "sh -c id", "git stash pop"),
         ("merge.custom.driver", "sh -c id", "git stash apply"),
         // A plain commit in this main checkout takes the workspace sandbox;

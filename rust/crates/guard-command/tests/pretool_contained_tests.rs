@@ -376,7 +376,8 @@ fn bun_test_runs_contained_without_admitting_its_loading_options() {
         assert_eq!(result.decision, "deny", "{command}");
         // Without a sandbox the command keeps the package-manager review
         // `bun` invocations already take, as the vitest cases above do.
-        let expected = if contained_host() {
+        // Windows runs it in the node-test read-only sandbox.
+        let expected = if contained_host() || cfg!(windows) {
             "native_node_test_readonly_containment_required"
         } else {
             "native_package_review"

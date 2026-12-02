@@ -150,6 +150,21 @@ fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
 }
 
 #[test]
+fn a_bun_run_of_a_sibling_entry_is_contained() {
+    let (_fixture, home, work, other) = project();
+    let other = other.to_str().unwrap().replace('\\', "/");
+    let run =
+        format!("bun '{other}/node_modules/jest/bin/jest.js' --config '{other}/jest.config.js'");
+    for command in [
+        run.clone(),
+        format!("cd '{other}' && git status --short && {run}"),
+    ] {
+        let verdict = weighed(&home, &work, "claude-code", &command);
+        assert!(contained(&verdict), "{command}: {verdict:?}");
+    }
+}
+
+#[test]
 fn other_shapes_and_harnesses_keep_their_review() {
     let (_fixture, home, work, other) = project();
     let other = other.to_str().unwrap().replace('\\', "/");
@@ -161,8 +176,6 @@ fn other_shapes_and_harnesses_keep_their_review() {
         // Redirects and background runs the sink cannot reproduce.
         "node node_modules/jest/bin/jest.js > out.txt".to_owned(),
         "node node_modules/jest/bin/jest.js &".to_owned(),
-        // Bun is not staged by the snapshot runner.
-        format!("bun '{other}/node_modules/jest/bin/jest.js' --config '{other}/jest.config.js'"),
     ] {
         let verdict = weighed(&home, &work, "claude-code", &command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");
