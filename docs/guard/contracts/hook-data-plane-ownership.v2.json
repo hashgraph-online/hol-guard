@@ -515,6 +515,7 @@
     "src/codex_plugin_scanner/guard/native_runtime_values.py",
     "src/codex_plugin_scanner/guard/native_directory_trust.py",
     "src/codex_plugin_scanner/guard/native_execution.py",
+    "src/codex_plugin_scanner/guard/native_secret_execution.py",
     "src/codex_plugin_scanner/guard/native_prompt.py",
     "src/codex_plugin_scanner/guard/native_rich_command_model.py",
     "src/codex_plugin_scanner/guard/native_route_receipt.py",
