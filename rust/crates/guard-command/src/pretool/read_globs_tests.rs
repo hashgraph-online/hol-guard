@@ -56,11 +56,13 @@ fn only_plain_last_component_patterns_are_modelled() {
     }
 }
 
-/// The body of an unrolled `for` loop reads its variable unquoted, so a name
-/// holding whitespace would reach the program as two arguments rather than as
-/// the path this proof read.
+/// The body of an unrolled `for` loop may read its variable unquoted, so a
+/// name holding a space reaches the program as several arguments rather than
+/// as the path this proof read. Each of those fields must be a read of its
+/// own: a missing name reads nothing, while a key or an option keeps the
+/// review.
 #[test]
-fn a_match_that_would_split_into_two_words_is_refused() {
+fn a_match_that_would_split_into_several_words_reads_each_field() {
     let root =
         std::path::Path::new("/tmp").join(format!("guard-glob-split-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -83,7 +85,82 @@ fn a_match_that_would_split_into_two_words_is_refused() {
         Some(vec!["src/one.ts".to_owned()])
     );
     std::fs::write(source.join("two words.ts"), "export {};\n").unwrap();
-    assert_eq!(super::glob_file_matches("src/*.ts", context), None);
+    assert_eq!(
+        super::glob_file_matches("src/*.ts", context).map(|mut words| {
+            words.sort();
+            words
+        }),
+        Some(vec!["src/one.ts".to_owned(), "src/two words.ts".to_owned()])
+    );
+    // A field naming a key beside the working directory, an option, a field
+    // the shell never tilde-expands, an `awk` assignment and a tab.
+    std::fs::write(workspace.join("id_rsa"), "key\n").unwrap();
+    for name in [
+        "a id_rsa b.ts",
+        "a -n.ts",
+        "a ~notes.ts",
+        "a FS=x.ts",
+        "a\tb.ts",
+    ] {
+        std::fs::write(source.join(name), "export {};\n").unwrap();
+        assert_eq!(
+            super::glob_file_matches("src/*.ts", context),
+            None,
+            "{name}"
+        );
+        std::fs::remove_file(source.join(name)).unwrap();
+    }
+    // A directory named ` ~` beside a harmless home file of the same name:
+    // the split field `~/README.md` opens the workspace's own `~` directory,
+    // never the home file, and the quoted word opens ` ~/README.md`.
+    std::fs::write(home.join("README.md"), "home\n").unwrap();
+    std::fs::create_dir_all(workspace.join(" ~")).unwrap();
+    std::fs::write(workspace.join(" ~/README.md"), "notes\n").unwrap();
+    assert_eq!(super::glob_file_matches("??*/README.md", context), None);
+    assert_eq!(super::glob_file_matches(" ~/*.md", context), None);
+    std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
+    assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Which non-ASCII names `?` and case folding reach turns on the locale. A
+/// name no locale can match is skipped, and one some locale could match is
+/// screened like any other match.
+#[test]
+fn a_non_ascii_name_is_screened_when_some_locale_could_match_it() {
+    let root =
+        std::path::Path::new("/tmp").join(format!("guard-glob-locale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    let workspace = home.join("project");
+    let source = workspace.join("src");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(workspace.join(".git")).unwrap();
+    std::fs::write(source.join("settings.ts"), "export {};\n").unwrap();
+    std::fs::write(source.join("caf\u{e9}.ts"), "export {};\n").unwrap();
+    let home = std::fs::canonicalize(&home).unwrap();
+    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let context = super::super::super::PathContext {
+        home_dir: home.to_str(),
+        cwd: workspace.to_str(),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        super::glob_file_matches("src/s*.ts", context),
+        Some(vec!["src/settings.ts".to_owned()])
+    );
+    for pattern in ["src/caf?.ts", "src/c*.ts", "src/CAF*"] {
+        assert_eq!(
+            super::glob_file_matches(pattern, context),
+            Some(vec!["src/caf\u{e9}.ts".to_owned()]),
+            "{pattern}"
+        );
+    }
+    // A matched non-ASCII name still clears every screen a match takes.
+    std::fs::write(source.join("cl\u{e9}.pem"), "key\n").unwrap();
+    assert_eq!(super::glob_file_matches("src/cl?.*", context), None);
 
     let _ = std::fs::remove_dir_all(&root);
 }
