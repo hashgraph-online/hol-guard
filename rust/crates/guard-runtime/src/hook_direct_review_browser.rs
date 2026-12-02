@@ -10,16 +10,33 @@
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_command::mcp_tool_risk::evaluate_tool_risk;
 use serde_json::{Map, Value};
+use std::path::Path;
 
 /// The normalized intent, with its risk categories, for a browser MCP call;
 /// `None` for any other call or one the normalizer does not recognize.
-pub(crate) fn browser_intent(harness: &str, payload: &Map<String, Value>) -> Option<Value> {
+///
+/// BP-T065: the intent is scoped as the relay scopes it (`scope_intent`), with
+/// the driver's identity under `guard_home` and the call's target origin, so
+/// the card's site grant can bind a hook-routed review to its driver and site.
+pub(crate) fn browser_intent(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+) -> Option<Value> {
     let call = hook_browser_mcp_call(harness, &Value::Object(payload.clone()))?;
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
     let Value::Object(arguments) = &call.arguments else {
         return None;
     };
-    let mut intent = crate::mcp_proxy_projection::browser_intent(call.artifact, arguments)?;
+    let intent = crate::mcp_proxy_projection::browser_intent(call.artifact, arguments)?;
+    let hash = crate::browser_grant_scope::driver_identity_hash(Path::new(guard_home), &intent);
+    let mut intent = crate::browser_grant_scope::scoped_intent(
+        &intent,
+        hash.as_deref(),
+        arguments,
+        harness,
+        None,
+    );
     if let Value::Object(fields) = &mut intent {
         fields.insert(
             "risk_categories".to_owned(),

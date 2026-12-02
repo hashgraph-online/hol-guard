@@ -682,6 +682,10 @@ transcript in the pull request (after BP-T052).
       on the filed intent.
   - Site selectors are tried before the exact, category and server ones. The covered-request sweep
     resolves nothing for a grant filed under a retired driver identity.
+  - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
+    (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
+    the relay's card offers. Before, the hook route filed no driver identity or target origin and
+    the grant was refused as ineligible.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

@@ -101,6 +101,7 @@ pub(super) fn answer(
         payload: context.recorded_payload,
         workspace: context.workspace,
         home_dir: context.home_dir,
+        guard_home: context.guard_home,
         environment: facts.environment,
         host_cwd: Some(facts.host_cwd),
         request_id: &request_id,

@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::json;
 
+/// A Guard home with no store: the intent files no driver identity.
+const NO_HOME: &str = "/nonexistent-guard-home";
+
 fn payload(value: Value) -> Map<String, Value> {
     match value {
         Value::Object(map) => map,
@@ -15,9 +18,41 @@ fn a_reviewed_browser_call_files_its_intent_and_categories() {
         "tool_name": "mcp__playwright__browser_type",
         "tool_input": {"element": "Search the docs", "ref": "e2", "text": "install"},
     }));
-    let intent = browser_intent("claude-code", &hook).expect("browser intent");
+    let intent = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
     assert_eq!(intent["risk_categories"], json!(["browser_interaction"]));
     assert_eq!(intent["mcp_server_name"], json!("playwright"));
+}
+
+#[test]
+fn a_reviewed_navigation_files_its_driver_and_site_as_the_relay_does() {
+    let home = tempfile::tempdir().expect("guard home");
+    let hook = payload(json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide/getting-started"},
+    }));
+    let guard_home = home.path().to_str().expect("utf-8 home");
+    let intent = browser_intent("claude-code", &hook, guard_home).expect("browser intent");
+    assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
+    let hash = intent["driver_identity_hash"]
+        .as_str()
+        .expect("driver identity");
+    let unscoped = crate::mcp_proxy_projection::browser_intent(
+        hook_browser_mcp_call("claude-code", &Value::Object(hook.clone()))
+            .expect("browser call")
+            .artifact,
+        hook["tool_input"].as_object().expect("arguments"),
+    )
+    .expect("unscoped intent");
+    let relay = crate::browser_grant_scope::driver_identity_hash(home.path(), &unscoped);
+    assert_eq!(relay.as_deref(), Some(hash));
+    assert_eq!(intent["risk_categories"], json!(["browser_navigation"]));
+    let storeless = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
+    assert_eq!(
+        storeless["target_origin"],
+        json!("https://docs.example.test")
+    );
+    assert_eq!(storeless.get("driver_identity_hash"), None);
 }
 
 #[test]
@@ -27,11 +62,11 @@ fn other_calls_file_no_intent() {
         "tool_name": "mcp__notes__read_page",
         "tool_input": {},
     }));
-    assert_eq!(browser_intent("claude-code", &notes), None);
+    assert_eq!(browser_intent("claude-code", &notes, NO_HOME), None);
     let shell = payload(json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {"command": "ls"},
     }));
-    assert_eq!(browser_intent("claude-code", &shell), None);
+    assert_eq!(browser_intent("claude-code", &shell, NO_HOME), None);
 }

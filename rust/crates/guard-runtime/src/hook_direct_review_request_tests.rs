@@ -38,6 +38,7 @@ fn input<'a>(vector: &'a Value, environment: &'a BTreeMap<String, String>) -> Re
         payload: vector["payload"].as_object().expect("payload"),
         workspace: text(vector, "workspace"),
         home_dir: text(vector, "home_dir"),
+        guard_home: text(vector, "home_dir"),
         environment,
         host_cwd: vector["host_cwd"].as_str(),
         request_id: text(vector, "request_id"),
