@@ -31,6 +31,10 @@
 
 use std::collections::BTreeSet;
 
+#[path = "native_command_unmodeled_clock.rs"]
+mod clock;
+pub(super) use clock::without_clock_arithmetic;
+
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
 /// Stands in for a bounded substitution's output: one ordinary word.
@@ -296,18 +300,38 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             // substitution around a subshell only when the arithmetic does
             // not close on a `))` of its own, so `$((count + 1))` is a number
             // and `$((cat id) | sh)` is a pipeline.
+            //
+            // A substitution inside the arithmetic is read only when it is a
+            // clock reading (see `clock`): its output is digits, never a
+            // subscript that would run a command of its own.
+            let mut read_the_clock = false;
             let arithmetic = match chars.get(index + 2) {
-                Some(&'(') => Some(crate::parser_segments::arithmetic_close(&chars, index)?),
+                Some(&'(') => Some(
+                    match crate::parser_segments::arithmetic_close(&chars, index) {
+                        Some(close) => close,
+                        None => {
+                            read_the_clock = true;
+                            clock::clock_arithmetic_close(&chars, index)?
+                        }
+                    },
+                ),
                 _ => None,
             };
+            if read_the_clock {
+                programs.insert("date".to_owned());
+            }
             let close = match arithmetic {
                 Some(close) => close,
                 None => closing_parenthesis(&chars, index + 2)?,
             };
+            // `echo "secs=$(( … ))"` hands a number to `echo` inside an
+            // argument that only looks like an assignment.
+            let argument =
+                arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
             let receiver = receiving_program(
                 &words,
                 &quoted,
-                &word,
+                if argument { "" } else { &word },
                 redirect_target,
                 flow,
                 command_continues(&chars, close + 1, double),
@@ -846,6 +870,18 @@ fn declares(words: &[String], quoted: &[bool]) -> bool {
         (read.next(), read.next()),
         (Some((word, false)), None) if DECLARATIONS.contains(&word.as_str())
     )
+}
+
+/// Whether the word being read is an argument of a program the command
+/// already names, rather than an assignment in front of it: some earlier word
+/// is neither an assignment, a bare `do`, `then`, `else` or `elif`, nor a
+/// declaration such as `export`.
+fn follows_a_program(words: &[String], quoted: &[bool]) -> bool {
+    !declares(words, quoted)
+        && words.iter().zip(quoted).any(|(word, quoted)| {
+            !is_assignment(word)
+                && (*quoted || !matches!(word.as_str(), "do" | "then" | "else" | "elif"))
+        })
 }
 
 /// The `)` that closes a substitution opened just before `start`. A nested

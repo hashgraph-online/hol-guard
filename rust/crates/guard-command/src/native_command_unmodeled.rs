@@ -310,7 +310,10 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
-            || synthesizes_program(&unquoted_literal(shell), sourced_bounded)
+            || synthesizes_program(
+                &unquoted_literal(&substitution::without_clock_arithmetic(shell)),
+                sourced_bounded,
+            )
         {
             return None;
         }
@@ -1862,6 +1865,10 @@ mod operands_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_expansion_tests.rs"]
 mod expansion_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_clock_tests.rs"]
+mod clock_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_tree_group_tests.rs"]
