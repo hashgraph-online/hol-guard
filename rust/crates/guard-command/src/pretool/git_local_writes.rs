@@ -1,11 +1,10 @@
 //! Local Git writes that keep every change reachable: `git add`, a non-forced
 //! `git rm`, `git commit -m`, a new branch at `HEAD` or at a start point that
 //! replaces no untracked file, a non-forced branch rename, a plain stash push,
-//! `git stash apply` or `pop` of one entry, `git stash list`, a `git merge`
-//! or `git cherry-pick` (`git_local_writes_merge`) and a `git rebase` onto a
-//! local ref or `--continue` (`git_local_writes_rebase`), a `git reset`
-//! that writes no file and a `git restore --staged`, with Git reads the
-//! configuration probe proves helper-free around them.
+//! `git stash apply` or `pop` of one entry, `git stash list`, a `git merge` or
+//! `git cherry-pick` (`git_local_writes_merge`), a `git rebase` onto a local
+//! ref or `--continue` (`git_local_writes_rebase`), a `git reset` that writes
+//! no file, `git restore --staged` or `git bisect`, with helper-free Git reads.
 //! On a host with a workspace sandbox the sandbox runs them contained, in a
 //! main checkout or in a linked worktree whose shared Git directory it grants,
 //! before this proof is asked. Some hosts have no sandbox, and a command the
@@ -75,6 +74,7 @@ const RULES: &[&str] = &[
     "command.git.merge",
     "command.git.cherry-pick",
     "command.git.rebase",
+    "command.git.bisect",
 ];
 
 /// The rule a proven `git push origin <branch>` step may raise.
@@ -244,6 +244,7 @@ fn proven(
     };
     let mut writes: Vec<(usize, &'static [&'static str])> = Vec::new();
     let mut stashed = Vec::new();
+    let mut bisected = Vec::new();
     let mut starts = Vec::new();
     let mut safe = Vec::new();
     let mut created: Vec<(usize, &str)> = Vec::new();
@@ -269,6 +270,18 @@ fn proven(
         if let Some((hooks, point)) = write_hooks(segment) {
             if segment.arguments.first().map(String::as_str) == Some("stash") {
                 stashed.push(index);
+            }
+            if forms::bisect_step(segment) {
+                // The session's commit is read before the chain runs; an
+                // earlier write could move the branch it names.
+                if forms::bisect_checkout(segment)
+                    && !writes
+                        .iter()
+                        .all(|(earlier, _)| forms::bisect_step(&model.segments[*earlier]))
+                {
+                    return None;
+                }
+                bisected.push(index);
             }
             writes.push((index, hooks));
             starts.extend(point);
@@ -401,6 +414,9 @@ fn proven(
                 execution_environment,
             )
         })
+        || !bisected
+            .iter()
+            .all(|index| forms::bisect_unpaged(&effective, model, *index))
         || !starts
             .iter()
             .all(|point| start::replaces_nothing(&probe, point))
