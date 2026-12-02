@@ -277,6 +277,7 @@ mod planted_instructions;
 mod pure_expression;
 mod python_filter;
 mod read_paths;
+mod source_file_words;
 mod source_reads;
 use source_reads::{plain_source_code_path, sensitive_command_input, source_file_read_segment};
 mod recursive_copy;
@@ -929,7 +930,13 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         None if guard_secure_fs::secret_scan_ignore_list_name(&lowered) => String::new(),
         _ => lowered,
     };
-    let keyword_needles = [
+    !plain_source_code_path(value) && holds_credential_keyword(&lowered)
+}
+
+/// Whether lowered `text` holds one of the credential words, wherever it
+/// stands.
+fn holds_credential_keyword(lowered: &str) -> bool {
+    [
         "aws_secret_access_key",
         "private_key",
         "api key",
@@ -937,11 +944,9 @@ pub(super) fn credential_keyword_text(value: &str) -> bool {
         "api-key",
         "password",
         "secret",
-    ];
-    !plain_source_code_path(value)
-        && keyword_needles
-            .iter()
-            .any(|needle| lowered.contains(needle))
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 /// Credential locations and environment reads: `.env`, `~/.ssh`,
