@@ -28,6 +28,7 @@ mod punctuation_value;
 mod reference_value;
 mod result_pass;
 mod self_named_value;
+mod string_wrapped_line;
 mod type_alias;
 mod url_credential;
 mod wiped_read;
@@ -390,6 +391,9 @@ fn is_sample(
     if classifier == "credential-assignment"
         && (field_copy::is_field_copy(matched, rest_of_line)
             || escaped_line_break::is_settings_template(matched, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            })
+            || string_wrapped_line::is_clean(matched, preceding, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
             || guard_link::is_guard_link(matched, preceding)

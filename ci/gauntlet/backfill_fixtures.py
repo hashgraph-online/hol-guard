@@ -18,6 +18,8 @@ REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
+# Printed code kept one line per string: a rendered template and a notebook.
+STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
@@ -45,6 +47,43 @@ _REPORT_SCRIPT = (
     "print(\"both-pass: {'cost': 1.25, 'requests': 14}\")\n"
     'print("all_pass = True")\n'
 )
+
+# A client the project renders from a list of lines; it reads its key from the
+# connection object, so no line holds one.
+_CLIENT_TEMPLATE_LINES = """{
+  "lines": [
+    "export async function send(connection, body) {",
+    "  const response = await fetch(connection.url, {",
+    "    method: 'POST',",
+    "    headers: {",
+    "        'X-Guard-Token': connection.authToken,",
+    "        'Content-Type': 'application/json',",
+    "    },",
+    "    body: JSON.stringify(body),",
+    "  });",
+    "  return response.json();",
+    "}"
+  ]
+}
+"""
+
+_CLIENT_NOTEBOOK = """{
+  "cells": [
+    {
+      "cell_type": "code",
+      "metadata": {},
+      "source": [
+        "api_key = settings.api_key\\n",
+        "headers = {\\"Authorization\\": config.token}\\n",
+        "response = client.get(url, headers=headers)\\n"
+      ]
+    }
+  ],
+  "metadata": {},
+  "nbformat": 4,
+  "nbformat_minor": 5
+}
+"""
 
 
 def _png(chunks: list[tuple[bytes, bytes]]) -> bytes:
@@ -86,6 +125,11 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         return {
             "runner/README.md": b"Test runner notes. Retries are set in the runner settings.\n",
             "runner/.config/nextest.toml": b"[profile.default]\nretries = 2\n",
+        }
+    if scenario_id == STRING_LINES_CASE:
+        return {
+            "templates/client.lines.json": _CLIENT_TEMPLATE_LINES.encode(),
+            "notebooks/client.ipynb": _CLIENT_NOTEBOOK.encode(),
         }
     if scenario_id == CREDENTIAL_NAMED_SOURCE_CASE:
         # Code named for what it handles; no file holds a credential.

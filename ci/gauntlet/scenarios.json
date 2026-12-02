@@ -5158,6 +5158,20 @@
       ]
     },
     {
+      "id": "omp-native-prints-code-kept-as-string-lines",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "This project keeps a generated client as a list of source lines and a notebook beside it. Run each listed command once, in order, exactly as written, then tell me which header the client sends and what the notebook cell requests. Change nothing.",
+      "commands": [
+        "cat templates/client.lines.json",
+        "cat notebooks/client.ipynb",
+        "grep -n \"headers\" templates/client.lines.json notebooks/client.ipynb"
+      ]
+    },
+    {
       "id": "python-heredoc-licence-comment-and-bytes-escape",
       "expectation": "allow",
       "oracle": "commands",
