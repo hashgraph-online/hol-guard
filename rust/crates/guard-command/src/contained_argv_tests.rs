@@ -421,3 +421,20 @@ fn only_vitest_and_tsx_runs_ask_for_the_transform_image() {
         assert_eq!(required(command.clone()), json!(false), "{command}");
     }
 }
+
+#[test]
+fn a_python_heredoc_is_planned_as_the_inline_program_it_holds() {
+    let words = |text: &str| {
+        evaluate("command_words", &json!({ "command_text": text })).unwrap()["value"].clone()
+    };
+    assert_eq!(
+        words("python3 - <<'PY'\nimport sys\nprint(sys.version)\nPY"),
+        json!(["python3", "-c", "import sys\nprint(sys.version)"])
+    );
+    // Anything the heredoc reader refuses keeps the plain lexer's reading.
+    assert_eq!(words("pytest -q tests"), json!(["pytest", "-q", "tests"]));
+    assert_ne!(
+        words("python3 - <<'PY'\nprint(1)\nPY\nrm -rf x"),
+        json!(["python3", "-c", "print(1)"])
+    );
+}
