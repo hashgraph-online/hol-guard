@@ -146,29 +146,47 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
 }
 
 /// Whether the value that starts at `at` is digits, arithmetic or a `$(…)`
-/// that prints a number.
+/// that prints a number, and nothing else: `n=$(nproc)$m` or `n=5+b` holds
+/// text after the number, and Bash evaluates that text too.
 fn assigns_a_number(chars: &[char], at: usize) -> bool {
-    let at = if chars.get(at) == Some(&'"') {
-        at + 1
-    } else {
-        at
-    };
-    if chars.get(at) == Some(&'$') && chars.get(at + 1) == Some(&'(') {
-        if crate::parser_segments::arithmetic_close(chars, at).is_some() {
-            return true;
+    let quoted = chars.get(at) == Some(&'"');
+    let at = if quoted { at + 1 } else { at };
+    let end = if chars.get(at) == Some(&'$') && chars.get(at + 1) == Some(&'(') {
+        match crate::parser_segments::arithmetic_close(chars, at) {
+            Some(close) => close + 1,
+            None => {
+                let Some(close) = (at + 2..chars.len()).find(|&index| chars[index] == ')') else {
+                    return false;
+                };
+                if !prints_a_number(&chars[at + 2..close].iter().collect::<String>()) {
+                    return false;
+                }
+                close + 1
+            }
         }
-        let Some(close) = (at + 2..chars.len()).find(|&index| chars[index] == ')') else {
+    } else {
+        let end = (at..chars.len())
+            .find(|&index| !chars[index].is_ascii_digit())
+            .unwrap_or(chars.len());
+        if end == at {
             return false;
-        };
-        return prints_a_number(&chars[at + 2..close].iter().collect::<String>());
-    }
-    let end = (at..chars.len())
-        .find(|&index| !chars[index].is_ascii_digit())
-        .unwrap_or(chars.len());
-    end > at
-        && chars
-            .get(end)
-            .is_none_or(|next| matches!(next, ' ' | '\t' | '\n' | ';' | '&' | '|' | ')' | '"'))
+        }
+        end
+    };
+    value_ends(chars, end, quoted)
+}
+
+/// Whether a value ends at `end`: at the quote that opened it when it was
+/// quoted, then at the end of the text or a character that ends the word.
+pub(super) fn value_ends(chars: &[char], end: usize, quoted: bool) -> bool {
+    let end = match quoted {
+        true if chars.get(end) == Some(&'"') => end + 1,
+        true => return false,
+        false => end,
+    };
+    chars
+        .get(end)
+        .is_none_or(|next| matches!(next, ' ' | '\t' | '\n' | ';' | '&' | '|' | ')'))
 }
 
 /// Whether the text of a `$(...)` prints only a number, as the module

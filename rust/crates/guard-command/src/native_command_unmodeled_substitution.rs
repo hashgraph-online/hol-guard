@@ -343,10 +343,16 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 command_continues(&chars, close + 1, double),
             )?;
             if receiver.is_none() {
-                if let Some((name, _)) = word.split_once('=') {
+                if let Some((name, value)) = word.split_once('=') {
                     assigned.insert(name.to_owned());
+                    // The number must be the whole value: `n=$(nproc)$m` and
+                    // `n=x$(nproc)` hold text Bash evaluates as well.
+                    let whole = value.trim_start_matches('"').is_empty()
+                        && arithmetic_value::value_ends(&chars, close + 1, double);
                     let inner: String = chars[index + 2..close].iter().collect();
-                    if arithmetic.is_none() && !arithmetic_value::prints_a_number(&inner) {
+                    if !whole
+                        || (arithmetic.is_none() && !arithmetic_value::prints_a_number(&inner))
+                    {
                         unproven.insert(name.to_owned());
                     }
                 }

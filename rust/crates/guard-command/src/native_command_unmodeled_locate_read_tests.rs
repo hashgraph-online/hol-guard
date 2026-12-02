@@ -20,6 +20,7 @@ fn lines_read_around_a_located_line_reach_review() {
         "n=$(ls src | wc -l); echo $((n+1))",
         "n=$(git rev-list --count HEAD); echo $((n+1))",
         "n=$(git rev-list --count main..HEAD); echo \"$((n)) ahead\"",
+        "n=\"$(nproc)\"; echo $((n+1))",
     ] {
         assert_eq!(decision(&controls, command).0, "review", "{command:?}");
     }
@@ -68,6 +69,15 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         // A value read without a substitution is no number either.
         "n=$(cat src/main.rs | wc -l); read n < a.txt; echo $((n))",
         "for n in $(cat a.txt); do echo $((n)); done",
+        // A number with text after it is no number: Bash evaluates the
+        // whole value.
+        "m=$(cat a.txt); n=$((1))$m; echo $((n))",
+        "m=$(cat a.txt); n=$(nproc)${m}; echo $((n))",
+        "b=$(cat f); n=$(cat src/main.rs | wc -l)+b; echo $((n))",
+        "b=$(cat f); n=$((1))+b; echo $((n))",
+        "b=$(cat f); n=5\"+b\"; echo $((n))",
+        "b=$(cat f); n=\"5\"+b; echo $((n))",
+        "b=$(cat f); n=x$(nproc); echo $((n))",
         // `(( ))`, `let` and `$[ ]` evaluate the same way.
         "n=$(cat a.txt); (( n+1 )); echo done",
         "n=$(cat a.txt); let m=n+1; echo $m",
