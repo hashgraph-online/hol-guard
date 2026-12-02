@@ -11,6 +11,9 @@
 
 use std::collections::BTreeSet;
 
+#[path = "native_command_unmodeled_arithmetic_binding.rs"]
+mod binding;
+
 /// The names arithmetic in the text reads, bare (`$((n+1))`) or expanded
 /// (`$(($n+1))`, `$((${n}+1))`), in a `$((…))` expansion, a `((…))`
 /// command, the old `$[…]` form or the words of `let`. Digits glued to
@@ -115,10 +118,15 @@ fn word_character(character: char) -> bool {
 /// Whether the text binds `name` to a number before arithmetic first reads
 /// it, and every place outside arithmetic that names it expands it or
 /// assigns it a number. A name the text never binds holds whatever the
-/// shell or the caller put there: `REPLY` after a bare `read`, `MAPFILE`
-/// after a bare `mapfile`, or an inherited variable, and Bash evaluates
-/// that text, subscripts included, just the same.
+/// shell or the caller put there, an inherited variable for one, and Bash
+/// evaluates that text, subscripts included, just the same. The binding
+/// has to be one that surely runs in this shell before the read, as
+/// [`binding`] describes, and a name the shell sets itself, such as `REPLY`
+/// after a bare `read`, is never bound by the text.
 fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -> bool {
+    if binding::SHELL_SET_NAMES.contains(&name) {
+        return false;
+    }
     let name: Vec<char> = name.chars().collect();
     let mut bound = false;
     let mut index = 1;
@@ -136,11 +144,11 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
             .iter()
             .any(|&(open, close)| (open..=close).contains(&index))
         {
-            // An assignment inside arithmetic stores a number. Any other
-            // place there reads the name, which must hold one by then.
-            if assigned {
-                bound = true;
-            } else if !bound {
+            // An assignment inside arithmetic stores a number, but it may
+            // sit in a branch or a child shell, so it binds nothing here.
+            // Any other place there reads the name, which must hold a
+            // number by then.
+            if !assigned && !bound {
                 return false;
             }
             index += name.len();
@@ -153,7 +161,10 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
         let expanded = option
             || chars[index - 1] == '$'
             || (chars[index - 1] == '{' && index >= 2 && chars[index - 2] == '$');
-        let binds = !expanded && assigned && assigns_a_number(chars, index + name.len() + 1);
+        let binds = !expanded
+            && assigned
+            && number_value_end(chars, index + name.len() + 1)
+                .is_some_and(|end| binding::runs_before_what_follows(chars, index, end));
         if !expanded && !binds {
             return false;
         }
@@ -163,21 +174,19 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
     bound
 }
 
-/// Whether the value that starts at `at` is digits, arithmetic or a `$(…)`
-/// that prints a number, and nothing else: `n=$(nproc)$m` or `n=5+b` holds
-/// text after the number, and Bash evaluates that text too.
-fn assigns_a_number(chars: &[char], at: usize) -> bool {
+/// Where the value that starts at `at` ends, when it is digits, arithmetic
+/// or a `$(…)` that prints a number, and nothing else: `n=$(nproc)$m` or
+/// `n=5+b` holds text after the number, and Bash evaluates that text too.
+fn number_value_end(chars: &[char], at: usize) -> Option<usize> {
     let quoted = chars.get(at) == Some(&'"');
     let at = if quoted { at + 1 } else { at };
     let end = if chars.get(at) == Some(&'$') && chars.get(at + 1) == Some(&'(') {
         match crate::parser_segments::arithmetic_close(chars, at) {
             Some(close) => close + 1,
             None => {
-                let Some(close) = (at + 2..chars.len()).find(|&index| chars[index] == ')') else {
-                    return false;
-                };
+                let close = (at + 2..chars.len()).find(|&index| chars[index] == ')')?;
                 if !prints_a_number(&chars[at + 2..close].iter().collect::<String>()) {
-                    return false;
+                    return None;
                 }
                 close + 1
             }
@@ -187,11 +196,12 @@ fn assigns_a_number(chars: &[char], at: usize) -> bool {
             .find(|&index| !chars[index].is_ascii_digit())
             .unwrap_or(chars.len());
         if end == at {
-            return false;
+            return None;
         }
         end
     };
-    value_ends(chars, end, quoted)
+    let end = end + usize::from(quoted);
+    value_ends(chars, end - usize::from(quoted), quoted).then_some(end)
 }
 
 /// Whether a value ends at `end`: at the quote that opened it when it was

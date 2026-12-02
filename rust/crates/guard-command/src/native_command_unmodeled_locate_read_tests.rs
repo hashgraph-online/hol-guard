@@ -90,6 +90,21 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         "k=$(nproc); mapfile < a.txt; echo $((MAPFILE)) $((MAPFILE+1))",
         "k=$(nproc); echo $((n)); n=5; echo $((n+1))",
         "k=$(nproc); (( n+1 )); n=$(nproc); echo $((n))",
+        // A number assigned earlier proves nothing when the shell sets the
+        // name again itself, or when the assignment may not run here: a
+        // prefix of one command, a child shell, or a branch.
+        "k=$(nproc); REPLY=5; read < a.txt; echo $((REPLY)) $((REPLY+1))",
+        "k=$(nproc); MAPFILE=5; mapfile < a.txt; echo $((MAPFILE))",
+        "k=$(nproc); OPTARG=1; getopts a: o; echo $((OPTARG))",
+        "k=$(nproc); n=5 true; echo $((n)) $((n+1))",
+        "k=$(nproc); (n=5); echo $((n)) $((n+1))",
+        "k=$(nproc); n=5 & echo $((n)) $((n+1))",
+        "k=$(nproc); false && n=5; echo $((n)) $((n+1))",
+        "k=$(nproc); if false; then :; n=5; fi; echo $((n)) $((n+1))",
+        "k=$(nproc); case x in y) :; n=5; :;; esac; echo $((n))",
+        "k=$(nproc); f() { :; n=5; }; echo $((n)) $((n+1))",
+        "k=$(nproc); false && (( n=5 )); echo $((n)) $((n+1))",
+        "k=$(nproc); echo \"$(n=5)\"; echo $((n))",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(
