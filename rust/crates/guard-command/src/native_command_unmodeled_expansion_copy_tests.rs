@@ -97,6 +97,16 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         "true ||\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
         "true |\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
         "false && \\\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        // A comment between the operator and the line break, or on a line of
+        // its own after it, still continues the statement.
+        "false && # note\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "false &&\n# note\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "true | # note\nY=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        "false && # note Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        // A brace in a comment or as an argument does not close the group.
+        "function unused {\n# }\nY=dest\n}\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "{ # }\nY=dest\n} | true\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "{ echo }; Y=dest; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
         // A loop variable is bound inside its body only, which may not run.
         "for Y in; do :; done; H=${Y}; for f in a b; do cp $f $H/; done",
         // A quoted brace in a default does not end the expansion, so the
@@ -121,6 +131,11 @@ fn a_copy_of_a_name_this_shell_sets_reaches_review() {
         "Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
         "Y=dest\nH=${Y}\nfor f in a b; do cp $f $H/; done",
         "cd src; Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
+        // A comment on its own line, or after a group that closed, ends nothing.
+        "# set the target\nY=dest\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        "{ echo a; } # }\nY=dest\nH=${Y}\nfor f in a b; do cp $f $H/; done",
+        // A `#` inside a word starts no comment.
+        "echo a#b; Y=dest; H=${Y}; for f in a b; do cp $f $H/; done",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");

@@ -212,13 +212,15 @@ pub(super) fn names_the_text_binds<'text>(
     pieces: &[&'text str],
 ) -> Vec<(&'text str, usize, usize)> {
     let offset = |word: &str| word.as_ptr() as usize - literal.as_ptr() as usize;
+    let text = without_comments(literal);
     let mut names = Vec::new();
     let mut depth = 0usize;
     for (index, piece) in pieces.iter().enumerate() {
         let words: Vec<&str> = piece.split_whitespace().collect();
         let top_level = depth == 0;
         depth = next_depth(depth, &words);
-        if !runs_in_this_shell(literal, piece) {
+        let (start, end) = (offset(piece), offset(piece) + piece.len());
+        if !runs_in_this_shell(&text, start, end) {
             continue;
         }
         let body: Vec<&str> = words
@@ -233,10 +235,11 @@ pub(super) fn names_the_text_binds<'text>(
                 }
             }
             body if top_level
-                && !inside_braces(literal, piece)
+                && text.as_bytes().get(start) == literal.as_bytes().get(start)
+                && !inside_braces(&text, start)
                 && body.len() == words.len()
                 && body.iter().all(|word| super::is_assignment(word))
-                && stands_alone(literal, piece) =>
+                && stands_alone(&text, start, end) =>
             {
                 for word in body {
                     if let Some((name, _)) = word.split_once('=') {
@@ -300,14 +303,56 @@ fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
     None
 }
 
-/// Whether `piece`, a slice of `literal`, is a whole statement: the text
+/// `literal` with each shell comment blanked to spaces of the same byte
+/// length, so every offset into `literal` still holds. A comment starts at an
+/// unquoted `#` that begins a word and runs to the end of the line, so a brace
+/// or an operator in it, as in `false && # note` or `{ # }`, is no syntax.
+/// `$#`, `${#NAME}` and `${NAME#prefix}` are no comment. A piece that starts
+/// inside a comment is blank here, so it binds nothing.
+fn without_comments(literal: &str) -> String {
+    let mut text = String::with_capacity(literal.len());
+    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
+    let mut previous: Option<char> = None;
+    for character in literal.chars() {
+        if comment && character != '\n' {
+            text.extend(std::iter::repeat_n(' ', character.len_utf8()));
+            continue;
+        }
+        comment = false;
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            double = !double;
+        } else if character == '\'' && !double {
+            single = true;
+        } else if character == '#'
+            && !double
+            && previous.is_none_or(|before| {
+                before.is_whitespace() || matches!(before, ';' | '&' | '|' | '(' | ')')
+            })
+        {
+            comment = true;
+            text.push(' ');
+            continue;
+        }
+        text.push(character);
+        previous = Some(character);
+    }
+    text
+}
+
+/// Whether the piece at `start..end` of `text` is a whole statement: the text
 /// before it ends at a `;` or a line break, or is empty, and the text after it
 /// starts with one or is empty. `&&`, `||`, `|` and `&` on either side leave
-/// it out.
-fn stands_alone(literal: &str, piece: &str) -> bool {
-    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
-    let before = literal[..start].trim_end_matches([' ', '\t']);
-    let after = literal[start + piece.len()..].trim_start_matches([' ', '\t']);
+/// it out. `text` has its comments blanked, so a comment between `&&` and the
+/// line break does not hide the continuation.
+fn stands_alone(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].trim_end_matches([' ', '\t']);
+    let after = text[end..].trim_start_matches([' ', '\t']);
     // A line break after `&&`, `||`, `|` or a backslash continues the
     // statement before it rather than ending it.
     let joined = before.trim_end();
@@ -321,17 +366,19 @@ fn stands_alone(literal: &str, piece: &str) -> bool {
     opened && closed
 }
 
-/// Whether `piece`, a slice of `literal`, sits inside an unquoted `{ ... }`.
+/// Whether the piece at `start` of `text` sits inside an unquoted `{ ... }`.
 ///
 /// `command_pieces` drops braces, so the compound depth never sees a group or
 /// a function body on lines of its own. A group the shell forks into a
 /// pipeline sets its names in a child, and a function body runs only when the
 /// function is called, so an assignment in either binds nothing the copy after
 /// it can rely on. A `${...}` expansion is skipped whole, so its closing brace
-/// is not read as the end of a group.
-fn inside_braces(literal: &str, piece: &str) -> bool {
-    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
-    let chars: Vec<char> = literal[..start].chars().collect();
+/// is not read as the end of a group. Every `{` followed by a blank opens a
+/// group, and a `}` closes one only as a word in command position, after a
+/// `;`, `&` or line break, so the argument in `{ echo }; Y=dest; }` leaves
+/// the group open. `text` has its comments blanked.
+fn inside_braces(text: &str, start: usize) -> bool {
+    let chars: Vec<char> = text[..start].chars().collect();
     let (mut depth, mut expansion) = (0usize, 0usize);
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut index = 0;
@@ -353,8 +400,8 @@ fn inside_braces(literal: &str, piece: &str) -> bool {
         } else if character == '\'' && !double {
             single = true;
         } else if !double && expansion == 0 && character == '{' {
-            depth += 1;
-        } else if !double && expansion == 0 && character == '}' {
+            depth += usize::from(chars.get(index + 1).is_none_or(|next| next.is_whitespace()));
+        } else if !double && expansion == 0 && character == '}' && closes_group(&chars, index) {
             depth = depth.saturating_sub(1);
         }
         index += 1;
@@ -362,14 +409,29 @@ fn inside_braces(literal: &str, piece: &str) -> bool {
     depth > 0
 }
 
-/// Whether `piece`, a slice of `literal`, runs in the shell that runs the rest
-/// of the text: not inside a subshell's parentheses, and not as one side of a
-/// pipeline or a backgrounded job, each of which the shell forks. `(Y=1)`,
-/// `Y=1 | true` and `Y=1 &` set `Y` in a child that exits, so a later `${Y}`
-/// still reads a value the text never set.
-fn runs_in_this_shell(literal: &str, piece: &str) -> bool {
-    let start = piece.as_ptr() as usize - literal.as_ptr() as usize;
-    let (before, after) = (&literal[..start], &literal[start + piece.len()..]);
+/// Whether the `}` at `index` is a word in command position: nothing but
+/// blanks between it and a `;`, `&`, line break or the start of the text, and
+/// a blank, operator or the end of the text after it.
+fn closes_group(chars: &[char], index: usize) -> bool {
+    let after = chars
+        .get(index + 1)
+        .is_none_or(|next| next.is_whitespace() || matches!(next, ';' | '&' | '|' | ')' | '<' | '>'));
+    let before = chars[..index]
+        .iter()
+        .rev()
+        .find(|character| !matches!(character, ' ' | '\t'))
+        .is_none_or(|character| matches!(character, ';' | '&' | '\n'));
+    after && before
+}
+
+/// Whether the piece at `start..end` of `text` runs in the shell that runs
+/// the rest of the text: not inside a subshell's parentheses, and not as one
+/// side of a pipeline or a backgrounded job, each of which the shell forks.
+/// `(Y=1)`, `Y=1 | true` and `Y=1 &` set `Y` in a child that exits, so a later
+/// `${Y}` still reads a value the text never set. `text` has its comments
+/// blanked, so `true | # note` still pipes into the next line.
+fn runs_in_this_shell(text: &str, start: usize, end: usize) -> bool {
+    let (before, after) = (&text[..start], &text[end..]);
     let mut depth = 0usize;
     let (mut single, mut double, mut escaped) = (false, false, false);
     for character in before.chars() {
