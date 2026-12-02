@@ -836,13 +836,13 @@ fn reviewable_structure(
         // trailing `&` blocked outright while the same command with a redirect
         // reached review, because the redirect reason wins the parser's scan.
         Some("background_job_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !background_pipeline(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
                 && !backgrounded_nested_executor(normalized)
         }
         Some("compound_shell_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !moves_data(&literal)
                 || literal_redirects_only(normalized)
                 || named_xargs_pipeline(normalized)
@@ -906,7 +906,7 @@ fn reviewable_structure(
         // before any floor is read, and so is a brace form the shell
         // evaluates rather than substitutes (see `expansion`).
         Some("parameter_expansion_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
@@ -1074,10 +1074,12 @@ fn bare_ampersand(text: &str) -> bool {
 /// Whether shell text redirects, substitutes or sets the environment of a
 /// command, such as `PATH`, outside single quotes.
 fn moves_data(literal: &str) -> bool {
+    let pieces = command_pieces(literal);
+    let bindings = expansion::names_the_text_binds(literal, &pieces);
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
         || pieces_leading_words(
-            command_pieces(literal)
+            pieces
                 .into_iter()
                 .filter(|piece| {
                     !declares_substituted_output(piece)
@@ -1086,11 +1088,13 @@ fn moves_data(literal: &str) -> bool {
                 .collect(),
         )
         .any(|(word, standalone)| {
+            let bound = expansion::bound_before(&bindings, literal, word);
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
                 || compound::binds_a_shell_variable(word)
                 || standalone && compound::binds_a_scratch_name(word)
+                || expansion::copies_a_parameter(word, standalone, &bound)
                 || keeps_substituted_output(word))
                 || matches!(
                     word,
@@ -1618,7 +1622,7 @@ fn glues_a_word(character: char) -> bool {
 }
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
-    let plain = expansion::without_literal_subscripts(literal);
+    let plain = expansion::as_plain_parameters(literal);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -1907,6 +1911,10 @@ mod operands_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_expansion_tests.rs"]
 mod expansion_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_expansion_copy_tests.rs"]
+mod expansion_copy_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]
