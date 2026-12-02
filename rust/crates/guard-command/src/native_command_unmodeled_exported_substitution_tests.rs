@@ -16,8 +16,14 @@ fn an_exported_plain_name_before_an_owned_program_reaches_review() {
         "export head=$(git rev-parse HEAD); gh pr checks 12",
         "export sha=$(git rev-parse HEAD)\ngh run list --commit \"$sha\"",
     ] {
+        // Clearing the block keeps the approval: the chain reaches review,
+        // or an allow only when the exact-safe proof reads every program
+        // (`date`, `git rev-parse`) and the owned command as read-only.
         let (action, code) = decision(&controls, command);
-        assert_ne!(action, "block", "{command}: {code}");
+        assert!(
+            action == "review" || (action == "allow" && code == "native_exact_safe_command"),
+            "{command}: {action} {code}"
+        );
     }
 }
 
