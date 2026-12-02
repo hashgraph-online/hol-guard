@@ -93,6 +93,14 @@ fn patterns_scripts_and_option_values_are_not_operands() {
         ("head -n 20 README.md", vec![Flag, Value, Operand]),
         ("ls -w 80 docs", vec![Flag, Value, Operand]),
         ("cat README.md package.json", vec![Operand, Operand]),
+        (
+            "grep -rn --exclude=*.md retry docs",
+            vec![Flag, Flag, Value, Operand],
+        ),
+        (
+            "grep -rn --exclude *.md retry docs",
+            vec![Flag, Flag, Value, Value, Operand],
+        ),
     ] {
         assert_eq!(
             super::word_roles(&segment(command)),
@@ -104,6 +112,8 @@ fn patterns_scripts_and_option_values_are_not_operands() {
         "grep -f patterns.txt docs",
         "grep --file=patterns.txt docs",
         "grep --fi patterns.txt docs",
+        "grep --exclude-f list docs",
+        "grep --exclude-from=list docs",
         "grep --max retry docs",
         "sed -f script.sed README.md",
         "wc --files0-from=list",

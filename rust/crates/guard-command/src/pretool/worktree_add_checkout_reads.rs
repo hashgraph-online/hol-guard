@@ -303,12 +303,14 @@ fn word_roles(segment: &CommandSegmentV1) -> Option<Vec<Role>> {
             // Getopt accepts any unambiguous prefix of a long option.
             let exact = |names: &[&str]| names.contains(&name);
             let prefix = |names: &[&str]| names.iter().any(|known| known.starts_with(name));
-            if name.is_empty() || prefix(refused) {
+            // An exact value option wins over a refused one it begins,
+            // so `--exclude` is not read as `--exclude-from`.
+            if name.is_empty() || exact(refused) {
                 return None;
             }
             if exact(long_values) {
                 takes_value = !attached;
-            } else if prefix(long_values) {
+            } else if prefix(refused) || prefix(long_values) {
                 return None;
             }
             expression_given |= matches!(name, "regexp" | "expression");
