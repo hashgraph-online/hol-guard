@@ -102,7 +102,8 @@ pub(crate) fn without_clock_arithmetic(text: &str) -> String {
 /// expansion prints a number and starts no program. The `$` and the names in
 /// the body stay, so an expansion standing where a program goes, or glued to
 /// a program's name as in `python$((3))`, still reads as a word built at run
-/// time, and a name the body expands is still seen where its value goes.
+/// time, and a name the body reads, bare or expanded, is spelled `$name` so
+/// it is still seen where its value goes.
 /// An expansion `arithmetic_close` does not close, such as one holding a
 /// substitution or a quote, is left as written.
 pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
@@ -118,7 +119,19 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
             .flatten()
         {
             out.push_str("$  ");
-            for &character in &chars[index + 3..close - 1] {
+            let body = &chars[index + 3..close - 1];
+            for (position, &character) in body.iter().enumerate() {
+                // A bare name reads the value it holds, so it is spelled as
+                // the expansion it is and the program around it is seen to
+                // receive that value.
+                let previous = position.checked_sub(1).map(|before| body[before]);
+                if (character.is_ascii_alphabetic() || character == '_')
+                    && !previous.is_some_and(|before| {
+                        before.is_ascii_alphanumeric() || matches!(before, '_' | '#' | '$' | '{')
+                    })
+                {
+                    out.push('$');
+                }
                 out.push(if "()|&<>".contains(character) {
                     ' '
                 } else {

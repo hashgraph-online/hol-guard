@@ -35,6 +35,9 @@ use std::collections::BTreeSet;
 mod clock;
 pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
+#[path = "native_command_unmodeled_arithmetic_value.rs"]
+mod arithmetic_value;
+
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
 /// Stands in for a bounded substitution's output: one ordinary word.
@@ -277,6 +280,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     let mut assigned: BTreeSet<String> = BTreeSet::new();
     // Whether an `export` handed a kept value to the environment.
     let mut exported = false;
+    // The kept names whose value is not read here as a number.
+    let mut unproven: BTreeSet<String> = BTreeSet::new();
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
@@ -339,6 +344,10 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             if receiver.is_none() {
                 if let Some((name, _)) = word.split_once('=') {
                     assigned.insert(name.to_owned());
+                    let inner: String = chars[index + 2..close].iter().collect();
+                    if arithmetic.is_none() && !arithmetic_value::prints_a_number(&inner) {
+                        unproven.insert(name.to_owned());
+                    }
                 }
                 exported |= words.iter().any(|word| word == "export");
             }
@@ -387,6 +396,7 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             if receiver.is_none() {
                 if let Some((name, _)) = word.split_once('=') {
                     assigned.insert(name.to_owned());
+                    unproven.insert(name.to_owned());
                 }
                 exported |= words.iter().any(|word| word == "export");
             }
@@ -481,6 +491,12 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     // reads. The text is refused rather than read half way, which keeps the
     // evaluation failure it already had.
     if single || double {
+        return None;
+    }
+    // Bash evaluates a name's text inside arithmetic, and a subscript there
+    // runs its substitutions, so a kept value read through `$((...))` must
+    // be one this read knows prints a number.
+    if !unproven.is_empty() && !arithmetic_value::arithmetic_names(text).is_disjoint(&unproven) {
         return None;
     }
     // The rewrite read never records an assignment, so this reader is reached

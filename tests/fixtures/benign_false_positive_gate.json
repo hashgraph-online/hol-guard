@@ -24899,6 +24899,38 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-worktree-add-then-read-beside-accented-names",
+      "fix_area": "worktree-add",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add ../app-portal-menu docs/menu-names 2>&1 | tail -1; wc -l ../app-portal-menu/scripts/report.ts ../app-portal-menu/deploy.sh"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-worktree-add-then-list-and-read-beside-accented-names",
+      "fix_area": "worktree-add",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add ../app-portal-menu-list -b menu-list docs/menu-names && ls ../app-portal-menu-list/scripts && head -5 ../app-portal-menu-list/scripts/report.ts"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "git-worktree-add-home-variable-destination",
       "fix_area": "worktree-add",
       "harnesses": [
@@ -35888,6 +35920,142 @@
       "expect": "not_allow"
     },
     {
+      "id": "node-options-heap-setting-on-a-later-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "node-options-heap-setting-after-a-heredoc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > notes.txt <<'EOF'\nit's a note\nEOF\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-preload-setting-after-a-heredoc",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > notes.txt <<'EOF'\nline\nEOF\nLD_PRELOAD=./x.so ls"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "node-options-heap-setting-after-a-trailing-and",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start &&\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "pythonpath-setting-on-a-later-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start\nPYTHONPATH=src python3 -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-preload-setting-on-a-later-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start\nLD_PRELOAD=./x.so ls"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-node-options-require-on-a-later-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start\nNODE_OPTIONS=--require=./hook.js node a.js"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-later-line-setting-then-home-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo start\nNODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit\nrm -rf ~/notes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-lowercase-pythonpath-assignment",
       "fix_area": "shell",
       "harnesses": [
@@ -42434,6 +42602,74 @@
       },
       "cwd": "org_app",
       "expect": "allow"
+    },
+    {
+      "id": "wait-then-run-a-program-spelled-through-the-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until test -f test_calc.py; do sleep 1; done; \"$HOME/bin/report.sh\" 1 > /tmp/report.log 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "background-run-of-a-program-spelled-through-the-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "\"$HOME/bin/report.sh\" 1 > /tmp/report.log 2>&1 &\necho started"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-wait-then-run-a-program-named-by-another-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until test -f test_calc.py; do sleep 1; done; \"$TOOLS/bin/report.sh\" 1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-wait-then-run-from-a-rebound-home-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "HOME=/tmp/elsewhere; until test -f test_calc.py; do sleep 1; done; \"$HOME/bin/report.sh\" 1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "relative-climb-sibling-jest-cut",
