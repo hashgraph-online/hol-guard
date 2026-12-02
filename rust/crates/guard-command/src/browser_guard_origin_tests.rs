@@ -224,3 +224,65 @@ fn the_evidence_step_accepts_the_guard_origin_summary() {
     let signals = evidence["signals"].to_string();
     assert!(signals.contains("Guard's own approval center"), "{signals}");
 }
+
+#[test]
+fn a_hook_call_decides_for_the_guard_home_its_envelope_names() {
+    // The resident runtime starts with no `--guard-home`, so the call's own home must decide.
+    let first = guard_home("call-first", Some(52611));
+    let second = guard_home("call-second", Some(52612));
+    let call = |port: u16| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "mcp__playwright__browser_navigate",
+            "tool_input": {"url": format!("http://localhost:{port}/")},
+        });
+        let call = crate::browser_hook_mcp::hook_browser_mcp_call("claude-code", &payload).unwrap();
+        crate::browser_hook_mcp::hook_browser_decision(&call)
+            == Some(crate::browser_hook_mcp::HookBrowserDecision::GuardOrigin)
+    };
+    {
+        let _first = scope_call_guard_home(first.0.to_str());
+        assert!(is_guard_origin("http://localhost:52611/"));
+        assert!(!is_guard_origin("http://localhost:52612/"));
+        assert!(call(52611));
+        {
+            let _second = scope_call_guard_home(second.0.to_str());
+            assert!(is_guard_origin("http://localhost:52612/"));
+            assert!(!is_guard_origin("http://localhost:52611/"));
+            assert!(call(52612));
+            // A blank home keeps the home already in scope.
+            let _blank = scope_call_guard_home(Some("  "));
+            assert!(is_guard_origin("http://localhost:52612/"));
+        }
+        assert!(is_guard_origin("http://localhost:52611/"));
+        assert!(!call(52612));
+    }
+}
+
+#[test]
+fn a_hook_browser_call_on_the_envelope_homes_daemon_is_blocked_with_the_category() {
+    let home = guard_home("call-evaluate", Some(52613));
+    let payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "http://localhost:52613/"},
+        "session_id": "s-guard-origin",
+    });
+    let decided = crate::pretool::generic::evaluate_pre_tool_envelope_with_execution_context(
+        "claude-code",
+        "PreToolUse",
+        &payload,
+        None,
+        None,
+        crate::pretool::PathContext {
+            guard_home: home.0.to_str(),
+            ..Default::default()
+        },
+        None,
+    );
+    assert_eq!(decided.minimum_action, "block");
+    // The relay's category, so a hook block and a relay block name the same decision path.
+    assert_eq!(decided.reason_code, "browser_guard_origin");
+    // The home in scope ends with the call.
+    assert!(!is_guard_origin("http://localhost:52613/"));
+}

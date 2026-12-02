@@ -36,6 +36,11 @@ pub(super) fn evaluate_pre_tool_chain(
     event_name: &str,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
 ) -> Result<PreToolResultV1, String> {
+    // Every layer reads Guard's own approval center against the envelope's Guard home, not the
+    // home the runtime process started with.
+    let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(
+        envelope.source.guard_home.as_str(),
+    ));
     let unavailable_environment = guard_contracts::GuardExecutionEnvironmentV1::unavailable();
     crate::edge_git_push::install();
     let native = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
