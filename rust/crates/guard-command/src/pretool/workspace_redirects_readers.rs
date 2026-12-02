@@ -11,8 +11,8 @@
 //! Commands that run before the program have finished when it starts, so
 //! they cannot run anything it prepares. Only readers are taken, so they also
 //! write nothing the checks on the program's source and its local imports
-//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd` and
-//! Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
+//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, a
+//! `sed -n` that only prints line ranges and Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
 //! no redirect (in the raw text, not only the projection), substitution,
 //! variable, assignment or option that writes a file or starts another
 //! program. Options are read as the shell passes them, without quotes, and
@@ -262,6 +262,9 @@ fn reader(segment: &str) -> bool {
     let Some(program) = words.first().map(String::as_str) else {
         return true;
     };
+    if program == "sed" {
+        return sed_prints(segment, &words[1..]);
+    }
     // `git remote`, `git remote -v` and `git remote get-url NAME` print the
     // configured remotes and start no pager, diff driver or helper.
     if program == "git" && crate::pretool::workspace_contained::remote_listing::listing(&words[1..])
@@ -291,6 +294,39 @@ fn reader(segment: &str) -> bool {
     })
 }
 
+/// Whether `sed` only prints line ranges, as in `sed -n '400,470p' a.py`: no
+/// `-i`, no option it does not know and a script of bounded prints, so no `w`
+/// writes a module and no `e` starts a program. The words here are split on
+/// whitespace, so a step with a quote that spans whitespace (a script of
+/// several lines) is not read at all.
+fn sed_prints(segment: &str, arguments: &[String]) -> bool {
+    !quote_spans_whitespace(segment)
+        && crate::codex_output_args::parse_sed_args(arguments).is_some_and(|sed| {
+            sed.saw_print_suppression
+                && sed
+                    .scripts
+                    .iter()
+                    .all(|script| crate::codex_output_args::sed_script_is_bounded_print(script))
+        })
+}
+
+/// Whether whitespace sits inside a quote, following the shell: a quote of
+/// one kind is literal inside the other. [`plain_commands`] already refused
+/// the escapes that could end a double quote early.
+fn quote_spans_whitespace(segment: &str) -> bool {
+    let mut quote = None;
+    for character in segment.chars() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) if character.is_whitespace() => return true,
+            Some(_) => {}
+            None if matches!(character, '\'' | '"') => quote = Some(character),
+            None => {}
+        }
+    }
+    quote.is_some()
+}
+
 /// The payload the raw text is reviewed from. Once the readers are proved
 /// plain, the raw text is the program after them, which earns the review the
 /// same program earns alone. Anything else is reviewed as the `cd` route
@@ -317,151 +353,5 @@ pub(super) fn reviewed_payload(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        program_after_readers, readers_after_program, readers_text, runs_configured_ripgrep,
-        Readers,
-    };
-
-    #[test]
-    fn readers_before_the_program_are_taken() {
-        for projected in [
-            "git diff --check && git diff && python3 -",
-            "ls pkg; python3 -",
-            "ls pkg\npython3 -",
-            "git log --oneline -- pkg | head -20; python -",
-            "rg -n 'def main' -g '*.py' && python3",
-            "git status --short; cat pyproject.toml && python3 -I -",
-            "git show HEAD:pkg/__init__.py | wc -l; pwd; python3 -",
-            "git diff --name-only -z; python3 -",
-            "git log --output-indicator-new=+ -1; python3 -",
-            "grep -rz x pkg; python3 -",
-            "git remote -v; python3 -",
-            "git remote get-url origin && python3 -",
-        ] {
-            assert!(program_after_readers(projected).is_some(), "{projected}");
-        }
-    }
-
-    #[test]
-    fn anything_that_writes_starts_programs_or_follows_keeps_the_chain_bar() {
-        for projected in [
-            "python3 -",
-            "python3 - && ls",
-            "python3 -\nls",
-            "ls; python3 - | tee out.txt",
-            "ls | python3 -",
-            "cd pkg && python3 -",
-            "cd pkg; ls; python3 -",
-            "sed -i s/a/b/ pkg/__init__.py; python3 -",
-            "git checkout main && python3 -",
-            "git -c core.pager=x log; python3 -",
-            "git diff --output=pkg/x.py; python3 -",
-            "git diff --ext-diff; python3 -",
-            "git grep x; python3 -",
-            "git remote update; python3 -",
-            "git remote show origin; python3 -",
-            "git -C .. remote -v; python3 -",
-            "rg --pre ./run x; python3 -",
-            "rg -z x; python3 -",
-            "rg -nz x; python3 -",
-            "rg --p'r'e=./run x; python3 -",
-            "git diff --\"out\"put=pkg/x.py; python3 -",
-            "git diff --out=pkg/x.py; python3 -",
-            "git diff --ext; python3 -",
-            "'git' diff --o'utput'=pkg/x.py; python3 -",
-            "ls $HOME; python3 -",
-            "ls \"$HOME\"; python3 -",
-            "ls `pwd`; python3 -",
-            "ls $(pwd); python3 -",
-            "ls > pkg/x.py; python3 -",
-            "ls || python3 -",
-            "ls & python3 -",
-            "PYTHONPATH=x ls; python3 -",
-            "ls 'a; python3 -",
-            "ls; python3 -c 'import os'",
-            "ls; sh -",
-            "{ ls; }; python3 -",
-        ] {
-            assert_eq!(program_after_readers(projected), None, "{projected}");
-        }
-    }
-
-    #[test]
-    fn readers_after_the_program_are_taken() {
-        for projected in [
-            "python3 -\nls",
-            "python3 - && rg -n x README.md",
-            "python3 - | head -20",
-            "python3 -; echo done",
-            "python3 -\nprintf 'x\\n'",
-            "python3 - && wc -l pkg/a.py; cat pkg/b.py",
-            "python3 -\nrg -n \"break_long|Wrapper\\(\" . --glob '!*.pyc'",
-            "python3 -\ngrep -n \"a\\.b\" pkg/a.py",
-        ] {
-            assert!(readers_after_program(projected).is_some(), "{projected}");
-        }
-    }
-
-    #[test]
-    fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
-        for projected in [
-            "python3 -",
-            "python3 -\ngit status",
-            "python3 - && git diff",
-            "python3 - || ls",
-            "python3 -\nls > x",
-            "python3 -\nbash x.sh",
-            "python3 -\nls $HOME",
-            "python3 -\nrg --pre ./run x",
-            "python3 -\nfd .",
-            "python3 -\ncurl -s example.com",
-            "python3 - & ls",
-            "ls; python3 -; ls",
-            "python3 -c 'import os'; ls",
-            "sh -; ls",
-            "python3 -\nrg \"x\\$HOME\" .",
-            "python3 -\nrg \"x\\`pwd\\`\" .",
-            "python3 -\nrg \"x\\\" > y \\\"\" .",
-            "python3 -\nrg \"x\\\\\" .",
-            "python3 -\nrg \"x\\\n\" .",
-            "python3 -\nrg \"x\\",
-        ] {
-            assert_eq!(readers_after_program(projected), None, "{projected}");
-        }
-    }
-
-    #[test]
-    fn the_readers_after_the_program_are_its_tail() {
-        let projected = "python3 -\nls pkg";
-        assert_eq!(readers_after_program(projected), Some("python3 -".len()));
-        let Some(Readers::Tail(tail)) = readers_text(projected) else {
-            panic!("a tail");
-        };
-        assert_eq!(tail, "\nls pkg");
-        assert!(Readers::Tail(tail).spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg"));
-        assert!(!Readers::Tail(tail).spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg2"));
-    }
-
-    #[test]
-    fn the_program_starts_after_the_last_separator() {
-        let projected = "ls pkg; python3 -";
-        assert_eq!(program_after_readers(projected), Some("ls pkg;".len()));
-    }
-
-    #[test]
-    fn ripgrep_that_reads_its_configuration_file_is_seen() {
-        for lead in [
-            "ls; rg -n x pkg | head;",
-            "git diff && 'rg' x;",
-            "rg x -- --no-config;",
-            "rg -e --no-config x;",
-            "rg -g --no-config x;",
-        ] {
-            assert!(runs_configured_ripgrep(lead), "{lead}");
-        }
-        for lead in ["rg --no-config -n x;", "git diff && ls pkg;"] {
-            assert!(!runs_configured_ripgrep(lead), "{lead}");
-        }
-    }
-}
+#[path = "workspace_redirects_readers_tests.rs"]
+mod tests;

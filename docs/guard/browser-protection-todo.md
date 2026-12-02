@@ -260,6 +260,10 @@ place to put its cases.
     answer ran at `observe`, so the session cap cannot stand in for the quiet.
   - Integrations page done: a provider's page lists each quieted reason with Undo, which calls
     `quiet/undo` and reloads. The page can reach only undo; quieting stays behind the card's proof.
+  - Landed: hook-routed reviews count too. A provider review queued for a browser call that
+    reached Guard through a harness hook filed no browser intent and no provider signal, so
+    allowing it never counted as an allow-through and the card never offered the quiet. Both hook
+    queue routes now file the call's intent and the provider that raised the review.
 - [x] **BP-T178** Multi-provider composition: strongest fresh verdict per subject, one review per
   subject, rows sorted by verdict then provider id, three rows plus "N more", placement never orders.
   Vectors and a Playwright spec for the card with four providers.
