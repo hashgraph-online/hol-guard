@@ -39,7 +39,7 @@ const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 const HOOK_TIMEOUT_GRACE_SECONDS: i64 = 2;
 /// How long a tool hook waits for the daemon. Codex gives the hook 125 s; the
 /// daemon reviews for what this leaves, up to 8 s, and answers inside it.
-const RPC_TIMEOUT: Duration = Duration::from_millis(8_500);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_millis(8_500);
 const PROMPT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const MAX_APPROVAL_WAIT_SECONDS: i64 = 600;
 pub(crate) const BROWSER_WAIT_PROCESS_KEY: &str = "guard_codex_browser_wait_process";

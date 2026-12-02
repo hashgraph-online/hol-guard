@@ -106,6 +106,12 @@ fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
     let expires = expires_at(100.0, Some(8.4), false, false, codex);
     assert!((expires - 107.75).abs() < 1e-9);
     assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 108.4 + 1e-9);
+    // The bridge's own wait sets the hint it sends, so a bridge that stopped
+    // at 4 s again would cut the review back to about 3 s.
+    let bridge = crate::codex_hook_bridge::RPC_TIMEOUT.as_secs_f64();
+    let hinted = expires_at(100.0, Some(bridge - 0.1), false, false, codex);
+    assert!(hinted - 100.0 >= 7.5, "bridge wait leaves only {}s", hinted - 100.0);
+    assert!(hinted + LATE_ANSWER_GRACE.as_secs_f64() <= 100.0 + bridge);
     assert!((expires_at(100.0, Some(8.4), false, false, false) - 103.0).abs() < 1e-9);
 }
 
