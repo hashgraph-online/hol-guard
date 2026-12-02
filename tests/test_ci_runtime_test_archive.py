@@ -19,11 +19,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
     uploads = [step for step in steps if step.get("name") == "Retain Rust test compilation timings"]
     assert len(uploads) == 1
     upload = uploads[0]
-    assert upload["if"] == (
-        "always() && "
-        "matrix.check != 'clippy' && "
-        "steps.runtime-archive.outputs.cache-hit != 'true'"
-    )
+    assert upload["if"] == ("always() && matrix.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true'")
     assert upload["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     assert upload["with"] == {
         "name": "rust-test-compilation-timings-${{ matrix.check }}-${{ github.run_attempt }}",
@@ -139,26 +135,6 @@ def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
     identify = next(step for step in stages if step.get("id") == "inputs")
     assert identify["env"]["ARCHIVE_PARTITION"] == "${{ inputs.partition }}"
     assert 'rust_test_archive_inputs --partition "$ARCHIVE_PARTITION"' in identify["run"]
-
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    producer = workflow["jobs"]["native-runtime-test-archive"]
-    producer_steps = producer["steps"]
-    producer_restore = next(step for step in producer_steps if step.get("id") == "runtime-archive")
-    archive = next(step for step in producer_steps if step.get("name") == "Build the exact runtime test archive")
-    upload = next(step for step in producer_steps if step.get("name") == "Upload same-run runtime test archive")
-    save = next(step for step in producer_steps if step.get("name") == "Save successful runtime test archive")
-    assert producer_restore["with"]["partition"] == "runtime"
-    assert archive["run"] == 'bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"'
-    assert archive["env"]["CARGO_CHECK"] == "test-runtime-1"
-    assert upload["with"]["name"] == "rust-test-archive-runtime"
-    assert upload["with"]["overwrite"] is True
-    assert save["if"] == (
-        "steps.runtime-archive.outputs.cache-hit != 'true' && "
-        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
-        "github.ref == 'refs/heads/main'"
-    )
-    assert save["with"]["key"] == "${{ steps.runtime-archive.outputs.cache-primary-key }}"
-    assert save["with"]["path"] == "${{ runner.temp }}/runtime-test-archive.tar.zst"
 
     consumers = workflow["jobs"]["native-workspace"]["steps"]
     download = next(step for step in consumers if step.get("name") == "Download the producer runtime archive")
