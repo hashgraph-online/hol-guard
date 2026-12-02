@@ -214,14 +214,15 @@ const nodeTestDirectory = containedTestRequests.get('node-test-call');
 const workspaceInput = prepareContainedTestInput(
   workspace, snapshot('workspace-call', 'node --max-old-space-size=4096 node_modules/jest/bin/jest.js --ci'));
 const workspaceDirectory = containedTestRequests.get('workspace-call');
-// A package script has no Windows sink profile, so it keeps its block.
-const rejected = prepareContainedTestInput(packageTest, snapshot('package-call', 'npm test'));
+// So does a package script's test run.
+const packageInput = prepareContainedTestInput(packageTest, snapshot('package-call', 'npm test'));
+const packageDirectory = containedTestRequests.get('package-call');
 // A request root removed after install denies the route instead of throwing.
 rmSync(process.argv[2], { recursive: true, force: true });
 const gone = prepareContainedTestInput(python, snapshot('gone-call', 'python3 test_calc.py'));
 console.log(JSON.stringify({
   input, directory, raw, pytestInput, pytestDirectory, jestInput, jestDirectory,
-  nodeTestInput, nodeTestDirectory, workspaceInput, workspaceDirectory, rejected, gone,
+  nodeTestInput, nodeTestDirectory, workspaceInput, workspaceDirectory, packageInput, packageDirectory, gone,
 }));
 """,
         encoding="utf-8",
@@ -231,7 +232,6 @@ console.log(JSON.stringify({
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
-    assert result["rejected"] is None
     assert result["gone"] is None
     assert Path(result["directory"]).parent == request_root
     argv = shlex.split(result["input"]["command"])
@@ -252,6 +252,12 @@ console.log(JSON.stringify({
     workspace_argv = shlex.split(result["workspaceInput"]["command"])
     assert workspace_argv[:6] == argv[:6]
     assert Path(result["workspaceDirectory"]).parent == request_root
+    package_argv = shlex.split(result["packageInput"]["command"])
+    assert package_argv[:6] == argv[:6]
+    assert Path(result["packageDirectory"]).parent == request_root
+    assert package_argv[package_argv.index("--request-file") + 1] == str(
+        Path(result["packageDirectory"]) / "request.json"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the runtime's own sink runs only on macOS and Linux")

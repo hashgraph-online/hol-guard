@@ -42,6 +42,7 @@ LANE_GATED = {
     "macos-skill-identity",
     "macos-gates",
 }
+CONTRACT_PROVIDERS = {"ci-contract-tests"}
 PYTHON_PROVIDERS = {
     "NATIVE_WORKSPACE_RESULT": "native-workspace",
     "QUALITY_RESULT": "quality",
@@ -61,7 +62,7 @@ def gate() -> dict:
 def _results(data_only: bool) -> dict:
     return {
         job: {"result": "skipped" if data_only and job in DATA_ONLY_PROVIDERS | LANE_GATED else "success"}
-        for job in ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED
+        for job in ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED | CONTRACT_PROVIDERS
     }
 
 
@@ -100,7 +101,7 @@ def _expected_provider_result(provider: str, result: str, data_only: bool) -> bo
 def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: dict) -> None:
     jobs = WORKFLOW["jobs"]
     assert "ci-python-312" not in jobs
-    assert set(gate["needs"]) == ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED
+    assert set(gate["needs"]) == ALWAYS_ON | DATA_ONLY_PROVIDERS | LANE_GATED | CONTRACT_PROVIDERS
     assert gate["name"] == "hol-guard / required" and gate["if"] == "always()"
     assert gate["permissions"] == {"contents": "read", "statuses": "read"}
     assert [step["name"] for step in gate["steps"][:3]] == [
@@ -111,7 +112,7 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
     moved = gate["steps"][1]
     # Digest of the complete former step (name, env and run), before consolidation.
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "3d283983fa0f2fa60a8b4cb65fcaf62561318b652891b4c0f5ef98f561b94e66"
+        "bbd5a2504e8018b7e23787378577cf15b1d81d3d60ccf93fb550353808996129"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -165,6 +166,20 @@ def test_pull_request_mac_gate_skip_remains_the_only_full_lane_exception(gate: d
     needs = _results(False)
     needs["macos-gates"]["result"] = "skipped"
     assert _passes(gate, needs, False)
+
+
+def test_ci_contract_plan_allows_coverage_to_skip(gate: dict) -> None:
+    needs = _results(False)
+    needs["coverage"]["result"] = "skipped"
+    needs["ci-contract-tests"]["result"] = "success"
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+
+
+def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
+    needs = _results(False)
+    needs["coverage"]["result"] = "skipped"
+    needs["ci-contract-tests"]["result"] = "failure"
+    assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])

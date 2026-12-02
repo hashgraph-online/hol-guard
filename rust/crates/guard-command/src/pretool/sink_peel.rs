@@ -484,6 +484,15 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
                     .push(characters[index + 1]);
                 index += 2;
             }
+        } else if character == '{'
+            && word.is_none()
+            && characters
+                .get(index + 1)
+                .is_none_or(|next| *next == ' ' || *next == '\t' || OPERATOR.contains(*next))
+        {
+            // A lone `{` is the group keyword, not a brace expansion.
+            tokens.push(("{".to_owned(), false));
+            index += 1;
         } else {
             if (character as u32) < 32
                 || UNQUOTED_EXPANSION.contains(character)
