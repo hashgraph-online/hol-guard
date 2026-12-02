@@ -33,6 +33,7 @@ use std::collections::BTreeSet;
 
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
+pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
 pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
@@ -496,7 +497,13 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     // Bash evaluates a name's text inside arithmetic, and a subscript there
     // runs its substitutions, so a kept value read through `$((...))` must
     // be one this read knows prints a number.
-    if !unproven.is_empty() && !arithmetic_value::arithmetic_names(text).is_disjoint(&unproven) {
+    // A name bound to another name (`n=m`) or by `read`/`for` reaches the
+    // same evaluation, so with any kept text in play every name arithmetic
+    // reads must be bound to a number.
+    if !unproven.is_empty()
+        && (!arithmetic_value::arithmetic_names(text).is_disjoint(&unproven)
+            || arithmetic_value::arithmetic_reads_unbounded_text(text))
+    {
         return None;
     }
     // The rewrite read never records an assignment, so this reader is reached

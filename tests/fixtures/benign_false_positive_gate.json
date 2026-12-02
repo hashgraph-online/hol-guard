@@ -24611,7 +24611,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(wc -l test_calc.py); python$((n)) -c 1"
+        "command": "n=$(cat test_calc.py | wc -l); python$((n)) -c 1"
       },
       "cwd": "worktree",
       "expect": "not_allow"
@@ -24628,7 +24628,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(wc -l test_calc.py); sed -n \"$((n)),$((n+1))p\" test_calc.py | bash"
+        "command": "n=$(cat test_calc.py | wc -l); sed -n \"$((n)),$((n+1))p\" test_calc.py | bash"
       },
       "cwd": "worktree",
       "expect": "not_allow"

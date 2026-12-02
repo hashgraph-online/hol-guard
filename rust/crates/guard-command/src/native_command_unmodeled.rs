@@ -310,6 +310,11 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
+            // Reading `$((...))` as arithmetic rather than a program holds
+            // only while every name it reads is bound to a number: a name
+            // bound by `read`, `for` or another name may hold a subscript
+            // whose substitution runs.
+            || (shell.contains("$((") && substitution::arithmetic_reads_unbounded_text(shell))
             // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
             // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
             // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,

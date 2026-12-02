@@ -14,10 +14,12 @@ fn lines_read_around_a_located_line_reach_review() {
         "n=$(grep -in main src/main.rs | head -n 1 | cut -d : -f 1); sed -n \"$((n-1)),$(($n+1))p\" src/main.rs",
         "n=$(cat src/main.rs | grep -n main | tail -1 | cut -d: -f1); echo $((${n}+1))",
         "n=$(grep -n main src/main.rs | head -1 | cut -d: -f1)\nsed -n \"$((n-3)),$((n+3))p\" src/main.rs",
-        "n=$(wc -l src/main.rs); echo $((n)),$n",
-        "n=$(wc -l src/main.rs); echo $((n>5?n:5)) $((n|1))",
+        "n=$(cat src/main.rs | wc -l); echo $((n)),$n",
+        "n=$(cat src/main.rs | wc -l); echo $((n>5?n:5)) $((n|1))",
         "n=$(grep -c TODO src/main.rs); echo \"$((n)) of $((n+1))\"",
         "n=$(ls src | wc -l); echo $((n+1))",
+        "n=$(git rev-list --count HEAD); echo $((n+1))",
+        "n=$(git rev-list --count main..HEAD); echo \"$((n)) ahead\"",
     ] {
         assert_eq!(decision(&controls, command).0, "review", "{command:?}");
     }
@@ -31,13 +33,13 @@ fn lines_read_around_a_located_line_reach_review() {
 fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
     let controls = controls(github("enabled", None), false);
     for command in [
-        "n=$(wc -l src/main.rs); $((n)) x",
-        "n=$(wc -l src/main.rs); python$((n)) -c 1",
-        "n=$(wc -l src/main.rs); echo $((n)) $(($(id -u)+1))",
+        "n=$(cat src/main.rs | wc -l); $((n)) x",
+        "n=$(cat src/main.rs | wc -l); python$((n)) -c 1",
+        "n=$(cat src/main.rs | wc -l); echo $((n)) $(($(id -u)+1))",
         "n=$(cat a.txt); echo $((n)) $((n+1)); $n",
-        "n=$(wc -l src/main.rs); echo $((n)) $((n)) | sh",
-        "n=$(wc -l src/main.rs); sed -n \"$((n)),$((n+1))p\" src/main.rs | bash",
-        "n=$(wc -l src/main.rs); echo $((n)) $((n)); rm -rf ~/notes",
+        "n=$(cat src/main.rs | wc -l); echo $((n)) $((n)) | sh",
+        "n=$(cat src/main.rs | wc -l); sed -n \"$((n)),$((n+1))p\" src/main.rs | bash",
+        "n=$(cat src/main.rs | wc -l); echo $((n)) $((n)); rm -rf ~/notes",
         // Bash evaluates the text a name holds, and a subscript in it such
         // as `a[$(id)]` runs a program the command never names. A value
         // that is not read here as a number keeps the evaluation failure.
@@ -55,6 +57,22 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         "n=$(rg -n main src | cut -d: -f1); echo $((n))",
         "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
         "n=$(grep -n main src/main.rs | cut -d: -f2); echo $((n))",
+        // `wc` reads a word starting with `+` as a file name, and its output
+        // then carries that name.
+        "n=$(wc -l +payload); echo $((n))",
+        "n=$(wc -l src/main.rs); echo $((n))",
+        "n=$(cat src/main.rs | wc -l -c); echo $((n))",
+        // A name that holds another name's text evaluates that text too.
+        "m=$(cat a.txt); n=m; echo $((n))",
+        "m=$(cat a.txt); n=m; echo $((n)) $((n+1))",
+        // A value read without a substitution is no number either.
+        "n=$(cat src/main.rs | wc -l); read n < a.txt; echo $((n))",
+        "for n in $(cat a.txt); do echo $((n)); done",
+        // `(( ))`, `let` and `$[ ]` evaluate the same way.
+        "n=$(cat a.txt); (( n+1 )); echo done",
+        "n=$(cat a.txt); let m=n+1; echo $m",
+        "n=$(cat a.txt); echo $[n+1]",
+        "n=$(cat src/main.rs | wc -l); read n < a.txt; (( n )) && echo $((n))",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(
@@ -62,6 +80,10 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
             "{command:?}: {action} {code}"
         );
     }
+    // With no substitution the read value never reaches this reader, and the
+    // whole command stays behind the ordinary review.
+    let (action, code) = decision(&controls, "read n < a.txt; echo $((n))");
+    assert_ne!(action, "allow", "{code}");
 }
 
 /// A name an arithmetic expansion reads hands its value to the program
@@ -69,7 +91,7 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
 /// still sees an argument it cannot read.
 #[test]
 fn a_name_read_through_arithmetic_records_the_program_that_receives_it() {
-    let command = "n=$(wc -l src/main.rs); ticketctl show \"$((n)),$((n+1))\"";
+    let command = "n=$(cat src/main.rs | wc -l); ticketctl show \"$((n)),$((n+1))\"";
     let bounded = super::bounded_substitutions(command)
         .or_else(|| super::reviewable_substitutions(command))
         .expect("the arithmetic is read");

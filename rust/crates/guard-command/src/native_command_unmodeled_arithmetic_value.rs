@@ -5,52 +5,170 @@
 //! `n=$(cat a.txt); echo $((n))` runs whatever `a[$(id)]` names when `a.txt`
 //! holds it, and no program it names is in the command text. A kept value
 //! may therefore reach arithmetic only when the substitution that kept it is
-//! read here as one that prints a number: a count (`wc -l`, `grep -c`,
+//! read here as one that prints a number: a count (`wc -l` of a pipe, `grep -c`,
 //! `git rev-list --count`, `nproc`) or the line number `grep -n` prints for a
 //! single input, cut out with `cut -d: -f1`.
 
 use std::collections::BTreeSet;
 
-/// The names an arithmetic expansion in the text reads, bare (`$((n+1))`) or
-/// expanded (`$(($n+1))`, `$((${n}+1))`). Digits glued to letters, as in
-/// `0x1f` or `16#ff`, are part of a number and name nothing.
+/// The names arithmetic in the text reads, bare (`$((n+1))`) or expanded
+/// (`$(($n+1))`, `$((${n}+1))`), in a `$((…))` expansion, a `((…))`
+/// command, the old `$[…]` form or the words of `let`. Digits glued to
+/// letters, as in `0x1f` or `16#ff`, are part of a number and name nothing.
 pub(super) fn arithmetic_names(text: &str) -> BTreeSet<String> {
-    let chars: Vec<char> = text.chars().collect();
+    let chars = padded(text);
     let mut names = BTreeSet::new();
-    let mut index = 0;
-    while index < chars.len() {
-        let opens = chars[index] == '$'
-            && chars.get(index + 1) == Some(&'(')
-            && chars.get(index + 2) == Some(&'(');
-        let Some(close) = opens
-            .then(|| crate::parser_segments::arithmetic_close(&chars, index))
-            .flatten()
-        else {
-            index += 1;
-            continue;
-        };
-        let body = &chars[index + 3..close - 1];
-        let mut position = 0;
-        while position < body.len() {
-            let character = body[position];
-            let glued = position > 0
-                && (body[position - 1].is_ascii_alphanumeric()
-                    || matches!(body[position - 1], '_' | '#'));
-            if (character.is_ascii_alphabetic() || character == '_') && !glued {
-                let start = position;
-                while position < body.len()
-                    && (body[position].is_ascii_alphanumeric() || body[position] == '_')
-                {
-                    position += 1;
-                }
-                names.insert(body[start..position].iter().collect());
-                continue;
-            }
-            position += 1;
-        }
-        index = close + 1;
+    for (open, close) in arithmetic_spans(&chars) {
+        collect_names(&chars[open..=close], &mut names);
     }
     names
+}
+
+/// Whether arithmetic in the text reads a name the text binds to anything
+/// but a number. Bash evaluates a name's text inside arithmetic, and a
+/// subscript there runs its substitutions, so every place the text names a
+/// name arithmetic reads must be an expansion (`$n`, `${n}`) or an
+/// assignment of digits, of arithmetic, or of a `$(…)` this module reads as
+/// printing a number. `read n`, `for n in …`, `mapfile n`, `printf -v n` and
+/// `n=m` bind text this read cannot bound, so each of them refuses.
+pub(crate) fn arithmetic_reads_unbounded_text(text: &str) -> bool {
+    let chars = padded(text);
+    let spans = arithmetic_spans(&chars);
+    let mut names = BTreeSet::new();
+    for &(open, close) in &spans {
+        collect_names(&chars[open..=close], &mut names);
+    }
+    names
+        .iter()
+        .any(|name| !bound_only_to_numbers(&chars, &spans, name))
+}
+
+/// The text with one leading space, so a form at the very start has a
+/// character before it as every other does.
+fn padded(text: &str) -> Vec<char> {
+    std::iter::once(' ').chain(text.chars()).collect()
+}
+
+/// The character ranges arithmetic reads: `$((…))` and `((…))` as the shell
+/// closes them, `$[…]` to its `]`, and `let` to the end of its command.
+fn arithmetic_spans(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        // `arithmetic_close` reads the `((` after the character it is given.
+        if let Some(close) = crate::parser_segments::arithmetic_close(chars, index) {
+            spans.push((index, close));
+            index = close + 1;
+            continue;
+        }
+        if chars[index] == '$' && chars.get(index + 1) == Some(&'[') {
+            let close = (index + 2..chars.len())
+                .find(|&at| chars[at] == ']')
+                .unwrap_or(chars.len() - 1);
+            spans.push((index, close));
+            index = close + 1;
+            continue;
+        }
+        let lets = chars[index..].starts_with(&['l', 'e', 't'])
+            && index > 0
+            && !word_character(chars[index - 1])
+            && chars
+                .get(index + 3)
+                .is_some_and(|next| next.is_whitespace());
+        if lets {
+            let close = (index + 3..chars.len())
+                .find(|&at| matches!(chars[at], ';' | '&' | '|' | '\n'))
+                .unwrap_or(chars.len())
+                - 1;
+            spans.push((index + 3, close));
+            index = close + 1;
+            continue;
+        }
+        index += 1;
+    }
+    spans
+}
+
+/// The names in one arithmetic span.
+fn collect_names(body: &[char], names: &mut BTreeSet<String>) {
+    let mut position = 0;
+    while position < body.len() {
+        let character = body[position];
+        let glued =
+            position > 0 && (word_character(body[position - 1]) || body[position - 1] == '#');
+        if (character.is_ascii_alphabetic() || character == '_') && !glued {
+            let start = position;
+            while position < body.len() && word_character(body[position]) {
+                position += 1;
+            }
+            names.insert(body[start..position].iter().collect());
+            continue;
+        }
+        position += 1;
+    }
+}
+
+fn word_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
+}
+
+/// Whether every place outside arithmetic that names `name` expands it or
+/// assigns it a number.
+fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    let mut index = 1;
+    while index + name.len() <= chars.len() {
+        let after = chars.get(index + name.len()).copied();
+        let occurs = chars[index..index + name.len()] == name[..]
+            && !word_character(chars[index - 1])
+            && !after.is_some_and(word_character)
+            && !spans
+                .iter()
+                .any(|&(open, close)| (open..=close).contains(&index));
+        if !occurs {
+            index += 1;
+            continue;
+        }
+        // An option letter such as `grep -n` or `sed -n` binds nothing.
+        let option = chars[index - 1] == '-'
+            && index >= 2
+            && (chars[index - 2].is_whitespace() || chars[index - 2] == '-');
+        let expanded = option
+            || chars[index - 1] == '$'
+            || (chars[index - 1] == '{' && index >= 2 && chars[index - 2] == '$');
+        let assigned = after == Some('=') && chars.get(index + name.len() + 1) != Some(&'=');
+        if !expanded && !(assigned && assigns_a_number(chars, index + name.len() + 1)) {
+            return false;
+        }
+        index += name.len();
+    }
+    true
+}
+
+/// Whether the value that starts at `at` is digits, arithmetic or a `$(…)`
+/// that prints a number.
+fn assigns_a_number(chars: &[char], at: usize) -> bool {
+    let at = if chars.get(at) == Some(&'"') {
+        at + 1
+    } else {
+        at
+    };
+    if chars.get(at) == Some(&'$') && chars.get(at + 1) == Some(&'(') {
+        if crate::parser_segments::arithmetic_close(chars, at).is_some() {
+            return true;
+        }
+        let Some(close) = (at + 2..chars.len()).find(|&index| chars[index] == ')') else {
+            return false;
+        };
+        return prints_a_number(&chars[at + 2..close].iter().collect::<String>());
+    }
+    let end = (at..chars.len())
+        .find(|&index| !chars[index].is_ascii_digit())
+        .unwrap_or(chars.len());
+    end > at
+        && chars
+            .get(end)
+            .is_none_or(|next| matches!(next, ' ' | '\t' | '\n' | ';' | '&' | '|' | ')' | '"'))
 }
 
 /// Whether the text of a `$(...)` prints only a number, as the module
@@ -75,7 +193,10 @@ pub(super) fn prints_a_number(inner: &str) -> bool {
             !reads_input
                 && last.get(1).is_some_and(|word| word == "rev-list")
                 && last.iter().any(|word| word == "--count")
-                && last[2..].iter().all(|word| safe_word(word))
+                && last[2..]
+                    .iter()
+                    .filter(|word| *word != "--count")
+                    .all(|word| safe_word(word))
         }
         Some("grep") => grep_prints(&last[1..]) == Some(GrepOutput::Count),
         Some("cut") => {
@@ -175,15 +296,11 @@ fn cuts_first_colon_field(arguments: &[String]) -> bool {
     delimiter && field
 }
 
-/// `wc` with one count option and at most one plain file. A file name
-/// follows the count (`12 src/main.rs`), which arithmetic refuses as a
-/// syntax error without evaluating it, and a plain name holds no subscript.
+/// `wc` with one count option and no file. With a file the name follows
+/// the count (`0 +payload`, `12 /tmp/x`), and arithmetic reads that name as
+/// operators and names of its own.
 fn counts_with_wc(arguments: &[String]) -> bool {
-    let (options, operands): (Vec<&String>, Vec<&String>) =
-        arguments.iter().partition(|word| word.starts_with('-'));
-    matches!(options.as_slice(), [option] if matches!(option.as_str(), "-l" | "-c" | "-w" | "-m"))
-        && operands.len() <= 1
-        && operands.iter().all(|operand| safe_word(operand))
+    matches!(arguments, [option] if matches!(option.as_str(), "-l" | "-c" | "-w" | "-m"))
 }
 
 /// `head` or `tail` keeping whole lines by count, reading the pipe.
