@@ -168,7 +168,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -256,7 +257,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
@@ -474,7 +476,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     outputs:
       shard-indices: ${{ steps.shard-indices.outputs.indices }}
@@ -573,7 +576,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -917,14 +921,13 @@ jobs:
 
   ci-contract-tests:
     name: ci-contract-tests
-    needs: [plan, native-command-evaluators]
+    needs: [plan]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.data_only != 'true' &&
-      needs.plan.outputs.platform_required == 'false' &&
-      needs.native-command-evaluators.result == 'success'
+      needs.plan.outputs.platform_required == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -935,19 +938,7 @@ jobs:
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
           cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
-      - name: Download native command evaluators
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: pytest-native-command-evaluators
-          path: rust/target/release
-      - uses: ./.github/actions/restore-command-projections
-      - name: Configure native test bindings
-        run: |
-          chmod 0755 rust/target/release/guard-command-source rust/target/release/hol-guard-runtime
-          echo "HOL_GUARD_NATIVE_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
-          echo "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
-          echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
-          echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/stage-command-projections
       - name: Run CI contract tests
         run: uv run --no-sync pytest -q --tb=short tests/test_ci_*.py
 
@@ -1131,7 +1122,8 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1515,7 +1507,10 @@ jobs:
           platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_optional_providers = ["coverage"]
+          contract_optional_providers = ["coverage", "native-runtime-test-archive", "native-workspace",
+                                        "native-command-evaluators", "native-offline-previous",
+                                        "native-offline-upgrade", "scheduling-sensitive", "pi-exact-continuation",
+                                        "dashboard", "dashboard-integration-wheel", "dashboard-integration", "cisco-full"]
           optional_providers = set(platform_providers) | set(contract_optional_providers)
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.

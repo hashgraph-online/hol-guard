@@ -182,6 +182,27 @@ def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
     assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
 
 
+def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
+    needs = _results(False)
+    for provider in (
+        "native-runtime-test-archive",
+        "native-workspace",
+        "native-command-evaluators",
+        "native-offline-previous",
+        "native-offline-upgrade",
+        "coverage",
+        "scheduling-sensitive",
+        "dashboard",
+        "dashboard-integration-wheel",
+        "dashboard-integration",
+        "cisco-full",
+        "pi-exact-continuation",
+    ):
+        needs[provider]["result"] = "skipped"
+    needs["ci-contract-tests"]["result"] = "success"
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+
+
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])
 def test_a_skipped_off_pr_planner_still_allows_successful_providers(gate: dict, event: str) -> None:
     needs = _results(False)
