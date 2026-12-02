@@ -337,3 +337,68 @@ fn installed_python_plans_and_runs_in_the_snapshot() {
     arguments.extend(command);
     assert_eq!(launch(&arguments).unwrap(), 0);
 }
+
+fn bun_launch(profile: &str, workspace: &Path, bun: &Path) -> Vec<String> {
+    [
+        COMMAND,
+        "--profile",
+        profile,
+        "--workspace",
+        &workspace.to_string_lossy(),
+        "--cwd",
+        &workspace.to_string_lossy(),
+        "--timeout-seconds",
+        "5",
+        "--",
+        &bun.to_string_lossy(),
+        "test",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+#[test]
+fn a_bun_test_run_launches_bun_and_not_a_node_entry() {
+    // `bun test` names bun.exe itself; the Node launcher refused it as
+    // "The Node.js runtime could not be resolved", so every planned Bun test
+    // run exited 2 before Bun started.
+    let Some(bun) = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|directory| directory.join("bun.exe"))
+            .find(|candidate| candidate.is_file())
+    }) else {
+        return;
+    };
+    let (_directory, workspace) = workspace();
+    let launch = parse(&bun_launch(
+        crate::windows_node_test::NODE_TEST_PROFILE,
+        &workspace,
+        &bun,
+    ))
+    .unwrap();
+    assert_eq!(launch.executable, canonical(&bun).unwrap());
+    assert_eq!(launch.arguments, vec![OsString::from("test")]);
+    assert!(launch.node);
+    assert!(launch.build.is_some_and(|build| build.outputs.is_empty()));
+    assert!(!launch.workspace_writes);
+}
+
+#[test]
+fn a_bun_from_the_workspace_or_another_profile_is_refused() {
+    let (_directory, workspace) = workspace();
+    let planted = workspace.join("bun.exe");
+    std::fs::write(&planted, b"MZ").unwrap();
+    assert!(parse(&bun_launch(
+        crate::windows_node_test::NODE_TEST_PROFILE,
+        &workspace,
+        &planted,
+    ))
+    .is_err());
+    assert!(parse(&bun_launch(
+        crate::windows_node_build::TOOL_PROFILE,
+        &workspace,
+        &planted,
+    ))
+    .is_err());
+}

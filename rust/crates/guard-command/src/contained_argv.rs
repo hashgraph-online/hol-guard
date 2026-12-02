@@ -1377,11 +1377,17 @@ fn contained_kind(command: &[String]) -> Result<Value, RestrictedPytestError> {
                 && entries
                     .clone()
                     .any(|v| !entry_tool(&v.replace('\\', "/")).is_empty())));
+    // On Windows a package's own entry (`node node_modules/jest/bin/jest.js`)
+    // also reads as a plain workspace script, but the route reads it as the
+    // runner or tool it launches and the receipt names that profile. The
+    // sink plans the first kind it is given, so the runner or tool has to be
+    // the only kind here. `bun -e` keeps both: it is inline and a Bun tool.
+    let launched_entry = matches!(name, "node" | "nodejs") && (vitest || node_tool);
     // The package-test alias travels with the other kinds so the sink reads
     // every route a command can take in one answer, and an ordinary contained
     // run never pays for a second reading to learn it is not an alias.
     Ok(json!({
-        "inline_eval": inline,
+        "inline_eval": inline && !launched_entry,
         "node_test": node_test_argv || bun_test,
         "vitest": vitest,
         "git": name == "git",

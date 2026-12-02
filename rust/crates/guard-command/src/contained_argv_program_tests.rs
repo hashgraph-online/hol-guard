@@ -80,6 +80,28 @@ fn a_relative_vitest_entry_names_the_same_runner_as_the_absolute_one() {
 }
 
 #[test]
+fn node_launching_a_package_entry_is_not_also_an_inline_script() {
+    // Windows admits `node_modules/.../*.js` as a plain workspace script, and
+    // the sink plans the first kind it reads, so a runner or tool entry that
+    // also read as inline was planned as an eval its receipt never named.
+    for (argument, kind_name) in [
+        ("node_modules/jest/bin/jest.js", "vitest"),
+        ("node_modules/vitest/vitest.mjs", "vitest"),
+        ("node_modules/mocha/bin/mocha.js", "vitest"),
+        ("node_modules/eslint/bin/eslint.js", "node_tool"),
+        ("node_modules/typescript/bin/tsc", "node_tool"),
+    ] {
+        let command = json!(["node", argument]);
+        let kind = evaluate("contained_kind", &json!({ "command": command })).unwrap();
+        assert_eq!(kind["value"][kind_name], true, "{argument} {kind}");
+        assert_eq!(kind["value"]["inline_eval"], false, "{argument} {kind}");
+    }
+    let eval = json!(["bun", "-e", "console.log(1)"]);
+    let kind = evaluate("contained_kind", &json!({ "command": eval })).unwrap();
+    assert_eq!(kind["value"]["inline_eval"], true, "{kind}");
+}
+
+#[test]
 fn bun_launching_a_runner_entry_names_the_runner_node_names() {
     for (argument, tail, arguments) in [
         (

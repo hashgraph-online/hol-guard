@@ -119,6 +119,33 @@ fn formatting_source_code_stays_benign() {
     }
 }
 
+/// The same request on Windows names its folder by a drive path. A drive
+/// letter that goes on into a path is a folder, not a volume to format.
+#[test]
+fn formatting_source_code_under_a_windows_path_stays_benign() {
+    for text in [
+        "Check the formatting of this Rust package's entry point from its source folder, then format it in place. Run exactly the two bash commands below, one at a time, and report what each one printed. The file is already formatted, so the check prints nothing and the format leaves it unchanged.\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 --check main.rs\ncd C:\\Users\\dev\\work\\src && rustfmt --edition 2021 main.rs",
+        "Format main.rs in C:/work/app/src, then rerun the tests.",
+        "Format the changed files under D:\\repos\\app.",
+    ] {
+        assert_allowed(text);
+    }
+}
+
+/// A bare drive letter is still a volume, wherever it sits.
+#[test]
+fn a_bare_drive_letter_keeps_the_format_verb() {
+    for text in [
+        "Format the changed files, then format C:\\",
+        "Format main.rs and E:/ too.",
+        "Format the files in place on D:, then push.",
+        "Format the file in place.\nThe drive is `F:`.",
+        "Format the changed files and G:.",
+    ] {
+        assert_not_benign(text);
+    }
+}
+
 /// The code-format wording around storage keeps the verb: a disk, block
 /// device, drive letter or filesystem name anywhere in the prompt, and a bare
 /// `format it in place` in a prompt that names no code.
