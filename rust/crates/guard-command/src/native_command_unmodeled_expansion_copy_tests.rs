@@ -107,6 +107,10 @@ fn a_copy_that_could_run_or_steer_a_program_keeps_the_failure() {
         "function unused {\n# }\nY=dest\n}\nH=${Y}\nfor f in a b; do cp $f $H/; done",
         "{ # }\nY=dest\n} | true\nH=${Y}\nfor f in a b; do cp $f $H/; done",
         "{ echo }; Y=dest; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
+        // An escaped `\;` is an argument too, so the `}` after it is one.
+        "{ echo \\; }; Y=dest; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
+        "{ echo \\& }; Y=dest; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
+        "{ echo ';' }; Y=dest; } | true; H=${Y}; for f in a b; do cp $f $H/; done",
         // A loop variable is bound inside its body only, which may not run.
         "for Y in; do :; done; H=${Y}; for f in a b; do cp $f $H/; done",
         // A quoted brace in a default does not end the expansion, so the

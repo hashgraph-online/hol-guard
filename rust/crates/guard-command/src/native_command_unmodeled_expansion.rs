@@ -381,9 +381,14 @@ fn inside_braces(text: &str, start: usize) -> bool {
     let chars: Vec<char> = text[..start].chars().collect();
     let (mut depth, mut expansion) = (0usize, 0usize);
     let (mut single, mut double, mut escaped) = (false, false, false);
+    // Whether the scan sits in command position: at the start, or after an
+    // unquoted, unescaped `;`, `&` or line break and any blanks. An escaped
+    // `\;` is an argument, so a `}` after it does not close the group.
+    let mut command_start = true;
     let mut index = 0;
     while index < chars.len() {
         let character = chars[index];
+        let plain = !escaped && !single && !double;
         if escaped {
             escaped = false;
         } else if single {
@@ -401,27 +406,31 @@ fn inside_braces(text: &str, start: usize) -> bool {
             single = true;
         } else if !double && expansion == 0 && character == '{' {
             depth += usize::from(chars.get(index + 1).is_none_or(|next| next.is_whitespace()));
-        } else if !double && expansion == 0 && character == '}' && closes_group(&chars, index) {
+        } else if !double
+            && expansion == 0
+            && character == '}'
+            && command_start
+            && ends_word(&chars, index)
+        {
             depth = depth.saturating_sub(1);
         }
+        command_start = if plain && matches!(character, ';' | '&' | '\n') {
+            true
+        } else {
+            plain && matches!(character, ' ' | '\t') && command_start
+        };
         index += 1;
     }
     depth > 0
 }
 
-/// Whether the `}` at `index` is a word in command position: nothing but
-/// blanks between it and a `;`, `&`, line break or the start of the text, and
-/// a blank, operator or the end of the text after it.
-fn closes_group(chars: &[char], index: usize) -> bool {
-    let after = chars.get(index + 1).is_none_or(|next| {
+/// Whether the `}` at `index` ends its word: a blank, operator or the end of
+/// the text follows it. With `command_start` this makes it the closing
+/// keyword rather than an argument.
+fn ends_word(chars: &[char], index: usize) -> bool {
+    chars.get(index + 1).is_none_or(|next| {
         next.is_whitespace() || matches!(next, ';' | '&' | '|' | ')' | '<' | '>')
-    });
-    let before = chars[..index]
-        .iter()
-        .rev()
-        .find(|character| !matches!(character, ' ' | '\t'))
-        .is_none_or(|character| matches!(character, ';' | '&' | '\n'));
-    after && before
+    })
 }
 
 /// Whether the piece at `start..end` of `text` runs in the shell that runs
