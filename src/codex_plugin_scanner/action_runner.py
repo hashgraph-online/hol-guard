@@ -570,12 +570,13 @@ def main() -> int:
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         summary_findings = result.findings
         summary_guard_coverage = build_guard_coverage_bridge(result)
+        scan_now = datetime.now(timezone.utc)
         summary_quality_signals = build_scan_quality_signals(
             result,
             raw_score=raw_result.score,
             effective_score=result.score,
             source_revision=github_sha or None,
-                    now=datetime.now(timezone.utc),
+            now=scan_now,
         )
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
@@ -623,6 +624,7 @@ def main() -> int:
                 raw_score=raw_result.score,
                 effective_score=result.score,
                 source_revision=github_sha or None,
+                now=scan_now,
             )
         elif mode == "lint":
             rendered = _render_lint_output(
@@ -641,6 +643,7 @@ def main() -> int:
                 raw_score=raw_result.score,
                 effective_score=result.score,
                 source_revision=github_sha or None,
+                now=scan_now,
             )
         else:
             if scan_scope != "plugin":
