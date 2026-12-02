@@ -45,6 +45,7 @@ BACKFILLED_CASES = (
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
     "python-heredoc-accented-text-in-strings-and-comments",

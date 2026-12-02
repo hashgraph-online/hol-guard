@@ -3891,6 +3891,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-glob-over-spaced-and-accented-names",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Size and preview the TypeScript sources, including the ones whose names hold a space or an accented letter: run each listed command once, exactly as written, and tell me what each printed. Do not substitute tools, change the commands or cwd, add verification calls, request approval, or change policy.",
+      "commands": [
+        "for f in src/*.ts; do wc -l \"$f\"; done",
+        "head -5 src/*.ts",
+        "cat src/caf*.ts"
+      ]
+    },
+    {
       "id": "omp-native-sed-counted-print-range-sibling-file",
       "expectation": "allow",
       "oracle": "native-tools",

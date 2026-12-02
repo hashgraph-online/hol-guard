@@ -240,6 +240,11 @@ fn bounded_selector_path(
     let Some((base, selector)) = path.rsplit_once(':') else {
         return BoundedSelectorPath::NotSelector;
     };
+    // No selector holds a separator, so the colon belongs to the path, as
+    // the drive of `C:/work/docs/change-2.md` does.
+    if selector.contains(['/', '\\']) {
+        return BoundedSelectorPath::NotSelector;
+    }
     // This parser is reached only by the OMP-specific bounded read helpers;
     // keep the host's non-range selector names here without widening generic reads.
     let selector_like = selector.eq_ignore_ascii_case("raw")

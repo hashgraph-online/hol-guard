@@ -87,6 +87,11 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(worktree / "vitest.config.ts", "export default { test: { environment: 'node' } };\n")
     # The one test file a session names when it runs a single case from here.
     _write(worktree / "src" / "index.test.ts", "import { test } from 'vitest';\ntest('report window', () => {});\n")
+    # Two names the Gauntlet workspace carries as well: one with spaces, which
+    # an unquoted loop variable splits into words, and one with a non-ASCII
+    # letter, which a `?` matches as one character or two bytes by locale.
+    _write(worktree / "src" / "path with spaces.ts", "export const spaced = 1;\n")
+    _write(worktree / "src" / "caf\u00e9.ts", "export const accented = 2;\n")
     # The worktree deliberately has no ``node_modules``. Cases link the main
     # checkout's tree in here and then list the worktree, which is what a
     # session does to skip a second install; if the directory were already

@@ -11,8 +11,9 @@
 //! and inside the harness homes only notes, see `harness_globs`), matching
 //! ignores ASCII case (`nocaseglob`), and a hidden entry the pattern would
 //! match under `dotglob` sends the read to review instead of relying on the
-//! shell default. Entries with non-ASCII names also send it to review,
-//! because `?` matches a byte or a character depending on the locale. The
+//! shell default. A non-ASCII name counts as a match when the pattern could
+//! match it under any locale, since `?` matches a byte or a character
+//! depending on the locale, so it is screened like every other match. The
 //! directory prefix stays in every expanded word, so no match can begin with
 //! `-` and be read as an option, nor spell the `name=value` an `awk` operand
 //! would take as a variable assignment rather than a file. A pattern with no
@@ -123,10 +124,7 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         }
         let name = entry.ok()?.file_name();
         let name = name.to_str()?;
-        if !name.is_ascii() {
-            return None;
-        }
-        if !wildcard_matches(pattern.as_bytes(), name.as_bytes()) {
+        if !may_name(pattern, name) {
             continue;
         }
         let word = if bare {
@@ -191,6 +189,17 @@ fn directory_path(directory: &str, context: super::super::PathContext<'_>) -> Op
         .then(|| Path::new(&root).join(expanded))
 }
 
+/// Whether `pattern` could name `name` under any case option and locale, the
+/// superset every match is screened over. `café.ts` is skipped by `s*.ts`,
+/// whose `s` no locale folds a `c` onto, and screened for `caf?.ts`.
+fn may_name(pattern: &str, name: &str) -> bool {
+    if name.is_ascii() {
+        wildcard_matches(pattern.as_bytes(), name.as_bytes())
+    } else {
+        wildcard_may_match(pattern, name)
+    }
+}
+
 /// A match is admitted exactly as the literal word the shell passes on.
 fn readable_match(
     word: &str,
@@ -200,23 +209,44 @@ fn readable_match(
 ) -> bool {
     readable_name(name, base)
         && super::bounded_read_target(word, context.home_dir, context.cwd, false)
+        && split_fields_readable(word, context)
+}
+
+/// A word holding a space is one argument to the shell that expanded the
+/// pattern, but several once it passes through an unquoted expansion: `for f
+/// in src/*.ts; do cat $f; done` turns `src/path with spaces.ts` into `cat
+/// src/path with spaces.ts`, three reads. The proof reads the pattern the
+/// loop is handed and cannot see whether the body quotes `$f`, so each field
+/// has to be a read of its own as well: a bare `.env` or `-n` field keeps the
+/// review, and a field naming nothing reads nothing. The shell expanded a
+/// leading `~` before the pattern, but never expands one in a later field,
+/// so such a field keeps the review, and a field without a directory holding
+/// `=` is an `awk` assignment. Whitespace other than a space keeps the
+/// review.
+fn split_fields_readable(word: &str, context: super::super::PathContext<'_>) -> bool {
+    if !word.contains(char::is_whitespace) {
+        return true;
+    }
+    if word.contains(|character: char| character.is_whitespace() && character != ' ') {
+        return false;
+    }
+    let fields = word.split(' ').filter(|field| !field.is_empty());
+    fields.enumerate().all(|(index, field)| {
+        !field.starts_with('-')
+            && (index == 0 || !field.starts_with('~'))
+            && (field.contains('/') || !field.contains('='))
+            && super::command_read_target(field, context, false)
+    })
 }
 
 /// A matched file name that is visible, not sensitive, not a directory, and
-/// reads the same after a second word split or expansion.
+/// reads the same after a second pathname expansion. A second word split is
+/// [`split_fields_readable`]'s to prove.
 fn readable_name(name: &str, base: &Path) -> bool {
     if name.starts_with('.') {
         return false;
     }
-    // A name holding whitespace is one word to the shell that expanded the
-    // pattern, but several arguments once that word passes through an
-    // unquoted expansion: `for f in src/*-n; do cat $f; done` reads
-    // `src/public -n` here and runs `cat src/public -n`. The two are not the
-    // same read, so a directory holding such a name keeps its review.
-    if name.contains(char::is_whitespace) {
-        return false;
-    }
-    // The same unquoted expansion is a pathname expansion as well: a matched
+    // An unquoted expansion is a pathname expansion as well: a matched
     // name that holds a glob character is a pattern once it passes through
     // `$f`, and the shell then reads whatever that pattern matches. A decoy
     // `x[.]pem` beside `x.pem` matches `src/x?.?pem` here with the harmless
