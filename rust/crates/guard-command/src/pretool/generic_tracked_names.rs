@@ -73,16 +73,13 @@ impl GenericSignals {
                 None,
             );
             let listing = crate::pretool::search_scope_tracked::listing::listing_only(model);
-            without_tracked_words(
-                command,
-                command_words(model),
-                cwd,
-                moves,
-                &refs,
-                templates,
-                listing,
-            )
-            .is_some_and(|rest| !sensitive_command_input(&rest))
+            let words: Vec<&String> = command_words(model).collect();
+            let command = crate::pretool::source_file_words::without_source_file_names(
+                command.to_owned(),
+                &words,
+            );
+            without_tracked_words(&command, words, cwd, moves, &refs, templates, listing)
+                .is_some_and(|rest| !sensitive_command_input(&rest))
         }
     }
 }

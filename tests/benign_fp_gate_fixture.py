@@ -205,6 +205,7 @@ class BenignFixture:
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
             "ledger_service": self.home / "Code" / "ledger-service",
+            "credential_named_sources": self.home / "Code" / "scanner-kit",
             "feature_app": feature_app_path(self.home),
             "pnpm_monorepo": self.home / "Code" / "acme-platform",
             # A package inside a workspace whose shared type-check base sits at
