@@ -33,7 +33,7 @@ impl Exports {
     /// Records the word holding a substitution. `received` is whether a
     /// program of the same simple command receives the word.
     pub(super) fn record(&mut self, words: &[String], word: &str, received: bool) {
-        let exports = words.iter().any(|word| word == "export");
+        let exports = exports_its_words(words);
         if !received {
             let name = word.split_once('=').map(|(name, _)| name);
             if let Some(name) = name {
@@ -50,6 +50,23 @@ impl Exports {
             self.exported = true;
             self.ordinary = false;
         }
+    }
+}
+
+/// Whether the simple command is an export: `export` in command position,
+/// or `declare` or `typeset` with an `x` option, which also export
+/// (`declare -x NAME=$(…)`). An `export` an earlier program receives as an
+/// argument, as in `echo export label:=$(date)`, exports nothing.
+fn exports_its_words(words: &[String]) -> bool {
+    let mut read = words
+        .iter()
+        .skip_while(|word| matches!(word.as_str(), "do" | "then" | "else" | "elif"));
+    match read.next().map(String::as_str) {
+        Some("export") => true,
+        Some("declare" | "typeset") => read
+            .take_while(|word| word.starts_with('-'))
+            .any(|word| word.contains('x')),
+        _ => false,
     }
 }
 

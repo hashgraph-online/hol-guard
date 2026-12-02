@@ -15,6 +15,8 @@ fn an_exported_plain_name_before_an_owned_program_reaches_review() {
         "export BUILD_DATE=$(date -u +%Y-%m-%d); gh pr list",
         "export head=$(git rev-parse HEAD); gh pr checks 12",
         "export sha=$(git rev-parse HEAD)\ngh run list --commit \"$sha\"",
+        // `export` as an argument of an earlier program exports nothing.
+        "echo export label:=$(date); gh pr list",
     ] {
         // Clearing the block keeps the approval: the chain reaches review,
         // or an allow only when the exact-safe proof reads every program
@@ -50,6 +52,10 @@ fn an_exported_name_the_owned_program_reads_keeps_its_block() {
         "export npm_config_registry=$(cat r.txt); gh pr list",
         "export GOFLAGS=$(cat f.txt); gh pr list",
         "export PATH+=$(cat p.txt); gh pr list",
+        // `declare -x` and `typeset -x` export as `export` does.
+        "declare -x GH_REPO=$(cat repo.txt); gh pr list",
+        "typeset -gx GH_REPO=$(cat repo.txt); gh pr list",
+        "declare -x PATH+=$(cat p.txt); gh pr list",
         // A second export of a steering name beside a plain one.
         "export X=$(date); export GH_REPO=$(cat repo.txt); gh pr list",
         // The output still runs as a program.
