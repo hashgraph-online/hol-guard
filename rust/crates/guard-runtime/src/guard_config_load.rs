@@ -121,7 +121,12 @@ pub(crate) fn agent_networks_enabled(home: &Path) -> bool {
     }
     let mut source = ManagedPolicySource::native();
     source.write_cache = false;
-    effective_config(home, None, &source)
+    let managed_state = load_managed_policy(&source);
+    if managed_state.status.fails_closed() {
+        return false;
+    }
+    let managed = effective_managed_policy(&managed_state);
+    load_under(home, None, managed.as_ref())
         .ok()
         .and_then(|value| value.get(AGENT_NETWORKS_ENABLED).and_then(Value::as_bool))
         .unwrap_or(false)

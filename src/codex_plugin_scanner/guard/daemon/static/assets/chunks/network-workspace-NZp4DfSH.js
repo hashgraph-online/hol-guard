@@ -13,6 +13,7 @@ function NetworkWorkspace(props) {
   const [invite, setInvite] = reactExports.useState("");
   const [parsedInvite, setParsedInvite] = reactExports.useState(null);
   const [fingerprintConfirmed, setFingerprintConfirmed] = reactExports.useState(false);
+  const collectionRequests = reactExports.useRef({ status: 0, proposals: 0, agents: 0, audit: 0, recovery: 0, work: 0 });
   const [registering, setRegistering] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState({ agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" });
   const [createdNetwork, setCreatedNetwork] = reactExports.useState(null);
@@ -31,27 +32,45 @@ function NetworkWorkspace(props) {
   }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    void fetchAgentNetworkStatus().then(setStatus).catch(() => setMessage("Guard could not read local Network state."));
+    const request = ++collectionRequests.current.status;
+    void fetchAgentNetworkStatus().then((value) => {
+      if (request === collectionRequests.current.status) setStatus(value);
+    }).catch(() => setMessage("Guard could not read local Network state."));
   }, [props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "context") return;
-    void fetchAgentNetworkContextProposals().then((response) => setProposals(response.items)).catch(() => setMessage("Guard could not read quarantined context."));
+    const request = ++collectionRequests.current.proposals;
+    void fetchAgentNetworkContextProposals().then((response) => {
+      if (request === collectionRequests.current.proposals) setProposals(response.items);
+    }).catch(() => setMessage("Guard could not read quarantined context."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "agents") return;
-    void fetchAgentNetworkAgents().then((response) => setAgents(response.items)).catch(() => setMessage("Guard could not read the live agent roster."));
+    const request = ++collectionRequests.current.agents;
+    void fetchAgentNetworkAgents().then((response) => {
+      if (request === collectionRequests.current.agents) setAgents(response.items);
+    }).catch(() => setMessage("Guard could not read the live agent roster."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "audit") return;
-    void fetchAgentNetworkAudit().then((response) => setAudit(response.items)).catch(() => setMessage("Guard could not read local Network audit."));
+    const request = ++collectionRequests.current.audit;
+    void fetchAgentNetworkAudit().then((response) => {
+      if (request === collectionRequests.current.audit) setAudit(response.items);
+    }).catch(() => setMessage("Guard could not read local Network audit."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    void fetchAgentNetworkRecovery().then(setRecovery).catch(() => setMessage("Guard could not read Network recovery state."));
+    const request = ++collectionRequests.current.recovery;
+    void fetchAgentNetworkRecovery().then((value) => {
+      if (request === collectionRequests.current.recovery) setRecovery(value);
+    }).catch(() => setMessage("Guard could not read Network recovery state."));
   }, [props.alphaEligible, props.enabled]);
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled || activeTab !== "work") return;
-    void fetchAgentNetworkWork().then((response) => setWorkItems(response.items)).catch(() => setMessage("Guard could not read delegated work."));
+    const request = ++collectionRequests.current.work;
+    void fetchAgentNetworkWork().then((response) => {
+      if (request === collectionRequests.current.work) setWorkItems(response.items);
+    }).catch(() => setMessage("Guard could not read delegated work."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   if (!props.alphaEligible || !props.enabled) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyState, { title: props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build", body: props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.", tone: "teach", action: props.alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0 });
   const tabs = [

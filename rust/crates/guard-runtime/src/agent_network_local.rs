@@ -137,9 +137,12 @@ fn now() -> String {
 }
 fn fresh() -> State {
     let secret = hex::encode(crate::encrypted_secret_store::random_bytes(32));
+    let mut device_digest = Sha256::new();
+    device_digest.update(secret.as_bytes());
+    let device_digest = hex::encode(device_digest.finalize());
     State {
         schema_version: SCHEMA.into(),
-        device_key_id: format!("device-{}", &secret[..16]),
+        device_key_id: format!("device-{}", &device_digest[..16]),
         device_secret: secret,
         networks: Vec::new(),
         pending: Vec::new(),
@@ -545,11 +548,9 @@ fn record_envelope(
     if current_epoch.is_some_and(|epoch| envelope.epoch < epoch) {
         return (409, json!({"error":"stale_epoch"}), false);
     }
-    if let Some(existing) = state
-        .replay
-        .iter()
-        .find(|item| item.idempotency_key == envelope.idempotency_key)
-    {
+    if let Some(existing) = state.replay.iter().find(|item| {
+        item.network_id == envelope.network_id && item.idempotency_key == envelope.idempotency_key
+    }) {
         if existing.message_id == envelope.message_id {
             return (
                 202,
@@ -559,11 +560,9 @@ fn record_envelope(
         }
         return (409, json!({"error":"idempotency_conflict"}), false);
     }
-    if let Some(existing) = state
-        .replay
-        .iter()
-        .find(|item| item.message_id == envelope.message_id)
-    {
+    if let Some(existing) = state.replay.iter().find(|item| {
+        item.network_id == envelope.network_id && item.message_id == envelope.message_id
+    }) {
         return if existing.idempotency_key == envelope.idempotency_key {
             (
                 202,
@@ -574,8 +573,11 @@ fn record_envelope(
             (409, json!({"error":"message_replay_conflict"}), false)
         };
     }
-    if state.pending.len() >= MAX_PENDING_ENVELOPES || state.replay.len() >= MAX_REPLAY_RECORDS {
-        return (429, json!({"error":"envelope_quota"}), false);
+    if state.pending.len() >= MAX_PENDING_ENVELOPES {
+        state.pending.remove(0);
+    }
+    if state.replay.len() >= MAX_REPLAY_RECORDS {
+        state.replay.remove(0);
     }
     if let Some(epoch) = state
         .epochs
@@ -1010,6 +1012,9 @@ pub(super) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
         return (403, json!({"error":"network_membership_required"}));
     }
     if let Some(existing) = state.agents.iter().find(|agent| agent.agent_id == agent_id) {
+        if existing.network_id != network_id {
+            return (409, json!({"error":"agent_network_conflict"}));
+        }
         return (
             202,
             json!({
@@ -1219,8 +1224,15 @@ fn transition_context(
     else {
         return Err((404, json!({"error":"not_found"})));
     };
-    if proposal.state == "admitted" && next_state != "admitted" {
-        return Err((409, json!({"error":"context_already_admitted"})));
+    if proposal.state != "quarantined" {
+        return Err((409, json!({"error":"context_state_conflict"})));
+    }
+    if next_state == "admitted"
+        && chrono::DateTime::parse_from_rfc3339(&proposal.package.expires_at)
+            .map(|expires| expires.with_timezone(&chrono::Utc) <= chrono::Utc::now())
+            .unwrap_or(true)
+    {
+        return Err((409, json!({"error":"context_expired"})));
     }
     proposal.state = next_state.into();
     Ok(())
