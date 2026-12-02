@@ -18,6 +18,10 @@ fn arithmetic_over_the_clock_reaches_review() {
         "sleep $(( 60 - $(date +%s) % 60 ))",
         "echo $(( $(date -u +%s) / 3600 ))",
         "echo $(( ($(date +%s%N) - 5) / 1000000 ))",
+        // A later substitution is read on its own, not as part of the
+        // arithmetic before it.
+        "echo $(( $(date +%s) + 1 )); echo $(pwd)",
+        "echo \"$(( $(date +%s) ))\"; echo \"$(printf 1)\"",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
@@ -45,6 +49,10 @@ fn arithmetic_over_other_output_keeps_the_failure() {
         "echo $(( $(date +%s) + $(date +'a[$(id)]') ))",
         "echo \"at=$(( $(date +%s) + $(rm -rf ~/notes) ))\"",
         "X=$(( $(date +%s) )) gh pr merge 17",
+        // A newline ends `date` and runs `+%s` as a second program.
+        "echo $(( $(date\n+%s) ))",
+        "echo $(( $(date -u\n+%s) ))",
+        "echo $(( $(date\t+%s\n) ))",
     ] {
         let (action, code) = decision(&controls, command);
         assert!(
@@ -52,4 +60,23 @@ fn arithmetic_over_other_output_keeps_the_failure() {
             "{command}: {action} {code}"
         );
     }
+}
+
+/// The clock's value is an argument the text does not hold, so the program
+/// that receives it is recorded the way a plain substitution's receiver is.
+/// An active external source that owns that program then keeps the
+/// evaluation failure.
+#[test]
+fn a_clock_value_records_the_program_that_receives_it() {
+    let bounded = super::bounded_substitutions("ticketctl show \"$(( $(date +%s) ))\"")
+        .or_else(|| super::reviewable_substitutions("ticketctl show \"$(( $(date +%s) ))\""))
+        .expect("the clock arithmetic is read");
+    assert!(
+        bounded.receivers.contains("ticketctl"),
+        "{:?}",
+        bounded.receivers
+    );
+    let plain = super::bounded_substitutions("ticketctl show \"$(( 1 + 2 ))\"")
+        .or_else(|| super::reviewable_substitutions("ticketctl show \"$(( 1 + 2 ))\""));
+    assert!(plain.is_none_or(|bounded| bounded.receivers.is_empty()));
 }

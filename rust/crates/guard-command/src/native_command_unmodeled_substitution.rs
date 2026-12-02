@@ -344,6 +344,14 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
+            //
+            // A clock reading's value is not in the text, though: the program
+            // that receives it is recorded, so a source that judges that
+            // program's arguments still sees one it cannot read here.
+            if read_the_clock {
+                programs.extend(receiver.clone());
+                receivers.extend(receiver.clone());
+            }
             let printed = match arithmetic {
                 Some(_) => crate::parser_segments::ARITHMETIC_VALUE,
                 None => {

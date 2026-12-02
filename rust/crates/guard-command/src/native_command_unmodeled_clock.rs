@@ -16,6 +16,10 @@ pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usi
     let mut replaced = Vec::with_capacity(chars.len() - start);
     let mut origin = Vec::with_capacity(chars.len() - start);
     let mut read_a_clock = false;
+    // Parentheses open outside the clock readings. The scan ends where the
+    // arithmetic at `start` closes, so a later substitution in the same text
+    // is read by the scan that reaches it, not refused here.
+    let mut depth = 0usize;
     let mut index = start;
     while let Some(&character) = chars.get(index) {
         let opens = character == '$'
@@ -39,6 +43,16 @@ pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usi
         replaced.push(character);
         origin.push(index);
         index += 1;
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
     }
     if !read_a_clock {
         return None;
@@ -104,8 +118,14 @@ fn only_clock_expansions(body: &[char]) -> bool {
 
 /// `date +%s`, `date -u +%s` or `date +%s%3N`: the `date` program with at
 /// most `-u` and one format made only of `%s`, `%N` and `%<digit>N`.
+///
+/// Words are separated by spaces only: a newline or other separator ends the
+/// `date` command and starts another the shell runs after it.
 fn clock_reading(inner: &str) -> bool {
-    let mut words = inner.split_whitespace();
+    if inner.contains(|value: char| value.is_whitespace() && value != ' ') {
+        return false;
+    }
+    let mut words = inner.split(' ').filter(|word| !word.is_empty());
     if words.next() != Some("date") {
         return false;
     }
