@@ -1083,6 +1083,7 @@
       "src/supply_chain_package_eval/cloud_evaluation.rs",
       "src/supply_chain_package_eval/cloud_failures.rs",
       "src/supply_chain_package_eval/cloud_packages.rs",
+      "src/supply_chain_package_eval/cloud_rule_ids.rs",
       "src/supply_chain_package_eval/cloud_transport.rs",
       "src/supply_chain_package_eval/contracts.rs",
       "src/supply_chain_package_eval/decisions.rs",

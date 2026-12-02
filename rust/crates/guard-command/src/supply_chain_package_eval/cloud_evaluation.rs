@@ -352,15 +352,13 @@ impl CloudContext<'_> {
         let policy_hash = self
             .bundle_meta
             .and_then(|meta| meta.get("policy_hash").cloned());
-        let draft = EvaluationDraft {
+        let mut draft = EvaluationDraft {
             decision: decision.clone(),
             enforcement: string_or(payload, "enforcement", "premium_cloud"),
             entitlement_state: string_or(payload, "entitlementState", "premium"),
             cache_status: string_or(payload, "cacheStatus", "miss"),
             packages,
             reasons: dict_items(payload.get("reasons")),
-            matched_rule_id: None,
-            exception_id: None,
             refresh_required: false,
             record_monitor_evidence: decision == "monitor",
             bundle_version: self
@@ -372,6 +370,7 @@ impl CloudContext<'_> {
             },
             ..Default::default()
         };
+        set_cloud_matched_rule_id(&mut draft, payload);
         let package_intent_hash = self
             .artifact
             .artifact_id
