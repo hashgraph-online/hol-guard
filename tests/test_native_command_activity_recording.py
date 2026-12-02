@@ -247,6 +247,38 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
+def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    calls: list[dict[str, object]] = []
+    writer = SimpleNamespace(
+        submit_final_pre_tool_activity=lambda **kwargs: calls.append(kwargs) or True,
+        submit_pre_tool_activity=lambda **_kwargs: pytest.fail("legacy split handoff used"),
+    )
+    host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
+    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
+
+    response = evidence._record_native_pre_activity(
+        host,
+        "codex",
+        {"tool_name": "Bash"},
+        {"policy_action": "warn", "prompted": False},
+        {"decision_id": "decision-1"},
+    )
+
+    assert response["policy_action"] == "warn"
+    assert calls == [
+        {
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn", "prompted": False},
+            "settled": True,
+            "receipt": {"decision_id": "decision-1"},
+            "receipt_id": "decision-1",
+        }
+    ]
+
+
 @pytest.mark.parametrize(
     ("harness", "id_field", "input_field"),
     [

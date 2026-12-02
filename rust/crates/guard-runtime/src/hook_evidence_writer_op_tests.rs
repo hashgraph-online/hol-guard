@@ -113,6 +113,37 @@ fn a_pre_event_without_a_guard_action_is_not_queued() {
 }
 
 #[test]
+fn a_final_pre_tool_activity_is_projected_by_the_resident() {
+    let home = store_home("writer-op-final-pre", "record_basic");
+    let answer = call(
+        &home,
+        json!({
+            "action": "submit_final_pre_tool_activity",
+            "harness": "codex",
+            "payload": {
+                "tool_name": "Bash",
+                "tool_input": {"command": "echo example"},
+            },
+            "response": {"policy_action": "warn", "prompted": false},
+            "receipt_id": "decision-1",
+            "settled": true,
+        }),
+    );
+    assert_eq!(answer["status"], json!("ok"));
+    assert_eq!(answer["payload"]["queued"], json!(true));
+    assert_eq!(answer["payload"]["receipt_queued"], json!(true));
+
+    assert_eq!(
+        call(&home, json!({"action": "stop", "timeout_seconds": 10.0}))["payload"]["drained"],
+        json!(true)
+    );
+    let rows = activity_rows(&home);
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["harness"], json!("codex"));
+    assert_eq!(rows[0]["policy_action"], json!("warn"));
+}
+
+#[test]
 fn a_daemon_post_tool_failure_is_persisted_with_the_failed_phase() {
     let home = store_home("writer-op-post-tool", "record_basic");
     let queued = call(

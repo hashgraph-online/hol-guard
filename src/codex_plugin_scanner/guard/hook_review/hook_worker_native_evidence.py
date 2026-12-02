@@ -30,23 +30,37 @@ def _record_native_pre_activity(
 ) -> dict[str, object]:
     # Bind diagnostics to this call's accepted receipt, never the worker's
     # shared last-receipt slot (other HTTP requests may run concurrently).
+    final_submit = getattr(host.activity_writer, "submit_final_pre_tool_activity", None)
     submit = getattr(host.activity_writer, "submit_pre_tool_activity", None)
     # An edge that queued this activity behind its receipt says so.
-    if callable(submit) and not recorded:
+    if (callable(final_submit) or callable(submit)) and not recorded:
         receipt_id = receipt.get("decision_id") if receipt is not None else None
         # The hook has its verdict; the activity row records it. The writer
         # lives in the resident, so submitting here would spend a round trip
         # in front of the response rather than behind it.
-        run_resident_evidence(
-            host,
-            lambda: submit(
-                harness=harness,
-                payload=payload,
-                response=response,
-                settled=True,
-                receipt_id=receipt_id,
-            ),
-        )
+        if callable(final_submit):
+            run_resident_evidence(
+                host,
+                lambda: final_submit(
+                    harness=harness,
+                    payload=payload,
+                    response=response,
+                    settled=True,
+                    receipt=receipt,
+                    receipt_id=receipt_id,
+                ),
+            )
+        elif callable(submit):
+            run_resident_evidence(
+                host,
+                lambda: submit(
+                    harness=harness,
+                    payload=payload,
+                    response=response,
+                    settled=True,
+                    receipt_id=receipt_id,
+                ),
+            )
     return response
 
 

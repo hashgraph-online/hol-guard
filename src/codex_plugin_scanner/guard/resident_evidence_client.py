@@ -301,6 +301,34 @@ class ResidentEvidenceClient:
             required_feature=_PRE_TOOL_FEATURE,
         )
 
+    def submit_final_pre_tool_activity(
+        self,
+        *,
+        harness: str,
+        payload: Mapping[str, object],
+        response: Mapping[str, object],
+        settled: bool,
+        receipt: Mapping[str, object] | None = None,
+        receipt_id: object = None,
+    ) -> bool:
+        """Queue a final PreToolUse response and its receipt in Rust order."""
+        return self._queued(
+            {
+                "action": "submit_final_pre_tool_activity",
+                "harness": harness,
+                "payload": dict(payload),
+                "response": {
+                    key: response[key]
+                    for key in ("policy_action", "prompted", "approval_reuse_status")
+                    if key in response
+                },
+                "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
+                "receipt_id": receipt_id,
+                "settled": settled,
+            },
+            required_feature=_PRE_TOOL_FEATURE,
+        )
+
     def submit_composio_discovery(
         self,
         *,

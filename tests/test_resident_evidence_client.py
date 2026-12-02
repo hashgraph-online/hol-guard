@@ -201,6 +201,32 @@ def test_pre_tool_submission_leaves_response_interpretation_to_the_resident(
     assert "succeeded" not in request
 
 
+def test_final_pre_tool_submission_binds_receipt_before_activity(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = _answer({"queued": True, "receipt_queued": True})
+
+    def respond(*, required_feature: str, **kwargs: Any) -> dict[str, Any]:
+        assert required_feature == "hook-evidence-pre-tool-v1"
+        return answer(**kwargs)
+
+    _install(monkeypatch, respond)
+    receipt = {"decision_id": "decision-1", "schema": "guard-native-hook-decision-receipt.v1"}
+    assert writer.submit_final_pre_tool_activity(
+        harness="codex",
+        payload={"tool_name": "Bash"},
+        response={"policy_action": "warn", "prompted": False},
+        settled=True,
+        receipt=receipt,
+        receipt_id="decision-1",
+    )
+    (request,) = answer.sent
+    assert request["action"] == "submit_final_pre_tool_activity"
+    assert request["receipt"] == receipt
+    assert request["receipt_id"] == "decision-1"
+    assert request["settled"] is True
+
+
 def test_post_tool_submission_reports_a_missing_runtime_feature(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

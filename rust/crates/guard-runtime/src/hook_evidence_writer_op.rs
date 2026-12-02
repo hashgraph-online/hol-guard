@@ -119,6 +119,20 @@ pub(crate) enum HookEvidenceWriterActionV1 {
     },
     /// Project a finished pre-tool reply into command activity.
     SubmitPreToolActivity(pre_tool::PreToolActivity),
+    /// Queue a finished pre-tool reply and its decision receipt in one
+    /// resident-owned writer turn. The receipt is always enqueued first so
+    /// the activity cannot overtake the row it references.
+    SubmitFinalPreToolActivity {
+        harness: String,
+        payload: Map<String, Value>,
+        response: Map<String, Value>,
+        #[serde(default)]
+        receipt: Option<Map<String, Value>>,
+        #[serde(default)]
+        receipt_id: Option<String>,
+        #[serde(default)]
+        settled: bool,
+    },
     /// `submit_composio_discovery` (:197-203). The Python entry point reads
     /// the tool name out of the payload and refuses an unsuccessful call, so
     /// the same narrowing happens here rather than at each caller.
@@ -373,6 +387,38 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
     match &request.action {
         HookEvidenceWriterActionV1::SubmitPreToolActivity(activity) => {
             activity.submit(&guard_home, &request.source)
+        }
+        HookEvidenceWriterActionV1::SubmitFinalPreToolActivity {
+            harness,
+            payload,
+            response,
+            receipt,
+            receipt_id,
+            settled,
+        } => {
+            let activity = pre_tool::PreToolActivity::from_parts(
+                harness, payload, response, receipt_id, *settled,
+            );
+            let queued = with_writer(&guard_home, &request.source, |resident| {
+                let receipt_queued = receipt
+                    .as_ref()
+                    .map(|value| resident.writer.submit_native_decision_receipt(value))
+                    .unwrap_or(true);
+                let activity_queued = if receipt_queued {
+                    activity.submit_to_writer(resident.writer.as_ref())?
+                } else {
+                    false
+                };
+                Ok::<_, WriterError>((activity_queued, receipt_queued, signals(resident)))
+            })
+            .map_err(|error| WriterError("writer_unavailable", error.to_string()))??;
+            let (activity_queued, receipt_queued, reported) = queued;
+            let mut payload = match queued_payload(activity_queued, reported) {
+                Value::Object(payload) => payload,
+                _ => unreachable!("final pre-tool evidence payload is an object"),
+            };
+            payload.insert("receipt_queued".to_owned(), Value::Bool(receipt_queued));
+            Ok(Value::Object(payload))
         }
         HookEvidenceWriterActionV1::SubmitCommandActivity {
             harness,
