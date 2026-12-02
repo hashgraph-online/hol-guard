@@ -117,9 +117,10 @@ fn escapes(directory: &Path, operand: &str, root: &Path) -> bool {
 /// Whether a recursive cache removal could take a file Git still keeps: a
 /// tracked file, or an untracked one no ignore rule covers, at or under any
 /// entry with a cache name below the walk's roots (or a root that has one).
-/// One `git ls-files` lists them all; Git skips ignored trees, so a large
-/// ignored `.venv` costs nothing. A walk that could enter a submodule or a
-/// nested repository keeps the review too. The queries run from the
+/// Git lists kept files and repository boundaries. A bounded metadata walk
+/// checks folded untracked directories, including ignored trees. A walk
+/// that could enter a submodule or a nested repository keeps the review too.
+/// The queries run from the
 /// workspace root, so a walk that may start anywhere else keeps the review,
 /// as does a query that fails.
 pub(super) fn reaches_kept_files(
@@ -151,8 +152,37 @@ pub(super) fn reaches_kept_files(
     // No ignore rules: `find` walks ignored trees too. Git lists a directory
     // holding no tracked file as one entry.
     let mut untracked = words(&["-z", "--others", "--directory", "--no-empty-directory"]);
+    let mut ancestor_links = words(&["-z", "--cached", "--format=%(objectmode) %(path)"]);
+    let mut ancestor_names = Vec::new();
     for operand in shape.roots {
         let base = operand.trim_start_matches("./").trim_end_matches('/');
+        // Check the actual walk root and its ancestors, not just entries
+        // returned by the outer Git index.
+        let mut directory = root.to_path_buf();
+        let mut parts = Path::new(base).components().peekable();
+        let mut name = String::new();
+        while let Some(part) = parts.next() {
+            let part = match part {
+                Component::CurDir => continue,
+                Component::Normal(part) => part,
+                _ => return true,
+            };
+            let Some(part) = part.to_str() else {
+                return true;
+            };
+            directory.push(part);
+            if repository_marker(&directory) {
+                return true;
+            }
+            if !name.is_empty() {
+                name.push('/');
+            }
+            name.push_str(part);
+            if parts.peek().is_some() {
+                ancestor_links.push(format!(":(literal){name}"));
+                ancestor_names.push(name.clone());
+            }
+        }
         let prefix = match base {
             "" | "." => String::new(),
             base => format!("{base}/"),
@@ -180,6 +210,21 @@ pub(super) fn reaches_kept_files(
     if list(&gitlinks).is_none_or(submodule) {
         return true;
     }
+    // A literal ancestor pathspec can also match siblings. Only an exact
+    // ancestor gitlink is relevant here; descendants were checked above.
+    if !ancestor_names.is_empty()
+        && list(&ancestor_links).is_none_or(|listed| {
+            listed.split(|byte| *byte == 0).any(|entry| {
+                entry.strip_prefix(b"160000 ").is_some_and(|name| {
+                    ancestor_names
+                        .iter()
+                        .any(|ancestor| ancestor.as_bytes() == name)
+                })
+            })
+        })
+    {
+        return true;
+    }
     list(&untracked).is_none_or(|listed| holds_another_repository(root, &listed))
 }
 
@@ -189,17 +234,65 @@ fn is_cache_name(name: &str) -> bool {
         .any(|cache| cache.eq_ignore_ascii_case(name))
 }
 
-/// Whether a `git ls-files -z --others --directory` listing names a directory
-/// that is a repository of its own, ignored or not. A repository deeper
-/// inside an ignored tree is not looked for: like every ignored file, that
-/// tree is outside the workspace's history.
+/// A marker (including a gitfile or a link), or uncertainty reading it,
+/// prevents treating independently owned files as generated workspace data.
+fn repository_marker(directory: &Path) -> bool {
+    match std::fs::symlink_metadata(directory.join(".git")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        _ => true,
+    }
+}
+
+/// Inspect folded untracked directories without following links. Share the
+/// work limit across the listing; an incomplete proof keeps the review.
+/// Only filesystem metadata is read.
 fn holds_another_repository(root: &Path, listed: &[u8]) -> bool {
-    listed.split(|byte| *byte == 0).any(|entry| {
+    let started = std::time::Instant::now();
+    let mut remaining = 16_384usize;
+    for entry in listed.split(|byte| *byte == 0) {
         let Some(directory) = entry.strip_suffix(b"/") else {
-            return false;
+            continue;
         };
-        std::str::from_utf8(directory).map_or(true, |directory| {
-            root.join(directory).join(".git").symlink_metadata().is_ok()
-        })
-    })
+        let Ok(directory) = std::str::from_utf8(directory) else {
+            return true;
+        };
+        let relative = Path::new(directory);
+        if relative.as_os_str().is_empty()
+            || !relative
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return true;
+        }
+        let mut pending = vec![root.join(relative)];
+        while let Some(directory) = pending.pop() {
+            if started.elapsed() >= std::time::Duration::from_millis(100)
+                || !std::fs::symlink_metadata(&directory).is_ok_and(|metadata| {
+                    metadata.is_dir() && !metadata.file_type().is_symlink()
+                })
+                || repository_marker(&directory)
+            {
+                return true;
+            }
+            let Ok(entries) = std::fs::read_dir(&directory) else {
+                return true;
+            };
+            for entry in entries {
+                if remaining == 0 || started.elapsed() >= std::time::Duration::from_millis(100) {
+                    return true;
+                }
+                remaining -= 1;
+                let Ok(entry) = entry else {
+                    return true;
+                };
+                let Ok(kind) = entry.file_type() else {
+                    return true;
+                };
+                if kind.is_dir() && !kind.is_symlink() {
+                    pending.push(entry.path());
+                }
+            }
+        }
+    }
+    started.elapsed() >= std::time::Duration::from_millis(100)
 }
