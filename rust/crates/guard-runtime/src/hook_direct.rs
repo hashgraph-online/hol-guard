@@ -76,7 +76,7 @@ const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
 /// The bounded bridge harnesses after Cursor have no harness-specific step
 /// on the daemon path for the hooks answered here; the `pi` module defers
 /// the Oh My Pi steps the resident cannot repeat.
-pub(crate) const DIRECT_HARNESSES: [&str; 14] = [
+pub(crate) const DIRECT_HARNESSES: [&str; 15] = [
     "codex",
     CLAUDE_CODE,
     CURSOR,
@@ -91,6 +91,7 @@ pub(crate) const DIRECT_HARNESSES: [&str; 14] = [
     GROK,
     "pi",
     "omp",
+    "qoder",
 ];
 const TRANSITION_PROBE_FIELD: &str = "guard_transition_probe";
 pub(crate) const EXECUTION_ENVIRONMENT_FIELD: &str = "guard_execution_environment";
