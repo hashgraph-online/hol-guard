@@ -69,6 +69,8 @@ pub(super) mod package;
 mod python;
 #[path = "workspace_contained_reach.rs"]
 mod reach;
+#[path = "workspace_git_remote_listing.rs"]
+pub(super) mod remote_listing;
 #[path = "workspace_contained_removal.rs"]
 mod removal;
 #[path = "workspace_contained_runner.rs"]
@@ -456,13 +458,16 @@ fn extensions_contain(
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
                     || keeps_work::keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
-                && controls
-                    .rule_risk_classes(&observation.rule_id)
-                    .is_some_and(|classes| {
-                        classes
-                            .iter()
-                            .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
-                    })
+                // A remote listing prints `.git/config` and never dials out,
+                // so the rule's network risk does not apply to it.
+                && (remote_listing::lists_remotes(observation, model)
+                    || controls
+                        .rule_risk_classes(&observation.rule_id)
+                        .is_some_and(|classes| {
+                            classes
+                                .iter()
+                                .all(|class| CONTAINABLE_RISKS.contains(&class.as_str()))
+                        }))
         })
 }
 
