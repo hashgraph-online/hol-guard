@@ -158,6 +158,26 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     std::fs::create_dir_all(repository.join("nested/__pycache__")).unwrap();
     std::fs::write(repository.join("nested/__pycache__/m.pyc"), "x").unwrap();
     assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Git can collapse an entire untracked or ignored parent directory.
+    // A repository beneath it owns its own cache files independently.
+    for parent in ["untracked-parent", "nested/ignored-parent"] {
+        let inner = repository.join(parent).join("project");
+        std::fs::create_dir_all(inner.join("__pycache__")).unwrap();
+        git(&home, &inner, &["init", "--quiet"]);
+        std::fs::write(inner.join("__pycache__/kept.txt"), "keep\n").unwrap();
+        git(&home, &inner, &["add", "-f", "__pycache__/kept.txt"]);
+        assert_ne!(verdict(&home, &repository, clean).1, CONTAINED, "{parent}");
+        let inner_root = format!(
+            "find {parent}/project/__pycache__ -type d -name __pycache__ -exec rm -rf {{}} +"
+        );
+        assert_ne!(
+            verdict(&home, &repository, &inner_root).1,
+            CONTAINED,
+            "{parent}"
+        );
+        std::fs::remove_dir_all(repository.join(parent)).unwrap();
+        assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    }
     let gitlink = "160000,0123456789abcdef0123456789abcdef01234567,vendor";
     git(
         &home,
@@ -165,6 +185,19 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
         &["update-index", "--add", "--cacheinfo", gitlink],
     );
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    // A walk rooted below a gitlink must not rely on the outer index.
+    std::fs::create_dir_all(repository.join("vendor/pkg/__pycache__")).unwrap();
+    std::fs::write(repository.join("vendor/pkg/__pycache__/kept.txt"), "keep\n").unwrap();
+    assert_ne!(
+        verdict(
+            &home,
+            &repository,
+            "find vendor/pkg/__pycache__ -type d -name __pycache__ -exec rm -rf {} +"
+        )
+        .1,
+        CONTAINED
+    );
+    std::fs::remove_dir_all(repository.join("vendor")).unwrap();
     git(&home, &repository, &["rm", "--cached", "--quiet", "vendor"]);
     // A root named like a cache is a match too, removed whole.
     let cache_root = "find pkg/__pycache__ -type d -name __pycache__ -exec rm -rf {} +";
