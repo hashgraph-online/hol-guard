@@ -61,3 +61,35 @@ def test_a_failed_step_stops_the_case(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(fixture_keychain.subprocess, "run", run)
     with pytest.raises(RuntimeError, match="unlock-keychain"):
         fixture_keychain.stage_fixture_keychain(tmp_path)
+
+
+@pytest.mark.skipif(fixture_keychain.sys.platform != "darwin", reason="the fixture keychain is macOS only")
+def test_a_real_fixture_keychain_is_the_homes_default_and_stores_a_key(tmp_path: Path) -> None:
+    # The linked login keychain is not there yet, as when a provider case connects first.
+    home = tmp_path / "home"
+    keychain = fixture_keychain.stage_fixture_keychain(home)
+    assert keychain is not None and keychain.is_file()
+    environment = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+
+    def security(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            (fixture_keychain.SECURITY, *argv),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=fixture_keychain.TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    default = security("default-keychain", "-d", "user")
+    assert default.returncode == 0
+    # `security` may print the resolved path (`/private/var/...` for `/var/...`).
+    assert f"{fixture_keychain.KEYCHAIN_DIRECTORY}/{fixture_keychain.KEYCHAIN_NAME}" in default.stdout
+    # A key written with no keychain named lands in the fixture keychain and reads back.
+    stored = security("add-generic-password", "-s", "guard-fixture", "-a", "fixture", "-w", "fixture-value")
+    assert stored.returncode == 0, stored.stderr
+    found = security("find-generic-password", "-s", "guard-fixture", "-a", "fixture", "-w", str(keychain))
+    assert found.returncode == 0 and found.stdout.strip() == "fixture-value"
+    # Staging again reuses the keychain.
+    assert fixture_keychain.stage_fixture_keychain(home) == keychain
