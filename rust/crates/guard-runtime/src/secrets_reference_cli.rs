@@ -412,7 +412,14 @@ fn parse_env_value(raw: &str) -> Option<String> {
         let mut closing = None;
         for (index, character) in trimmed[1..].char_indices() {
             if escaped {
-                decoded.push(character);
+                decoded.push(match character {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '\\' => '\\',
+                    '"' => '"',
+                    _ => return None,
+                });
                 escaped = false;
             } else if character == '\\' && quote == '"' {
                 escaped = true;
@@ -422,6 +429,9 @@ fn parse_env_value(raw: &str) -> Option<String> {
             } else {
                 decoded.push(character);
             }
+        }
+        if escaped {
+            return None;
         }
         let closing = closing?;
         let rest = trimmed[closing + 1..].trim_start();
