@@ -62,6 +62,8 @@ pub(super) struct Target {
     /// Git's usual revision order, where a tag comes before a branch. Reading
     /// the wrong one would prove a commit the checkout never moves to.
     branch: bool,
+    /// The commit a `git bisect` step returns to (`bisect::origin`).
+    bisect: bool,
 }
 
 impl Target {
@@ -69,13 +71,24 @@ impl Target {
         Self {
             name: name.to_string(),
             branch: false,
+            bisect: false,
         }
     }
 
-    fn branch(name: &str) -> Self {
+    pub(super) fn branch(name: &str) -> Self {
         Self {
             name: name.to_string(),
             branch: true,
+            bisect: false,
+        }
+    }
+
+    /// A `git bisect` step, resolved when the probe runs.
+    pub(super) fn bisect_origin() -> Self {
+        Self {
+            name: String::new(),
+            branch: true,
+            bisect: true,
         }
     }
 
@@ -88,6 +101,9 @@ impl Target {
     /// The revision the proof reads: the local branch Git will check out when
     /// the repository holds one, and the name as written otherwise.
     fn commit(&self, probe: &Probe) -> Option<String> {
+        if self.bisect {
+            return super::hooks::bisect::origin(probe)?.commit(probe);
+        }
         if self.branch {
             let branch = format!("refs/heads/{}^{{commit}}", self.name);
             if verified(probe, &branch) {

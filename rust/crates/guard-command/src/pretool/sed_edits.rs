@@ -43,6 +43,8 @@ use std::path::{Component, Path};
 mod append_scripts;
 #[path = "sed_perl_edits.rs"]
 pub(super) mod perl;
+#[path = "sed_edit_roots.rs"]
+mod roots;
 
 const MAX_TARGETS: usize = 16;
 const MAX_SCRIPT: usize = 1024;
@@ -415,7 +417,7 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     let Ok(canonical) = std::fs::canonicalize(&joined) else {
         return false;
     };
-    let Some(resolved) = resolved_in_edit_root(&canonical, workspace) else {
+    let Some(resolved) = roots::resolved_in_edit_root(&canonical, workspace) else {
         return false;
     };
     if !plain_parts(resolved) {
@@ -436,24 +438,6 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
         .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
         && spelled.len() >= tail.len()
         && spelled[spelled.len() - tail.len()..] == tail[..]
-}
-
-/// The part of a resolved target below the root an in-place edit may write:
-/// the workspace, or a linked worktree the workspace's own repository
-/// registers. That worktree shares the workspace repository's objects,
-/// configuration and hooks, and the agent's edit tool already writes there,
-/// so a bounded substitution in one of its ordinary files reaches nothing the
-/// workspace does not.
-fn resolved_in_edit_root<'a>(canonical: &'a Path, workspace: &Path) -> Option<&'a Path> {
-    if let Ok(resolved) = canonical.strip_prefix(workspace) {
-        return Some(resolved);
-    }
-    let root = canonical
-        .ancestors()
-        .skip(1)
-        .take(64)
-        .find(|root| super::git_routes::registered_worktree_of_workspace(root, workspace))?;
-    canonical.strip_prefix(root).ok()
 }
 
 /// Every component is a plain name: no `..`, no hidden name and no agent

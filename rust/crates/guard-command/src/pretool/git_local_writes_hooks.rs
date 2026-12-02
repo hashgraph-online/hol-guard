@@ -7,6 +7,9 @@ use super::forms::{
 use super::{merge, rebase, start};
 use crate::CommandSegmentV1;
 
+#[path = "git_local_writes_bisect.rs"]
+pub(super) mod bisect;
+
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
 pub(super) const COMMIT_HOOKS: &[&str] = &[
     "pre-commit",
@@ -60,7 +63,7 @@ pub(super) fn write_hooks(
         ("merge", rest) => merge::merge(rest).then_some(merge::HOOKS),
         ("cherry-pick", rest) => merge::cherry_pick(rest).then_some(merge::HOOKS),
         ("rebase", rest) => (rebase::resume(rest) || rebase::start(rest)).then_some(rebase::HOOKS),
-        ("bisect", rest) => bisect(rest),
+        ("bisect", rest) => return bisect::step(rest),
         ("stash", [action, rest @ ..]) if *action == "list" => {
             stash_list(rest).then_some(LIST_HOOKS)
         }
@@ -78,53 +81,4 @@ pub(super) fn write_hooks(
     }
     let point = start::start_point(&segment.arguments)?;
     Some((CHECKOUT_HOOKS, Some(point)))
-}
-
-/// A `git bisect` session step proven here: `start` naming at most its two
-/// terms and no commit, the `terms` and `log` reads, and a bare `reset`.
-/// `start` with no commit checks nothing out, but it ends a session already
-/// open, so it answers for the checkout hooks as `reset` does. `reset`
-/// returns to the commit the session started from, which is still reachable,
-/// and a `reset` naming another commit stays reviewed.
-fn bisect(rest: &[&str]) -> Option<&'static [&'static str]> {
-    match rest {
-        ["start", options @ ..] => bisect_terms(options).then_some(CHECKOUT_HOOKS),
-        ["terms"] | ["log"] => Some(LIST_HOOKS),
-        ["reset"] => Some(CHECKOUT_HOOKS),
-        _ => None,
-    }
-}
-
-/// Each term option at most once, with a plain name: no commit, path,
-/// `--no-checkout`, `--first-parent` or `--` follows.
-fn bisect_terms(options: &[&str]) -> bool {
-    let plain = |value: &str| {
-        !value.is_empty()
-            && value.len() <= 64
-            && !value.starts_with('-')
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-    };
-    let mut named = [false; 2];
-    let mut words = options.iter();
-    while let Some(option) = words.next() {
-        let (name, attached) = match option.split_once('=') {
-            Some((name, value)) => (name, Some(value)),
-            None => (*option, None),
-        };
-        let slot = match name {
-            "--term-old" | "--term-good" => 0,
-            "--term-new" | "--term-bad" => 1,
-            _ => return false,
-        };
-        let Some(value) = attached.or_else(|| words.next().copied()) else {
-            return false;
-        };
-        if named[slot] || !plain(value) {
-            return false;
-        }
-        named[slot] = true;
-    }
-    true
 }

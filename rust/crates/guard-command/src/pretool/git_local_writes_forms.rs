@@ -395,10 +395,7 @@ pub(super) fn created_branch(original: &CommandSegmentV1) -> Option<&str> {
 /// the checked-out branch to another commit.
 pub(super) fn moves_head(original: &CommandSegmentV1) -> bool {
     original.arguments.first().is_none_or(|command| {
-        matches!(
-            command.as_str(),
-            "checkout" | "switch" | "branch" | "reset" | "bisect"
-        )
+        ["checkout", "switch", "branch", "reset", "bisect"].contains(&command.as_str())
     })
 }
 
