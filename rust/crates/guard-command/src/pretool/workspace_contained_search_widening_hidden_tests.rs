@@ -15,6 +15,7 @@ fn exclusion_globs_that_keep_ripgrep_out_of_git() {
     assert!(excluded(".git"));
     assert!(excluded("/.git"));
     assert!(excluded(".git/"));
+    assert!(excluded("/.git/"));
     assert!(excluded(".git/**"));
     assert!(excluded("\\.git/**"));
     assert!(excluded("**/.git"));
@@ -28,6 +29,10 @@ fn globs_that_leave_git_searched() {
     assert!(!excluded(".github"));
     assert!(!excluded(".git/hooks/**"));
     assert!(!excluded("src/.git"));
+    assert!(!excluded("//.git"));
+    assert!(!excluded(".git//"));
+    assert!(!excluded("//.git/"));
+    assert!(!excluded("/.git//"));
     assert!(!excludes_git(
         Path::new("/w/.git"),
         Path::new("/w"),
