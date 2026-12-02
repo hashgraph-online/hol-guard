@@ -64,9 +64,7 @@ fn devin_grep_input(payload: &Value) -> Option<&Map<String, Value>> {
     }
     for key in ["context_lines", "max_results"] {
         if let Some(value) = input.get(key) {
-            if value.as_u64().is_none() {
-                return None;
-            }
+            value.as_u64()?;
         }
     }
     Some(input)
