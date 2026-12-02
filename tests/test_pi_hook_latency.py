@@ -117,14 +117,14 @@ def test_headless_prompt_review_outlasts_a_cold_first_prompt() -> None:
     from tests.pi_extension_template import DUMMY_VALUES, constant, render
 
     text = render("active", "omp", DUMMY_VALUES)
-    review = "  const HEADLESS_PROMPT_REVIEW_MS = 9000;"
+    review = "  const HEADLESS_PROMPT_REVIEW_MS = 15000;"
     assert review in text
     assert (
         "  const HEADLESS_PROMPT_DAEMON_MS = HEADLESS_PROMPT_REVIEW_MS - GUARD_TIMEOUT_MS + GUARD_DAEMON_TIMEOUT_MS;"
         in text
     )
     assert "daemonTimeoutMs: HEADLESS_PROMPT_DAEMON_MS }" in text
-    daemon_ms = 9000 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
+    daemon_ms = 15000 - constant("GUARD_TIMEOUT_MS") + constant("GUARD_DAEMON_TIMEOUT_MS")
     assert daemon_ms > 2 * constant("GUARD_DAEMON_TIMEOUT_MS")
 
 
