@@ -3,8 +3,9 @@
 //! `sed -i '' 's|old|new|' src/app/page.tsx` is the same bounded file edit an
 //! agent's own edit tool makes. Each target gets the edit tool's workspace
 //! write screen and stricter checks on top:
-//! - an existing regular file inside the current workspace (no linked
-//!   worktree, home or temporary directory), not a symlink, not executable;
+//! - an existing regular file inside the current workspace or a linked
+//!   worktree its repository registers (no home or temporary directory),
+//!   not a symlink, not executable;
 //! - no hidden component in the spelled or resolved path, which keeps `.git`,
 //!   `.github/workflows`, hook directories and dotfiles reviewed;
 //! - no agent instruction file such as `AGENTS.md` or `CLAUDE.md`;
@@ -398,13 +399,10 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
         return false;
     }
     let supplied = Path::new(value);
-    let (joined, spelled) = if supplied.is_absolute() {
-        let Ok(spelled) = supplied.strip_prefix(workspace) else {
-            return false;
-        };
-        (supplied.to_path_buf(), spelled)
+    let joined = if supplied.is_absolute() {
+        supplied.to_path_buf()
     } else {
-        (workspace.join(supplied), supplied)
+        workspace.join(supplied)
     };
     // `symlink_metadata` refuses a symlink in the final component; the
     // resolved path below covers symlinked parent directories.
@@ -417,9 +415,45 @@ fn target_safe(value: &str, workspace: &Path, context: super::PathContext<'_>) -
     let Ok(canonical) = std::fs::canonicalize(&joined) else {
         return false;
     };
-    canonical
-        .strip_prefix(workspace)
-        .is_ok_and(|resolved| plain_parts(resolved) && plain_parts(spelled))
+    let Some(resolved) = resolved_in_edit_root(&canonical, workspace) else {
+        return false;
+    };
+    if !plain_parts(resolved) {
+        return false;
+    }
+    if !supplied.is_absolute() {
+        return plain_parts(supplied);
+    }
+    // An absolute spelling is compared by its tail: the names after the
+    // root must be exactly the names the file resolves to, so a link or a
+    // hidden name in that part of the spelling cannot hide behind the
+    // resolved path. On Windows the resolved path carries the `\\?\` form
+    // the spelling never has, so the root itself is not compared as text.
+    let spelled: Vec<_> = supplied.components().collect();
+    let tail: Vec<_> = resolved.components().collect();
+    !spelled
+        .iter()
+        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+        && spelled.len() >= tail.len()
+        && spelled[spelled.len() - tail.len()..] == tail[..]
+}
+
+/// The part of a resolved target below the root an in-place edit may write:
+/// the workspace, or a linked worktree the workspace's own repository
+/// registers. That worktree shares the workspace repository's objects,
+/// configuration and hooks, and the agent's edit tool already writes there,
+/// so a bounded substitution in one of its ordinary files reaches nothing the
+/// workspace does not.
+fn resolved_in_edit_root<'a>(canonical: &'a Path, workspace: &Path) -> Option<&'a Path> {
+    if let Ok(resolved) = canonical.strip_prefix(workspace) {
+        return Some(resolved);
+    }
+    let root = canonical
+        .ancestors()
+        .skip(1)
+        .take(64)
+        .find(|root| super::git_routes::registered_worktree_of_workspace(root, workspace))?;
+    canonical.strip_prefix(root).ok()
 }
 
 /// Every component is a plain name: no `..`, no hidden name and no agent

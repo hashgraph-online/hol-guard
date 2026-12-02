@@ -89,3 +89,56 @@ fn code_protected_files_and_other_paths_keep_their_review() {
         assert!(!permitted(&fixture, &command), "{command}");
     }
 }
+
+/// Registers `home/<name>` as a linked worktree of `home/project`, as
+/// `git worktree add` leaves it: a `.git` file naming an entry of the
+/// project's `.git/worktrees`, whose `gitdir` names that file back.
+fn linked_worktree(fixture: &Fixture, name: &str, registered: bool) -> PathBuf {
+    let worktree = fixture.home.join(name);
+    std::fs::create_dir_all(worktree.join("src")).unwrap();
+    std::fs::create_dir_all(worktree.join(".github")).unwrap();
+    std::fs::write(worktree.join("src/settings.ts"), "retryLimit: 3\n").unwrap();
+    std::fs::write(worktree.join("AGENTS.md"), "# agents\n").unwrap();
+    std::fs::write(worktree.join(".github/settings.ts"), "retryLimit: 3\n").unwrap();
+    let common = fixture.project.join(".git");
+    let admin = common.join("worktrees").join(name);
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    if registered {
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", worktree.join(".git").display()),
+        )
+        .unwrap();
+    }
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::canonicalize(worktree).unwrap()
+}
+
+#[test]
+fn a_substitution_in_a_registered_linked_worktree_is_proven() {
+    let fixture = fixture("linked");
+    std::fs::create_dir_all(fixture.project.join(".git")).unwrap();
+    let worktree = linked_worktree(&fixture, "review-worktree", true);
+    let unregistered = linked_worktree(&fixture, "stray-worktree", false);
+    let w = worktree.display();
+    assert!(
+        permitted(
+            &fixture,
+            &format!("perl -pi -e 's|retryLimit: 3|retryLimit: 5|' {w}/src/settings.ts")
+        ),
+        "registered linked worktree"
+    );
+    for command in [
+        format!("perl -pi -e 's/a/b/' {w}/AGENTS.md"),
+        format!("perl -pi -e 's/3/5/' {w}/.github/settings.ts"),
+        format!("perl -pi -e 's/3/5/' {w}/src/../src/settings.ts"),
+        format!("perl -pi -e 's/3/5/' {}/src/settings.ts", unregistered.display()),
+    ] {
+        assert!(!permitted(&fixture, &command), "{command}");
+    }
+}

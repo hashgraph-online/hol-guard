@@ -4,7 +4,8 @@
 //! `git stash apply` or `pop` of one entry, `git stash list`, a `git merge`
 //! or `git cherry-pick` (`git_local_writes_merge`) and a `git rebase` onto a
 //! local ref or `--continue` (`git_local_writes_rebase`), a `git reset`
-//! that writes no file and a `git restore --staged`, with Git reads the
+//! that writes no file, a `git restore --staged` and the steps of a
+//! `git bisect` session that name no commit, with Git reads the
 //! configuration probe proves helper-free around them.
 //! On a host with a workspace sandbox the sandbox runs them contained, in a
 //! main checkout or in a linked worktree whose shared Git directory it grants,
@@ -75,6 +76,7 @@ const RULES: &[&str] = &[
     "command.git.merge",
     "command.git.cherry-pick",
     "command.git.rebase",
+    "command.git.bisect",
 ];
 
 /// The rule a proven `git push origin <branch>` step may raise.
