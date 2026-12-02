@@ -1,7 +1,7 @@
 import { r as reactExports, aX as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, aY as ApprovalProofModal, T as Tag, aZ as PROTECTION_POSTURE_COPY, a_ as POSTURE_OUTCOME_COLUMNS, a$ as harnessPostureRows, b0 as overrideRows, aO as harnessRowTone, b1 as harnessPostureSummary, b2 as joinNames, b3 as sortHarnessRows, b4 as globalPosture, b5 as selectHarnessPosture, b6 as restartHarnessWatch, h as HiMiniMagnifyingGlass, b7 as harnessWatchPrompt, b8 as harnessPostureOptions, b9 as canRestartHarnessWatch, aR as HiMiniEye, ad as HiMiniShieldCheck, aQ as harnessRowStatus, ba as getDefaultExportFromCjs, bb as React, bc as PULSE_FACE_SCAN_OPTIONS, bd as authorizeApprovalGatePulseSetup, be as confirmApprovalGatePulseEnrollment, bf as waitForPulseApproval, f as fetchWithGuardAuth, bg as beginApprovalGatePulseEnrollment, bh as GuardModalLayer, S as SectionLabel, ak as HiMiniXMark, bi as SelectMenu, bj as disableApprovalGatePulse, bk as setApprovalGatePulseShowCommand, bl as recoverApprovalGatePulse, e as HiMiniSquares2X2, K as HiMiniLockClosed, bm as HiMiniBellAlert, bn as HiMiniAdjustmentsHorizontal, bo as HiMiniGlobeAlt, d as HiMiniCircleStack, an as HiMiniCloud, bp as TabBar, q as HiMiniChevronRight, ap as useFocusTrap, bq as fetchCloudReviewSettings, k as HiMiniArrowPath, br as ApprovalProofFieldInputs, bs as isApprovalProofSubmitDisabled, bt as buildApprovalProofCredentials, bu as changeCloudReviewSettings, b as HiMiniCommandLine, bv as isRecord$1, bw as HiMiniArrowTopRightOnSquare, p as contextStatusCopy, bx as engineLabel, G as HiMiniCheckCircle, aq as HiMiniExclamationTriangle, by as HiMiniPauseCircle, t as harnessDisplayName, bz as listContextAgentSessions, bA as HiMiniLink, bB as SettingsSaveProofModal, bC as revokeContextAgentSession, bD as grantContextWorkspace, bE as authorizeContextAgentSession, bF as ContextAssistanceApiError, bG as ask, bH as parseContextScope, bI as validContextBrokerRevision, bJ as isGuardDemoMode, bK as commitDashboardLocation, bL as HiMiniArrowUturnLeft, E as HiMiniPencilSquare, bM as HiMiniCodeBracketSquare, c as HiMiniFolder, F as HiMiniDocumentText, g as HiMiniComputerDesktop, bN as HiMiniHome, y as HiMiniCheck, bO as HiMiniFolderPlus, bP as HiMiniClock, l as listContextWorkspaces, bQ as HiMiniFolderOpen, bR as refusal, bS as manageContextWorkspace, bT as compileWorkspaceContext, I as HiMiniArrowRight, bU as HiMiniChatBubbleLeftEllipsis, bV as HiMiniDocumentMagnifyingGlass, bW as HiMiniPower, bX as HiMiniEyeSlash, bY as HiMiniCpuChip, bZ as HiMiniAcademicCap, ao as HiMiniQuestionMarkCircle, a0 as HiMiniClipboardDocument, b_ as HiMiniArrowLeft, aj as HiMiniSparkles, b$ as subscribeDashboardLocation, c0 as HiMiniChatBubbleLeftRight, c1 as parseContextAssistanceStatus, c2 as fetchContextInstallations, c3 as turnOnJob, c4 as shouldResumeTurnOn, c5 as turnOnRequestedAt, c6 as forgetTurnOn, c7 as rememberTurnOn, c8 as forgetTurnOnClick, c9 as rememberTurnOnJob, a as fetchContextAssistance, o as controlContextAssistance, ca as HiMiniArrowDownTray, cb as downloadBlob, cc as savedEvidenceCopy, cd as guardAwareHref, ce as fetchContextData, cf as forgetContextHistory, cg as forgetSavedEvidence, ch as resolveProtectionLevelCopy, ci as fetchSettings, cj as fetchRuntimeSnapshot, ck as clearHarnessWatchOverrides, cl as withHarnessPosturePatch, cm as updateSettings, cn as clearPolicy, co as clearReviewQueue, cp as revokeApprovalGateCooldown, cq as disableApprovalGateTotp, cr as importSettings, cs as resetSettings, ct as resolveSettingsSaveProofKind, cu as requiresSettingsSaveProof, cv as enrollApprovalGateTotp, cw as verifyApprovalGateTotp, cx as clearEvidence, cy as exportDiagnostics, cz as repairApprovalCenter, cA as exportSettings, cB as setupDesktopNotifications, al as EmptyState, cC as settingsWatchBannerModel, cD as WorkspacePageHeader, aa as WatchProtectionBanner, cE as navigateFromAnchor, x as HiMiniChevronDown, cF as resolveSettingsSaveProofModalCopy, cG as humanizeList, cH as isProtectionPosture, cI as deriveProtectionPosture, cJ as normalizeHarnessPostures, cK as approvalGateCooldownLabel } from "../guard-dashboard.js";
 import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-Bh0s5hZU.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-B4VNRSTz.js";
-import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, C as ConfirmDialog, u as useConfirmDialog } from "./integrations-workspace-izpnGO_E.js";
+import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION, C as ConfirmDialog, u as useConfirmDialog } from "./integrations-workspace-Bhrso8rX.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C3tcQeZb.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-hR3eI7UO.js";
@@ -3536,8 +3536,10 @@ function BrowserDriversView(props) {
 }
 function BrowserDrivers() {
   const [load, setLoad] = reactExports.useState({ kind: "loading" });
+  const [attempt, setAttempt] = reactExports.useState(0);
   reactExports.useEffect(() => {
     let live = true;
+    setLoad({ kind: "loading" });
     fetchBrowserDrivers().then(
       (drivers) => live && setLoad({ kind: "ready", drivers }),
       (error) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
@@ -3545,9 +3547,14 @@ function BrowserDrivers() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   if (load.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "py-3 text-sm text-brand-dark/70", children: "Loading driver profiles" });
-  if (load.kind === "error") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "py-3 text-sm text-brand-dark/80", children: browserErrorMessage(load.code) });
+  if (load.kind === "error") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center justify-between gap-3 py-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "min-w-0 flex-1 basis-56 text-sm text-brand-dark/80", children: browserErrorMessage(load.code) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, onClick: () => setAttempt((value) => value + 1), children: "Try again" })
+    ] });
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserDriversView, { drivers: load.drivers });
 }
 function BrowserSettingsLink() {

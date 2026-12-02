@@ -51,7 +51,7 @@ export function SessionsSection(props: { sessions: BrowserSessionRow[]; density:
               <Row key={session.sessionDigest} icon={visual.icon} tone={visual.tone}>
                 <p className="break-words font-medium text-brand-dark">{sessionHeadline(session)}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-brand-dark/75">
-                  <span className={`font-semibold ${session.sharedProfile ? "text-brand-attention-text" : "text-brand-green-text"}`}>
+                  <span className={`font-semibold ${visual.tone === "attention" ? "text-brand-attention-text" : "text-brand-green-text"}`}>
                     {profileModeLabel(session.profileMode)}
                   </span>
                   <span>{profileModeDetail(session.profileMode)}</span>

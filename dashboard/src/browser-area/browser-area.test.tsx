@@ -230,6 +230,19 @@ assert.deepEqual(exposed.facts, ["2 live sessions", "1 live grant", "1 site allo
 const apart = browserHeroSummary({ sites: [], sessions: sessions.filter((session) => !session.sharedProfile), grants: [] });
 assert.equal(apart.tone, "clear");
 assert.equal(apart.badge, "Separate profiles");
+// Unknown is possible access, never confirmed access; hidden remembered rows still count in the facts.
+const unknownOnly = browserHeroSummary({
+  sites: [],
+  sessions: [{ ...sessions[1], profileMode: "unknown", sharedProfile: false }],
+  grants: [],
+});
+assert.equal(unknownOnly.badge, "Profile not known");
+assert.match(unknownOnly.detail, /^If it is your everyday profile/);
+assert.match(
+  renderToStaticMarkup(createElement(SessionsSection, { sessions: [{ ...sessions[1], profileMode: "unknown", sharedProfile: false }], density: "simple" })),
+  /text-brand-attention-text/,
+);
+assert.deepEqual(browserHeroSummary({ sites: unnamed, sessions: [], grants: [] }).facts.slice(2), ["2 sites allowed", "1 site blocked"]);
 const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
 assert.equal(idle.badge, "Ready");
 const heroMarkup = renderToStaticMarkup(createElement(BrowserHero, { summary: exposed }));

@@ -232,14 +232,26 @@ export function browserHeroSummary(data: Pick<BrowserAreaData, "sites" | "sessio
   const facts = [
     plural(data.sessions.length, "live session", "live sessions"),
     plural(data.grants.length, "live grant", "live grants"),
-    plural(sections.allowed.length, "site allowed", "sites allowed"),
-    plural(sections.blocked.length, "site blocked", "sites blocked"),
+    // Remembered rows for a site no session has open still count: Guard enforces them.
+    plural(sections.allowed.length + sections.hiddenAllowed, "site allowed", "sites allowed"),
+    plural(sections.blocked.length + sections.hiddenBlocked, "site blocked", "sites blocked"),
   ];
+  const confirmed = exposed.filter((session) => session.sharedProfile);
+  if (confirmed.length === 0 && exposed.length > 0) {
+    return {
+      tone: "review",
+      badge: "Profile not known",
+      title: exposed.length === 1 ? "Guard cannot tell which profile an agent uses." : `Guard cannot tell which profile ${exposed.length} agents use.`,
+      detail: "If it is your everyday profile, the agent could reach your sign-ins and saved data, so Guard asks before sensitive actions.",
+      facts,
+      liveLabel: "Browser sessions",
+    };
+  }
   if (exposed.length > 0) {
     return {
       tone: "review",
       badge: "Everyday profile in reach",
-      title: exposed.length === 1 ? "An agent can reach your signed-in sites." : `${exposed.length} agents can reach your signed-in sites.`,
+      title: exposed.length === 1 ? "An agent can reach your signed-in sites." : `${exposed.length} agents may reach your signed-in sites.`,
       detail: "Their browser profile holds your sign-ins and saved data, so Guard asks more often before sensitive actions.",
       facts,
       liveLabel: "Browser sessions",

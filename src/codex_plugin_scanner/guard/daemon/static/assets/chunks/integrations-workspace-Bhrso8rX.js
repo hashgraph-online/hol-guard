@@ -490,14 +490,26 @@ function browserHeroSummary(data) {
   const facts = [
     plural$1(data.sessions.length, "live session", "live sessions"),
     plural$1(data.grants.length, "live grant", "live grants"),
-    plural$1(sections.allowed.length, "site allowed", "sites allowed"),
-    plural$1(sections.blocked.length, "site blocked", "sites blocked")
+    // Remembered rows for a site no session has open still count: Guard enforces them.
+    plural$1(sections.allowed.length + sections.hiddenAllowed, "site allowed", "sites allowed"),
+    plural$1(sections.blocked.length + sections.hiddenBlocked, "site blocked", "sites blocked")
   ];
+  const confirmed = exposed.filter((session) => session.sharedProfile);
+  if (confirmed.length === 0 && exposed.length > 0) {
+    return {
+      tone: "review",
+      badge: "Profile not known",
+      title: exposed.length === 1 ? "Guard cannot tell which profile an agent uses." : `Guard cannot tell which profile ${exposed.length} agents use.`,
+      detail: "If it is your everyday profile, the agent could reach your sign-ins and saved data, so Guard asks before sensitive actions.",
+      facts,
+      liveLabel: "Browser sessions"
+    };
+  }
   if (exposed.length > 0) {
     return {
       tone: "review",
       badge: "Everyday profile in reach",
-      title: exposed.length === 1 ? "An agent can reach your signed-in sites." : `${exposed.length} agents can reach your signed-in sites.`,
+      title: exposed.length === 1 ? "An agent can reach your signed-in sites." : `${exposed.length} agents may reach your signed-in sites.`,
       detail: "Their browser profile holds your sign-ins and saved data, so Guard asks more often before sensitive actions.",
       facts,
       liveLabel: "Browser sessions"
@@ -1351,28 +1363,28 @@ function IntegrationsWorkspace(props) {
 }
 export {
   fetchBrowserArea as $,
-  previewRevoke as A,
+  ACTION as A,
   BROWSER_AREA_HREF as B,
   ConfirmDialog as C,
-  previewForget as D,
+  previewRevoke as D,
   ErrorNote as E,
   Field as F,
-  previewBlock as G,
-  Empty as H,
+  previewForget as G,
+  previewBlock as H,
   IconTile as I,
-  Row as J,
-  sessionHeadline as K,
-  profileModeLabel as L,
-  profileModeDetail as M,
-  Details as N,
-  Identifier as O,
+  Empty as J,
+  Row as K,
+  sessionHeadline as L,
+  profileModeLabel as M,
+  profileModeDetail as N,
+  Details as O,
   PULSE_INPUT_CLASS as P,
-  targetLabel as Q,
+  Identifier as Q,
   RowList as R,
   Section as S,
-  remainingLabel as T,
-  shortHash as U,
-  ACTION as V,
+  targetLabel as T,
+  remainingLabel as U,
+  shortHash as V,
   Group as W,
   promptCountText as X,
   SITE_GRANT_SUGGESTION as Y,

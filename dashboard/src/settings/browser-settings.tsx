@@ -3,7 +3,7 @@ import { HiMiniChevronRight, HiMiniCommandLine, HiMiniGlobeAlt } from "react-ico
 
 import { BrowserProtectionApiError, fetchBrowserDrivers, type BrowserDriverRow } from "../browser-area/browser-area-api";
 import { BROWSER_AREA_HREF, browserErrorMessage } from "../browser-area/browser-area-model";
-import { IconTile } from "../browser-area/browser-area-rows";
+import { ACTION, IconTile } from "../browser-area/browser-area-rows";
 import { followExtensionsLink } from "../integrations/integrations-route";
 import { ProviderListPanel } from "../integrations/integrations-workspace";
 import { SettingsFormSection } from "./settings-row-primitives";
@@ -51,8 +51,10 @@ type DriversLoad = { kind: "loading" } | { kind: "error"; code: string } | { kin
 
 function BrowserDrivers() {
   const [load, setLoad] = useState<DriversLoad>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setLoad({ kind: "loading" });
     fetchBrowserDrivers().then(
       (drivers) => live && setLoad({ kind: "ready", drivers }),
       (error: unknown) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" }),
@@ -60,9 +62,18 @@ function BrowserDrivers() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   if (load.kind === "loading") return <p className="py-3 text-sm text-brand-dark/70">Loading driver profiles</p>;
-  if (load.kind === "error") return <p role="alert" className="py-3 text-sm text-brand-dark/80">{browserErrorMessage(load.code)}</p>;
+  if (load.kind === "error") {
+    return (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <p className="min-w-0 flex-1 basis-56 text-sm text-brand-dark/80">{browserErrorMessage(load.code)}</p>
+        <button type="button" className={ACTION} onClick={() => setAttempt((value) => value + 1)}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   return <BrowserDriversView drivers={load.drivers} />;
 }
 
