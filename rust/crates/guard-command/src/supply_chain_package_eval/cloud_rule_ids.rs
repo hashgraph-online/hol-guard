@@ -8,6 +8,8 @@
 
 use serde_json::{Map, Value};
 
+use super::EvaluationDraft;
+
 const EXCEPTION_RULE_PREFIX: &str = "exception:";
 
 fn rule_id_in(reasons: Option<&Value>) -> Option<String> {
@@ -40,6 +42,13 @@ pub(super) fn cloud_exception_id(matched_rule_id: Option<&str>, decision: &str) 
     matched_rule_id
         .filter(|id| decision == "allow" && id.starts_with(EXCEPTION_RULE_PREFIX))
         .map(str::to_owned)
+}
+
+/// Fill a Guard Cloud draft's `matched_rule_id` and `exception_id` from its
+/// packages and decision. Leaves the decision itself unchanged.
+pub(super) fn set_cloud_rule_ids(draft: &mut EvaluationDraft, payload: &Map<String, Value>) {
+    draft.matched_rule_id = cloud_matched_rule_id(payload, &draft.packages, &draft.decision);
+    draft.exception_id = cloud_exception_id(draft.matched_rule_id.as_deref(), &draft.decision);
 }
 
 #[cfg(test)]
@@ -115,5 +124,22 @@ mod tests {
     fn an_exception_rule_on_a_non_allow_decision_is_not_an_exception() {
         assert_eq!(cloud_exception_id(Some("exception:req-1"), "block"), None);
         assert_eq!(cloud_exception_id(Some("team-allow"), "allow"), None);
+    }
+
+    #[test]
+    fn set_cloud_rule_ids_fills_the_draft_from_its_packages() {
+        let package = object(json!({
+            "decision": "allow",
+            "reasons": [{"policyRuleId": "exception:req-7"}]
+        }));
+        let mut draft = EvaluationDraft {
+            decision: "allow".to_owned(),
+            packages: vec![package],
+            ..Default::default()
+        };
+        set_cloud_rule_ids(&mut draft, &object(json!({"decision": "allow"})));
+        assert_eq!(draft.matched_rule_id.as_deref(), Some("exception:req-7"));
+        assert_eq!(draft.exception_id.as_deref(), Some("exception:req-7"));
+        assert_eq!(draft.decision, "allow");
     }
 }
