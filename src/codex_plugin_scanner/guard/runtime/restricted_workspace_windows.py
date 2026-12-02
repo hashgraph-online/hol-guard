@@ -125,6 +125,24 @@ def _host_step(
     return run_git_on_host(arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,))
 
 
+def _list_step(step: Mapping[str, object], *, root: Path) -> int:
+    """List a directory inside the root the way `ls` prints to a pipe."""
+    directory = Path(str(step["directory"])).resolve()
+    if not directory.is_relative_to(root.resolve()):
+        raise _reject("Invalid workspace sandbox plan.")
+    # A directory removed or unreadable since planning fails this step the
+    # way `ls` does, and the list goes on as the shell would.
+    try:
+        names = sorted(entry.name for entry in directory.iterdir() if not entry.name.startswith("."))
+    except OSError as error:
+        sys.stderr.write(f"ls: cannot access '{directory}': {error.strerror or 'unreadable'}\n")
+        sys.stderr.flush()
+        return 2
+    sys.stdout.write("".join(f"{name}\n" for name in names))
+    sys.stdout.flush()
+    return 0
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -184,6 +202,12 @@ def run_windows_chain(
                 sys.stdout.write(f"{current.as_posix()}\n")
                 sys.stdout.flush()
             status = 0
+        elif kind == "print":
+            sys.stdout.write(str(step["text"]))
+            sys.stdout.flush()
+            status = 0
+        elif kind == "list":
+            status = _list_step(step, root=Path(str(planned["root"])))
         elif kind == "run":
             status = _run_step(step, timeout_seconds=timeout_seconds)
         elif kind == "host":

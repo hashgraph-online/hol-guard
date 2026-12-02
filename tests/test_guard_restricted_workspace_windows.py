@@ -333,3 +333,48 @@ def test_a_planted_git_in_the_current_directory_does_not_hide_the_installed_one(
 
     assert found is not None
     assert Path(found) == real / name
+
+
+def test_echo_and_ls_steps_are_answered_by_the_sink(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    (root / "src").mkdir()
+    for name in ("b.ts", "a.ts", ".hidden"):
+        (root / "src" / name).write_text("x")
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "and", "kind": "list", "directory": str(root / "src")},
+        {"link": "and", "kind": "print", "text": "done\n"},
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert len(launches) == 1
+    assert capsys.readouterr().out == "a.ts\nb.ts\ndone\n"
+
+
+def test_a_list_step_outside_the_root_is_refused(windows_sink, tmp_path_factory):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    state["steps"] = [{"link": "first", "kind": "list", "directory": str(outside)}]
+    with pytest.raises(RestrictedPytestError):
+        call()
+
+
+def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "list", "directory": str(root / "src")},
+        {"link": "then", "kind": "print", "text": "done\n"},
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert len(launches) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "done\n"
+    assert "ls: cannot access" in captured.err
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "list", "directory": str(root / "src")},
+    ]
+    state["codes"] = [0, 0]
+    assert call() == 2

@@ -19,8 +19,7 @@ def resolve_package_test(command: Sequence[str], *, workspace: Path, cwd: Path |
 
     Native authority reads the nearest manifest through a verified descriptor
     and turns the script name into its own words, which go back to native
-    authority to be read as the run they spell. Windows has no package-test
-    containment route, so there the request reports the sandbox unavailable.
+    authority to be read as the run they spell, on Windows as elsewhere.
     """
 
     return tuple(
