@@ -513,7 +513,7 @@ pub(super) fn observe(
             ));
     // A proven in-place substitution is the same bounded edit the agent's
     // edit tool makes on an ordinary workspace file.
-    let proven_edit = executable == "sed"
+    let proven_edit = matches!(executable.as_str(), "sed" | "perl")
         && crate::pretool::sed_edits::proven_in_place_segment(command, segment, context);
     if !introspection_only
         && !probe_cleanup

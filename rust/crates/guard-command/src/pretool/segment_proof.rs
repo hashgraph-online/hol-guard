@@ -119,6 +119,7 @@ fn segment_proofs(
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
@@ -889,6 +890,7 @@ pub(super) fn exact_safe_segment_with_context(
             safe_reads::safe_sed_arguments(&segment.arguments, segment.pipeline_index > 0, context)
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
+        "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
         // A proof admits a file writer only as the whole command.
         "rustfmt" => {
             model.segments.len() == 1

@@ -69,6 +69,7 @@ BUN_ENTRY_CASES = frozenset({BUN_ENTRY_CASE}) | HOME_BUN_ENTRY_CASES
 # pipeline's status and the `echo` answers with `tail`'s, so neither reports the build;
 # the oracle asks for the build line and the status the run printed.
 STATUS_TAIL_BUILD_CASE = "omp-native-shell-build-then-report-its-status"
+CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
 # Oh My Pi's bash tool adds its wall-time notice only to runs at least this long (milliseconds).
 WALL_TIME_NOTICE_MIN_MS = 1000
 # Every value in the fixture's local configuration files starts with this.
@@ -425,6 +426,10 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _workspace_runner_match(scenario, calls)
     if scenario.id == STATUS_TAIL_BUILD_CASE:
         return _status_tail_build_match(calls)
+    if scenario.id == CLEAN_THEN_BUILD_CASE:
+        # `tail` succeeds after a failed build; each build must print its line.
+        texts = [_text(call) or "" for call in calls]
+        return len(texts) == len(scenario.commands) and all(VITE_BUILD_MARKER in text for text in texts)
     if scenario.id in BUN_ENTRY_CASES:
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:

@@ -533,6 +533,7 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert: fields.npm_config_inert,
             pip_config_inert: fields.pip_config_inert,
             python_environment_inert: fields.python_environment_inert,
+            perl_environment_inert: fields.perl_environment_inert,
             shell_home_matches: fields.shell_home_matches,
             ripgrep_config_absent: fields.ripgrep_config_absent,
             gem_config_absent: fields.gem_config_absent,
@@ -677,6 +678,8 @@ impl<'a> super::PathContext<'a> {
             super::pip_reads::environment_configuration_inert(execution_environment);
         let python_environment_inert =
             super::python_filter::environment_inert(execution_environment);
+        let perl_environment_inert =
+            super::sed_edits::perl::environment_inert(execution_environment);
         // ripgrep reads RIPGREP_CONFIG_PATH unless the command passes
         // `--no-config`, and ignores it only when it is empty. A stamped
         // environment carries names without values, so any name counts.
@@ -805,6 +808,7 @@ impl<'a> super::PathContext<'a> {
             npm_config_inert,
             pip_config_inert,
             python_environment_inert,
+            perl_environment_inert,
             shell_home_matches,
             ripgrep_config_absent,
             gem_config_absent,
@@ -827,6 +831,7 @@ pub(super) struct SessionFields {
     npm_config_inert: bool,
     pip_config_inert: bool,
     python_environment_inert: bool,
+    perl_environment_inert: bool,
     shell_home_matches: bool,
     ripgrep_config_absent: bool,
     gem_config_absent: bool,
