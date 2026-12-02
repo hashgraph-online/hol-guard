@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, cC as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cK as HiMiniKey, S as SectionLabel, ak as HiMiniXMark, G as HiMiniCheckCircle, cL as HiMiniInformationCircle, as as Badge, h as HiMiniMagnifyingGlass, K as HiMiniLockClosed, cM as HiMiniTrash, bv as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, ad as HiMiniShieldCheck, b as HiMiniCommandLine, a0 as HiMiniClipboardDocument } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, cD as WorkspacePageHeader, A as ActionButton, H as HiMiniPlus, cL as HiMiniKey, S as SectionLabel, ak as HiMiniXMark, G as HiMiniCheckCircle, cM as HiMiniInformationCircle, as as Badge, h as HiMiniMagnifyingGlass, K as HiMiniLockClosed, cN as HiMiniTrash, bw as HiMiniArrowTopRightOnSquare, an as HiMiniCloud, ad as HiMiniShieldCheck, b as HiMiniCommandLine, a0 as HiMiniClipboardDocument } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const STORAGE_KEY = "hol-guard-vault-references";
 const segmentPattern = /^[A-Za-z0-9._-]+$/;

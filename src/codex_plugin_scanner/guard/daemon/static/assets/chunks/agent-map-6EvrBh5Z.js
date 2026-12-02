@@ -1,5 +1,5 @@
-import { j as jsxRuntimeExports, c as HiMiniFolder, b as HiMiniCommandLine, d as HiMiniCircleStack, fY as HiMiniArrowUpRight } from "../guard-dashboard.js";
-import { p as projectsFor, c as contextFor, s as stateLabel } from "./swarm-workspace-RBDgSU4I.js";
+import { j as jsxRuntimeExports, c as HiMiniFolder, b as HiMiniCommandLine, d as HiMiniCircleStack, g1 as HiMiniArrowUpRight } from "../guard-dashboard.js";
+import { p as projectsFor, c as contextFor, s as stateLabel } from "./swarm-workspace-BeKvKHRp.js";
 import { g as goalOf } from "./work-DPWaZlHI.js";
 import "./swarm-handoff-BIqKreGh.js";
 function AgentMap({ agents, selected, onSelect, context, mode }) {

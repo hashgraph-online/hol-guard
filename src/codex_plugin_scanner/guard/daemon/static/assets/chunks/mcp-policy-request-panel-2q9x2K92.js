@@ -1,5 +1,5 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/business-policy-recovery-panel-CJmY3l_T.js","assets/guard-dashboard.js","assets/index.css"])))=>i.map(i=>d[i]);
-import { eQ as fetchGuardApi, eO as GuardHarnessActionError, j as jsxRuntimeExports, r as reactExports, fV as fetchMcpPolicyRequest, bs as buildApprovalProofCredentials, fW as resolveMcpPolicyRequest, al as EmptyState, A as ActionButton, k as HiMiniArrowPath, br as isApprovalProofSubmitDisabled, cC as WorkspacePageHeader, as as Badge, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, aq as HiMiniExclamationTriangle, S as SectionLabel, bO as HiMiniClock, fX as HiMiniDocumentPlus, bU as HiMiniDocumentMagnifyingGlass, z as HiMiniNoSymbol, bq as ApprovalProofFieldInputs, cK as HiMiniKey, _ as __vitePreload } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/business-policy-recovery-panel-B3FfDbXm.js","assets/guard-dashboard.js","assets/index.css"])))=>i.map(i=>d[i]);
+import { eV as fetchGuardApi, eT as GuardHarnessActionError, j as jsxRuntimeExports, r as reactExports, f_ as fetchMcpPolicyRequest, bt as buildApprovalProofCredentials, f$ as resolveMcpPolicyRequest, al as EmptyState, A as ActionButton, k as HiMiniArrowPath, bs as isApprovalProofSubmitDisabled, cD as WorkspacePageHeader, as as Badge, ad as HiMiniShieldCheck, G as HiMiniCheckCircle, aq as HiMiniExclamationTriangle, S as SectionLabel, bP as HiMiniClock, g0 as HiMiniDocumentPlus, bV as HiMiniDocumentMagnifyingGlass, z as HiMiniNoSymbol, br as ApprovalProofFieldInputs, cL as HiMiniKey, _ as __vitePreload } from "../guard-dashboard.js";
 const RECOVERY_SOURCE_ERRORS = /* @__PURE__ */ new Set([
   "native_business_source_installation_incoherent",
   "native_business_source_transaction_not_committed",
@@ -152,7 +152,7 @@ function PlanCountCard(props) {
     ] }) : null
   ] });
 }
-const BusinessPolicyRecoveryPanel = reactExports.lazy(() => __vitePreload(() => import("./business-policy-recovery-panel-CJmY3l_T.js"), true ? __vite__mapDeps([0,1,2]) : void 0).then(
+const BusinessPolicyRecoveryPanel = reactExports.lazy(() => __vitePreload(() => import("./business-policy-recovery-panel-B3FfDbXm.js"), true ? __vite__mapDeps([0,1,2]) : void 0).then(
   (module) => ({ default: module.BusinessPolicyRecoveryPanel })
 ));
 function McpPolicyRequestPanel(props) {

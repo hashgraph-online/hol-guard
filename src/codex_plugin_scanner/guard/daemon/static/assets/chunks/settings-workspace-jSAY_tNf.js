@@ -1,8 +1,8 @@
-import { r as reactExports, aX as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, aY as ApprovalProofModal, T as Tag, aZ as PROTECTION_POSTURE_COPY, a_ as POSTURE_OUTCOME_COLUMNS, a$ as harnessPostureRows, b0 as overrideRows, aO as harnessRowTone, b1 as harnessPostureSummary, b2 as joinNames, b3 as sortHarnessRows, b4 as globalPosture, b5 as selectHarnessPosture, b6 as restartHarnessWatch, h as HiMiniMagnifyingGlass, b7 as harnessWatchPrompt, b8 as harnessPostureOptions, b9 as canRestartHarnessWatch, aR as HiMiniEye, ad as HiMiniShieldCheck, aQ as harnessRowStatus, ba as getDefaultExportFromCjs, bb as React, bc as PULSE_FACE_SCAN_OPTIONS, bd as authorizeApprovalGatePulseSetup, be as confirmApprovalGatePulseEnrollment, bf as waitForPulseApproval, f as fetchWithGuardAuth, bg as beginApprovalGatePulseEnrollment, bh as GuardModalLayer, S as SectionLabel, ak as HiMiniXMark, bi as SelectMenu, bj as disableApprovalGatePulse, bk as setApprovalGatePulseShowCommand, bl as recoverApprovalGatePulse, e as HiMiniSquares2X2, K as HiMiniLockClosed, bm as HiMiniBellAlert, bn as HiMiniAdjustmentsHorizontal, d as HiMiniCircleStack, an as HiMiniCloud, bo as TabBar, q as HiMiniChevronRight, ap as useFocusTrap, bp as fetchCloudReviewSettings, k as HiMiniArrowPath, bq as ApprovalProofFieldInputs, br as isApprovalProofSubmitDisabled, bs as buildApprovalProofCredentials, bt as changeCloudReviewSettings, bu as isRecord$1, bv as HiMiniArrowTopRightOnSquare, p as contextStatusCopy, bw as engineLabel, G as HiMiniCheckCircle, aq as HiMiniExclamationTriangle, bx as HiMiniPauseCircle, t as harnessDisplayName, by as listContextAgentSessions, bz as HiMiniLink, bA as SettingsSaveProofModal, bB as revokeContextAgentSession, bC as grantContextWorkspace, bD as authorizeContextAgentSession, bE as ContextAssistanceApiError, bF as ask, bG as parseContextScope, bH as validContextBrokerRevision, bI as isGuardDemoMode, bJ as commitDashboardLocation, bK as HiMiniArrowUturnLeft, E as HiMiniPencilSquare, bL as HiMiniCodeBracketSquare, c as HiMiniFolder, F as HiMiniDocumentText, g as HiMiniComputerDesktop, bM as HiMiniHome, y as HiMiniCheck, bN as HiMiniFolderPlus, bO as HiMiniClock, l as listContextWorkspaces, bP as HiMiniFolderOpen, bQ as refusal, bR as manageContextWorkspace, bS as compileWorkspaceContext, I as HiMiniArrowRight, bT as HiMiniChatBubbleLeftEllipsis, bU as HiMiniDocumentMagnifyingGlass, bV as HiMiniPower, bW as HiMiniEyeSlash, bX as HiMiniCpuChip, bY as HiMiniAcademicCap, ao as HiMiniQuestionMarkCircle, a0 as HiMiniClipboardDocument, bZ as HiMiniArrowLeft, aj as HiMiniSparkles, b_ as subscribeDashboardLocation, b$ as HiMiniChatBubbleLeftRight, c0 as parseContextAssistanceStatus, c1 as fetchContextInstallations, c2 as turnOnJob, c3 as shouldResumeTurnOn, c4 as turnOnRequestedAt, c5 as forgetTurnOn, c6 as rememberTurnOn, c7 as forgetTurnOnClick, c8 as rememberTurnOnJob, a as fetchContextAssistance, o as controlContextAssistance, c9 as HiMiniArrowDownTray, ca as downloadBlob, cb as savedEvidenceCopy, cc as guardAwareHref, cd as fetchContextData, ce as forgetContextHistory, cf as forgetSavedEvidence, cg as resolveProtectionLevelCopy, ch as fetchSettings, ci as fetchRuntimeSnapshot, cj as clearHarnessWatchOverrides, ck as withHarnessPosturePatch, cl as updateSettings, cm as clearPolicy, cn as clearReviewQueue, co as revokeApprovalGateCooldown, cp as disableApprovalGateTotp, cq as importSettings, cr as resetSettings, cs as resolveSettingsSaveProofKind, ct as requiresSettingsSaveProof, cu as enrollApprovalGateTotp, cv as verifyApprovalGateTotp, cw as clearEvidence, cx as exportDiagnostics, cy as repairApprovalCenter, cz as exportSettings, cA as setupDesktopNotifications, al as EmptyState, cB as settingsWatchBannerModel, cC as WorkspacePageHeader, aa as WatchProtectionBanner, cD as navigateFromAnchor, x as HiMiniChevronDown, cE as resolveSettingsSaveProofModalCopy, cF as humanizeList, cG as isProtectionPosture, cH as deriveProtectionPosture, cI as normalizeHarnessPostures, cJ as approvalGateCooldownLabel } from "../guard-dashboard.js";
-import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-91tBByHP.js";
+import { r as reactExports, aX as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, aY as ApprovalProofModal, T as Tag, aZ as PROTECTION_POSTURE_COPY, a_ as POSTURE_OUTCOME_COLUMNS, a$ as harnessPostureRows, b0 as overrideRows, aO as harnessRowTone, b1 as harnessPostureSummary, b2 as joinNames, b3 as sortHarnessRows, b4 as globalPosture, b5 as selectHarnessPosture, b6 as restartHarnessWatch, h as HiMiniMagnifyingGlass, b7 as harnessWatchPrompt, b8 as harnessPostureOptions, b9 as canRestartHarnessWatch, aR as HiMiniEye, ad as HiMiniShieldCheck, aQ as harnessRowStatus, ba as getDefaultExportFromCjs, bb as React, bc as PULSE_FACE_SCAN_OPTIONS, bd as authorizeApprovalGatePulseSetup, be as confirmApprovalGatePulseEnrollment, bf as waitForPulseApproval, f as fetchWithGuardAuth, bg as beginApprovalGatePulseEnrollment, bh as GuardModalLayer, S as SectionLabel, ak as HiMiniXMark, bi as SelectMenu, bj as disableApprovalGatePulse, bk as setApprovalGatePulseShowCommand, bl as recoverApprovalGatePulse, e as HiMiniSquares2X2, K as HiMiniLockClosed, bm as HiMiniBellAlert, bn as HiMiniAdjustmentsHorizontal, bo as HiMiniGlobeAlt, d as HiMiniCircleStack, an as HiMiniCloud, bp as TabBar, q as HiMiniChevronRight, ap as useFocusTrap, bq as fetchCloudReviewSettings, k as HiMiniArrowPath, br as ApprovalProofFieldInputs, bs as isApprovalProofSubmitDisabled, bt as buildApprovalProofCredentials, bu as changeCloudReviewSettings, b as HiMiniCommandLine, bv as isRecord$1, bw as HiMiniArrowTopRightOnSquare, p as contextStatusCopy, bx as engineLabel, G as HiMiniCheckCircle, aq as HiMiniExclamationTriangle, by as HiMiniPauseCircle, t as harnessDisplayName, bz as listContextAgentSessions, bA as HiMiniLink, bB as SettingsSaveProofModal, bC as revokeContextAgentSession, bD as grantContextWorkspace, bE as authorizeContextAgentSession, bF as ContextAssistanceApiError, bG as ask, bH as parseContextScope, bI as validContextBrokerRevision, bJ as isGuardDemoMode, bK as commitDashboardLocation, bL as HiMiniArrowUturnLeft, E as HiMiniPencilSquare, bM as HiMiniCodeBracketSquare, c as HiMiniFolder, F as HiMiniDocumentText, g as HiMiniComputerDesktop, bN as HiMiniHome, y as HiMiniCheck, bO as HiMiniFolderPlus, bP as HiMiniClock, l as listContextWorkspaces, bQ as HiMiniFolderOpen, bR as refusal, bS as manageContextWorkspace, bT as compileWorkspaceContext, I as HiMiniArrowRight, bU as HiMiniChatBubbleLeftEllipsis, bV as HiMiniDocumentMagnifyingGlass, bW as HiMiniPower, bX as HiMiniEyeSlash, bY as HiMiniCpuChip, bZ as HiMiniAcademicCap, ao as HiMiniQuestionMarkCircle, a0 as HiMiniClipboardDocument, b_ as HiMiniArrowLeft, aj as HiMiniSparkles, b$ as subscribeDashboardLocation, c0 as HiMiniChatBubbleLeftRight, c1 as parseContextAssistanceStatus, c2 as fetchContextInstallations, c3 as turnOnJob, c4 as shouldResumeTurnOn, c5 as turnOnRequestedAt, c6 as forgetTurnOn, c7 as rememberTurnOn, c8 as forgetTurnOnClick, c9 as rememberTurnOnJob, a as fetchContextAssistance, o as controlContextAssistance, ca as HiMiniArrowDownTray, cb as downloadBlob, cc as savedEvidenceCopy, cd as guardAwareHref, ce as fetchContextData, cf as forgetContextHistory, cg as forgetSavedEvidence, ch as resolveProtectionLevelCopy, ci as fetchSettings, cj as fetchRuntimeSnapshot, ck as clearHarnessWatchOverrides, cl as withHarnessPosturePatch, cm as updateSettings, cn as clearPolicy, co as clearReviewQueue, cp as revokeApprovalGateCooldown, cq as disableApprovalGateTotp, cr as importSettings, cs as resetSettings, ct as resolveSettingsSaveProofKind, cu as requiresSettingsSaveProof, cv as enrollApprovalGateTotp, cw as verifyApprovalGateTotp, cx as clearEvidence, cy as exportDiagnostics, cz as repairApprovalCenter, cA as exportSettings, cB as setupDesktopNotifications, al as EmptyState, cC as settingsWatchBannerModel, cD as WorkspacePageHeader, aa as WatchProtectionBanner, cE as navigateFromAnchor, x as HiMiniChevronDown, cF as resolveSettingsSaveProofModalCopy, cG as humanizeList, cH as isProtectionPosture, cI as deriveProtectionPosture, cJ as normalizeHarnessPostures, cK as approvalGateCooldownLabel } from "../guard-dashboard.js";
+import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-Bh0s5hZU.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-B4VNRSTz.js";
-import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, C as ConfirmDialog, u as useConfirmDialog } from "./pulse-setup-parts-DumagxlL.js";
-import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-DrMNh7rx.js";
+import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, C as ConfirmDialog, u as useConfirmDialog } from "./integrations-workspace-izpnGO_E.js";
+import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C3tcQeZb.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { C as CIGAR_TABS, a as cigarWaking, b as canStartCigar, c as cigarHomeCopy, d as cigarTabFromSearch } from "./workspace-model-hR3eI7UO.js";
 function describeAffectedHarness(item) {
@@ -3004,6 +3004,7 @@ const ICON_APPS = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniSquares2X2, { clas
 const ICON_APPROVAL = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-4 w-4", "aria-hidden": "true" });
 const ICON_NOTIFICATIONS = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBellAlert, { className: "h-4 w-4", "aria-hidden": "true" });
 const ICON_RISK = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniAdjustmentsHorizontal, { className: "h-4 w-4", "aria-hidden": "true" });
+const ICON_BROWSER = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniGlobeAlt, { className: "h-4 w-4", "aria-hidden": "true" });
 const ICON_MAINTENANCE = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCircleStack, { className: "h-4 w-4", "aria-hidden": "true" });
 const ICON_CLOUD_ACTIONS = /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCloud, { className: "h-4 w-4", "aria-hidden": "true" });
 const localSettingsNavItems = [
@@ -3048,6 +3049,14 @@ const localSettingsNavItems = [
     icon: ICON_RISK
   },
   {
+    key: "browser",
+    label: "Browser",
+    mobileLabel: "Browser",
+    summary: "Security providers and the browser tools Guard has a profile for.",
+    group: "local",
+    icon: ICON_BROWSER
+  },
+  {
     key: "maintenance",
     label: "Data & repair",
     mobileLabel: "Data",
@@ -3068,7 +3077,7 @@ const localSettingsMobileTabLabels = Object.fromEntries(
   localSettingsNavItems.map((item) => [item.key, item.mobileLabel ?? item.label])
 );
 function isLocalSettingsTabKey(value) {
-  return value === "protection" || value === "apps" || value === "approval" || value === "notifications" || value === "rules" || value === "maintenance" || value === "cloud-actions";
+  return value === "protection" || value === "apps" || value === "approval" || value === "notifications" || value === "rules" || value === "browser" || value === "maintenance" || value === "cloud-actions";
 }
 function SettingsSectionNavItem({ active, item, onSelect }) {
   const handleClick = reactExports.useCallback(() => {
@@ -3494,6 +3503,90 @@ function CloudReviewSettings() {
         )
       }
     ) : null
+  ] });
+}
+function BrowserDriversView(props) {
+  if (props.drivers.length === 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "py-3 text-sm text-brand-dark/80", children: "No driver profile is installed." });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: props.drivers.map((driver) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start gap-x-4 gap-y-2 py-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(IconTile, { icon: HiMiniCommandLine, tone: driver.publisherVerified ? "safe" : "neutral", small: true }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-56", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: driver.name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/70", children: [
+        driver.publisherVerified ? `Verified publisher: ${driver.publisherName}` : `Published by ${driver.publisherName || "an unknown publisher"}`,
+        " ·",
+        " ",
+        driver.toolCount,
+        " ",
+        driver.toolCount === 1 ? "tool" : "tools"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 text-xs text-brand-dark/70", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "inline-flex min-h-8 cursor-pointer items-center font-medium text-brand-blue", children: "Profile details" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-1 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr]", children: [
+          ["Trust", driver.trustClass],
+          ["Assumed profile", driver.profileModeDefault],
+          ["Profile id", driver.id],
+          ["Profile digest", driver.profileDigest ?? "none"]
+        ].map(([term, value]) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "contents", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "font-medium", children: term }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "break-all font-mono", children: value })
+        ] }, term)) })
+      ] })
+    ] })
+  ] }, driver.id)) });
+}
+function BrowserDrivers() {
+  const [load, setLoad] = reactExports.useState({ kind: "loading" });
+  reactExports.useEffect(() => {
+    let live = true;
+    fetchBrowserDrivers().then(
+      (drivers) => live && setLoad({ kind: "ready", drivers }),
+      (error) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (load.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "py-3 text-sm text-brand-dark/70", children: "Loading driver profiles" });
+  if (load.kind === "error") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "py-3 text-sm text-brand-dark/80", children: browserErrorMessage(load.code) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserDriversView, { drivers: load.drivers });
+}
+function BrowserSettingsLink() {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "a",
+    {
+      href: BROWSER_AREA_HREF,
+      onClick: (event) => followExtensionsLink(event, BROWSER_AREA_HREF),
+      className: "flex min-h-11 items-center gap-3 rounded-xl border border-brand-dark/10 bg-white px-4 py-3 text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(IconTile, { icon: HiMiniGlobeAlt, small: true }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0 flex-1", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block font-semibold text-brand-dark", children: "Live browser sessions, grants and sites" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-brand-dark/70", children: "Open Browser in Extensions to see what agents are doing and what Guard remembers." })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { className: "size-4 text-brand-dark/50", "aria-hidden": "true" })
+      ]
+    }
+  );
+}
+function BrowserSettings() {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-h-0 flex-1 flex-col space-y-6", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSettingsLink, {}),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsFormSection,
+      {
+        title: "Security providers",
+        description: "Connect a security provider to add its checks to browser actions. Guard sends a provider only the facts its page lists.",
+        children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderListPanel, {})
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsFormSection,
+      {
+        title: "Driver profiles",
+        description: "The browser tools Guard knows how to read. A tool without a profile is reviewed more carefully.",
+        children: /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserDrivers, {})
+      }
+    )
   ] });
 }
 const STATUS_PATH = "/v1/cloud-actions/status";
@@ -10940,6 +11033,7 @@ function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNaviga
                 ] })
               ] })
             ] }),
+            activeTab === "browser" && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSettings, {}),
             activeTab === "cloud-actions" && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudActionsSettings, {}),
             activeTab === "maintenance" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-h-0 flex-1 flex-col space-y-6", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(
