@@ -200,6 +200,10 @@ pub(super) fn answer(
     if passthrough_permission {
         return Ok(json!({ "harness_response": passthrough_permission_response() }));
     }
+    // Claude Code's `SessionEnd` cannot be blocked: the daemon answers it with `{}`.
+    if harness == CLAUDE_CODE && compact == "sessionend" {
+        return Ok(json!({ "harness_response": {} }));
+    }
     // `str(payload.get("notification_type") or "") == "permission_prompt"`.
     if harness == CLAUDE_CODE
         && event == NOTIFICATION
