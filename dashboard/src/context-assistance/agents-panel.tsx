@@ -14,7 +14,7 @@ const empty = "rounded-2xl border border-dashed border-brand-dark/15 px-5 py-6 t
 const label = "text-sm font-medium text-brand-dark";
 /** Apps Guard protects. A connection does not say which app it is, so the person names it. */
 export const CONNECTABLE_APPS = ["cursor", "codex", "claude-code", "copilot", "gemini", "opencode", "cline", "kimi", "hermes",
-  "openclaw", "antigravity", "zcode", "devin", "muse", "paseo", "pi", "omp"] as const;
+  "openclaw", "antigravity", "zcode", "devin", "muse", "qoder", "paseo", "pi", "omp"] as const;
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 type Choice = { workspace?: string; app?: string; read: boolean; propose: boolean };
