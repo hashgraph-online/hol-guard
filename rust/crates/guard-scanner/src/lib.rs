@@ -28,6 +28,7 @@ mod punctuation_value;
 mod reference_value;
 mod result_pass;
 mod self_named_value;
+mod type_alias;
 mod url_credential;
 mod wiped_read;
 
@@ -393,6 +394,7 @@ fn is_sample(
             })
             || guard_link::is_guard_link(matched, preceding)
             || code_value::is_block_header(matched, preceding)
+            || type_alias::is_type_alias(matched, preceding, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
