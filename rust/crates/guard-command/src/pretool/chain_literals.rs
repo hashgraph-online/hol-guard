@@ -292,7 +292,7 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             // `A=1 B=2` sets shell variables in order.
             let mut names = Vec::new();
             for &(start, end) in words {
-                let (name, value) = assignment_in(&chars[start..end], home)?;
+                let (name, value) = assignment_in(&chars[start..end], home.as_deref())?;
                 let known = value.as_deref().is_some_and(|value| bindable(&name, value));
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
