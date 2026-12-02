@@ -693,7 +693,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             },
             build,
             stage_executable: launch.node,
-            environment: outside,
+            staged_environment: outside,
         },
     )
     .map_err(|failure| {

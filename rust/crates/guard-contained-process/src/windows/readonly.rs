@@ -72,7 +72,7 @@ pub struct ReadonlySnapshotRun<'a> {
     pub stage_executable: bool,
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
-    pub environment: Option<StagedEnvironment<'a>>,
+    pub staged_environment: Option<StagedEnvironment<'a>>,
 }
 
 /// The directory beside the snapshot that holds a staged environment, so a run
@@ -192,7 +192,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             copy_tree(&source, Path::new("."), &target, &limits, &mut budget)?;
         }
     }
-    if let Some(environment) = &run.environment {
+    if let Some(environment) = &run.staged_environment {
         let target = staging.path().join(STAGED_ENVIRONMENT);
         fs::create_dir(&target)?;
         let source = Directory::open(environment.source)?;

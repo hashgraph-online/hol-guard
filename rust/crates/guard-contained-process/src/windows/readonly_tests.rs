@@ -71,7 +71,7 @@ fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<Capture
             },
             build: None,
             stage_executable: false,
-            environment: None,
+            staged_environment: None,
         })
         .unwrap(),
     )
@@ -114,7 +114,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         },
         build: None,
         stage_executable: false,
-        environment: None,
+        staged_environment: None,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -250,7 +250,7 @@ fn snapshot_budget_fails_closed() {
         job_limits: Default::default(),
         build: None,
         stage_executable: false,
-        environment: None,
+        staged_environment: None,
     });
     assert!(result.is_err());
 }
@@ -370,7 +370,7 @@ fn build_run_publishes_only_declared_output() {
         },
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
         stage_executable: false,
-        environment: None,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(
@@ -432,7 +432,7 @@ fn failed_build_publishes_nothing() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
-        environment: None,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -481,7 +481,7 @@ fn build_network_is_unavailable() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
-        environment: None,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(
@@ -587,7 +587,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
         },
         build: None,
         stage_executable: false,
-        environment: Some(StagedEnvironment {
+        staged_environment: Some(StagedEnvironment {
             source: &environment,
             withhold: &withhold,
             max_entries: 100,
