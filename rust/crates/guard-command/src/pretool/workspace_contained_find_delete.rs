@@ -116,10 +116,12 @@ fn escapes(directory: &Path, operand: &str, root: &Path) -> bool {
 
 /// Whether a recursive cache removal could take a file Git still keeps: a
 /// tracked file, or an untracked one no ignore rule covers, at or under any
-/// entry with a cache name below the walk's roots. One `git ls-files` lists
-/// them all; Git skips ignored trees, so a large ignored `.venv` costs
-/// nothing. The query runs from the workspace root, so a walk that may start
-/// anywhere else keeps the review, as does a query that fails.
+/// entry with a cache name below the walk's roots (or a root that has one).
+/// One `git ls-files` lists them all; Git skips ignored trees, so a large
+/// ignored `.venv` costs nothing. A walk that could enter a submodule or a
+/// nested repository keeps the review too. The queries run from the
+/// workspace root, so a walk that may start anywhere else keeps the review,
+/// as does a query that fails.
 pub(super) fn reaches_kept_files(
     removal: &crate::parser_find_removal::FindRemoval<'_>,
     directories: &[std::path::PathBuf],
@@ -135,25 +137,56 @@ pub(super) fn reaches_kept_files(
     let Some(shape) = crate::read_only_fanout::find_shape(removal.walk) else {
         return true;
     };
-    let mut query: Vec<String> = [
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-    ]
-    .map(str::to_owned)
-    .to_vec();
+    let words = |flags: &[&str]| -> Vec<String> {
+        ["ls-files"]
+            .iter()
+            .chain(flags)
+            .chain(&["--"])
+            .map(|word| (*word).to_owned())
+            .collect()
+    };
+    let mut kept = words(&["--cached", "--others", "--exclude-standard"]);
+    let mut walked = words(&["-z", "--stage", "--others", "--exclude-standard"]);
     for operand in shape.roots {
         let base = operand.trim_start_matches("./").trim_end_matches('/');
         let prefix = match base {
             "" | "." => String::new(),
             base => format!("{base}/"),
         };
-        for name in crate::parser_find_removal::CACHE_DIRECTORIES {
-            query.push(format!(":(glob,icase){prefix}**/{name}"));
-            query.push(format!(":(glob,icase){prefix}**/{name}/**"));
+        // `find` tests the roots too, so a root named like a cache is
+        // removed whole.
+        let last = base.rsplit('/').next().unwrap_or(base);
+        if is_cache_name(last) {
+            kept.push(format!(":(glob,icase){prefix}**"));
         }
+        for name in crate::parser_find_removal::CACHE_DIRECTORIES {
+            kept.push(format!(":(glob,icase){prefix}**/{name}"));
+            kept.push(format!(":(glob,icase){prefix}**/{name}/**"));
+        }
+        walked.push(format!(
+            ":(literal){}",
+            if base.is_empty() { "." } else { base }
+        ));
     }
-    list(&query).is_none_or(|listed| !listed.is_empty())
+    if list(&kept).is_none_or(|listed| !listed.is_empty()) {
+        return true;
+    }
+    // The listing above stops at a submodule or a nested repository, but
+    // `find` walks into both; their files are work it cannot see.
+    list(&walked).is_none_or(|listed| enters_another_repository(&listed))
+}
+
+fn is_cache_name(name: &str) -> bool {
+    crate::parser_find_removal::CACHE_DIRECTORIES
+        .iter()
+        .any(|cache| cache.eq_ignore_ascii_case(name))
+}
+
+/// Whether a `git ls-files -z --stage --others` listing names a submodule
+/// (a staged gitlink, mode `160000`) or an untracked nested repository,
+/// which Git lists as one entry ending in `/` instead of its files.
+fn enters_another_repository(listed: &[u8]) -> bool {
+    listed
+        .split(|byte| *byte == 0)
+        .any(|entry| entry.starts_with(b"160000 ") || entry.ends_with(b"/"))
 }

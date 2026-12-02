@@ -32,6 +32,8 @@ fn deleting_bytecode_by_name_runs_in_the_sandbox() {
         return;
     }
     let root = std::env::temp_dir().join(format!("guard find delete {}", std::process::id()));
+    // A run killed before its cleanup leaves the fixture behind.
+    let _ = std::fs::remove_dir_all(&root);
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let repository = root.join("repository");
@@ -104,6 +106,8 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
         return;
     }
     let root = std::env::temp_dir().join(format!("guard find rm kept {}", std::process::id()));
+    // A run killed before its cleanup leaves the fixture behind.
+    let _ = std::fs::remove_dir_all(&root);
     let _cleanup = FixtureCleanup(root.clone());
     let home = root.join("home");
     let repository = root.join("repository");
@@ -142,6 +146,22 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     assert_ne!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
     std::fs::remove_dir_all(repository.join("lib")).unwrap();
     assert_eq!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
+    // `find` walks into a nested repository and a submodule, whose files the
+    // workspace listing does not show.
+    git(&home, &repository, &["init", "--quiet", "nested"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("nested")).unwrap();
+    let gitlink = "160000,0123456789abcdef0123456789abcdef01234567,vendor";
+    git(
+        &home,
+        &repository,
+        &["update-index", "--add", "--cacheinfo", gitlink],
+    );
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    git(&home, &repository, &["rm", "--cached", "--quiet", "vendor"]);
+    // A root named like a cache is a match too, removed whole.
+    let cache_root = "find pkg/__pycache__ -type d -name __pycache__ -exec rm -rf {} +";
+    assert_eq!(verdict(&home, &repository, cache_root).1, CONTAINED);
     // A file Git tracks under a cache name, even an ignored one.
     std::fs::write(repository.join("pkg/__pycache__/kept.txt"), "keep\n").unwrap();
     git(
@@ -150,4 +170,5 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
         &["add", "-f", "pkg/__pycache__/kept.txt"],
     );
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    assert_ne!(verdict(&home, &repository, cache_root).1, CONTAINED);
 }
