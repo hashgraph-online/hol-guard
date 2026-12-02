@@ -1,5 +1,5 @@
 use super::super::super::evaluate_pre_tool_with_context;
-use super::{adjustment, epoch_seconds, zone_name};
+use super::{adjustment, date_reads_file, epoch_seconds, zone_name};
 use crate::CommandModelRequestV1;
 
 fn action(command: &str) -> String {
@@ -79,8 +79,69 @@ fn setting_the_clock_or_reading_a_file_still_needs_review() {
         "date -x",
         "date -jx",
         "date +%s +%N",
+        // Brace and glob words expand into arguments the proof never read.
+        "date -d {x,--set=tomorrow}",
+        "date -d {x,--file=.env}",
+        "date -d {T..T}Z=/tmp/zone",
+        "date {0101120026,-j}",
+        "date -d now*",
+        "date -d ~/when",
+        "date +%s{,--set=tomorrow}",
     ] {
         assert_ne!(action(command), "allow", "{command}");
+    }
+}
+
+fn action_without_context(command: &str) -> String {
+    let request = CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    };
+    evaluate_pre_tool_with_context(&request, None, None)
+        .map_or_else(|error| error, |decision| decision.minimum_action)
+}
+
+#[test]
+fn a_file_reference_takes_the_working_directory_proof() {
+    // Printing a time reads nothing the working directory decides, but
+    // `-r FILE` stats a path, so a step that moved somewhere unproven, or
+    // to a protected folder, keeps the review.
+    for command in [
+        "cd \"$X\" && date -r Cargo.toml",
+        "cd /etc && date -r passwd",
+        "cd /etc && date --reference=shadow +%s",
+    ] {
+        assert_ne!(action(command), "allow", "{command}");
+    }
+    for command in ["date -u +%F", "date -r 1795951429"] {
+        assert_eq!(action_without_context(command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn file_references_are_told_apart_from_epoch_seconds() {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    for text in [
+        "-r Cargo.toml",
+        "-rCargo.toml",
+        "--reference=x",
+        "--reference x",
+        "-u -r src",
+        "-r",
+    ] {
+        assert!(date_reads_file(&words(text)), "{text}");
+    }
+    for text in [
+        "-r 1795951429",
+        "-r0x1F",
+        "-u +%F",
+        "-d -r",
+        "-v -1d",
+        "+%s",
+    ] {
+        assert!(!date_reads_file(&words(text)), "{text}");
     }
 }
 

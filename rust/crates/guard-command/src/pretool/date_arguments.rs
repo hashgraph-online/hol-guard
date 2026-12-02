@@ -59,13 +59,41 @@ pub(in super::super) fn safe_date_arguments(
     reading.new_dates <= 1 && (!sets_clock || reading.no_set)
 }
 
+/// Whether `date` with `arguments` names a file whose modification time it
+/// prints, through `-r FILE` or `--reference=FILE`. Such a step reads a
+/// path, so it is neither path-free nor independent of the working
+/// directory.
+pub(in super::super) fn date_reads_file(arguments: &[String]) -> bool {
+    let mut words = arguments.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let value = match word {
+            "-r" => words.next(),
+            "--reference" => return true,
+            _ if word.starts_with("--reference=") => return true,
+            _ if word.starts_with("-r") => word.strip_prefix("-r"),
+            "-d" | "--date" | "-v" | "-z" | "-f" => {
+                words.next();
+                continue;
+            }
+            _ => continue,
+        };
+        if value.is_none_or(|value| !epoch_seconds(value)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// An option with its value attached, a cluster of flags, the output
 /// format, or a new-time operand.
 fn attached(word: &str, reading: &mut Reading, context: PathContext<'_>) -> bool {
     if let Some(format) = word.strip_prefix('+') {
         let first = !reading.saw_format;
         reading.saw_format = true;
-        return first && format.len() < MAX_TEXT_BYTES && !format.contains('\n');
+        return first
+            && format.len() < MAX_TEXT_BYTES
+            && !format.contains('\n')
+            && !expands(format);
     }
     if let Some(value) = word.strip_prefix("--date=") {
         return plain_text(value);
@@ -111,7 +139,16 @@ fn plain_text(value: &str) -> bool {
     value.len() < MAX_TEXT_BYTES
         && !value.starts_with('-')
         && !value.contains(['\n', '\r', '$', '`', '\\'])
+        && !expands(value)
         && !value.contains("TZ=")
+}
+
+/// Whether the shell could turn `value` into other words before `date`
+/// sees it. A brace list such as `{x,--set=tomorrow}` becomes a second
+/// argument the proof never read, and `{T..T}Z=` builds a `TZ=` prefix; a
+/// glob or a leading `~` names files.
+fn expands(value: &str) -> bool {
+    value.starts_with('~') || value.contains(['{', '}', '*', '?', '[', ']'])
 }
 
 /// A `-r` value: seconds since the epoch, or a file whose modification

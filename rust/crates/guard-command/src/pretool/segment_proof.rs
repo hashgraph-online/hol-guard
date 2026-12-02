@@ -191,7 +191,6 @@ fn segment_proofs(
                     | "whence"
                     | "whoami"
                     | "uname"
-                    | "date"
                     | "sleep"
                     | "uptime"
                     | "pgrep"
@@ -200,7 +199,10 @@ fn segment_proofs(
                     | "pg_isready"
                     | "psql"
             ) || segment.arguments.is_empty()
-                || stdin_filter;
+                || stdin_filter
+                // `date -r FILE` prints a file's modification time, so that
+                // form takes the path context a file read takes.
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             // Context-free public wrappers cannot prove that a file operand or
             // implicit cwd is not a sensitive target. Keep extension consent
             // from upgrading those lexical-only proofs; callers with verified
@@ -238,6 +240,7 @@ fn segment_proofs(
                         | "diff"
                         | "cmp"
                         | "file"
+                        | "date"
                         | "npm"
                         | "jq"
                         | "yq"
@@ -333,10 +336,10 @@ fn segment_proofs(
                         | "printf"
                         | "whoami"
                         | "uname"
-                        | "date"
                         | "sleep"
                         | "uptime"
-                );
+                )
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
                 && (!unproven_cd_transition || cwd_independent)
                 && (ls_has_explicit_target || (alone && path_context_verified()))

@@ -32,7 +32,7 @@ pub(super) use command_sequences::{
     and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
     leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
-pub(super) use date_arguments::safe_date_arguments;
+pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
 pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
 pub(super) use jq_arguments::{
     jq_filter_position, safe_jq_file_arguments, safe_jq_piped_arguments, safe_jq_stdin_arguments,
