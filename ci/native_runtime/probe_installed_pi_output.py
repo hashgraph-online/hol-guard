@@ -210,6 +210,8 @@ def _run(
 
 def _isolated_env(*, home: Path, python_path: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key in _ENV_ALLOWLIST}
+    # The agent and the daemon must read Git Bash's /tmp as the same folder.
+    env.update(_profile_temporary_environment(home))
     bin_dir = home / ".local" / "bin"
     env["PATH"] = os.pathsep.join((str(bin_dir), str(python_path.parent), env.get("PATH", "")))
     env["HOME"] = str(home)
