@@ -381,6 +381,13 @@ fn handle_pending_request(
             }
             return;
         } else {
+            // Only once the complete request is known to be an evaluation:
+            // the control lane runs this branch too, and a fragmented health
+            // or stop request must still reach it while the test hold is on.
+            #[cfg(debug_assertions)]
+            if !control::is_request(&request) {
+                counters::hold_for_test();
+            }
             settle_evaluation(catch_unwind(AssertUnwindSafe(|| {
                 observe(Phase::ResidentEvaluate, || {
                     request_cancellation::evaluate(&mut pending, &request, policy_store.as_deref())
