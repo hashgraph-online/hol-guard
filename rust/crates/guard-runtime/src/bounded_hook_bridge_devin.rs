@@ -20,7 +20,7 @@ fn has_nonempty_string(entries: &[(String, PyVal)], key: &str) -> bool {
     })
 }
 
-fn usable_dir<'a>(value: Option<&'a str>, mapped: bool) -> Option<&'a str> {
+fn usable_dir(value: Option<&str>, mapped: bool) -> Option<&str> {
     let trimmed = py_strip(value?);
     if trimmed.is_empty() || trimmed.contains('\0') {
         return None;
