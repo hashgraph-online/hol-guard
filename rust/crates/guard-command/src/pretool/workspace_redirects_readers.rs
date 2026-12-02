@@ -262,6 +262,12 @@ fn reader(segment: &str) -> bool {
     let Some(program) = words.first().map(String::as_str) else {
         return true;
     };
+    // `git remote`, `git remote -v` and `git remote get-url NAME` print the
+    // configured remotes and start no pager, diff driver or helper.
+    if program == "git" && crate::pretool::workspace_contained::remote_listing::listing(&words[1..])
+    {
+        return true;
+    }
     let blocked = match program {
         "git"
             if words
@@ -330,6 +336,8 @@ mod tests {
             "git diff --name-only -z; python3 -",
             "git log --output-indicator-new=+ -1; python3 -",
             "grep -rz x pkg; python3 -",
+            "git remote -v; python3 -",
+            "git remote get-url origin && python3 -",
         ] {
             assert!(program_after_readers(projected).is_some(), "{projected}");
         }
@@ -351,6 +359,9 @@ mod tests {
             "git diff --output=pkg/x.py; python3 -",
             "git diff --ext-diff; python3 -",
             "git grep x; python3 -",
+            "git remote update; python3 -",
+            "git remote show origin; python3 -",
+            "git -C .. remote -v; python3 -",
             "rg --pre ./run x; python3 -",
             "rg -z x; python3 -",
             "rg -nz x; python3 -",

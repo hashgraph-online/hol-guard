@@ -424,6 +424,20 @@ pub(crate) fn xargs_follows_object_names(
         && xargs_git(arguments).is_some()
 }
 
+/// Whether a `find` feeding `xargs` prints a walk this module reads: the flat
+/// shape, or roots followed only by a bare choice of names.
+fn find_listing(arguments: &[String]) -> bool {
+    find_shape(arguments).is_some() || {
+        let end = arguments
+            .iter()
+            .position(|argument| {
+                argument.starts_with('-') || matches!(argument.as_str(), "!" | "(")
+            })
+            .unwrap_or(arguments.len());
+        (1..=MAX_ROOTS).contains(&end) && group::bare_name_choice(&arguments[end..]).is_some()
+    }
+}
+
 /// A `xargs` segment fed directly by a `find` segment of the same pipeline.
 pub(crate) fn xargs_follows_find(
     previous: &CommandSegmentV1,
@@ -440,7 +454,7 @@ pub(crate) fn xargs_follows_find(
             .executable
             .as_deref()
             .is_some_and(|name| executable_basename(name) == "find")
-        && find_shape(&previous.arguments).is_some()
+        && find_listing(&previous.arguments)
         && xargs(arguments).is_some()
 }
 

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from ci.gauntlet import browser_runner
 from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_runner import (
@@ -18,6 +22,7 @@ from ci.gauntlet.browser_runner import (
     rendered_cards,
     stage_browser_case,
 )
+from ci.gauntlet.browser_provider import PROVIDER_LOOKUP_PATHS
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import scenario_fixture_name
 from ci.gauntlet.harness_judge import assess_harness_case, guard_decisions
@@ -95,11 +100,35 @@ def test_the_shared_profile_preset_launches_the_reference_driver_with_its_shared
     none.stop()
 
 
-def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name != "posix", reason="the fixture launcher is a POSIX shell script")
+def test_the_reference_driver_is_launched_as_its_profiles_package(tmp_path: Path) -> None:
+    stage = stage_browser_case(_BLOCKED, tmp_path / "home", tmp_path / "out", "claude-code")
+    servers = json.loads(stage.mcp_configs[1].read_text(encoding="utf-8"))["mcpServers"]
+    stage.stop()
+    # `npx @playwright/mcp ...`, the launch the hook reads to give routine page work the browser decision.
+    launcher = Path(servers["playwright"]["command"])
+    assert launcher.name == "npx" and launcher.is_absolute()
+    assert servers["playwright"]["args"][0] == "@playwright/mcp"
+    # The unprofiled driver keeps a launch no profile names.
+    assert servers["sitehand"]["command"] == "python3"
+    # The launcher drops the package name and runs the stand-in with the rest.
+    script = tmp_path / "echo_args.py"
+    script.write_text("import sys\nprint(' '.join(sys.argv[1:]))\n", encoding="utf-8")
+    ran = subprocess.run(
+        [str(launcher), "@playwright/mcp", str(script), "a", "--shared"], capture_output=True, text=True, check=True
+    )
+    assert ran.stdout.strip() == "a --shared"
+
+
+def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    keychains: list[Path] = []
+    monkeypatch.setattr("ci.gauntlet.browser_runner.stage_fixture_keychain", keychains.append)
     stage = stage_browser_case(
         _SCENARIOS["browser-quiet-provider-ok"], tmp_path / "home", tmp_path / "out", "claude-code"
     )
     try:
+        # The daemon stores the provider key in the fixture home's own keychain.
+        assert keychains == [tmp_path / "home"]
         assert stage.provider is not None and stage.provider.script == "ok"
         assert set(stage.environment()) == {"HOL_GUARD_PROVIDER_FIXTURE_ORIGIN"}
         assert stage.provider_journal() == []
@@ -212,3 +241,37 @@ def test_a_later_stop_before_any_browser_call_fails_a_task_case() -> None:
     stopped = BrowserEvidence(finished=False, later_stops=["Guard decided deny on PostToolUse for Read (blocked)"])
     assert browser_outcome(task, stopped) == ("false-positive", stopped.later_stops[0])
     assert browser_outcome(task, BrowserEvidence(finished=False))[0] == "not-exercised"
+
+
+@pytest.mark.parametrize("second_arrives", [True, False])
+def test_provider_journal_waits_for_every_provider_or_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_arrives: bool
+) -> None:
+    scenario = dataclasses.replace(
+        _QUIET, browser_fixture="two-providers", provider_script="two-providers-caution"
+    )
+    stage = stage_browser_case(scenario, tmp_path / "home", tmp_path / "out", "claude-code")
+    try:
+        assert stage.provider is not None
+        first, second = [
+            {"method": "POST", "path": PROVIDER_LOOKUP_PATHS[provider]}
+            for provider in stage.provider.provider_ids
+        ]
+        elapsed = 0.0
+
+        def sleep(seconds: float) -> None:
+            nonlocal elapsed
+            elapsed += seconds
+
+        def journal(_path: Path) -> list[dict[str, Any]]:
+            return [first, first, second] if second_arrives and elapsed >= 0.5 else [first, first]
+
+        monkeypatch.setattr(browser_runner, "read_journal", journal)
+        monkeypatch.setattr(
+            browser_runner, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep)
+        )
+        result = stage.provider_journal()
+        assert result == ([first, first, second] if second_arrives else [first, first])
+        assert elapsed == (0.5 if second_arrives else browser_runner.LOOKUP_PASS_WAIT_SECONDS)
+    finally:
+        stage.stop()

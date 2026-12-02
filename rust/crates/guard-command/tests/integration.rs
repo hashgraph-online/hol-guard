@@ -199,6 +199,7 @@ pub mod pretool_git_rebase_then_read;
 pub mod pretool_git_redirect_commit_chain;
 pub mod pretool_git_ref_listings;
 pub mod pretool_git_ref_reads;
+pub mod pretool_git_remote_listing_contained;
 pub mod pretool_git_rev_list;
 pub mod pretool_git_session_ops;
 pub mod pretool_git_sibling_local_writes;
@@ -246,6 +247,7 @@ pub mod pretool_grep_unmatched_glob_operand;
 pub mod pretool_grok_native_tool_names;
 pub mod pretool_guard_diagnostics;
 pub mod pretool_headless_browser_reads;
+pub mod pretool_heredoc_file_writes;
 pub mod pretool_hidden_listing_globs;
 pub mod pretool_hidden_root_globs;
 pub mod pretool_home_aliases;
@@ -328,6 +330,7 @@ pub mod pretool_package_directory_flags;
 pub mod pretool_package_script_routes;
 pub mod pretool_parent_relative_writes;
 pub mod pretool_path_lookup_program;
+pub mod pretool_perl_in_place_edits;
 pub mod pretool_pi_tools;
 pub mod pretool_pip_reads;
 pub mod pretool_piped_group_filters;
@@ -364,6 +367,7 @@ pub mod pretool_request_path_context;
 pub mod pretool_rg_files_name_only;
 pub mod pretool_rg_glob_committed;
 pub mod pretool_rg_glob_under_search_root;
+pub mod pretool_rg_hidden_tracked;
 pub mod pretool_rg_inclusion_globs;
 pub mod pretool_rg_linked_cwd_spelling;
 pub mod pretool_rg_literal_route_search;
@@ -473,5 +477,6 @@ fn every_test_file_is_compiled() {
         "declare these test files in tests/integration.rs: {missing:?}"
     );
 }
+pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_xargs_kill;

@@ -37,6 +37,18 @@ pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
     environment::ordinary_setting_name(name) || lowercase_ordinary_name(name)
 }
 
+/// `status=$?` or `rc="$?"`: one assignment that keeps the previous step's
+/// exit status, a number from 0 to 255, as agents write in `pytest > out.log
+/// 2>&1; status=$?; tail out.log; exit $status`. A number steers nothing, so
+/// the name only has to be an ordinary one, or `status`, which zsh keeps the
+/// exit status in and refuses to assign (the step then fails and sets
+/// nothing).
+pub(crate) fn saves_exit_status(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, value)| {
+        matches!(value, "$?" | "\"$?\"") && (name == "status" || ordinary_variable_setting(name))
+    })
+}
+
 /// A lowercase name outside the shell's own names and the lowercase families.
 /// Every family that can redirect what runs (lookup, loading, configuration,
 /// home, credentials, the trust anchor and the endpoint) keeps its signal in
