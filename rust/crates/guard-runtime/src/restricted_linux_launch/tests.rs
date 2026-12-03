@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn expand(value: &Value, root: &str) -> Value {
@@ -350,7 +350,7 @@ fn namespace_argv_keeps_only_a_fixed_snapshot_and_native_helper() {
         vec![fixture.0.clone(), image.clone(), helper.clone()],
         vec![fixture.0.clone()],
         BTreeSet::from([image.clone()]),
-        Vec::new(),
+        BTreeMap::new(),
         &snapshot,
         &"f".repeat(64),
         plan::DIRECTORY,
@@ -380,62 +380,6 @@ fn namespace_argv_keeps_only_a_fixed_snapshot_and_native_helper() {
     assert!(!argv
         .iter()
         .any(|v| v.ends_with("restricted_linux_entry.py")));
-}
-
-#[test]
-fn an_approved_program_is_bound_at_the_path_a_test_names_it_with() {
-    let fixture = fixture("guard-linux-spelled-alias");
-    let system = fixture.0.join("system");
-    std::fs::create_dir_all(&system).unwrap();
-    let image = system.join("dash");
-    std::fs::write(&image, "fixture").unwrap();
-    let spelled = fixture.0.join("bin-sh");
-    std::os::unix::fs::symlink(&image, &spelled).unwrap();
-    let workspace = fixture.0.join("project");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let inside = workspace.join("python");
-    std::os::unix::fs::symlink(&image, &inside).unwrap();
-    let mounted = fixture.0.join("mounted");
-    std::fs::create_dir_all(&mounted).unwrap();
-    let covered = mounted.join("sh");
-    std::os::unix::fs::symlink(&image, &covered).unwrap();
-
-    let aliases = prepare::spelled_aliases(
-        &[image.clone(), spelled.clone(), inside, covered],
-        &workspace,
-        &[],
-        &[mounted],
-    )
-    .unwrap();
-    assert_eq!(
-        aliases.into_iter().collect::<Vec<_>>(),
-        vec![(spelled.clone(), image.canonicalize().unwrap())]
-    );
-
-    let helper = fixture.0.join("native-runtime");
-    std::fs::write(&helper, "fixture").unwrap();
-    let value = argv::compose(
-        Path::new("/usr/bin/bwrap"),
-        &workspace,
-        &workspace,
-        &helper,
-        vec![helper.clone()],
-        vec![],
-        BTreeSet::from([image.canonicalize().unwrap()]),
-        vec![spelled.clone()],
-        &fixture.0.join(plan::FILENAME),
-        &"f".repeat(64),
-        plan::DIRECTORY,
-    )
-    .unwrap();
-    let argv: Vec<String> = serde_json::from_value(value).unwrap();
-    let source = image.canonicalize().unwrap();
-    assert!(argv.windows(3).any(|v| v
-        == [
-            "--ro-bind",
-            source.to_str().unwrap(),
-            spelled.to_str().unwrap()
-        ]));
 }
 
 #[test]

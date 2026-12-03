@@ -309,7 +309,7 @@ pub(super) fn argv_with_system(
         mounts,
         write_roots,
         images,
-        spelled.into_keys().collect(),
+        spelled,
         &snapshot,
         &digest,
         DIRECTORY,
