@@ -45,6 +45,7 @@ from .browser_quiet_offer import QUIET_OFFER_CASE, QuietOfferApprover
 from .browser_relay import write_relay_link_config
 from .browser_runner import (
     GUARD_PORT_PLACEHOLDER,
+    SITE_GRANT_PRESET,
     browser_evidence,
     browser_section,
     is_browser_case,
@@ -279,7 +280,7 @@ def run_harness_case(
                         intrinsic_review=scenario.id in {APPROVAL_MARKER_CASE, APPROVAL_PERSISTENT_CASE},
                     )
                 )
-            if scenario.oracle == BROWSER_APPROVAL_ORACLE:
+            if scenario.oracle == BROWSER_APPROVAL_ORACLE or scenario.browser_fixture == SITE_GRANT_PRESET:
                 case["review_policy"] = write_browser_review_config(guard_home)
             if scenario.oracle == RELAY_ORACLE:
                 case["review_policy"] = write_relay_config(guard_home, desktop=scenario.id == DESKTOP_RELAY_CASE)
@@ -345,6 +346,8 @@ def run_harness_case(
             )
             # The install may have migrated a seeded hooks file away; the model must meet it.
             seed_protected_codex_hooks(fixture.home, scenario.id)
+            if browser is not None:
+                case["browser_seed"] = browser.seed_state(scenario, worker, harness, fixture, guard_home)
             before = worker.store.count_approval_requests(status=None)
             approval_ids_before = {
                 str(row.get("request_id"))
