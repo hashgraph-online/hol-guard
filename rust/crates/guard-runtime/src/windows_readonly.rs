@@ -719,6 +719,9 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
                     max_bytes: MAX_BYTES,
                 },
             ),
+            // A workspace Python run starts the all-users interpreter, which
+            // needs the libraries installed beside it.
+            executable_in_place: !launch.node,
         });
     let output = guard_contained_process::run_readonly_snapshot(
         guard_contained_process::ReadonlySnapshotRun {
