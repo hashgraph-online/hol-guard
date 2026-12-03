@@ -322,12 +322,11 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
         )
         for item in result["files"] if isinstance(result["files"], list) else []:
             if isinstance(item, dict):
-                print(f"{item['action']}: {item['path']}", file=output)
-        print(f"Plan digest: {result['planDigest']}", file=output)
+                print("A source change was prepared. Use --json for bounded details.", file=output)
+        print("The plan digest is available in --json output.", file=output)
     elif command == "diff":
         print("Kits differ." if result["changed"] else "Kits are identical.", file=output)
-        for name in ("addedOperations", "removedOperations", "changedOperations", "changedReviews"):
-            print(f"{name}: {result[name]}", file=output)
+        print("Diff details are available in --json output.", file=output)
     elif command in ("generate", "validate") and result.get("provider"):
         from .extension_builder_provider import emit_provider_summary
 
@@ -341,7 +340,7 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
 
         emit_cloud_summary(result, output)
     elif command == "generate" and result.get("secret_provider"):
-        print(f"Drafted secret-provider manifest {result['provider_id']} at {result['output']}.", file=output)
+        print("Drafted a default-off secret-provider manifest.", file=output)
         print("Replace synthetic endpoint metadata, then run extensions validate --secret-provider.", file=output)
     elif command == "validate" and result.get("secret_provider"):
         verdict = "passes" if result.get("passed") else "fails"
@@ -349,21 +348,14 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
         if result.get("passed") is not True:
             print("Use --json for the bounded validation diagnostic codes.", file=output)
     elif command == "validate" and result.get("cloud"):
-        print(
-            f"Validated {result['providerId']}: {result['actions']} actions, {result['fixtures']} fixtures passed.",
-            file=output,
-        )
+        print("Validated the cloud action pack.", file=output)
     elif command == "handoff":
-        print(f"Contribution handoff is ready for {result['contributionId']}.", file=output)
+        print("Contribution handoff is ready.", file=output)
         print("Source, fixture, external trust mapping, and generated projections agree.", file=output)
         print("No target was executed and active protection was not changed.", file=output)
     else:
         verb = "Generated" if command == "generate" else "Validated"
-        print(
-            f"{verb} {result['contributionId']}: {result['discoveredOperations']} operations, "
-            f"{result['reviewedOperations']} explicitly reviewed.",
-            file=output,
-        )
+        print(f"{verb} the extension contribution.", file=output)
         print("No target was executed and active protection was not changed.", file=output)
         print("Inspect report.json and review.json before contributing.", file=output)
 
