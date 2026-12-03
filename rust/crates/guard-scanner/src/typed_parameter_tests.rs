@@ -58,3 +58,28 @@ fn a_typed_parameter_with_a_literal_default_or_an_unknown_type_keeps_the_finding
         assert!(flagged(&line), "{line}");
     }
 }
+
+#[test]
+fn a_field_closed_on_its_own_line_is_not_a_credential() {
+    for line in [
+        "class Session { token: string }\n",
+        "class Config { password: string | null = null }\n",
+        "protocol Signer { var apiKey: String { get } }\n",
+    ] {
+        assert!(!flagged(line), "{line}");
+    }
+}
+
+#[test]
+fn a_value_that_runs_on_past_its_type_keeps_the_finding() {
+    let value = ["Kq7", "vX2m", "9LpR", "w4Tz", "Nb8e"].concat();
+    for line in [
+        format!("var apiKey: String {{ \"{value}\" }}\n"),
+        format!("var apiKey: String {{ return \"{value}\" }}\n"),
+        format!("password: string;{value}\n"),
+        format!("password: string){value}\n"),
+        format!("password: string | null = null;{value}\n"),
+    ] {
+        assert!(flagged(&line), "{line}");
+    }
+}

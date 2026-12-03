@@ -10947,7 +10947,7 @@
       "tool": "shell",
       "event": "PostToolUse",
       "tool_input": {
-        "command": "cat src/session/claim.ts src/sign.rs"
+        "command": "cat src/session/claim.ts src/sign.rs app/TokenHash.kt"
       },
       "tool_response": {
         "stdout": "export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\npub fn sign(secret: &[u8], body: &str) -> String {\n    format!(\"{}:{}\", secret.len(), body.len())\n}\nfun hashToken(token: String): String {\n    return token.length.toString()\n}\n",

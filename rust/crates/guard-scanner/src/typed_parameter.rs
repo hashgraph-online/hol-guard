@@ -119,9 +119,25 @@ pub(crate) fn is_typed_parameter(matched: &str, rest_of_line: &str) -> bool {
 }
 
 /// What may follow a complete annotation: the end of the line, the next
-/// parameter or field, or the close of the list or body.
+/// parameter or field, or the close of the list or body. A body opened right
+/// after the type, such as a Swift computed property, may return a literal,
+/// so it counts only while the rest of the line quotes nothing.
 fn ends_annotation(tail: &str) -> bool {
-    tail.is_empty() || tail.starts_with([')', ',', ';', '{', '>', ']'])
+    if tail.starts_with('{') {
+        return !tail.contains(['"', '\'', '`']);
+    }
+    closes(tail, &[')', ',', ';', '>', ']', '}'])
+}
+
+/// Whether `tail` is empty or starts with one of `closers` and its first word
+/// holds only punctuation. A word that runs on past the closer, as in the
+/// YAML value `string;rest`, is one value rather than a type and its end.
+fn closes(tail: &str, closers: &[char]) -> bool {
+    tail.is_empty()
+        || (tail.starts_with(closers)
+            && tail.split_whitespace().next().is_some_and(|word| {
+                !word.contains(|c: char| c.is_alphanumeric() || matches!(c, '_' | '"' | '\'' | '`'))
+            }))
 }
 
 fn inert_default(text: &str) -> bool {
@@ -140,7 +156,7 @@ fn inert_default(text: &str) -> bool {
         });
     word.is_some_and(|length| {
         let tail = text[length..].trim_start();
-        tail.is_empty() || tail.starts_with([')', ',', ';'])
+        closes(tail, &[')', ',', ';', '}'])
     })
 }
 
