@@ -860,12 +860,13 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
         }
         return HookReviewResponseV1::reviewed_excerpt("output_too_large", "HOL Guard returned a reviewed excerpt because the output was too large to scan in full within local limits.", excerpt);
     }
+    let review_deadline = deadline(request);
     let scan = scan_text(
         &extracted.boundary_text,
         local_content,
         true,
         MAX_SCAN_BYTES,
-        deadline(request),
+        review_deadline,
     );
     if scan.budget_exhausted {
         return HookReviewResponseV1::deny(
@@ -876,7 +877,12 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
     if !scan.matches.is_empty() {
         return HookReviewResponseV1::deny(
             "output_secret_match",
-            secret_output_lines::withheld_reason(&extracted.text, local_content, deadline(request)),
+            secret_output_lines::withheld_reason(
+                &extracted.text,
+                &extracted.boundary_text,
+                local_content,
+                review_deadline,
+            ),
         );
     }
     // Each part is screened on its own line too, so an instruction that

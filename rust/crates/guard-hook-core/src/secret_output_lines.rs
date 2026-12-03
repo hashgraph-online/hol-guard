@@ -20,13 +20,22 @@ pub(crate) const WITHHELD: &str =
 const MAX_RANGES: usize = 6;
 
 /// The reason for withholding `text`, naming the lines its matches cover
-/// when the same scan places them. `local_content` must be the value the
-/// verdict's scan used, so both see the same matches.
+/// when the same scan places them. `scanned` is the text the verdict's scan
+/// read and `local_content` the value it used. Lines are named only when
+/// `scanned` is `text` itself: when the output came in parts, the verdict
+/// read them with a newline between each, so a match there may have no
+/// place in `text`, and naming only the others would send the agent into
+/// the same block again. `deadline` is the verdict's own, so the hint never
+/// adds to the hook's time budget.
 pub(crate) fn withheld_reason(
     text: &str,
+    scanned: &str,
     local_content: bool,
     deadline: Option<Instant>,
 ) -> String {
+    if text != scanned {
+        return WITHHELD.to_owned();
+    }
     scan_match_spans(text, local_content, true, deadline)
         .and_then(|spans| named_lines(text, &spans))
         .map_or_else(
@@ -50,11 +59,19 @@ pub(crate) fn withheld_reason(
 /// 109`), and whether that names more than one line. `None` when there is
 /// nothing to name or too many places to list.
 fn named_lines(text: &str, spans: &[Range<usize>]) -> Option<(String, bool)> {
+    // Newline offsets are found once, so placing each match is a binary
+    // search rather than a count from the start of the output.
+    let breaks: Vec<usize> = text
+        .bytes()
+        .enumerate()
+        .filter_map(|(index, byte)| (byte == b'\n').then_some(index))
+        .collect();
+    let line_of = |offset: usize| breaks.partition_point(|&at| at < offset) + 1;
     let mut lines: Vec<(usize, usize)> = spans
         .iter()
         .map(|span| {
             let last = span.end.saturating_sub(1).max(span.start);
-            (line_of(text, span.start), line_of(text, last))
+            (line_of(span.start), line_of(last))
         })
         .collect();
     lines.sort_unstable();
@@ -81,16 +98,6 @@ fn named_lines(text: &str, spans: &[Range<usize>]) -> Option<(String, bool)> {
         .collect::<Vec<_>>()
         .join(", ");
     Some((named, many))
-}
-
-/// The 1-based line holding byte `offset` of `text`.
-fn line_of(text: &str, offset: usize) -> usize {
-    let end = offset.min(text.len());
-    text.as_bytes()[..end]
-        .iter()
-        .filter(|&&byte| byte == b'\n')
-        .count()
-        + 1
 }
 
 #[cfg(test)]
@@ -122,12 +129,19 @@ mod tests {
         ]
         .concat();
         let text = format!("one\ntwo\nremote {secret}\nfour\n");
-        let reason = withheld_reason(&text, false, None);
+        let reason = withheld_reason(&text, &text, false, None);
         assert!(
             reason.contains("Line 3 of the output looks like a credential"),
             "{reason}"
         );
         assert!(!reason.contains("Zq8v"), "{reason}");
-        assert_eq!(withheld_reason("nothing here\n", false, None), WITHHELD);
+        assert_eq!(
+            withheld_reason("nothing here\n", "nothing here\n", false, None),
+            WITHHELD
+        );
+        // Output that came in parts was scanned with separators the text
+        // lacks, so its lines are not named.
+        let parts = format!("one\ntwo\n\nremote {secret}\nfour\n");
+        assert_eq!(withheld_reason(&text, &parts, false, None), WITHHELD);
     }
 }
