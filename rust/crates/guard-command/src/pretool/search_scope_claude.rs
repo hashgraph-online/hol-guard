@@ -121,10 +121,22 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
+    // Its ripgrep stops at a file's first NUL byte unless `multiline` makes
+    // it read the whole file.
+    let multiline = input
+        .get("multiline")
+        .is_some_and(|value| value != &Value::Bool(false));
     let clearance = input
         .get("pattern")
         .and_then(Value::as_str)
-        .and_then(PatternClearance::new);
+        .and_then(PatternClearance::new)
+        .map(|clearance| {
+            if multiline {
+                clearance
+            } else {
+                clearance.stopping_at_binary()
+            }
+        });
     !crate::pretool::read_paths::inside_agent_state_tree(&root, home_dir)
         && walk_scope_cleared(
             &root,

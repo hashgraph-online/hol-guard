@@ -2,11 +2,13 @@
 
 ``~/Code/org`` holds ``app-portal``, ``service-api`` and ``docs-site``;
 ``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths;
-``~/Code/ui-kit`` keeps a test TLS key below its test folder.
+``~/Code/ui-kit`` keeps a test TLS key below its test folder;
+``~/Code/parser-lab`` commits a compressed data file named for parser tokens.
 """
 
 from __future__ import annotations
 
+import gzip
 from pathlib import Path
 
 from tests.benign_fp_gate_git import _git
@@ -158,6 +160,7 @@ def write_ignore_rule_repos(home: Path) -> None:
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
     write_credential_named_source_repo(home)
+    write_binary_data_repo(home)
 
 
 def write_test_key_repo(home: Path) -> None:
@@ -201,3 +204,28 @@ def write_credential_named_source_repo(home: Path) -> None:
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "scanner-kit base", home=home)
+
+
+def _token_stream() -> bytes:
+    """A lexer's token dump, larger than the tracked-file check reads."""
+    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
+    return f'{{"tokens": [{tokens}]}}\n'.encode()
+
+
+def write_binary_data_repo(home: Path) -> None:
+    """A parser package that commits a compressed token stream as test data.
+
+    "Tokens" here are lexer tokens, but the name screen cannot tell. The file is
+    gzip, so its fourth byte is a NUL and a search that stops at binary data
+    shows nothing past the header.
+    """
+    repository = home / "Code" / "parser-lab"
+    _write(repository / "README.md", "# parser-lab\n")
+    _write(repository / "src" / "lexer.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    stream = gzip.compress(_token_stream(), compresslevel=0, mtime=0)
+    target = repository / "testdata" / "lexer" / "intermediate_tokens.json.gz"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(stream)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "parser-lab base", home=home)

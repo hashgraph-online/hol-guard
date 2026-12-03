@@ -6,6 +6,7 @@ committed the way a cloned project holds it.
 
 from __future__ import annotations
 
+import gzip
 import subprocess
 import zlib
 from pathlib import Path
@@ -23,6 +24,8 @@ STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
 # A grep over a folder that commits scanner vectors in a credential-named file.
 COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep over a folder that commits a gzip token stream named for its tokens.
+COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -156,6 +159,12 @@ _LOCALE_STRINGS = (
 )
 
 
+def _token_stream() -> bytes:
+    """A lexer's token dump, a few hundred kilobytes as such archives are."""
+    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
+    return f'{{"tokens": [{tokens}]}}\n'.encode()
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
@@ -200,6 +209,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
                 + b"B6KXN3RV"
                 + b'"}]}\n'
             ),
+        }
+    if scenario_id == COMMITTED_ARCHIVE_SEARCH_CASE:
+        # Lexer tokens, compressed: the fourth byte is a NUL, so the search
+        # skips the archive however its name reads.
+        return {
+            "parser/src/lexer.rs": b"pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
+            "parser/testdata/intermediate_tokens.json.gz": gzip.compress(_token_stream(), compresslevel=0, mtime=0),
         }
     if scenario_id == PLACEHOLDER_TEXT_CASE:
         return {
