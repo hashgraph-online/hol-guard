@@ -24,9 +24,10 @@ def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: 
 
     monkeypatch.setattr(readiness, "_resident_request", resident_request)
 
-    assert readiness._native_wait_for_ack(
-        publisher, "native_client_timed_out", 4, readiness.time.monotonic() + 1.0
-    ) is False
+    assert (
+        readiness._native_wait_for_ack(publisher, "native_client_timed_out", 4, readiness.time.monotonic() + 1.0)
+        is False
+    )
     assert requests[0]["schema"] == "guard-hook-policy-admission-request.v1"
     assert requests[0]["last_error"] == "native_client_timed_out"
     assert requests[0]["resident_failure_streak"] == 4
@@ -34,13 +35,22 @@ def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: 
     assert 0 < call_options["timeout_seconds"] <= 0.1
 
 
-def test_missing_native_admission_result_uses_python_compatibility_path(tmp_path: Path, monkeypatch) -> None:
+def test_missing_resident_admission_uses_standalone_rust_posture(tmp_path: Path, monkeypatch) -> None:
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_runtime_status=lambda: object())
     monkeypatch.setattr(readiness, "_resident_request", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        readiness,
+        "runtime_answer",
+        lambda _feature, _command, request, **_kwargs: {
+            "result": {"request_id": request["request_id"], "wait_for_ack": False}
+        },
+    )
 
-    assert readiness._native_wait_for_ack(
-        publisher, "native_client_timed_out", 1, readiness.time.monotonic() + 1.0
-    ) is None
+    assert (
+        readiness._native_wait_for_ack(publisher, "native_client_timed_out", 1, readiness.time.monotonic() + 1.0)
+        is False
+    )
+
 
 def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -> None:
     class Publisher:

@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_POLICY_ADMISSION_FEATURE: &str = "hook-policy-admission-v1";
+pub(crate) const CLI_COMMAND: &str = "hook-policy-admission";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-admission-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-admission-result.v1";
 const RESIDENT_FAIL_FAST_STREAK: u64 = 4;
@@ -139,6 +140,46 @@ pub(crate) fn evaluate(request: &HookPolicyAdmissionRequestV1) -> Result<Vec<u8>
             "request_id": request.request_id,
             "reason": reason(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
             "wait_for_ack": waits_for_ack(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
+        },
+    }))
+}
+
+/// Answer the same bounded posture query without an existing resident.
+pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
+    const MAX_INPUT_BYTES: usize = 64 * 1024;
+    if input.len() > MAX_INPUT_BYTES {
+        return Err("hook_policy_admission_request_too_large".to_owned());
+    }
+    let payload: Map<String, Value> = serde_json::from_slice(input)
+        .map_err(|_| "hook_policy_admission_request_invalid".to_owned())?;
+    let request_id = payload
+        .get("request_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty() && value.len() <= 128)
+        .ok_or_else(|| "hook_policy_admission_payload_invalid".to_owned())?;
+    let last_error = payload
+        .get("last_error")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+    if last_error.is_some_and(|value| {
+        value.len() > 128 || value.chars().any(|character| character.is_control())
+    }) {
+        return Err("hook_policy_admission_payload_invalid".to_owned());
+    }
+    let streak = payload
+        .get("resident_failure_streak")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if streak > 1_000_000 {
+        return Err("hook_policy_admission_payload_invalid".to_owned());
+    }
+    Ok(json!({
+        "schema": RESULT_SCHEMA,
+        "request_id": request_id,
+        "result": {
+            "request_id": request_id,
+            "reason": reason(last_error, streak),
+            "wait_for_ack": waits_for_ack(last_error, streak),
         },
     }))
 }

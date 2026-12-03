@@ -7,13 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
+from ..mdm.runtime_request import runtime_answer
 from ..native_execution import _resident_request
-from ..native_policy_snapshot_constants import POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS
-from ..native_policy_snapshot_resident_recovery import (
-    RESIDENT_FAIL_FAST_STREAK,
-    RESIDENT_NUDGE_MIN_INTERVAL_SECONDS,
-    is_resident_class_error,
-)
+from ..native_policy_snapshot_resident_recovery import RESIDENT_NUDGE_MIN_INTERVAL_SECONDS
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 
 if TYPE_CHECKING:
@@ -79,6 +75,22 @@ def _native_wait_for_ack(
                 return wait_for_ack
     except (OSError, RuntimeError, TypeError, ValueError):
         pass
+    try:
+        response = runtime_answer(
+            "hook-policy-admission-v1",
+            "hook-policy-admission",
+            request,
+            output_limit=64 * 1024,
+            timeout_seconds=min(0.1, max(0.0, deadline - time.monotonic())),
+            deadline=deadline,
+        )
+        result = response.get("result") if isinstance(response, dict) else None
+        if isinstance(result, dict) and result.get("request_id") == request_id:
+            wait_for_ack = result.get("wait_for_ack")
+            if isinstance(wait_for_ack, bool):
+                return wait_for_ack
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
     return None
 
 
@@ -124,10 +136,7 @@ def _wait_nudging_publisher(
             return
         if native_wait is True:
             continue
-        if last_error in POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS:
-            return
-        if is_resident_class_error(last_error) and _resident_streak(publisher) >= RESIDENT_FAIL_FAST_STREAK:
-            return
+        return
 
 
 def prepare_workspace_policy(
@@ -167,13 +176,6 @@ def prepare_workspace_policy(
         # publication errors still fail immediately.
         # A resident that stopped answering recovers on the same terms, so it
         # is waited for too, until its failures repeat (see _wait_nudging_publisher).
-        transient_publication_error = isinstance(last_error, str) and (
-            last_error in owner._TRANSIENT_RESIDENT_PUBLICATION_ERRORS
-            or (
-                is_resident_class_error(last_error)
-                and _resident_streak(worker.policy_snapshot_publisher) < RESIDENT_FAIL_FAST_STREAK
-            )
-        )
         no_publication_error = last_error is None or (isinstance(last_error, str) and not last_error.strip())
         native_wait = (
             None
@@ -192,7 +194,7 @@ def prepare_workspace_policy(
             workspace, deadline=readiness_deadline
         )
         # Older installed residents do not expose the Rust posture yet.
-        should_wait = native_wait if native_wait is not None else (transient_publication_error or no_publication_error)
+        should_wait = native_wait if native_wait is not None else no_publication_error
         if callable(wait_until_ready) and should_wait:
             pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
             if callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):
