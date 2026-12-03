@@ -8,6 +8,9 @@
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use serde_json::{json, Map, Value};
 
+use crate::guard_config_load::{
+    agent_networks_allowed_by_managed_policy, network_alpha_eligible, AGENT_NETWORKS_ENABLED,
+};
 use crate::guard_config_managed::{apply_managed_policy, ManagedInput};
 use crate::guard_config_update_coerce::{
     coerce_cigar_patch, coerce_editable, coerce_harness_patch, invalid, normalize_posture,
@@ -22,7 +25,7 @@ use crate::guard_config_update_value::{
 };
 use crate::pyjson::PyVal;
 
-pub(crate) const EDITABLE_KEYS: [&str; 30] = [
+pub(crate) const EDITABLE_KEYS: [&str; 31] = [
     "mode",
     "presentation_mode",
     "presentation_mode_explicit",
@@ -53,6 +56,7 @@ pub(crate) const EDITABLE_KEYS: [&str; 30] = [
     "billing",
     "receipt_redaction_level",
     "context_assistance",
+    AGENT_NETWORKS_ENABLED,
 ];
 const PRESENTATION_KEYS: [&str; 3] = [
     "presentation_mode",
@@ -368,6 +372,17 @@ pub(crate) fn update(
     now: &str,
     cigar_apps: &[&str],
 ) -> Result<SettingsWrite, String> {
+    if let Some(value) = incoming(payload, AGENT_NETWORKS_ENABLED) {
+        if !network_alpha_eligible() {
+            return Err(invalid(
+                "Agent Networks requires an eligible alpha release.",
+            ));
+        }
+        if matches!(value, PyVal::Bool(true)) && !agent_networks_allowed_by_managed_policy(managed)
+        {
+            return Err(invalid("Managed policy disables Agent Networks."));
+        }
+    }
     if has(payload, WATCH_STAMP_REPAIR_KEY) {
         return Ok(repair_watch_stamp(stored, current, now));
     }
