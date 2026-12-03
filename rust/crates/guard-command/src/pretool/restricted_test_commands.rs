@@ -51,7 +51,9 @@ fn python_runtime_name(name: &str) -> bool {
     })
 }
 
-/// Strip capability-reducing isolation flags; anything else ends the prefix.
+/// Strip capability-reducing isolation flags, and `-u`, which only stops
+/// Python buffering its own output; anything else ends the prefix. The sink
+/// reads the same flags (`crate::contained_argv::python_runtime_args`).
 fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
     let mut rest = arguments;
     let mut flags = 0_u8;
@@ -60,6 +62,7 @@ fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
