@@ -127,11 +127,9 @@ fn immediate_transaction_avoids_wal_snapshot_upgrade_failure() {
     let second = rusqlite::Connection::open(&database).expect("second connection");
     second.busy_timeout(BUSY_TIMEOUT).expect("second timeout");
 
-    let deferred = rusqlite::Transaction::new_unchecked(
-        &first,
-        rusqlite::TransactionBehavior::Deferred,
-    )
-    .expect("deferred transaction");
+    let deferred =
+        rusqlite::Transaction::new_unchecked(&first, rusqlite::TransactionBehavior::Deferred)
+            .expect("deferred transaction");
     let value: i64 = deferred
         .query_row("select value from catalog_probe", [], |row| row.get(0))
         .expect("read initial value");
@@ -148,11 +146,9 @@ fn immediate_transaction_avoids_wal_snapshot_upgrade_failure() {
     }
     deferred.rollback().expect("rollback stale snapshot");
 
-    let immediate = rusqlite::Transaction::new_unchecked(
-        &first,
-        rusqlite::TransactionBehavior::Immediate,
-    )
-    .expect("immediate transaction");
+    let immediate =
+        rusqlite::Transaction::new_unchecked(&first, rusqlite::TransactionBehavior::Immediate)
+            .expect("immediate transaction");
     immediate
         .execute("update catalog_probe set value = 3", [])
         .expect("write from immediate transaction");

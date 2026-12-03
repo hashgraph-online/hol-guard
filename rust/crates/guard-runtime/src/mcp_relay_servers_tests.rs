@@ -141,7 +141,9 @@ fn a_catalog_write_failure_is_reported_and_does_not_cover_a_changed_schema() {
         Some(json!({"driver_identity_hash": null}))
     );
 
-    writer.execute_batch("rollback").expect("release catalog lock");
+    writer
+        .execute_batch("rollback")
+        .expect("release catalog lock");
     let result: Value =
         serde_json::from_slice(&report(&request, &servers, home.path()).unwrap()).unwrap();
     assert_eq!(result, json!({"schema": REPORT_SCHEMA, "recorded": true}));
