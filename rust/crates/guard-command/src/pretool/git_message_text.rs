@@ -159,10 +159,14 @@ fn message_positions(arguments: &[String], quoted: bool) -> Option<Vec<usize>> {
 /// Whether every redirect, glob and brace character in `text` sits inside
 /// single or double quotes. A backslash-escaped one outside quotes, or an
 /// unclosed quote, counts as unquoted so the segment keeps its screen.
+///
+/// ANSI-C (`$'...'`) and locale (`$"..."`) strings also count as unquoted:
+/// inside `$'...'` the shell reads `\'` as an escaped quote, so a scanner that
+/// treats every `'` as a toggle would lose track of which text is quoted.
 fn shell_text_quoted(text: &str) -> bool {
     const SYNTAX: [char; 9] = ['{', '}', '*', '?', '[', ']', '<', '>', '\\'];
     let mut quote: Option<char> = None;
-    let mut characters = text.chars();
+    let mut characters = text.chars().peekable();
     while let Some(character) = characters.next() {
         match quote {
             Some('\'') => {
@@ -179,6 +183,7 @@ fn shell_text_quoted(text: &str) -> bool {
                 _ => {}
             },
             None => match character {
+                '$' if matches!(characters.peek(), Some('\'' | '"')) => return false,
                 '\'' | '"' => quote = Some(character),
                 _ if SYNTAX.contains(&character) => return false,
                 _ => {}

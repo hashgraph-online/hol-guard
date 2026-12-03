@@ -161,6 +161,9 @@ fn an_unquoted_redirect_beside_a_quoted_trailer_keeps_the_screen() {
         "git commit -m \"secret <a> $(cat ~/.aws/credentials)\"",
         "git commit -m \"secret <a>\" ~/.aws/credentials",
         "git commit -m 'secret <a>' -- .env",
+        "git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\"",
+        "git commit -m $'\\'' -m .en* -m \"'\"\"'\"",
+        "git commit -m $'\\'' -m .en? -m \"'\"\"'\"",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
@@ -174,4 +177,6 @@ fn quoting_is_read_from_the_segment_text() {
     assert!(!super::shell_text_quoted("git commit -m a\\<b"));
     assert!(!super::shell_text_quoted("git commit -m \"a <b>"));
     assert!(!super::shell_text_quoted("git add *.rs"));
+    assert!(!super::shell_text_quoted("git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\""));
+    assert!(!super::shell_text_quoted("git commit -m $\"a <b>\""));
 }
