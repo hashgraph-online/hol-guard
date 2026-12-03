@@ -314,9 +314,17 @@ assert(
   "Full-screen modal actions stay clear of the home indicator and landscape notch",
 );
 assert(
-  bulkDrawerSource.includes("max-h-[92dvh]") &&
+  modalLayerSource.includes("max-h-full overflow-y-auto"),
+  "A tall modal scrolls between the insets instead of overflowing above the top one",
+);
+assert(
+  bulkDrawerSource.includes("pt-[env(safe-area-inset-top)]") &&
     bulkDrawerSource.includes("pb-[env(safe-area-inset-bottom)]"),
-  "The bulk decision sheet tracks the dynamic viewport and keeps its footer above the home indicator",
+  "The bulk decision sheet reserves both insets, so its first line clears the status bar",
+);
+assert(
+  bulkDrawerSource.includes("max-h-full") && bulkDrawerSource.includes("sm:max-h-[92dvh]"),
+  "The sheet is capped to the space between the insets on touch layouts and keeps the desktop cap",
 );
 
 function assertSplitStylesheet(path: string, expected: string[], prelude = ""): void {

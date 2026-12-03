@@ -24818,7 +24818,7 @@ function GuardModalLayer({
           "div",
           {
             ref: panelRef,
-            className: `relative ${panelClassName}`,
+            className: `relative max-h-full overflow-y-auto ${panelClassName}`,
             onClick: (event) => event.stopPropagation(),
             children
           }
@@ -33658,7 +33658,7 @@ function BulkDrawerShell(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "div",
     {
-      className: "fixed inset-0 z-50 flex items-end justify-center bg-black/30 pt-0 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-sm sm:items-center sm:p-4",
+      className: "fixed inset-0 z-50 flex items-end justify-center bg-black/30 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-sm sm:items-center sm:p-4",
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": props.labelledBy,
@@ -33672,7 +33672,7 @@ function BulkDrawerShell(props) {
             event.preventDefault();
             props.onSubmit?.(event);
           },
-          className: "guard-fade-in flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl",
+          className: "guard-fade-in flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-h-[92dvh] sm:rounded-2xl",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex-1 overflow-y-auto px-5 py-6 sm:px-7", children: props.children }),
             props.footer ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "border-t border-slate-100 bg-white/95 px-5 py-3.5 backdrop-blur sm:px-7", children: props.footer }) : null

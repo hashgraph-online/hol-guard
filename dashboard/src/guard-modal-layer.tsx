@@ -83,7 +83,7 @@ export function GuardModalLayer({
     >
       <div
         ref={panelRef}
-        className={`relative ${panelClassName}`}
+        className={`relative max-h-full overflow-y-auto ${panelClassName}`}
         onClick={(event) => event.stopPropagation()}
       >
         {children}
