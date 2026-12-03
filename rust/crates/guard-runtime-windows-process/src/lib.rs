@@ -59,7 +59,7 @@ pub use windows::{
     process_liveness, process_parent_ids, process_start_marker, regular_file_id,
     remove_file_if_same, rename_into_directory, rename_no_replace, running_process_image_path,
     running_process_start_marker, runs_emulated, terminate_process, terminate_process_verified,
-    wait_for_process_exit, FileId, PathStat, PrivateDirectoryBinding, ProcessQuery,
+    wait_for_process_exit, FileId, PackageStores, PathStat, PrivateDirectoryBinding, ProcessQuery,
 };
 
 #[cfg(windows)]

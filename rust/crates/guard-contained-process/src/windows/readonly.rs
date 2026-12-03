@@ -134,6 +134,7 @@ enum Linked {
 struct Budget {
     entries: usize,
     bytes: usize,
+    stores: guard_runtime_windows_process::PackageStores,
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
@@ -390,23 +391,24 @@ fn copy_tree(
             copy_tree(source, &child, target, run, budget)?;
         } else if metadata.is_file() {
             let remaining = run.max_bytes.saturating_sub(budget.bytes);
-            let (file, handle) = source.read_held(&child, remaining)?;
-            if !guard_runtime_windows_process::is_single_link_handle(&handle)? {
-                match run.linked {
-                    Linked::Skip => continue,
-                    Linked::Refuse => return Err(bound_fs::changed()),
-                    // The held handle keeps this name on the file that was
-                    // read while its other names are checked.
-                    Linked::PackageStores => {
-                        if !guard_runtime_windows_process::links_stay_in_package_stores(
-                            &source.path().join(&child),
-                        )? {
-                            continue;
-                        }
-                    }
+            let linked = run.linked;
+            let stores = &mut budget.stores;
+            let path = source.path().join(&child);
+            // Links are judged on the open handle before any byte is read, so
+            // a skipped file never counts against the byte budget.
+            let read = source.read_held(&child, remaining, |handle| {
+                if guard_runtime_windows_process::is_single_link_handle(handle)? {
+                    return Ok(true);
                 }
-            }
-            drop(handle);
+                match linked {
+                    Linked::Skip => Ok(false),
+                    Linked::Refuse => Err(bound_fs::changed()),
+                    Linked::PackageStores => stores.hold_every_link(&path),
+                }
+            })?;
+            let Some(file) = read else {
+                continue;
+            };
             budget.bytes += file.bytes.len();
             fs::write(&destination, &file.bytes)?;
         }
@@ -494,6 +496,9 @@ fn budget_exceeded() -> io::Error {
     )
 }
 
+#[cfg(test)]
+#[path = "readonly_env_tests.rs"]
+mod env_tests;
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;

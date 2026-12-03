@@ -9,6 +9,7 @@
 //! `links_stay_in_package_stores` to tell them apart: every name has to sit in
 //! a uv cache archive or inside a virtual environment's own install folders.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::OsStringExt;
@@ -30,17 +31,70 @@ const ENVIRONMENT_INSTALL_FOLDERS: [&str; 4] = ["Lib", "Scripts", "Include", "sh
 /// `archive-v*` folder whose parent holds `CACHEDIR.TAG`). A file with a name
 /// anywhere else is refused, so a hard link to a private file never passes.
 pub fn links_stay_in_package_stores(path: &Path) -> io::Result<bool> {
-    let volume = volume_prefix(path)?;
-    let names = link_names(path)?;
-    if names.is_empty() || names.len() > MAX_LINK_NAMES {
-        return Ok(false);
+    PackageStores::default().hold_every_link(path)
+}
+
+/// The same check for many files. It remembers which marker files exist, so
+/// a copy of a whole environment looks each one up once.
+#[derive(Default)]
+pub struct PackageStores {
+    markers: HashMap<PathBuf, bool>,
+}
+
+impl PackageStores {
+    /// `links_stay_in_package_stores`, reusing this copy's marker lookups.
+    pub fn hold_every_link(&mut self, path: &Path) -> io::Result<bool> {
+        let volume = volume_prefix(path)?;
+        let names = link_names(path)?;
+        if names.is_empty() || names.len() > MAX_LINK_NAMES {
+            return Ok(false);
+        }
+        Ok(names.iter().all(|name| {
+            let mut full = volume.clone();
+            full.push(name);
+            let full = PathBuf::from(full);
+            self.in_environment(&full) || self.in_uv_cache(&full)
+        }))
     }
-    Ok(names.iter().all(|name| {
-        let mut full = volume.clone();
-        full.push(name);
-        let full = PathBuf::from(full);
-        in_environment(&full) || in_uv_cache(&full)
-    }))
+
+    fn marker(&mut self, path: PathBuf) -> bool {
+        *self
+            .markers
+            .entry(path)
+            .or_insert_with_key(|path| is_plain_file(path))
+    }
+
+    /// `name` is `<env>\<install folder>\...` and `<env>\pyvenv.cfg` is a file.
+    fn in_environment(&mut self, name: &Path) -> bool {
+        name.ancestors().skip(1).any(|folder| {
+            let Some(folder_name) = folder.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            ENVIRONMENT_INSTALL_FOLDERS
+                .iter()
+                .any(|known| folder_name.eq_ignore_ascii_case(known))
+                && folder
+                    .parent()
+                    .is_some_and(|environment| self.marker(environment.join("pyvenv.cfg")))
+        })
+    }
+
+    /// `name` is `<cache>\archive-v<n>\...` and `<cache>\CACHEDIR.TAG` is a file.
+    fn in_uv_cache(&mut self, name: &Path) -> bool {
+        name.ancestors().skip(1).any(|folder| {
+            let Some(folder_name) = folder.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            folder_name
+                .strip_prefix("archive-v")
+                .is_some_and(|version| {
+                    !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit())
+                })
+                && folder
+                    .parent()
+                    .is_some_and(|cache| self.marker(cache.join("CACHEDIR.TAG")))
+        })
+    }
 }
 
 /// The drive or share part of `path`, such as `C:` or `\\?\C:`. Link names
@@ -111,38 +165,6 @@ fn until_nul(buffer: &[u16], length: DWORD) -> &[u16] {
 
 fn last_error() -> DWORD {
     io::Error::last_os_error().raw_os_error().unwrap_or(0) as DWORD
-}
-
-/// `name` is `<env>\<install folder>\...` and `<env>\pyvenv.cfg` is a file.
-fn in_environment(name: &Path) -> bool {
-    name.ancestors().skip(1).any(|folder| {
-        let Some(folder_name) = folder.file_name().and_then(|n| n.to_str()) else {
-            return false;
-        };
-        ENVIRONMENT_INSTALL_FOLDERS
-            .iter()
-            .any(|known| folder_name.eq_ignore_ascii_case(known))
-            && folder
-                .parent()
-                .is_some_and(|environment| is_plain_file(&environment.join("pyvenv.cfg")))
-    })
-}
-
-/// `name` is `<cache>\archive-v<n>\...` and `<cache>\CACHEDIR.TAG` is a file.
-fn in_uv_cache(name: &Path) -> bool {
-    name.ancestors().skip(1).any(|folder| {
-        let Some(folder_name) = folder.file_name().and_then(|n| n.to_str()) else {
-            return false;
-        };
-        folder_name
-            .strip_prefix("archive-v")
-            .is_some_and(|version| {
-                !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit())
-            })
-            && folder
-                .parent()
-                .is_some_and(|cache| is_plain_file(&cache.join("CACHEDIR.TAG")))
-    })
 }
 
 fn is_plain_file(path: &Path) -> bool {

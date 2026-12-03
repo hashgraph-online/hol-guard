@@ -564,6 +564,45 @@ fn dependency_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
     }
 }
 
+/// What a virtual environment holds at its root: its config, the folders
+/// `venv`, `virtualenv` and `uv` install into on Windows, and the POSIX-shaped
+/// ones an MSYS or Cygwin Python uses.
+const ENVIRONMENT_ROOT_ENTRIES: [&str; 9] = [
+    "pyvenv.cfg",
+    "Lib",
+    "lib64",
+    "Scripts",
+    "bin",
+    "Include",
+    "share",
+    "etc",
+    "lib",
+];
+
+/// An environment copied from outside the workspace keeps only what an
+/// environment holds at its root, so a stray file beside `pyvenv.cfg` (an
+/// environment made in a documents folder, say) never reaches the container.
+/// Below that it drops what a dependency copy drops, plus the caches the
+/// workspace copy also leaves out.
+fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
+    let dependency = dependency_withheld(patterns);
+    move |relative: &Path| {
+        let mut components = relative.components();
+        let at_root = components.next().is_some_and(|first| {
+            ENVIRONMENT_ROOT_ENTRIES
+                .iter()
+                .any(|name| first.as_os_str().eq_ignore_ascii_case(name))
+        });
+        !at_root
+            || relative.components().any(|component| {
+                WITHHELD_DIRECTORIES
+                    .iter()
+                    .any(|name| component.as_os_str().eq_ignore_ascii_case(name))
+            })
+            || dependency(relative)
+    }
+}
+
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
@@ -573,6 +612,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let withhold = withheld(&patterns, launch.environment.as_deref());
     let withhold_dependency = dependency_withheld(&patterns);
+    let withhold_outside = outside_environment_withheld(&patterns);
     let mut environment = environment(
         &launch.executable,
         launch.node,
@@ -590,7 +630,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let outside = launch.outside_environment.as_deref().map(|source| {
         guard_contained_process::StagedEnvironment {
             source,
-            withhold: &withhold_dependency,
+            withhold: &withhold_outside,
             max_entries: MAX_DEPENDENCY_ENTRIES,
             max_bytes: MAX_DEPENDENCY_BYTES,
         }

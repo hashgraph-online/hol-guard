@@ -80,7 +80,7 @@ pub use file_identity::{
 };
 pub use image_machine::runs_emulated;
 pub use job_guard::{attach_suspended_process, ChildJobGuard, ResourceLimits};
-pub use package_links::links_stay_in_package_stores;
+pub use package_links::{links_stay_in_package_stores, PackageStores};
 pub use private_files::{
     create_private_file, delete_private_file_handle, mark_handle_for_delete,
     open_private_directory, open_private_file, rename_into_directory,

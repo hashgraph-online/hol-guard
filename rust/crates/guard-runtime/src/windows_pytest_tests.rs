@@ -305,8 +305,13 @@ fn resolves_a_linked_launcher_to_the_environment_it_sits_in() {
     std::fs::write(install.join("python.exe"), b"MZ").expect("an install interpreter");
     let binaries = root.join(".venv/bin");
     std::fs::create_dir_all(&binaries).expect("a binaries directory");
-    std::os::windows::fs::symlink_file(install.join("python.exe"), binaries.join("python3"))
-        .expect("a linked launcher");
+    if let Err(error) =
+        std::os::windows::fs::symlink_file(install.join("python.exe"), binaries.join("python3"))
+    {
+        // Creating a symbolic link needs Developer Mode or the privilege.
+        eprintln!("skipped: this account cannot create symbolic links: {error}");
+        return;
+    }
     let search_path = binaries.to_string_lossy().into_owned();
 
     let launcher = resolved("python3", &root, &search_path).expect("a resolved launcher");
