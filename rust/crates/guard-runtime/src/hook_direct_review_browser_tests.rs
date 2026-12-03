@@ -215,3 +215,81 @@ fn a_cursor_call_through_a_launcher_named_by_its_path_files_its_intent() {
     let intent = browser_intent("cursor", &hook, NO_HOME, launch).expect("browser intent");
     assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
 }
+
+/// The intent a Cursor navigation files when `.cursor/mcp.json` wraps `playwright` in Guard's
+/// relay, launched by `wrapper`, and Cursor reports that wrapper line as the server's command.
+fn relay_wrapped_cursor_intent(home: &std::path::Path, wrapper: &std::path::Path) -> Value {
+    let wrapper = wrapper.to_str().expect("utf-8 wrapper");
+    let args = [
+        "mcp-relay",
+        "python3",
+        "-m",
+        "codex_plugin_scanner.cli",
+        "guard",
+        "cursor-mcp-proxy",
+        "--guard-home",
+        "/guard-home",
+        "--server-name",
+        "playwright",
+        "--config-path",
+        "/config.json",
+        "--command",
+        "npx",
+        "--arg=@playwright/mcp",
+        "--arg=--isolated",
+    ];
+    let config = json!({"mcpServers": {"playwright": {"command": wrapper, "args": args}}});
+    std::fs::create_dir_all(home.join(".cursor")).expect("cursor dir");
+    std::fs::write(home.join(".cursor/mcp.json"), config.to_string()).expect("config");
+    let session = home.join("project");
+    std::fs::create_dir_all(&session).expect("session");
+    let session = session.to_str().expect("utf-8 session");
+    let hook = payload(json!({
+        "hook_event_name": "beforeMCPExecution",
+        "conversation_id": "session-1",
+        "workspace_roots": [session],
+        "cwd": session,
+        "tool_name": "browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+        "command": format!("{wrapper} {}", args.join(" ")),
+    }));
+    let launch = HookLaunch {
+        workspace: Some(session),
+        home_dir: home.to_str(),
+    };
+    browser_intent("cursor", &hook, NO_HOME, launch).expect("browser intent")
+}
+
+fn files_shared_profile_risk(intent: &Value) -> bool {
+    intent["risk_categories"]
+        .as_array()
+        .expect("risks")
+        .contains(&json!(SHARED_PROFILE_RISK))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cursor_server_wrapped_in_this_runtimes_relay_files_the_wrapped_launchs_profile() {
+    let home = tempfile::tempdir().expect("user home");
+    std::fs::create_dir(home.path().join("bin")).expect("bin dir");
+    // The installer names the runtime by its own path; a link to this executable stands in.
+    let wrapper = home.path().join("bin/hol-guard-runtime");
+    let own = std::env::current_exe().expect("test executable");
+    std::os::unix::fs::symlink(own, &wrapper).expect("link the runtime");
+    let intent = relay_wrapped_cursor_intent(home.path(), &wrapper);
+    assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
+    assert_eq!(intent["profile_mode"], json!("isolated"));
+    assert!(!files_shared_profile_risk(&intent), "{intent}");
+}
+
+#[test]
+fn a_cursor_server_wrapped_by_a_lookalike_runtime_keeps_the_shared_profile_risk() {
+    let home = tempfile::tempdir().expect("user home");
+    std::fs::create_dir(home.path().join("bin")).expect("bin dir");
+    // Same file name, but not this executable: the hook cannot see into it.
+    let wrapper = home.path().join("bin/hol-guard-runtime");
+    std::fs::write(&wrapper, b"#!/bin/sh\n").expect("lookalike");
+    let intent = relay_wrapped_cursor_intent(home.path(), &wrapper);
+    assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
+    assert!(files_shared_profile_risk(&intent), "{intent}");
+}

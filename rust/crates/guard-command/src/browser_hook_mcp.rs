@@ -164,7 +164,7 @@ fn launched_package(command: &str) -> Option<String> {
 /// so the package is read from that launch. Whether the wrapper really is this runtime is checked
 /// where the launch is read from the harness configuration (`policy_enforcement_browser_launch.rs`
 /// in the runtime); a wrapper that check refuses keeps the shared-profile risk and every review.
-fn relayed_launch(command: &str) -> Option<String> {
+pub(crate) fn relayed_launch(command: &str) -> Option<String> {
     let words: Vec<&str> = command.split_whitespace().collect();
     let program = words.first()?.rsplit(['/', '\\']).next()?;
     let program = program.strip_suffix(".exe").unwrap_or(program);
