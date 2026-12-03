@@ -322,6 +322,29 @@ function friendlyErrorMessage(code, status) {
       return "Guard could not complete the Vault request. Check that your local Guard daemon is running and try again.";
   }
 }
+function extractPartialImport(parsed) {
+  if (parsed === null || typeof parsed !== "object") return void 0;
+  const record = parsed;
+  const importedCount = typeof record.imported_count === "number" ? record.imported_count : 0;
+  const overwrittenCount = typeof record.overwritten_count === "number" ? record.overwritten_count : 0;
+  const skippedCount = typeof record.skipped_count === "number" ? record.skipped_count : 0;
+  const failedCount = typeof record.failed_count === "number" ? record.failed_count : 0;
+  if (importedCount + overwrittenCount + skippedCount === 0) return void 0;
+  const results = Array.isArray(record.results) ? record.results : [];
+  const references = Array.isArray(record.references) ? record.references : [];
+  const backend = typeof record.backend === "string" ? record.backend : "unavailable";
+  return {
+    ok: true,
+    backend,
+    scope: typeof record.scope === "string" ? record.scope : "default",
+    imported_count: importedCount,
+    overwritten_count: overwrittenCount,
+    skipped_count: skippedCount,
+    failed_count: failedCount,
+    results,
+    references
+  };
+}
 async function vaultRequest(path, body, signal) {
   assertLocalVaultOrigin();
   const timeout = AbortSignal.timeout(2e4);
@@ -341,14 +364,14 @@ async function vaultRequest(path, body, signal) {
   }
   const code = readErrorCode(parsed, "vault_request_failed");
   let message = friendlyErrorMessage(code, response.status);
-  if (parsed !== null && typeof parsed === "object" && "index_save_failed" in parsed && parsed.index_save_failed === true) {
-    const record = parsed;
-    const sealed = (typeof record.imported_count === "number" ? record.imported_count : 0) + (typeof record.overwritten_count === "number" ? record.overwritten_count : 0);
+  const partialResult = extractPartialImport(parsed);
+  if (parsed !== null && typeof parsed === "object" && "index_save_failed" in parsed && parsed.index_save_failed === true && partialResult) {
+    const sealed = partialResult.imported_count + partialResult.overwritten_count;
     if (sealed > 0) {
       message = `${sealed} secret${sealed === 1 ? "" : "s"} were sealed in your OS keychain, but Guard could not update the local reference index file. Check permissions on your Guard home folder and refresh.`;
     }
   }
-  throw new VaultApiError(code, message, response.status);
+  throw new VaultApiError(code, message, response.status, partialResult);
 }
 function chunkImportEntries(scope, overwrite, entries) {
   const chunks = [];
@@ -393,7 +416,8 @@ async function importVaultEnvEntries(options) {
   let references = [];
   const results = [];
   let completed = 0;
-  for (const chunk of chunks) {
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+    const chunk = chunks[chunkIndex];
     try {
       const answer = await vaultRequest(
         "/v1/vault/import-env",
@@ -414,14 +438,37 @@ async function importVaultEnvEntries(options) {
       completed += chunk.length;
       options.onProgress?.(completed, options.entries.length);
     } catch (error) {
+      const chunkPartial = error instanceof VaultApiError ? error.partialResult : void 0;
+      if (chunkPartial) {
+        backend = chunkPartial.backend;
+        importedCount += chunkPartial.imported_count;
+        overwrittenCount += chunkPartial.overwritten_count;
+        skippedCount += chunkPartial.skipped_count;
+        failedCount += chunkPartial.failed_count;
+        results.push(...chunkPartial.results);
+        if (chunkPartial.references.length > 0) {
+          references = chunkPartial.references;
+        }
+      }
       const committed = importedCount + overwrittenCount;
-      if (committed > 0) {
+      const notAttempted = chunks.slice(chunkIndex + 1).reduce((sum, rest) => sum + rest.length, 0);
+      const unconfirmed = chunkPartial === void 0 && !(error instanceof VaultApiError) ? chunk.length : 0;
+      if (committed > 0 || chunkPartial !== void 0) {
         const code = error instanceof VaultApiError ? error.code : "vault_transport_error";
         const detail = error instanceof VaultApiError ? error.message : "Connection to the local Guard daemon was interrupted.";
         const status = error instanceof VaultApiError ? error.status : void 0;
+        const summaryParts = [
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"}`
+        ];
+        if (unconfirmed > 0) {
+          summaryParts.push(`${unconfirmed} unconfirmed in transit`);
+        }
+        if (notAttempted > 0) {
+          summaryParts.push(`${notAttempted} not attempted`);
+        }
         throw new VaultApiError(
           code,
-          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${detail}`,
+          `${summaryParts.join(", ")} before stopping: ${detail}`,
           status,
           {
             ok: true,
@@ -430,7 +477,7 @@ async function importVaultEnvEntries(options) {
             imported_count: importedCount,
             overwritten_count: overwrittenCount,
             skipped_count: skippedCount,
-            failed_count: failedCount + chunk.length,
+            failed_count: failedCount,
             results,
             references
           }
@@ -1207,8 +1254,8 @@ function EnvImportDialog({
       );
       setStep("review");
     } catch (error) {
+      if (!openRef.current || epoch !== readEpochRef.current) return;
       wipeSecretMemory();
-      if (!openRef.current) return;
       setParseError(
         error instanceof Error ? error.message : "Guard could not read this file. Select a UTF-8 .env file and try again."
       );
@@ -1244,9 +1291,21 @@ function EnvImportDialog({
         entries,
         onProgress: (done, total) => setProgress({ done, total })
       });
+      onImported(answer.references);
+      if (answer.imported_count === 0 && answer.overwritten_count === 0 && answer.failed_count > 0) {
+        const codes = Array.from(
+          new Set(
+            answer.results.map((item) => item.error_code).filter((code) => Boolean(code))
+          )
+        );
+        const detail = codes.length ? ` (${codes.join(", ")})` : "";
+        setImportError(
+          `None of the ${answer.failed_count} selected secrets could be sealed${detail}. Fix the issue and retry before modifying your .env file.`
+        );
+        return;
+      }
       wipeSecretMemory();
       setResult(answer);
-      onImported(answer.references);
       setStep("done");
     } catch (error) {
       if (error instanceof VaultApiError && error.partialResult) {

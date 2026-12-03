@@ -100,6 +100,43 @@ function friendlyErrorMessage(code: string, status: number): string {
   }
 }
 
+function extractPartialImport(
+  parsed: unknown,
+): VaultImportResponse | undefined {
+  if (parsed === null || typeof parsed !== "object") return undefined;
+  const record = parsed as Record<string, unknown>;
+  const importedCount =
+    typeof record.imported_count === "number" ? record.imported_count : 0;
+  const overwrittenCount =
+    typeof record.overwritten_count === "number" ? record.overwritten_count : 0;
+  const skippedCount =
+    typeof record.skipped_count === "number" ? record.skipped_count : 0;
+  const failedCount =
+    typeof record.failed_count === "number" ? record.failed_count : 0;
+  if (importedCount + overwrittenCount + skippedCount === 0) return undefined;
+  const results = Array.isArray(record.results)
+    ? (record.results as VaultImportResultItem[])
+    : [];
+  const references = Array.isArray(record.references)
+    ? (record.references as VaultReferenceRecord[])
+    : [];
+  const backend =
+    typeof record.backend === "string"
+      ? (record.backend as VaultImportResponse["backend"])
+      : "unavailable";
+  return {
+    ok: true,
+    backend,
+    scope: typeof record.scope === "string" ? record.scope : "default",
+    imported_count: importedCount,
+    overwritten_count: overwrittenCount,
+    skipped_count: skippedCount,
+    failed_count: failedCount,
+    results,
+    references,
+  };
+}
+
 async function vaultRequest<T>(
   path: string,
   body?: unknown,
@@ -125,23 +162,21 @@ async function vaultRequest<T>(
   }
   const code = readErrorCode(parsed, "vault_request_failed");
   let message = friendlyErrorMessage(code, response.status);
+  const partialResult = extractPartialImport(parsed);
   if (
     parsed !== null &&
     typeof parsed === "object" &&
     "index_save_failed" in parsed &&
-    parsed.index_save_failed === true
+    parsed.index_save_failed === true &&
+    partialResult
   ) {
-    const record = parsed as Record<string, unknown>;
     const sealed =
-      (typeof record.imported_count === "number" ? record.imported_count : 0) +
-      (typeof record.overwritten_count === "number"
-        ? record.overwritten_count
-        : 0);
+      partialResult.imported_count + partialResult.overwritten_count;
     if (sealed > 0) {
       message = `${sealed} secret${sealed === 1 ? "" : "s"} were sealed in your OS keychain, but Guard could not update the local reference index file. Check permissions on your Guard home folder and refresh.`;
     }
   }
-  throw new VaultApiError(code, message, response.status);
+  throw new VaultApiError(code, message, response.status, partialResult);
 }
 
 export function chunkImportEntries(
@@ -207,7 +242,8 @@ export async function importVaultEnvEntries(options: {
   const results: VaultImportResultItem[] = [];
   let completed = 0;
 
-  for (const chunk of chunks) {
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+    const chunk = chunks[chunkIndex];
     try {
       const answer = await vaultRequest<VaultImportResponse>(
         "/v1/vault/import-env",
@@ -228,8 +264,28 @@ export async function importVaultEnvEntries(options: {
       completed += chunk.length;
       options.onProgress?.(completed, options.entries.length);
     } catch (error) {
+      const chunkPartial =
+        error instanceof VaultApiError ? error.partialResult : undefined;
+      if (chunkPartial) {
+        backend = chunkPartial.backend;
+        importedCount += chunkPartial.imported_count;
+        overwrittenCount += chunkPartial.overwritten_count;
+        skippedCount += chunkPartial.skipped_count;
+        failedCount += chunkPartial.failed_count;
+        results.push(...chunkPartial.results);
+        if (chunkPartial.references.length > 0) {
+          references = chunkPartial.references;
+        }
+      }
       const committed = importedCount + overwrittenCount;
-      if (committed > 0) {
+      const notAttempted = chunks
+        .slice(chunkIndex + 1)
+        .reduce((sum, rest) => sum + rest.length, 0);
+      const unconfirmed =
+        chunkPartial === undefined && !(error instanceof VaultApiError)
+          ? chunk.length
+          : 0;
+      if (committed > 0 || chunkPartial !== undefined) {
         const code =
           error instanceof VaultApiError ? error.code : "vault_transport_error";
         const detail =
@@ -238,9 +294,18 @@ export async function importVaultEnvEntries(options: {
             : "Connection to the local Guard daemon was interrupted.";
         const status =
           error instanceof VaultApiError ? error.status : undefined;
+        const summaryParts = [
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"}`,
+        ];
+        if (unconfirmed > 0) {
+          summaryParts.push(`${unconfirmed} unconfirmed in transit`);
+        }
+        if (notAttempted > 0) {
+          summaryParts.push(`${notAttempted} not attempted`);
+        }
         throw new VaultApiError(
           code,
-          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${detail}`,
+          `${summaryParts.join(", ")} before stopping: ${detail}`,
           status,
           {
             ok: true,
@@ -249,7 +314,7 @@ export async function importVaultEnvEntries(options: {
             imported_count: importedCount,
             overwritten_count: overwrittenCount,
             skipped_count: skippedCount,
-            failed_count: failedCount + chunk.length,
+            failed_count: failedCount,
             results,
             references,
           },

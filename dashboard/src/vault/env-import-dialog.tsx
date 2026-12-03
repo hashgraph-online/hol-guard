@@ -196,8 +196,8 @@ export function EnvImportDialog({
       );
       setStep("review");
     } catch (error) {
+      if (!openRef.current || epoch !== readEpochRef.current) return;
       wipeSecretMemory();
-      if (!openRef.current) return;
       setParseError(
         error instanceof Error
           ? error.message
@@ -242,9 +242,27 @@ export function EnvImportDialog({
         entries,
         onProgress: (done, total) => setProgress({ done, total }),
       });
+      onImported(answer.references);
+      if (
+        answer.imported_count === 0 &&
+        answer.overwritten_count === 0 &&
+        answer.failed_count > 0
+      ) {
+        const codes = Array.from(
+          new Set(
+            answer.results
+              .map((item) => item.error_code)
+              .filter((code): code is string => Boolean(code)),
+          ),
+        );
+        const detail = codes.length ? ` (${codes.join(", ")})` : "";
+        setImportError(
+          `None of the ${answer.failed_count} selected secrets could be sealed${detail}. Fix the issue and retry before modifying your .env file.`,
+        );
+        return;
+      }
       wipeSecretMemory();
       setResult(answer);
-      onImported(answer.references);
       setStep("done");
     } catch (error) {
       if (error instanceof VaultApiError && error.partialResult) {

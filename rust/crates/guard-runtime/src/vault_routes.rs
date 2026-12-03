@@ -443,6 +443,10 @@ fn delete_reference(
     };
     let digest = parsed.canonical_digest();
     let _guard = index_lock();
+    let mut store = match load_index(guard_home) {
+        Ok(store) => store,
+        Err(error) => return (500, json!({"ok": false, "error": error})),
+    };
     if let Err(error) = backend.delete(&digest) {
         let status = if error == "native_secret_store_unavailable" {
             503
@@ -461,10 +465,6 @@ fn delete_reference(
         }
         Err(error) => return (503, json!({"ok": false, "error": error})),
     }
-    let mut store = match load_index(guard_home) {
-        Ok(store) => store,
-        Err(error) => return (500, json!({"ok": false, "error": error})),
-    };
     store
         .references
         .retain(|item| item.reference_digest != digest);
