@@ -19,6 +19,10 @@ fn a_glob_is_held_only_by_sensitive_names_its_pattern_selects() {
     write(&project.join(".env"), "MODE=prod\n");
     write(&project.join("config/.env.local"), "MODE=dev\n");
     write_index(&project.join(".git"), &["src/one.ts", "README.md"]);
+    // The session works in another checkout: inside its own workspace any
+    // listing is allowed, so this measures a folder outside it.
+    let workspace = home.join("other-checkout");
+    std::fs::create_dir_all(&workspace).unwrap();
     let glob = |pattern: &str, path: Option<&str>| {
         let mut input = serde_json::json!({"pattern": pattern});
         if let Some(path) = path {
@@ -29,7 +33,7 @@ fn a_glob_is_held_only_by_sensitive_names_its_pattern_selects() {
         crate::pretool::search_scope::claude_glob_scope_proven(
             &serde_json::json!({"tool_name": "Glob", "tool_input": input}),
             home.to_str(),
-            project.to_str(),
+            workspace.to_str(),
         )
     };
     for pattern in [
