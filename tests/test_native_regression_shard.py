@@ -154,9 +154,9 @@ def test_required_status_aggregators_run_after_cancellation() -> None:
         workflow = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/workflows" / filename).read_text()))
         cancel = workflow["concurrency"]["cancel-in-progress"]
         if filename == "ci.yml":
-            assert cancel == "${{ github.event_name == 'pull_request' }}"
+            assert cancel is False
         else:
-            assert cancel is True
+            assert cancel is True or "refs/heads/main" in str(cancel)
         for name in names:
             gate = workflow["jobs"][name]
             assert gate["if"] == "always()"

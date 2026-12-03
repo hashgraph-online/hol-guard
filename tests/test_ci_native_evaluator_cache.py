@@ -19,7 +19,7 @@ WRITE = (
     "&& github.ref == 'refs/heads/main'"
 )
 PREVIOUS_MISS = "steps.previous-cache.outputs.cache-hit != 'true'"
-PREVIOUS_WRITE = f"{PREVIOUS_MISS} && {TRUSTED_MAIN}"
+PREVIOUS_WRITE = f"{PREVIOUS_MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
 
 
 def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources() -> None:

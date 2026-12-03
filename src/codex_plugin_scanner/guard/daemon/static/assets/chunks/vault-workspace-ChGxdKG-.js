@@ -39,6 +39,8 @@ function VaultWorkspace({
   const [copyError, setCopyError] = reactExports.useState(false);
   const [saved, setSaved] = reactExports.useState(false);
   const [storageError, setStorageError] = reactExports.useState(false);
+  const [importCopied, setImportCopied] = reactExports.useState(false);
+  const [importCopyError, setImportCopyError] = reactExports.useState(false);
   const openerRef = reactExports.useRef(null);
   const headerActionRef = reactExports.useRef(null);
   const dialogRef = reactExports.useRef(null);
@@ -55,6 +57,7 @@ function VaultWorkspace({
   const validDraft = validSegment(draft.scope) && validSegment(draft.name, false) && validSegment(draft.field, false);
   const reference = referenceFor(draft);
   const command = `hol-guard secrets set '${reference}' --value-stdin --json`;
+  const importCommand = "hol-guard secrets import-env --file '/path/to/.env' --scope default --json";
   const filteredReferences = reactExports.useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle ? references.filter(
@@ -225,6 +228,39 @@ function VaultWorkspace({
         ]
       }
     ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("section", { className: "overflow-hidden rounded-2xl border border-brand-blue/20 bg-brand-blue/[0.04]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-5 p-5 sm:p-7", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Quick import" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { className: "text-xl font-semibold tracking-tight text-brand-dark", children: [
+        "Bring in a local ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-brand-blue", children: ".env" }),
+        " file"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-3xl text-sm leading-6 text-slate-600", children: "Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700", children: importCommand }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            onClick: async () => {
+              setImportCopyError(false);
+              try {
+                await navigator.clipboard.writeText(importCommand);
+                setImportCopied(true);
+                window.setTimeout(() => setImportCopied(false), 1800);
+              } catch {
+                setImportCopied(false);
+                setImportCopyError(true);
+              }
+            },
+            className: "inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1",
+            children: importCopied ? "Copied" : "Copy command"
+          }
+        )
+      ] }),
+      importCopyError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-red-700", role: "alert", children: "Copy unavailable. Select the command manually." }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-500", children: "Values never enter the command, clipboard, prompts, dashboard state, or network requests." })
+    ] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "section",
       {

@@ -90,6 +90,8 @@ export function VaultWorkspace({
   const [copyError, setCopyError] = useState(false);
   const [saved, setSaved] = useState(false);
   const [storageError, setStorageError] = useState(false);
+  const [importCopied, setImportCopied] = useState(false);
+  const [importCopyError, setImportCopyError] = useState(false);
   const openerRef = useRef<HTMLElement | null>(null);
   const headerActionRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -109,6 +111,7 @@ export function VaultWorkspace({
     validSegment(draft.field, false);
   const reference = referenceFor(draft);
   const command = `hol-guard secrets set '${reference}' --value-stdin --json`;
+  const importCommand = "hol-guard secrets import-env --file '/path/to/.env' --scope default --json";
   const filteredReferences = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return needle
@@ -276,6 +279,47 @@ export function VaultWorkspace({
           ]}
         />
       </BrandHero>
+      <section className="overflow-hidden rounded-2xl border border-brand-blue/20 bg-brand-blue/[0.04]">
+        <div className="flex flex-col gap-5 p-5 sm:p-7">
+          <SectionLabel>Quick import</SectionLabel>
+          <h2 className="text-xl font-semibold tracking-tight text-brand-dark">
+            Bring in a local <code className="font-mono text-brand-blue">.env</code> file
+          </h2>
+          <p className="max-w-3xl text-sm leading-6 text-slate-600">
+            Run this on the same computer as Guard. The native command reads the file and writes each value straight to the secure store. The dashboard never receives the file contents.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-brand-dark/10 bg-white px-3 py-2.5 font-mono text-xs text-slate-700">
+              {importCommand}
+            </code>
+            <button
+              type="button"
+              onClick={async () => {
+                setImportCopyError(false);
+                try {
+                  await navigator.clipboard.writeText(importCommand);
+                  setImportCopied(true);
+                  window.setTimeout(() => setImportCopied(false), 1800);
+                } catch {
+                  setImportCopied(false);
+                  setImportCopyError(true);
+                }
+              }}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-brand-dark/15 bg-white px-3 text-sm font-semibold text-brand-dark hover:bg-surface-1"
+            >
+              {importCopied ? "Copied" : "Copy command"}
+            </button>
+          </div>
+          {importCopyError ? (
+            <p className="text-xs text-red-700" role="alert">
+              Copy unavailable. Select the command manually.
+            </p>
+          ) : null}
+          <p className="text-xs leading-5 text-slate-500">
+            Values never enter the command, clipboard, prompts, dashboard state, or network requests.
+          </p>
+        </div>
+      </section>
       <section
         aria-labelledby="vault-why-title"
         className="rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7"

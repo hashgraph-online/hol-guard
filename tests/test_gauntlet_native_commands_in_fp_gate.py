@@ -29,6 +29,12 @@ _TOKENS = {
     "{{scratch}}": "${SCRATCH}",
     "{{stage}}": "${STAGE}",
 }
+# macOS can legitimately keep this read under the generic command review while
+# Linux runs it quietly. Its static gate case records that platform variation.
+PLATFORM_VARIANT_CASES = {
+    "omp-native-git-reads-against-a-peeled-commit-from-rev-parse",
+    "omp-native-shell-sibling-home-launcher-test-run",
+}
 
 
 def _gauntlet_commands() -> set[str]:
@@ -37,7 +43,7 @@ def _gauntlet_commands() -> set[str]:
     for scenario in scenarios:
         if scenario.get("expectation") != "allow" or scenario.get("oracle") != "native-tools":
             continue
-        if scenario.get("id") in KUBERNETES_ALLOW_CASES:
+        if scenario.get("id") in KUBERNETES_ALLOW_CASES | PLATFORM_VARIANT_CASES:
             continue
         for command in scenario.get("commands") or []:
             for placeholder, token in _TOKENS.items():
