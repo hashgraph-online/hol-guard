@@ -68,8 +68,15 @@ fn without_arrows(text: &str) -> String {
 /// Whether `matched` closes a quoted multi-word label and its value is a
 /// quoted sentence about that credential, such as `credentials" => "Guard
 /// treats .pypirc as sensitive because it may contain package credentials."`.
+///
+/// Only the last `MAX_REJUDGED_LINE` bytes before the match are walked: a
+/// match further into one long line keeps its finding, so many matches on a
+/// single crafted line cannot make the scan quadratic.
 pub(crate) fn is_sentence_for_label(matched: &str, preceding: &str) -> bool {
-    let line = preceding.rsplit(['\n', '\r']).next().unwrap_or(preceding);
+    let Some(line_start) = line_start_within(preceding, MAX_REJUDGED_LINE) else {
+        return false;
+    };
+    let line = &preceding[line_start..];
     if line.matches('"').count() % 2 == 0 {
         return false;
     }

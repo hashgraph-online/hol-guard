@@ -180,3 +180,16 @@ fn a_short_line_still_gets_its_span_cut() {
     );
     assert!(found(&line, false).is_empty(), "{line}");
 }
+
+#[test]
+fn a_labelled_sentence_past_the_line_bound_keeps_its_match() {
+    // The sentence check walks back only a bounded part of its line, so a
+    // label far into one long line is not excused and many of them stay cheap.
+    let arm = "\"npm registry credentials\" => \"Guard treats .npmrc as sensitive because it may contain registry tokens.\", ";
+    let line = format!("{}{arm}\n", "word ".repeat(1000));
+    assert!(!found(&line, true).is_empty());
+    let many = arm.repeat(512);
+    let started = std::time::Instant::now();
+    let _ = found(&many, true);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
