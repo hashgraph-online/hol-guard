@@ -295,6 +295,7 @@ pub(in crate::pretool) fn skip_bodies(
     heredocs: &mut Vec<(String, bool)>,
     programs: &mut Vec<bool>,
     wide: &mut bool,
+    workspace: Option<&std::path::Path>,
 ) -> Option<usize> {
     if heredocs.len() != programs.len() {
         return None;
@@ -333,7 +334,7 @@ pub(in crate::pretool) fn skip_bodies(
             };
             if !crate::native_command_controls::python_is_builtin_only(&body) {
                 *wide = true;
-                if !python_program_fits(&body) {
+                if !python_program_fits(&body, workspace) {
                     return None;
                 }
             }
@@ -357,7 +358,7 @@ pub(in crate::pretool) fn skip_bodies(
 /// strings masked (`python_text`).
 /// Such a program is only taken when it is the whole command
 /// (`script_content::fed::python_alone`).
-fn python_program_fits(body: &[&str]) -> bool {
+fn python_program_fits(body: &[&str], workspace: Option<&std::path::Path>) -> bool {
     // skip_bodies strips the LF before the closing heredoc delimiter.
     // Restore it so final CRLF and Python physical lines are represented exactly.
     let source = format!("{}\n", body.join("\n"));
@@ -373,7 +374,7 @@ fn python_program_fits(body: &[&str]) -> bool {
         )
         && !crate::pretool::script_content::host_reach::python_reaches_host(
             &source,
-            &crate::pretool::script_content::host_reach::Graph::of(&[&source]),
+            &crate::pretool::script_content::host_reach::Graph::of(&[&source]).within(workspace),
         )
 }
 

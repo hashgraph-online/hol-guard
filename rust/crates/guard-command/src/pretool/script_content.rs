@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod python_path_entries;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
@@ -828,18 +829,21 @@ fn assess_programs(
         let fed_python = fed_text && language == Language::Python;
         // A local `PYTHONPATH` before the interpreter adds directories the
         // program imports from, so the modules found there are read too.
-        let paths = match (language, imports_from()) {
+        let launch = imports_from();
+        let paths = match (language, launch.as_deref()) {
             (Language::Python, Some(cwd)) => {
-                python_search_paths::search_paths(segment.text.trim(), &cwd)
+                python_search_paths::search_paths(segment.text.trim(), cwd)
             }
             _ => python_search_paths::SearchPaths::default(),
         };
-        let Some((sources, complete)) = read_graph_within(language, entry, &paths.directories)
+        let Some((sources, complete)) =
+            read_graph_within(language, entry, &paths.directories, launch.as_deref())
         else {
             continue;
         };
         let mut found = Findings::default();
-        let graph = host_reach::Graph::of(&sources);
+        let workspace = super::workspace_contained::admitted_workspace(context);
+        let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);
             found.network |= match language {
@@ -1054,15 +1058,19 @@ enum Entry {
 /// Packages and the standard library are not read. The flag says whether
 /// every local import found was read.
 fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
-    read_graph_within(language, entry, &[])
+    read_graph_within(language, entry, &[], None)
 }
 
 /// `read_graph`, resolving a Python absolute import from each of `paths`
 /// (the program's `PYTHONPATH`) as well as from the launch directory.
+/// `launch` is the working directory the program starts in, which a relative
+/// `sys.path` entry names a directory under; without it the script's own
+/// directory stands in.
 fn read_graph_within(
     language: Language,
     entry: Entry,
     paths: &[PathBuf],
+    launch: Option<&Path>,
 ) -> Option<(Vec<String>, bool)> {
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
@@ -1089,6 +1097,9 @@ fn read_graph_within(
     let mut total = 0usize;
     let mut complete = true;
     let mut next = Some(first);
+    // Directories the program adds to `sys.path`, which every later import
+    // searches too.
+    let mut added: Vec<PathBuf> = Vec::new();
     while let Some((source, directory)) = next.take() {
         total += source.len();
         if let (Some(root), Some(directory)) = (root.as_deref(), directory.as_deref()) {
@@ -1097,8 +1108,16 @@ fn read_graph_within(
                 // Statements after a `;` import too.
                 Language::Python => {
                     let code = code_lines(language, &source);
+                    // Python resolves a relative `sys.path` entry from the
+                    // working directory, not from the script's own.
+                    let base = launch.unwrap_or(root);
+                    for entry in python_path_entries::entries(&code, base) {
+                        if !added.contains(&entry) {
+                            added.push(entry);
+                        }
+                    }
                     let mut imports = python_imports(&code, root, directory);
-                    for path in paths {
+                    for path in paths.iter().chain(&added) {
                         imports.extend(python_imports(&code, path, directory));
                     }
                     (imports, true)

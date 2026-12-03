@@ -358,6 +358,7 @@ pub mod pretool_prompt_url_paths;
 pub mod pretool_pytest_contained_route;
 pub mod pretool_python_heredoc_local_pythonpath;
 pub mod pretool_python_heredoc_programs;
+pub mod pretool_python_heredoc_workspace_path;
 pub mod pretool_python_json_filters;
 pub mod pretool_quoted_backtick_floor;
 pub mod pretool_quoted_route_group_search;
