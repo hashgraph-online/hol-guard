@@ -636,6 +636,7 @@
       "src/pretool/listing_words.rs",
       "src/pretool/listing_temporary.rs",
       "src/pretool/literal_secrets.rs",
+      "src/pretool/literal_secret_address.rs",
       "src/pretool/literal_ssn_echo.rs",
       "src/pretool/literal_secret_bare.rs",
       "src/pretool/literal_secret_code.rs",

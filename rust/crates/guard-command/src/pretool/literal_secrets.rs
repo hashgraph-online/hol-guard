@@ -18,6 +18,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+#[path = "literal_secret_address.rs"]
+mod address;
 #[path = "literal_secret_bare.rs"]
 mod bare;
 #[path = "literal_secret_code.rs"]
@@ -250,7 +252,9 @@ fn holds_spelled_secret(text: &str) -> bool {
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
-                looks_random(value.as_str()) && !git_signing_key_id(&found["k"], value.as_str())
+                looks_random(value.as_str())
+                    && !git_signing_key_id(&found["k"], value.as_str())
+                    && !address::identity_address(&found["k"], value.as_str())
             })
     }) || strong::holds_proven_secret(text)
         || oauth::holds_oauth_credential(text)
