@@ -23,6 +23,9 @@ mod args;
 #[path = "browser_state_cli_render.rs"]
 mod render;
 #[cfg(test)]
+#[path = "browser_state_cli_run_tests.rs"]
+mod run_tests;
+#[cfg(test)]
 #[path = "browser_state_cli_tests.rs"]
 mod tests;
 
@@ -60,21 +63,13 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             let _ = out.write_all(text.as_bytes());
             0
         }
-        Ok(Parsed::Run(command)) => {
-            let mut prompt = Terminal;
-            match command.guard_home.as_deref().map(LoopbackDaemon::load) {
-                Some(Ok(mut daemon)) => {
-                    execute(&command, &mut daemon, &mut prompt, &mut out, &mut err)
-                }
-                Some(Err(refusal)) => fail(&refusal, command.json, &mut out, &mut err),
-                None => fail(
-                    &failure("daemon_unavailable", "Guard home is not set."),
-                    command.json,
-                    &mut out,
-                    &mut err,
-                ),
-            }
-        }
+        Ok(Parsed::Run(command)) => run_command(
+            &command,
+            LoopbackDaemon::load,
+            &mut Terminal,
+            &mut out,
+            &mut err,
+        ),
         Err(message) => {
             let _ = writeln!(err, "{}", args::usage_line());
             let _ = writeln!(err, "hol-guard browser: error: {message}");
@@ -85,6 +80,30 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     match out.flush() {
         Ok(()) => code,
         Err(_) => 2,
+    }
+}
+
+/// Run one parsed command. A site allow is refused before the daemon is loaded, so its
+/// guidance holds while Guard is stopped and the refusal sends nothing to the daemon.
+fn run_command<D: Daemon>(
+    command: &Command,
+    load: impl FnOnce(&str) -> Result<D, Failure>,
+    prompt: &mut dyn Prompt,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if let Action::SitesAllow(site) = &command.action {
+        return fail(&site_allow(site), command.json, out, err);
+    }
+    match command.guard_home.as_deref().map(load) {
+        Some(Ok(mut daemon)) => execute(command, &mut daemon, prompt, out, err),
+        Some(Err(refusal)) => fail(&refusal, command.json, out, err),
+        None => fail(
+            &failure("daemon_unavailable", "Guard home is not set."),
+            command.json,
+            out,
+            err,
+        ),
     }
 }
 

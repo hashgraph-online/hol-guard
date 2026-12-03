@@ -6,7 +6,7 @@ use super::args::{parse, Action, Command, Parsed};
 use super::{daemon_answer, execute, Daemon, Failure, Prompt, Reply};
 
 #[derive(Default)]
-struct FakeDaemon {
+pub(super) struct FakeDaemon {
     replies: VecDeque<Reply>,
     calls: Vec<(String, String, Value)>,
 }
@@ -39,7 +39,7 @@ impl Daemon for FakeDaemon {
     }
 }
 
-struct FakePrompt {
+pub(super) struct FakePrompt {
     interactive: bool,
     answer: &'static str,
     asked: usize,
@@ -56,7 +56,7 @@ impl Prompt for FakePrompt {
     }
 }
 
-fn prompt(interactive: bool, answer: &'static str) -> FakePrompt {
+pub(super) fn prompt(interactive: bool, answer: &'static str) -> FakePrompt {
     FakePrompt {
         interactive,
         answer,
@@ -68,7 +68,7 @@ fn argv(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
 }
 
-fn command(words: &[&str]) -> Command {
+pub(super) fn command(words: &[&str]) -> Command {
     match parse(&argv(words)) {
         Ok(Parsed::Run(command)) => command,
         other => panic!("not a command: {other:?}"),
