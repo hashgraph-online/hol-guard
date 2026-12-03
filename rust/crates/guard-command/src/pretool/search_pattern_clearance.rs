@@ -219,8 +219,10 @@ impl PatternClearance {
     }
 
     /// Whether `path` is a regular file with a NUL among its first
-    /// [`BINARY_HEAD_BYTES`] bytes. Each file read counts against the file
-    /// budget.
+    /// [`BINARY_HEAD_BYTES`] bytes and no byte-order mark. ripgrep decodes a
+    /// file that opens with a UTF-16 mark and searches its text, which a
+    /// UTF-32 mark also starts with, so a marked file is never passed. Each
+    /// file read counts against the file budget.
     fn binary_head(&self, path: &Path) -> bool {
         if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
             return false;
@@ -237,6 +239,9 @@ impl PatternClearance {
             .read_to_end(&mut head)
             .is_ok()
             && head.contains(&0)
+            && ![&b"\xff\xfe"[..], b"\xfe\xff", b"\xef\xbb\xbf"]
+                .iter()
+                .any(|mark| head.starts_with(mark))
     }
 
     /// Whether a walk that refused `path` by its name may go on: a file the

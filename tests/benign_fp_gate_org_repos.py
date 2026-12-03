@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
-import gzip
 from pathlib import Path
 
+from ci.gauntlet.backfill_fixtures import token_stream_archive
 from tests.benign_fp_gate_git import _git
 from tests.benign_fp_gate_projects import _NODE_PACKAGES, _node_toolchain, _sibling_test_runner, _write
 
@@ -206,12 +206,6 @@ def write_credential_named_source_repo(home: Path) -> None:
     _git(repository, "commit", "--quiet", "-m", "scanner-kit base", home=home)
 
 
-def _token_stream() -> bytes:
-    """A lexer's token dump, larger than the tracked-file check reads."""
-    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
-    return f'{{"tokens": [{tokens}]}}\n'.encode()
-
-
 def write_binary_data_repo(home: Path) -> None:
     """A parser package that commits a compressed token stream as test data.
 
@@ -222,7 +216,7 @@ def write_binary_data_repo(home: Path) -> None:
     repository = home / "Code" / "parser-lab"
     _write(repository / "README.md", "# parser-lab\n")
     _write(repository / "src" / "lexer.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
-    stream = gzip.compress(_token_stream(), compresslevel=0, mtime=0)
+    stream = token_stream_archive()
     target = repository / "testdata" / "lexer" / "intermediate_tokens.json.gz"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(stream)

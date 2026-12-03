@@ -93,6 +93,25 @@ fn tool_grep_keeps_other_binary_files_named_for_credentials() {
             "tests/data/parser_tokens.bin",
             b"token = example-value\n\x00\x01",
         ),
+        // ripgrep decodes a file that opens with a UTF-16 byte-order mark
+        // (a UTF-32 one reads as UTF-16 too) and searches the text, so its
+        // NULs stop nothing. A UTF-8 mark is held as well.
+        (
+            "tests/data/parser_tokens_le.bin",
+            b"\xff\xfet\x00o\x00k\x00e\x00n\x00\n\x00",
+        ),
+        (
+            "tests/data/parser_tokens_be.bin",
+            b"\xfe\xff\x00t\x00o\x00k\x00e\x00n\x00\n",
+        ),
+        (
+            "tests/data/parser_tokens_32.bin",
+            b"\xff\xfe\x00\x00t\x00\x00\x00",
+        ),
+        (
+            "tests/data/parser_tokens_bom.bin",
+            b"\xef\xbb\xbftoken\x00\n",
+        ),
         // Key containers and credential stores are never cleared.
         ("certs/client-tokens.p12", GZIP_HEAD),
         ("secrets/cache.json.gz", GZIP_HEAD),

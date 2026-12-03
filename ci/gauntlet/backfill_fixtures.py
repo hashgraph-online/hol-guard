@@ -159,10 +159,13 @@ _LOCALE_STRINGS = (
 )
 
 
-def _token_stream() -> bytes:
-    """A lexer's token dump, a few hundred kilobytes as such archives are."""
+def token_stream_archive() -> bytes:
+    """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
+    archives are, larger than the tracked-file check reads, and with a NUL in
+    its fourth byte. Shared with the benign gate's fixture repository."""
     tokens = ", ".join(f'"tok{index}"' for index in range(40000))
-    return f'{{"tokens": [{tokens}]}}\n'.encode()
+    stream = f'{{"tokens": [{tokens}]}}\n'.encode()
+    return gzip.compress(stream, compresslevel=0, mtime=0)
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
@@ -215,7 +218,7 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         # skips the archive however its name reads.
         return {
             "parser/src/lexer.rs": b"pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
-            "parser/testdata/intermediate_tokens.json.gz": gzip.compress(_token_stream(), compresslevel=0, mtime=0),
+            "parser/testdata/intermediate_tokens.json.gz": token_stream_archive(),
         }
     if scenario_id == PLACEHOLDER_TEXT_CASE:
         return {
