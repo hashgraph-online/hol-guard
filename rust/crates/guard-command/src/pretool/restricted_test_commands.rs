@@ -13,6 +13,9 @@ mod tests;
 #[cfg(test)]
 #[path = "restricted_test_commands_tsx_tests.rs"]
 mod tsx_tests;
+#[cfg(test)]
+#[path = "restricted_test_commands_unbuffered_tests.rs"]
+mod unbuffered_tests;
 
 use crate::contained_argv::{
     ava_contained_call, borp_contained_call, contained_runner_call, cucumber_contained_call,

@@ -22,9 +22,7 @@ fn contained_host() -> bool {
 
 #[test]
 fn isolated_python_inline_code_requires_containment_not_unrestricted_allow() {
-    for flags in [
-        "-I", "-S", "-I -S", "-S -I", "-IS", "-SI", "-u", "-I -u", "-u -I -S",
-    ] {
+    for flags in ["-I", "-S", "-I -S", "-S -I", "-IS", "-SI"] {
         let command = format!("python3 {flags} -c 'import os; print(os.getpid())'");
         let result = classify("omp", &command);
         assert_eq!(result.decision, "deny", "{command}");
@@ -41,8 +39,6 @@ fn isolated_python_inline_code_requires_containment_not_unrestricted_allow() {
         "python3 -S file.py",
         "python3 -W ignore -c 'import os; print(os.getpid())'",
         "python3 -I -I -c 'import os; print(os.getpid())'",
-        "python3 -u -u -c 'import os; print(os.getpid())'",
-        "python3 -u -m arbitrary",
         "python3 -IS -S -c 'import os; print(os.getpid())'",
         "python3 -I -S -c 'import os; print(os.getpid())' extra",
         "PYTHONPATH=/tmp python3 -I -S -c 'import os; print(os.getpid())'",
