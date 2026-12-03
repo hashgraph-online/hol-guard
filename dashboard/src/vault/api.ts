@@ -124,11 +124,24 @@ async function vaultRequest<T>(
     return parsed as T;
   }
   const code = readErrorCode(parsed, "vault_request_failed");
-  throw new VaultApiError(
-    code,
-    friendlyErrorMessage(code, response.status),
-    response.status,
-  );
+  let message = friendlyErrorMessage(code, response.status);
+  if (
+    parsed !== null &&
+    typeof parsed === "object" &&
+    "index_save_failed" in parsed &&
+    parsed.index_save_failed === true
+  ) {
+    const record = parsed as Record<string, unknown>;
+    const sealed =
+      (typeof record.imported_count === "number" ? record.imported_count : 0) +
+      (typeof record.overwritten_count === "number"
+        ? record.overwritten_count
+        : 0);
+    if (sealed > 0) {
+      message = `${sealed} secret${sealed === 1 ? "" : "s"} were sealed in your OS keychain, but Guard could not update the local reference index file. Check permissions on your Guard home folder and refresh.`;
+    }
+  }
+  throw new VaultApiError(code, message, response.status);
 }
 
 export function chunkImportEntries(
