@@ -43475,7 +43475,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -a -rn parse ."
+        "command": "grep -a -rn . ."
       },
       "cwd": "binary_data_sources",
       "expect": "not_allow"
