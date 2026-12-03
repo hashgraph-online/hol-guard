@@ -11,6 +11,11 @@ mod adapter_state_key;
 #[cfg(all(test, unix))]
 #[path = "adapters/adapter_vectors_tests.rs"]
 mod adapter_vectors_tests;
+#[cfg(feature = "agent_network_mls")]
+mod agent_network_crypto;
+mod agent_network_local;
+#[cfg(feature = "agent_network_mls")]
+mod agent_network_mls;
 mod agent_safety_guidance;
 mod aibom_artifact;
 mod aibom_discovery;
@@ -608,6 +613,8 @@ mod guard_store_approval_sweep;
 mod guard_store_approval_write;
 mod guard_store_args;
 mod guard_store_claimed_native_allow;
+#[cfg(test)]
+mod guard_store_claimed_native_review_late_tests;
 mod guard_store_claude_review;
 mod guard_store_clients;
 mod guard_store_cloud_events;

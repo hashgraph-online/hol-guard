@@ -44,6 +44,17 @@ _KEPT_FOR_RETRY_REASON = (
 _KEPT_FOR_RETRY_REASON_CODE = "native_review_approval_kept_for_retry"
 
 
+def kept_for_retry(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
+    """Deny this attempt and say its unspent Allow once waits for the retry."""
+    return fail_closed_pre_tool(
+        harness,
+        reason=_KEPT_FOR_RETRY_REASON,
+        reason_code=_KEPT_FOR_RETRY_REASON_CODE,
+        guard_home=guard_home,
+        deadline=deadline,
+    )
+
+
 def _policy_binding_failed(harness: str, native_result: Mapping[str, object], guard_home: Path) -> dict[str, object]:
     failed = dict(native_result)
     failed.update(
@@ -141,11 +152,15 @@ def pause_native_pre_tool_for_approval(
     # spent on an answer nobody reads.
     remaining = None if deadline is None else deadline - time.monotonic()
     peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
-    # A spend that the store only reaches after the deadline is a peek too.
+    # A spend that the store only reaches after the deadline is a peek too. A
+    # claimed retry always carries the time, past or not: the resident's
+    # claimed settle makes the same check before it claims. The wall clock is
+    # read before a fresh monotonic sample, so a pause after `remaining` was
+    # taken can only move the answer-by time earlier, never past the deadline.
     spend_before_ms = (
         None
-        if remaining is None or peek or claimed_saved_allow_hash is not None
-        else int((time.time() + remaining) * 1000)
+        if deadline is None or peek or not claim_saved_approval
+        else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
     reuse = native_review_settle(
         store,
@@ -162,13 +177,7 @@ def pause_native_pre_tool_for_approval(
         spend_before_ms=spend_before_ms,
     )
     if reuse == "pending":
-        return fail_closed_pre_tool(
-            harness,
-            reason=_KEPT_FOR_RETRY_REASON,
-            reason_code=_KEPT_FOR_RETRY_REASON_CODE,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
         rendered = native_render_cli(
             "review_reuse",
