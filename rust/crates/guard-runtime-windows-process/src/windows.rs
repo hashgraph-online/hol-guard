@@ -47,6 +47,8 @@ mod directory_binding;
 mod file_identity;
 #[path = "windows/job_guard.rs"]
 mod job_guard;
+#[path = "package_links.rs"]
+mod package_links;
 #[path = "private_files.rs"]
 mod private_files;
 #[path = "process_command_line.rs"]
@@ -75,6 +77,7 @@ pub use file_identity::{
     is_single_link_file, is_single_link_handle, remove_file_if_same, rename_no_replace,
 };
 pub use job_guard::{attach_suspended_process, ChildJobGuard, ResourceLimits};
+pub use package_links::links_stay_in_package_stores;
 pub use private_files::{
     create_private_file, delete_private_file_handle, mark_handle_for_delete,
     open_private_directory, open_private_file, rename_into_directory,

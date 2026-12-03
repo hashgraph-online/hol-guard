@@ -266,7 +266,7 @@ fn hardlinked_files_are_left_out_of_the_snapshot() {
     let withhold = |_: &Path| false;
     let limits = Limits {
         withhold: &withhold,
-        skip_linked: true,
+        linked: Linked::Skip,
         max_entries: 100,
         max_bytes: 1024 * 1024,
     };
@@ -282,6 +282,48 @@ fn hardlinked_files_are_left_out_of_the_snapshot() {
     assert!(snapshot.path().join("visible.txt").is_file());
     assert!(snapshot.path().join("nested").join("inner.txt").is_file());
     assert!(!snapshot.path().join("notes.txt").exists());
+}
+
+#[test]
+fn an_environment_copy_keeps_installer_links_and_leaves_out_other_links() {
+    let root = tempfile::tempdir().unwrap();
+    let root_path = fs::canonicalize(root.path()).unwrap();
+    let archive = root_path.join("cache").join("archive-v0").join("wheel");
+    fs::create_dir_all(&archive).unwrap();
+    fs::write(root_path.join("cache").join("CACHEDIR.TAG"), "Signature").unwrap();
+    fs::write(archive.join("module.py"), "x = 1\n").unwrap();
+    fs::write(root_path.join("credentials"), "linked-sentinel").unwrap();
+    let environment = root_path.join("env");
+    let packages = environment.join("Lib").join("site-packages");
+    fs::create_dir_all(&packages).unwrap();
+    fs::write(environment.join("pyvenv.cfg"), "home = x\n").unwrap();
+    fs::hard_link(archive.join("module.py"), packages.join("module.py")).unwrap();
+    fs::hard_link(root_path.join("credentials"), packages.join("planted.py")).unwrap();
+    fs::write(packages.join("own.py"), "y = 2\n").unwrap();
+    let snapshot = tempfile::tempdir().unwrap();
+    let withhold = |_: &Path| false;
+    let limits = Limits {
+        withhold: &withhold,
+        linked: Linked::PackageStores,
+        max_entries: 100,
+        max_bytes: 1024 * 1024,
+    };
+    let source = Directory::open(&environment).unwrap();
+    copy_tree(
+        &source,
+        Path::new("."),
+        snapshot.path(),
+        &limits,
+        &mut Budget::default(),
+    )
+    .unwrap();
+    let copied = snapshot.path().join("Lib").join("site-packages");
+    assert_eq!(
+        fs::read_to_string(copied.join("module.py")).unwrap(),
+        "x = 1\n"
+    );
+    assert!(copied.join("own.py").is_file());
+    assert!(!copied.join("planted.py").exists());
 }
 
 fn node_on_path() -> Option<PathBuf> {

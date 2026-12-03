@@ -110,11 +110,24 @@ pub struct BuildRun<'a> {
 
 struct Limits<'a> {
     withhold: &'a dyn Fn(&Path) -> bool,
-    /// A workspace file with a second directory entry may be another name for
-    /// a withheld one, such as a hardlink to `.env`, so it is left out.
-    skip_linked: bool,
+    linked: Linked,
     max_entries: usize,
     max_bytes: usize,
+}
+
+/// How the copy treats a file with more than one directory entry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Linked {
+    /// A workspace file with a second directory entry may be another name for
+    /// a withheld one, such as a hardlink to `.env`, so it is left out.
+    Skip,
+    /// Refused by the bound read.
+    Refuse,
+    /// An installed environment: package installers such as uv hard-link
+    /// files between their cache and every environment. Such a file is copied
+    /// only when each of its names is in a cache archive or an environment's
+    /// install folders; any other linked file is left out.
+    PackageStores,
 }
 
 #[derive(Default)]
@@ -155,7 +168,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     }
     let workspace_limits = Limits {
         withhold: run.withhold,
-        skip_linked: true,
+        linked: Linked::Skip,
         max_entries: run.max_entries,
         max_bytes: run.max_bytes,
     };
@@ -179,7 +192,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if let Some(build) = &run.build {
         let limits = Limits {
             withhold: build.withhold_dependency,
-            skip_linked: false,
+            linked: Linked::Refuse,
             max_entries: build.max_dependency_entries,
             max_bytes: build.max_dependency_bytes,
         };
@@ -202,7 +215,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             &target,
             &Limits {
                 withhold: environment.withhold,
-                skip_linked: false,
+                linked: Linked::PackageStores,
                 max_entries: environment.max_entries,
                 max_bytes: environment.max_bytes,
             },
@@ -374,12 +387,27 @@ fn copy_tree(
             fs::create_dir(&destination)?;
             copy_tree(source, &child, target, run, budget)?;
         } else if metadata.is_file() {
-            if run.skip_linked
-                && !guard_runtime_windows_process::is_single_link_file(&source.path().join(&child))?
-            {
-                continue;
-            }
-            let file = source.read(&child, run.max_bytes.saturating_sub(budget.bytes))?;
+            let remaining = run.max_bytes.saturating_sub(budget.bytes);
+            let path = source.path().join(&child);
+            let file = match run.linked {
+                Linked::Refuse => source.read(&child, remaining)?,
+                _ if guard_runtime_windows_process::is_single_link_file(&path)? => {
+                    source.read(&child, remaining)?
+                }
+                Linked::Skip => continue,
+                Linked::PackageStores => {
+                    // Read first, then check the names of the file that was
+                    // read, so a swap between the check and the read is caught.
+                    let file = source.read_installed(&child, remaining)?;
+                    if !guard_runtime_windows_process::links_stay_in_package_stores(&path)?
+                        || bound_fs::identity(&source.open_installed_file(&child)?)?
+                            != file.identity
+                    {
+                        continue;
+                    }
+                    file
+                }
+            };
             budget.bytes += file.bytes.len();
             fs::write(&destination, &file.bytes)?;
         }
