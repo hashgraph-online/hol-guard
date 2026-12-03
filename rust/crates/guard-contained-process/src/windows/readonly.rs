@@ -178,11 +178,14 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
-    let mut remaining = MAX_ACTIVATION_ENTRIES;
+    // Each tree gets its own budget: a large base installation must not
+    // leave the snapshot's own native modules without activation contexts.
     if let Some(installation) = executable.parent() {
-        build_activation_contexts(installation, 0, &mut remaining);
+        let mut installation_remaining = MAX_ACTIVATION_ENTRIES;
+        build_activation_contexts(installation, 0, &mut installation_remaining);
     }
-    build_activation_contexts(&snapshot, 0, &mut remaining);
+    let mut snapshot_remaining = MAX_ACTIVATION_ENTRIES;
+    build_activation_contexts(&snapshot, 0, &mut snapshot_remaining);
     if run.build.is_none() {
         grant_snapshot(&container, &snapshot)?;
     }
