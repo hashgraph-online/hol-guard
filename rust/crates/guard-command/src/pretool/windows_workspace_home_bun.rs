@@ -12,12 +12,14 @@ pub(super) const HOME_BUN: &str = "~/.bun/bin/bun";
 /// private-use character no command text may hold, so only that rewrite
 /// produces it.
 pub(super) const HOME_BUN_MARK: char = '\u{E000}';
+/// The characters the lexer reads as a break between words on one line.
+const BLANK: [char; 2] = [' ', '\t'];
 
 /// `command` with each `~/.bun/bin/bun` that starts a command read as Bun's
 /// home install, or `None` when the text already holds the mark. The shell
 /// expands only an unquoted `~` at the start of a word, and a command starts
-/// the text or follows `&&`, `;` or a group opener and a space; any other
-/// `~` stays as written, which keeps the text unread.
+/// the text or follows `&&`, `;` or a group opener and spaces or tabs; any
+/// other `~` stays as written, which keeps the text unread.
 pub(super) fn marked(command: &str, home: Option<&str>) -> Option<String> {
     if command.contains(HOME_BUN_MARK) {
         return None;
@@ -30,11 +32,13 @@ pub(super) fn marked(command: &str, home: Option<&str>) -> Option<String> {
     while let Some(index) = rest.find(HOME_BUN) {
         marked.push_str(&rest[..index]);
         rest = &rest[index + HOME_BUN.len()..];
-        let starts_command = marked.chars().all(|c| c == ' ')
-            || ["&& ", "; ", "( ", "{ "]
-                .iter()
-                .any(|opener| marked.ends_with(opener));
-        if starts_command && rest.starts_with(' ') {
+        let before = marked.trim_end_matches(BLANK);
+        let starts_command = before.is_empty()
+            || (before.len() < marked.len()
+                && ["&&", ";", "(", "{"]
+                    .iter()
+                    .any(|opener| before.ends_with(opener)));
+        if starts_command && rest.starts_with(BLANK) {
             marked.push(HOME_BUN_MARK);
             marked.push_str(&HOME_BUN[1..]);
         } else {
@@ -65,12 +69,12 @@ pub(super) fn marks_only_start_commands(tokens: &[Token], commands: &[(Link, &[T
 }
 
 /// The Bun `~/.bun/bin/bun` starts: the installer's `bun.exe` in that
-/// directory, as Git Bash finds it, or a file named `bun` there.
+/// directory, as Git Bash finds it. A file named plain `bun` is not taken:
+/// the planner launches only the `bun.exe` image, so such a list keeps its
+/// review rather than reaching a sandbox that cannot start it.
 pub(super) fn runtime(home: &str) -> Option<PathBuf> {
-    let directory = Path::new(home).join(".bun").join("bin");
-    ["bun.exe", "bun"]
-        .iter()
-        .map(|name| directory.join(name))
-        .find(|path| path.is_file())
-        .and_then(|path| std::fs::canonicalize(path).ok())
+    let path = Path::new(home).join(".bun").join("bin").join("bun.exe");
+    path.is_file()
+        .then(|| std::fs::canonicalize(&path).ok())
+        .flatten()
 }

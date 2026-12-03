@@ -458,4 +458,24 @@ fn bun_spelled_from_home_is_read_only_where_the_shell_expands_it() {
     assert!(split(command, &f.app, None).is_none());
     let empty = fixture();
     assert!(chain(&empty, command).is_none());
+    // A file named plain `bun` is not an image the planner can launch.
+    touch(&empty.home.join(".bun/bin/bun"));
+    assert!(chain(&empty, command).is_none());
+}
+
+#[test]
+fn bun_spelled_from_home_reads_through_extra_spaces_and_tabs() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    for command in [
+        "cd dashboard &&  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+        "cd dashboard &&\t~/.bun/bin/bun\tnode_modules/vite/bin/vite.js build",
+        "  ~/.bun/bin/bun  dashboard/node_modules/vite/bin/vite.js build",
+        "cd dashboard ;  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        assert!(chain(&f, command).is_some(), "{command:?}");
+    }
+    // Still not a command start without a break after the operator.
+    let command = "cd dashboard &&~/.bun/bin/bun node_modules/vite/bin/vite.js build";
+    assert!(chain(&f, command).is_none(), "{command}");
 }
