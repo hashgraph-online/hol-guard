@@ -20,15 +20,20 @@ fn has_nonempty_string(entries: &[(String, PyVal)], key: &str) -> bool {
     })
 }
 
-fn usable_dir(value: Option<&str>, mapped: bool) -> Option<&str> {
+fn usable_env_dir(value: Option<&str>, mapped: bool) -> Option<&str> {
     let trimmed = py_strip(value?);
-    if trimmed.is_empty() || trimmed.contains('\0') {
+    usable_process_dir(Some(trimmed), mapped)
+}
+
+fn usable_process_dir(value: Option<&str>, mapped: bool) -> Option<&str> {
+    let dir = value?;
+    if dir.is_empty() || dir.contains('\0') {
         return None;
     }
-    if mapped && trimmed.chars().any(in_surrogate_plane) {
+    if mapped && dir.chars().any(in_surrogate_plane) {
         return None;
     }
-    Some(trimmed)
+    Some(dir)
 }
 
 pub(super) fn stamp_cwd(
@@ -36,8 +41,8 @@ pub(super) fn stamp_cwd(
     project_dir: Option<&str>,
     current_dir: Option<&str>,
 ) {
-    let Some(dir) = usable_dir(project_dir, prepared.mapped)
-        .or_else(|| usable_dir(current_dir, prepared.mapped))
+    let Some(dir) = usable_env_dir(project_dir, prepared.mapped)
+        .or_else(|| usable_process_dir(current_dir, prepared.mapped))
     else {
         return;
     };
@@ -106,9 +111,9 @@ mod tests {
             "tool_name": "read",
             "tool_input": {"file_path": "README.md"}
         }));
-        stamp_cwd(&mut hook, Some("   "), Some("/work/sample-app"));
+        stamp_cwd(&mut hook, Some("   "), Some("/work/sample-app "));
         let parsed: Value = serde_json::from_str(&hook.data).unwrap();
-        assert_eq!(parsed["cwd"], "/work/sample-app");
+        assert_eq!(parsed["cwd"], "/work/sample-app ");
     }
 
     #[test]
