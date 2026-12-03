@@ -105,6 +105,13 @@ fn runtime_signal(ctx: &Ctx) -> bool {
             .any(|name| ctx.env(name).is_some_and(|value| !value.is_empty()))
 }
 
+/// Whether the ZCode Desktop app keeps its own state here. Desktop ships no
+/// `zcode` command but reads Guard's hooks from `config.json`, so a missing
+/// command alone must not report its live configuration as left behind.
+fn desktop_present(ctx: &Ctx) -> bool {
+    ctx.absolute(&joined(&zcode_home(ctx), &V2_CONFIG)).is_file()
+}
+
 fn scope(ctx: &Ctx, path: &Path) -> &'static str {
     match &ctx.workspace {
         Some(workspace) if path.starts_with(workspace) => "project",
@@ -139,7 +146,9 @@ fn detect(spec: &Spec, ctx: &Ctx) -> Step<Value> {
         "marketplace_roots": roots(ctx, &PLUGIN_MARKETPLACES),
     });
     let signal = runtime_signal(ctx);
-    let available = which::command_available(ctx, spec.executable, Some(&ctx.home), &[]);
+    let available = which::command_available(ctx, spec.executable, Some(&ctx.home), &[])
+        || signal
+        || desktop_present(ctx);
     let mut answer = detection(spec, crate::zcode_detect::detect(&request), available)?;
     let found = answer["config_paths"]
         .as_array()
