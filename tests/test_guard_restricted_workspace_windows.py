@@ -249,8 +249,8 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=()):
-        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded})
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program})
         return 0
 
     def settled(authorize, payload):
@@ -266,9 +266,70 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ]
     state["codes"] = [0]
     assert call() == 0
-    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,)}]
+    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git"}]
     assert judged[1] == f"cd '{root.as_posix()}' && git status --short"
     assert len(launches) == 1
+
+
+def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[dict[str, object]] = []
+    judged: list[str] = []
+
+    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+        ran.append({"program": program, "arguments": arguments})
+        return 0
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", host)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    text = f"cd '{root.as_posix()}' && rg -n 'title|name' README.md"
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {
+            "link": "then",
+            "kind": "host",
+            "program": "rg",
+            "cwd": str(root),
+            "arguments": ["-n", "title|name", "README.md"],
+            "text": text,
+        },
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert ran == [{"program": "rg", "arguments": ["-n", "title|name", "README.md"]}]
+    assert judged[1] == text
+
+
+@pytest.mark.parametrize(
+    ("program", "text_tail"),
+    [
+        # A program the planner never hands over.
+        ("curl", "curl -n x"),
+        # Words that differ from the text Guard judges.
+        ("rg", "rg -n title README.md"),
+    ],
+)
+def test_a_reader_step_that_does_not_match_its_text_is_refused(windows_sink, monkeypatch, program, text_tail):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    state["steps"] = [
+        {
+            "link": "first",
+            "kind": "host",
+            "program": program,
+            "cwd": str(root),
+            "arguments": ["-n", "title|name", "README.md"] if program == "rg" else ["-n", "x"],
+            "text": f"cd '{root.as_posix()}' && {text_tail}",
+        }
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert ran == []
 
 
 def test_a_git_step_guard_does_not_prove_never_runs(windows_sink, monkeypatch):

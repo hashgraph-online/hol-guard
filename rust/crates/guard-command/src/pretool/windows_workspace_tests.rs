@@ -552,6 +552,75 @@ fn git_readers_then_a_python_heredoc_are_one_chain_with_host_steps() {
 }
 
 #[test]
+fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
+    let f = fixture();
+    fs::write(f.app.join("README.md"), "# title\n").unwrap();
+    for (command, hosts, sandboxed) in [
+        (
+            "git status --short; sed -n '1,20p' README.md; python3 - <<'PY'\nprint(1)\nPY",
+            vec!["git status --short", "sed -n 1,20p README.md"],
+            "python3 - <<'PY'\nprint(1)\nPY",
+        ),
+        (
+            "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY",
+            vec!["ls -l /usr/bin/env"],
+            "python3 - <<'PY'\nprint('ok')\nPY",
+        ),
+        (
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",
+            vec![
+                "ls README.md",
+                "rg -n -i 'title|name' README.md",
+                "wc -l README.md",
+                "printf 'done\\n'",
+            ],
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+        ),
+        (
+            "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'",
+            vec!["rg -n -i 'title\\(|name' README.md", "printf 'done\\n'"],
+            "python3 - <<'EOF'\nprint(2)\nEOF",
+        ),
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let texts: Vec<String> = read
+            .steps
+            .iter()
+            .filter_map(|step| match &step.action {
+                Action::Host(host) => Some(host.text.split_once(" && ").unwrap().1.to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, hosts, "{command}");
+        assert_eq!(read.steps.len(), hosts.len() + 1, "{command}");
+        assert_eq!(super::without_hosts(command).as_deref(), Some(sandboxed), "{command}");
+    }
+}
+
+#[test]
+fn a_heredoc_followed_by_lines_is_read_only_when_each_line_stands_alone() {
+    let f = fixture();
+    for command in [
+        // A quote that runs on to the next line.
+        "python3 - <<'EOF'\nprint(1)\nEOF\nrg 'a\nb' README.md",
+        // A line continued onto the next.
+        "python3 - <<'EOF'\nprint(1)\nEOF\nwc -l \\\nREADME.md",
+        // A second heredoc.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncat <<'X'\nhi\nX",
+        // A program that is not a reader.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncurl https://example.com",
+        // A redirect.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncat README.md > out.txt",
+    ] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn an_echo_then_a_python_heredoc_is_read_by_the_hook() {
     let f = fixture();
     let command = "echo start && python3 - <<'PY'\nprint(1)\nPY";

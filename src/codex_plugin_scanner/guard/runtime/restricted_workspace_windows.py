@@ -121,6 +121,7 @@ def _host_step(
     """
     arguments = step.get("arguments")
     text = step.get("text")
+    program = step.get("program", "git")
     cwd = Path(str(step.get("cwd")))
     tool_input = payload.get("tool_input")
     if (
@@ -129,7 +130,8 @@ def _host_step(
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
         or not isinstance(text, str)
-        or not text.endswith(" && git " + " ".join(arguments))
+        or program not in _HOST_PROGRAMS
+        or not text.endswith(_host_text(program, arguments))
         or not cwd.resolve().is_relative_to(root.resolve())
     ):
         raise _reject("Invalid workspace sandbox plan.")
@@ -140,8 +142,24 @@ def _host_step(
         or response.get("policy_action") != "allow"
         or response.get("observe_mode") is True
     ):
-        raise _reject("Guard could not prove the Git step on its own; it did not run.")
-    return run_git_on_host(arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,))
+        raise _reject("Guard could not prove the host step on its own; it did not run.")
+    return run_git_on_host(
+        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,), program=program
+    )
+
+
+# The readers the planner may hand over as host steps, beside Git.
+_HOST_PROGRAMS = frozenset({"git", "cat", "grep", "head", "ls", "printf", "rg", "sed", "tail", "wc"})
+_PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=@%+,-")
+
+
+def _host_text(program: str, arguments: list[str]) -> str:
+    """The end of the text Guard judged for a host step: Git words as given,
+    a reader's words single-quoted unless plain, as the planner writes them."""
+    if program == "git":
+        return " && git " + " ".join(arguments)
+    words = [word if word and set(word) <= _PLAIN else "'" + word.replace("'", "'\\''") + "'" for word in arguments]
+    return f" && {program} " + " ".join(words)
 
 
 def _list_step(step: Mapping[str, object], *, root: Path) -> int:

@@ -87,7 +87,9 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Host {
     pub cwd: PathBuf,
-    /// The arguments after `git`.
+    /// The program the step starts: `git` or one of the [`READERS`].
+    pub program: String,
+    /// The arguments after the program.
     pub words: Vec<String>,
     /// The step as a command of its own, with the directory it runs in.
     pub text: String,
@@ -157,7 +159,58 @@ pub fn without_hosts(command: &str) -> Option<String> {
             format!("{kept}{joiner}{heredoc}")
         });
     }
+    if let Some((heredoc, tail)) = heredoc_before_list(command) {
+        let kept = sandboxed_part(&tail)?;
+        return Some(if kept.is_empty() {
+            heredoc.to_owned()
+        } else {
+            format!("{heredoc}\n{kept}")
+        });
+    }
     sandboxed_part(command).filter(|kept| !kept.is_empty())
+}
+
+/// `python3 - <<'TAG' ... TAG` followed by more lines: one Python program fed
+/// on a heredoc, then a command list on the lines after its end. Answers the
+/// heredoc command and the list, its lines joined by `;` as the shell runs
+/// them. Every line of the list must stand on its own, so no quote or
+/// continuation carries one line into the next.
+fn heredoc_before_list(command: &str) -> Option<(&str, String)> {
+    let first_line = command.split('\n').next()?;
+    let tag = first_line[first_line.find("<<")? + 2..]
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"');
+    if tag.is_empty() || !tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let mut end = None;
+    let mut offset = 0;
+    for line in command.split('\n') {
+        offset += line.len() + 1;
+        if offset > first_line.len() + 1 && line == tag {
+            end = Some(offset - 1);
+            break;
+        }
+    }
+    let end = end?;
+    let heredoc = &command[..end];
+    let rest = command.get(end + 1..)?;
+    crate::python_heredoc_eval::python_heredoc_argv(heredoc)?;
+    let lines: Vec<&str> = rest
+        .split('\n')
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.is_empty()
+        || lines.iter().any(|line| {
+            line.ends_with('\\')
+                || line.contains("<<")
+                || !lex(line).is_ok_and(|(tokens, exact)| exact && !tokens.is_empty())
+        })
+    {
+        return None;
+    }
+    Some((heredoc, lines.join(" ; ")))
 }
 
 /// The commands of `command` other than its Git steps, rendered as shell
@@ -169,7 +222,7 @@ fn sandboxed_part(command: &str) -> Option<String> {
     }
     let mut kept = String::new();
     for (joiner, tokens) in commands(&tokens)? {
-        if is_git(tokens) {
+        if is_host(tokens) {
             continue;
         }
         if !kept.is_empty() {
@@ -231,6 +284,24 @@ fn is_git(tokens: &[Token]) -> bool {
     tokens.first().is_some_and(|token| bare(word(token), "git"))
 }
 
+/// Programs that print what they read and that the sink may start outside
+/// the sandbox, like a Git step, once Guard allows the step on its own. Guard
+/// judges every such step as the command it is, flags included, so a write
+/// (`sed -i`, a `w` script) or a read past the workspace keeps its review.
+const READERS: [&str; 9] = [
+    "cat", "grep", "head", "ls", "printf", "rg", "sed", "tail", "wc",
+];
+
+fn is_reader(tokens: &[Token]) -> bool {
+    tokens
+        .first()
+        .is_some_and(|token| READERS.iter().any(|name| bare(word(token), name)))
+}
+
+fn is_host(tokens: &[Token]) -> bool {
+    is_git(tokens) || is_reader(tokens)
+}
+
 fn split_in(
     command: &str,
     workspace: &Path,
@@ -243,6 +314,9 @@ fn split_in(
     }
     if let Some((head, link, heredoc)) = heredoc_after_list(command) {
         return list_then_python(head, link, heredoc, workspace, home, hosts);
+    }
+    if let Some((heredoc, tail)) = heredoc_before_list(command) {
+        return python_then_list(heredoc, &tail, workspace, home, hosts);
     }
     let (tokens, exact) = lex(command).ok()?;
     if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
@@ -305,6 +379,44 @@ fn list_then_python(
     }
     let mut steps = listed.steps;
     steps.extend(python.steps.into_iter().map(|step| Step { link, ..step }));
+    Some(Chain {
+        root: python.root,
+        steps,
+    })
+}
+
+/// A Python heredoc followed by a command list, as one chain: the reverse of
+/// [`list_then_python`], with the same rules for the list. The shell runs the
+/// first line of the list after the program whatever its status.
+fn python_then_list(
+    heredoc: &str,
+    tail: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+) -> Option<Chain> {
+    let python = python_heredoc(
+        crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
+        workspace,
+        home,
+    )?;
+    let listed = split_in(tail, workspace, home, hosts, false)?;
+    if listed.root != python.root
+        || listed
+            .steps
+            .iter()
+            .any(|step| matches!(step.action, Action::Enter { .. }))
+    {
+        return None;
+    }
+    let mut steps = python.steps;
+    let mut listed = listed.steps.into_iter();
+    let first = listed.next()?;
+    steps.push(Step {
+        link: Link::Then,
+        ..first
+    });
+    steps.extend(listed);
     Some(Chain {
         root: python.root,
         steps,
@@ -722,11 +834,18 @@ fn rooted(
             Action::Print {
                 text: print(tokens)?,
             }
-        } else if first == "ls" {
-            let directory = list(tokens, &current, root)?;
+        } else if let Some(directory) = (first == "ls")
+            .then(|| list(tokens, &current, root))
+            .flatten()
+        {
             Action::List {
                 directory: python_resolved(&directory, directory.clone()),
             }
+        } else if is_reader(tokens) {
+            if !hosts {
+                return None;
+            }
+            Action::Host(reader(tokens, &current)?)
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root)?)
@@ -830,7 +949,43 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let text = format!("cd '{directory}' && git {}", words.join(" "));
-    Some(Host { cwd, words, text })
+    Some(Host {
+        cwd,
+        program: "git".to_owned(),
+        words,
+        text,
+    })
+}
+
+/// A reader step: the program and its words, with no pipe, redirect or
+/// expansion. A word with other than plain characters is single-quoted in
+/// the text Guard judges, which a POSIX shell reads back as the same word the
+/// sink hands the program.
+fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
+    if tokens.len() < 2
+        || tokens
+            .iter()
+            .any(|token| operator(token).is_some() || token.0.is_empty() || token.0.contains('\n'))
+    {
+        return None;
+    }
+    let program = word(tokens.first()?).to_owned();
+    if !READERS.contains(&program.as_str()) {
+        return None;
+    }
+    let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
+    let cwd = python_resolved(current, current.to_path_buf());
+    let directory = cwd.to_string_lossy().replace('\\', "/");
+    if directory.contains('\'') {
+        return None;
+    }
+    let text = format!("cd '{directory}' && {}", render(tokens));
+    Some(Host {
+        cwd,
+        program,
+        words,
+        text,
+    })
 }
 
 /// The directory a `cd` step moves to, which must stay inside `root`, and

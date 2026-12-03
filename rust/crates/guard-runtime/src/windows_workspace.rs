@@ -217,6 +217,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Host(host) => json!({
                 "link": link(step.link),
                 "kind": "host",
+                "program": host.program,
                 "cwd": host.cwd,
                 "arguments": host.words,
                 "text": host.text,
