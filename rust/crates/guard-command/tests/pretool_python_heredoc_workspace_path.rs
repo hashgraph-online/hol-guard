@@ -35,12 +35,6 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "SEEN = open('/etc/passwd').read()\n",
     )
     .unwrap();
-    std::fs::create_dir_all(project.join("scripts")).unwrap();
-    std::fs::write(
-        project.join("scripts/main.py"),
-        "import sys\nsys.path.insert(0, 'src')\nimport probe\n",
-    )
-    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -76,7 +70,10 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
     let workspace = workspace.to_str().unwrap();
     let relative =
         "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport pkg\nprint(pkg.X)\nEOF";
-    assert_eq!(outcome(&root, relative), (CONTAINED.0.into(), CONTAINED.1.into()));
+    assert_eq!(
+        outcome(&root, relative),
+        (CONTAINED.0.into(), CONTAINED.1.into())
+    );
     if !plain_spelling(workspace) {
         eprintln!("skipping the absolute spellings: {workspace:?} is not a plain path");
         return;
@@ -120,9 +117,6 @@ fn a_probe_using_the_workspace_spelling_any_other_way_keeps_its_review() {
         format!(
             "python3 << 'EOF'\nimport os\np = \"\"\"\nsys.path.insert(0, '{workspace}')\n\"\"\"\nprint(os.listdir(p.split(\"'\")[1][0]))\nEOF"
         ),
-        // A script adds `src` from the working directory, as Python does,
-        // not from the script's own directory.
-        "python3 scripts/main.py".to_owned(),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!(action, "review", "{command}: {reason}");

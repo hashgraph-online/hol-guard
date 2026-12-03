@@ -93,7 +93,8 @@ fn statement_lines(source: &str) -> Vec<bool> {
             State::Code => match c {
                 '#' => state = State::Comment,
                 '\'' | '"' => {
-                    let triple = chars.get(index + 1) == Some(&c) && chars.get(index + 2) == Some(&c);
+                    let triple =
+                        chars.get(index + 1) == Some(&c) && chars.get(index + 2) == Some(&c);
                     state = State::Quoted { quote: c, triple };
                     if triple {
                         index += 2;
@@ -135,7 +136,10 @@ fn statement_lines(source: &str) -> Vec<bool> {
                 } else if c == '\n' && !triple {
                     // An unterminated literal does not compile; nothing after
                     // it is read as a statement.
-                    state = State::Quoted { quote, triple: true };
+                    state = State::Quoted {
+                        quote,
+                        triple: true,
+                    };
                 }
             }
         }
