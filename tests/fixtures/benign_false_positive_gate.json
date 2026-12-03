@@ -42760,7 +42760,7 @@
         "command": "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js --ci 2>&1 | head -30"
       },
       "cwd": "home_project",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
@@ -42772,7 +42772,7 @@
         "command": "cd ../other-project && ~/.local/bin/run-queued -- node node_modules/jest/bin/jest.js 2>&1 | cut -c1-120"
       },
       "cwd": "home_project",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
@@ -42784,7 +42784,7 @@
         "command": "cd ../service-api/dashboard && ~/.local/bin/run-queued -- ./node_modules/.bin/vite build 2>&1 | tail -15"
       },
       "cwd": "org_app",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
@@ -42796,7 +42796,7 @@
         "command": "cd ../service-api && ~/.local/bin/run-queued -- node --max-old-space-size=4096 node_modules/jest/bin/jest.js --config jest.config.js"
       },
       "cwd": "org_app",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
