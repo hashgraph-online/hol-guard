@@ -368,7 +368,7 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
         if args.json:
             print(canonical_json(exc.to_dict()), end="", file=output)
         else:
-            print(f"{exc.code}: {exc}", file=sys.stderr)
+            print(f"{exc.code}: extension builder request was refused.", file=sys.stderr)
         return exc.exit_code
     except OSError:
         error = BuilderError(
