@@ -195,6 +195,7 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     if run.build.is_some() {
         staged_search_path(&mut environment, &executable);
     }
+    anchored_launcher(&mut environment, &snapshot.join(&cwd));
     let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
@@ -269,6 +270,29 @@ fn staged_search_path(environment: &mut Vec<(OsString, OsString)>, executable: &
     }
     if let Ok(path) = std::env::join_paths(path) {
         environment.push(("PATH".into(), path));
+    }
+}
+
+/// A relative `__PYVENV_LAUNCHER__` is written against the run's directory,
+/// which exists only once the snapshot does. CPython takes the value as the
+/// environment's interpreter without normalizing it, and newer releases warn
+/// when the prefix it derives differs in spelling from the one `site` computes,
+/// so the value is made absolute inside the snapshot before the process starts.
+fn anchored_launcher(environment: &mut [(OsString, OsString)], directory: &Path) {
+    for (name, value) in environment.iter_mut() {
+        if name.eq_ignore_ascii_case("__PYVENV_LAUNCHER__") && Path::new(value).is_relative() {
+            let mut anchored = PathBuf::new();
+            for component in directory.join(&*value).components() {
+                match component {
+                    std::path::Component::CurDir => {}
+                    std::path::Component::ParentDir => {
+                        anchored.pop();
+                    }
+                    other => anchored.push(other.as_os_str()),
+                }
+            }
+            *value = anchored.into_os_string();
+        }
     }
 }
 
