@@ -19,9 +19,7 @@ pub(crate) fn verified_note_directory_target(
     value: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<String> {
-    if context.cwd.is_none() {
-        return None;
-    }
+    context.cwd?;
     let home = context.home_dir?;
     let spelled;
     let value = match super::home_variable::tilde_spelling(value) {
