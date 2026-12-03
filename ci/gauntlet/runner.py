@@ -69,7 +69,7 @@ from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
-from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
+from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -612,7 +612,7 @@ def run_suite(
         if host_slots is not None
         else None
     )
-    gate = LoadGate(max_load, max_wait=max_load_wait) if max_load is not None else None
+    gate = LoadGate(max_load, max_wait=max_load_wait, memory=host_memory_low) if max_load is not None else None
     completed: dict[str, dict[str, Any]] = {}
     retries = CaseRetries(case_retries, cases=output / "cases", superseded=output / "superseded")
 
@@ -657,7 +657,12 @@ def run_suite(
             while True:
                 while gate is not None and not gate():
                     time.sleep(1)
-                with slot_pool.acquire() if slot_pool is not None else contextlib.nullcontext():
+                lease = slot_pool.acquire() if slot_pool is not None else None
+                if lease is not None and gate is not None and not gate():
+                    # The host changed while this run waited for a slot; give it back and wait again.
+                    lease.release()
+                    continue
+                with lease if lease is not None else contextlib.nullcontext():
                     case = run_case(
                         scenario,
                         root=root,

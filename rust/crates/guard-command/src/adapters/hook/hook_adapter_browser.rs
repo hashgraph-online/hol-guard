@@ -181,17 +181,9 @@ pub fn hook_browser_routine(
     if !routine_verb || !action.sensitive_surface_flags.is_empty() || action.cdp.is_some() {
         return Ok(false);
     }
-    let Some(launches) = launches(lookup) else {
+    let Some(args) = driver_launch_args(&call, launches(lookup)) else {
         return Ok(false);
     };
-    let named_package = |launch: &ServerLaunch| call.driver_packages.contains(&launch.package);
-    if launches.is_empty() || !launches.iter().all(named_package) {
-        return Ok(false);
-    }
-    let args: Vec<String> = launches
-        .into_iter()
-        .flat_map(|launch| launch.args)
-        .collect();
     if debugging_or_shared_launch(args.iter().map(String::as_str)) {
         return Ok(false);
     }
@@ -221,6 +213,46 @@ pub fn hook_browser_routine(
     // A fresh home's `warn` default turns the routine `allow` into `warn`, which runs the call
     // with no card; `review` and `block` do not.
     Ok(policy.is_ok_and(|policy| matches!(policy.action.as_str(), "allow" | "warn")))
+}
+
+/// The launch arguments of a hook browser call's server, as the harness's own MCP configuration
+/// declares it (BP-T163). `None` when no driver profile names the call, the call names neither a
+/// server nor a launch command, or [`driver_launch_args`] finds no launch it can tie to the
+/// matched profile. The caller reads the browser profile from these arguments as the relay reads
+/// it from the launch in hand.
+pub fn hook_browser_launch_args(
+    request: &EnvelopeRequest<'_>,
+    launches: impl FnOnce(LaunchLookup<'_>) -> Option<Vec<ServerLaunch>>,
+) -> Result<Option<Vec<String>>, AdapterError> {
+    let Some(call) = hook_browser_call(request)? else {
+        return Ok(None);
+    };
+    let lookup = match (&call.mcp_server, &call.launch) {
+        (Some(server), _) => LaunchLookup::Server(server),
+        (None, Some((command, _))) => LaunchLookup::Command(command),
+        (None, None) => return Ok(None),
+    };
+    Ok(driver_launch_args(&call, launches(lookup)))
+}
+
+/// Every declared launch's arguments, in order, when there is at least one and each runs a
+/// package the matched driver profile names. A wrapper, a path-qualified executable or another
+/// package is a launch the hook cannot see into, so it yields `None`.
+fn driver_launch_args(
+    call: &HookBrowserCall,
+    launches: Option<Vec<ServerLaunch>>,
+) -> Option<Vec<String>> {
+    let launches = launches?;
+    let named_package = |launch: &ServerLaunch| call.driver_packages.contains(&launch.package);
+    if launches.is_empty() || !launches.iter().all(named_package) {
+        return None;
+    }
+    Some(
+        launches
+            .into_iter()
+            .flat_map(|launch| launch.args)
+            .collect(),
+    )
 }
 
 /// The settings a fresh Guard home starts with (`GuardConfig` defaults), as `browser explain`

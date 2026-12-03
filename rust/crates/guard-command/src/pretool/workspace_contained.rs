@@ -484,15 +484,16 @@ fn extensions_contain(
 /// Whether this host runs the workspace sandbox for this harness hook: macOS
 /// Seatbelt, or a Linux bubblewrap that passed the overlay probe.
 ///
-/// Grok applies a `PreToolUse` `updatedInput` on an allow, so its hook reaches
-/// the sink the same way Claude Code and ZCode do. Muse is absent on purpose:
-/// it applies `updatedInput` only from an `onFailure` correction, so a
-/// requirement it cannot route would record a contained run it ran uncontained.
+/// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
+/// hooks reach the sink the same way Claude Code and ZCode do. Muse is absent
+/// on purpose: it applies `updatedInput` only from an `onFailure` correction,
+/// so a requirement it cannot route would record a contained run it ran
+/// uncontained.
 pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool {
     event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok"
+            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
         ) || cursor_shell_route(harness, payload))
         && sandbox_available()
 }
@@ -570,8 +571,15 @@ pub(super) fn convert(
         })
         // The sandbox writes anywhere in the workspace, so a hook overwritten
         // with a do-nothing script, or renamed away, stays switched off once
-        // the contained run ends.
-        || model.is_some_and(|model| super::hook_neutering::neuters_git_hooks(&model.normalized_text))
+        // the contained run ends; signed commits need the user's real keyring.
+        || model.is_some_and(|model| {
+            super::hook_neutering::neuters_git_hooks(&model.normalized_text)
+                || super::git_local_writes::forms::commit_needs_keyring(
+                    model,
+                    context,
+                    execution_environment,
+                )
+        })
     {
         return;
     }

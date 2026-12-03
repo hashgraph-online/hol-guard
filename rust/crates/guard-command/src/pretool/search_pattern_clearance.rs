@@ -117,6 +117,26 @@ impl PatternClearance {
         clearable_name(path, false) && self.clears_bytes(path)
     }
 
+    /// [`Self::clears`] for a file a walk refused by its name. A source or
+    /// data file the repository tracks may also carry a credential word in
+    /// its name, since that word then names what the code or its test vectors
+    /// are about (`secrets_vectors.json`, `auth_token.rs`). Its bytes still
+    /// have to rule the pattern out, and the store, extension and family rules
+    /// still apply; a name without a document extension, such as `id_rsa`, is
+    /// key material and never read. `committed` is asked only when the name
+    /// alone does not qualify.
+    pub(in crate::pretool) fn clears_reached(
+        &self,
+        path: &Path,
+        committed: impl FnOnce() -> bool,
+    ) -> bool {
+        let named = clearable_name(path, false)
+            || (guard_secure_fs::source_document_extension(path)
+                && clearable_name(path, true)
+                && committed());
+        named && self.clears_bytes(path)
+    }
+
     /// [`Self::clears`] for a committed manifest the walk holds for the
     /// Kubernetes `Secret` it declares rather than for its name. A credential
     /// word in the name (`app-secrets.yaml`) describes that object, so only

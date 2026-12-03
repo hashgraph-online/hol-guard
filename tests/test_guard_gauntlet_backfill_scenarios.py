@@ -55,6 +55,7 @@ BACKFILLED_CASES = (
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-recursive-project-config-folder",
     "omp-native-read-source-files-named-for-credentials",
+    "omp-native-prints-source-with-placeholder-and-label-text",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,

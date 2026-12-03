@@ -423,6 +423,8 @@ def _build_wheel(
         }
         if deployment:
             build_env["MACOSX_DEPLOYMENT_TARGET"] = deployment
+        # A cold build on every core, beside live cases, swapped a developer Mac until it hung.
+        build_env.setdefault("CARGO_BUILD_JOBS", str(max(2, (os.cpu_count() or 4) // 2)))
         _pin_rust_toolchain(worktree, build_env)
         if profile == "dev":
             build_env.update(DEV_WHEEL_ENV)

@@ -15,6 +15,11 @@
 //! character in the projected command can be read as syntax and the command
 //! judged runs the same program with the same options. Every other use of a
 //! heredoc value keeps the refusal.
+//!
+//! `gh` reads the text flags of the commands that post to a pull request,
+//! issue or release the same way: `gh pr create --body "$(cat <<'EOF' ...)"`
+//! is how agents open a pull request, and the body is Markdown full of
+//! backticks, brackets and asterisks. `gh_text` names those flags.
 
 use crate::shell_structure::ShellCommandSubstitution;
 
@@ -75,18 +80,88 @@ pub(super) fn message_slot(
         return false;
     }
     let segment: String = chars[begins..opens].iter().collect();
-    let words: Vec<&str> = segment.split_whitespace().collect();
-    let [git, commit, flags @ ..] = words.as_slice() else {
+    // An escaped blank joins the words on either side into one, so the
+    // words split here would not be the words the shell passes.
+    if segment.contains("\\ ") || segment.contains("\\\t") {
+        return false;
+    }
+    // A line continuation is removed, so the words on either side of it join
+    // unless a blank already stands between them.
+    let segment = segment.replace("\\\n", "");
+    let raw_words: Vec<&str> = segment.split_whitespace().collect();
+    if gh_text::text_flag(&raw_words) {
+        return true;
+    }
+    let owned = split_shell_words(&segment);
+    let words: Vec<&str> = owned.iter().map(String::as_str).collect();
+    commit_message_flag(&words)
+}
+
+/// Split shell words while keeping single- and double-quoted strings intact
+/// (e.g. `-c user.name="Sample Dev"` stays one word `user.name=Sample Dev`).
+fn split_shell_words(segment: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut in_word = false;
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for ch in segment.chars() {
+        if escaped {
+            current.push(ch);
+            in_word = true;
+            escaped = false;
+        } else if ch == '\\' && !single {
+            escaped = true;
+            in_word = true;
+        } else if ch == '\'' && !double {
+            single = !single;
+            in_word = true;
+        } else if ch == '"' && !single {
+            double = !double;
+            in_word = true;
+        } else if ch.is_whitespace() && !single && !double {
+            if in_word {
+                words.push(std::mem::take(&mut current));
+                in_word = false;
+            }
+        } else {
+            current.push(ch);
+            in_word = true;
+        }
+    }
+    if in_word {
+        words.push(current);
+    }
+    words
+}
+
+/// `git [-C <dir> | -c <identity>]* commit [flags] -m` or `--message`, every
+/// flag before `-m` known to take no value.
+fn commit_message_flag(words: &[&str]) -> bool {
+    let Some((&"git", mut rest)) = words.split_first() else {
+        return false;
+    };
+    while let [flag, value, tail @ ..] = rest {
+        if (*flag == "-C" && !value.is_empty() && !value.starts_with('-'))
+            || (*flag == "-c" && crate::pretool::git_local_writes::forms::names_the_author(value))
+        {
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    let [commit, flags @ ..] = rest else {
         return false;
     };
     let [before @ .., last] = flags else {
         return false;
     };
-    *git == "git"
-        && *commit == "commit"
+    *commit == "commit"
         && (*last == "-m" || *last == "--message")
         && before.iter().all(|flag| valueless_flag(flag))
 }
+
+#[path = "chain_literals_gh_text.rs"]
+mod gh_text;
 
 /// `git commit` options that never take the next word as their value.
 const VALUELESS_LONG: [&str; 16] = [

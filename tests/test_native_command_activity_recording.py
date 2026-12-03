@@ -69,6 +69,8 @@ def test_native_receipt_link_records_the_edge_receipt() -> None:
 class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
+    supports_final_pre_tool_activity = False
+
     def __init__(self) -> None:
         self.receipts: list[object] = []
 
@@ -76,8 +78,11 @@ class _ReceiptWriter:
         self.receipts.append(receipt)
         return True
 
-    def __getattr__(self, _name: str) -> object:
-        return lambda *_args, **_kwargs: True
+    def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_post_tool_activity(self, **_kwargs: object) -> bool:
+        return True
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
@@ -245,6 +250,46 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     # An edge that queued the activity behind its receipt says so; the daemon
     # records it otherwise, including for an older resident that never says.
     assert activities == ([] if recorded else ["warn"])
+
+
+def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    calls: list[dict[str, object]] = []
+
+    class _FinalWriter:
+        supports_final_pre_tool_activity = True
+
+        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+            calls.append(kwargs)
+            return True
+
+        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+            pytest.fail("legacy split handoff used")
+
+    writer = _FinalWriter()
+    host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
+    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
+
+    response = evidence._record_native_pre_activity(
+        host,
+        "codex",
+        {"tool_name": "Bash"},
+        {"policy_action": "warn", "prompted": False},
+        {"decision_id": "decision-1"},
+    )
+
+    assert response["policy_action"] == "warn"
+    assert calls == [
+        {
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn", "prompted": False},
+            "settled": True,
+            "receipt": {"decision_id": "decision-1"},
+            "receipt_id": "decision-1",
+        }
+    ]
 
 
 @pytest.mark.parametrize(

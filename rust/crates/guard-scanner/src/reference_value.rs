@@ -13,6 +13,7 @@
 //! any string literal there keeps the match, apart from a placeholder or the
 //! variable name a lookup is given.
 
+use crate::line_view::LineView;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -82,7 +83,8 @@ static ACTIONS_EXPRESSION: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether a credential assignment match is a reference or placeholder, not a
 /// credential. `rest_of_line` is the text after the match on the same line.
-pub(crate) fn is_reference(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
+pub(crate) fn is_reference(matched: &str, line: &LineView<'_>) -> bool {
+    let rest_of_line = line.rest_of_line();
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
@@ -102,9 +104,8 @@ pub(crate) fn is_reference(matched: &str, preceding: &str, rest_of_line: &str) -
     }
     let placeholder = PLACEHOLDER.is_match(value);
     if !placeholder && value.starts_with('$') && !value.starts_with("$(") {
-        let line_start = preceding.rfind(['\n', '\r']).map_or(0, |at| at + 1);
-        let before = format!("{}{}", &preceding[line_start..], &matched[..index]);
-        return UNQUOTED_REFERENCE.is_match(value) && !joins_literal(value, &before, rest_of_line);
+        return UNQUOTED_REFERENCE.is_match(value)
+            && !joins_literal(value, line, &matched[..index], rest_of_line);
     }
     (placeholder || UNQUOTED_REFERENCE.is_match(value))
         && ((placeholder && value.ends_with(';'))
@@ -117,23 +118,35 @@ pub(crate) fn is_reference(matched: &str, preceding: &str, rest_of_line: &str) -
 /// assignment sits inside a double-quoted string, as in
 /// `echo "TOKEN=${TOKEN}" > .env`, the next quote closes that string rather
 /// than opening a literal. A literal later in the same expression, such as
-/// a `|| "..."` fallback, also counts up to a shell redirect. `before` is the line up to the
-/// separator.
-fn joins_literal(value: &str, before: &str, rest_of_line: &str) -> bool {
+/// a `|| "..."` fallback, also counts up to a shell redirect. `key` is the
+/// match up to its separator, and `line` holds the facts of the line in front
+/// of it.
+fn joins_literal(value: &str, line: &LineView<'_>, key: &str, rest_of_line: &str) -> bool {
     let mut rest = rest_of_line;
     if value.starts_with("${") && !value.ends_with('}') {
         rest = rest.strip_prefix('}').unwrap_or(rest);
     }
-    if before.matches('"').count() % 2 == 1 {
+    if line.double_quotes_with(key) % 2 == 1 {
         rest = rest.strip_prefix('"').unwrap_or(rest);
     }
     // Once an inline code span closes, the text after it is prose, so only
     // text joined to the closing run can still extend the value.
-    let span = closing_code_span(before, rest);
+    let span = closing_code_span(line, key, rest);
     if span > 0 {
         return has_attached_literal(&rest[span..]);
     }
-    has_attached_literal(rest) || hides_literal("", before_redirect(rest))
+    // `hides_literal` reads no further than its cap, so the redirect search
+    // can stop one character past it: a longer stretch is cut the same way.
+    has_attached_literal(rest) || hides_literal("", before_redirect(past_continuation_cap(rest)))
+}
+
+/// `rest` up to the first character boundary past the continuation cap.
+fn past_continuation_cap(rest: &str) -> &str {
+    let mut end = rest.len().min(MAX_REFERENCE_CONTINUATION_BYTES + 1);
+    while !rest.is_char_boundary(end) {
+        end += 1;
+    }
+    &rest[..end]
 }
 
 /// The length of the backtick run that starts `rest` when it closes an inline
@@ -142,16 +155,12 @@ fn joins_literal(value: &str, before: &str, rest_of_line: &str) -> bool {
 /// on a run of the same length, so an odd count of such runs before the
 /// assignment leaves one open. Shell command substitution is not a span: a
 /// lone backtick the line never opened is still read as attached text.
-fn closing_code_span(before: &str, rest: &str) -> usize {
+fn closing_code_span(line: &LineView<'_>, key: &str, rest: &str) -> usize {
     let ticks = rest.len() - rest.trim_start_matches('`').len();
     if ticks == 0 {
         return 0;
     }
-    let opened = before
-        .split(|character| character != '`')
-        .filter(|run| run.len() == ticks)
-        .count();
-    if opened % 2 == 1 {
+    if line.backtick_runs_with(key, ticks) % 2 == 1 {
         ticks
     } else {
         0

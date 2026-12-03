@@ -70,19 +70,19 @@ fn only_the_browser_review_a_payload_names_offers_site_selectors() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path().to_str().unwrap();
     let url = "https://docs.example.test/guide/getting-started";
-    assert!(!selectors(HARNESS, &inputs(url, "native_mcp_tool_review"), home).is_empty());
+    assert!(!selectors(HARNESS, &inputs(url, "native_mcp_tool_review"), home, None).is_empty());
     for code in ["provider-integration-review", "native_browser_debug_port"] {
         assert!(
-            selectors(HARNESS, &inputs(url, code), home).is_empty(),
+            selectors(HARNESS, &inputs(url, code), home, None).is_empty(),
             "{code}"
         );
     }
     let mut no_payload = inputs(url, "native_mcp_tool_review");
     no_payload.remove("payload");
-    assert!(selectors(HARNESS, &no_payload, home).is_empty());
+    assert!(selectors(HARNESS, &no_payload, home, None).is_empty());
     let mut no_review = inputs(url, "native_mcp_tool_review");
     no_review.remove("review");
-    assert!(selectors(HARNESS, &no_review, home).is_empty());
+    assert!(selectors(HARNESS, &no_review, home, None).is_empty());
 }
 
 #[test]
@@ -119,7 +119,12 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
     let home = tempfile::tempdir().unwrap();
     let guard_home = home.path().to_str().unwrap();
     let url = "https://docs.example.test/reference/api";
-    let wanted = selectors(HARNESS, &inputs(url, "native_mcp_tool_review"), guard_home);
+    let wanted = selectors(
+        HARNESS,
+        &inputs(url, "native_mcp_tool_review"),
+        guard_home,
+        None,
+    );
     let site = site_selector(&wanted);
     let verdict = object(review("native_mcp_tool_review"));
     let mut lookup = lookup_request(&home.path().join("guard.db"));
@@ -161,6 +166,7 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
         HARNESS,
         &inputs("https://other.example.test/", "native_mcp_tool_review"),
         guard_home,
+        None,
     );
     assert!(!elsewhere.contains(&site));
     assert!(answer(
@@ -216,4 +222,35 @@ fn only_the_approval_gates_allow_for_the_site_answers_the_review() {
     };
     assert!(answer(&mut lookup, &verdict, &wanted, blocked_late).is_none());
     assert_eq!(deny_reads.get(), 2);
+}
+
+/// The render path reads the launch from the harness home the lane was bound to, as the direct
+/// path does, so the declared profile decides whether a plain `site` grant is offered.
+#[test]
+fn the_bound_harness_home_names_the_launch_the_selectors_read() {
+    let site_wide = |selectors: &[String]| {
+        selectors
+            .iter()
+            .any(|selector| selector.contains(":site:") && !selector.contains(":session:"))
+    };
+    let selectors_for = |flag: &str| {
+        let home = tempfile::tempdir().expect("user home");
+        let state = json!({"mcpServers": {"playwright": {
+            "command": "npx", "args": ["-y", "@playwright/mcp", flag],
+        }}});
+        std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+        let session = home.path().join("project");
+        std::fs::create_dir(&session).expect("session");
+        let guard_home = tempfile::tempdir().expect("guard home");
+        let mut hook = inputs("https://docs.example.test/guide", "native_mcp_tool_review");
+        hook["payload"]["cwd"] = json!(session.to_str().expect("utf-8 session"));
+        selectors(
+            HARNESS,
+            &hook,
+            guard_home.path().to_str().expect("utf-8 guard home"),
+            home.path().to_str(),
+        )
+    };
+    assert!(site_wide(&selectors_for("--isolated")));
+    assert!(!site_wide(&selectors_for("--shared")));
 }
