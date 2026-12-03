@@ -1,4 +1,4 @@
-use super::names_system_file;
+use super::{local_root, names_system_file, names_system_file_outside};
 
 #[test]
 fn account_kernel_and_log_files_are_system_files() {
@@ -110,4 +110,58 @@ fn comment_markers_inside_strings_or_the_other_language_do_not_hide_a_path() {
     }
     let commented = "python3 -c 'print(1)  # open(\"/etc/passwd\")'";
     assert!(!super::text_names_system_file(commented, context));
+}
+
+#[test]
+fn a_checkout_under_root_is_not_a_system_file() {
+    let local = local_root(Some("/root/src/app"), Some("/root"));
+    assert_eq!(local, Some("/root/src/app"));
+    for code in [
+        "import sys\nsys.path.insert(0, '/root/src/app')",
+        "import sys\nsys.path.insert(0, '/root/src/app/lib')",
+        "print(open('/root/src/app/README.md').read())",
+    ] {
+        assert!(names_system_file(code), "{code}");
+        assert!(!names_system_file_outside(code, local), "{code}");
+    }
+}
+
+#[test]
+fn paths_beside_or_above_the_checkout_stay_system_files() {
+    let local = local_root(Some("/root/src/app"), Some("/root"));
+    for code in [
+        "open('/root/.bashrc', 'a').write('x')",
+        "open('/root/src/app/../../.bashrc', 'a').write('x')",
+        "open('/root/src/app-old/notes').read()",
+        "open('/root/src/application/notes').read()",
+        "open('/root/src').read()",
+        "open('/etc/passwd').read()",
+    ] {
+        assert!(names_system_file_outside(code, local), "{code}");
+    }
+}
+
+#[test]
+fn only_a_plain_checkout_directory_is_read_as_local() {
+    for (cwd, home) in [
+        ("/root", Some("/root")),
+        ("/root/src", Some("/root/src")),
+        ("/root/src/", Some("/root")),
+        ("/root/.ssh", Some("/root")),
+        ("/root/src/.git", Some("/root")),
+        ("/root/src/../.ssh", Some("/root")),
+        ("/root/./src", Some("/root")),
+        ("/etc/cron.d", Some("/root")),
+        ("/proc/self", Some("/root")),
+        ("/sys/kernel", Some("/root")),
+        ("/private/etc/ssh", Some("/root")),
+        ("relative/dir", Some("/root")),
+    ] {
+        assert_eq!(local_root(Some(cwd), home), None, "{cwd}");
+    }
+    assert_eq!(local_root(None, Some("/root")), None);
+    assert_eq!(
+        local_root(Some("/var/www/app"), Some("/root")),
+        Some("/var/www/app")
+    );
 }

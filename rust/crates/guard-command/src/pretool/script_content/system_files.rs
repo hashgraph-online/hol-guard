@@ -62,10 +62,49 @@ pub(super) fn lexical(path: &str) -> String {
 
 /// Whether `code` names a system file by a literal path.
 pub(super) fn names_system_file(code: &str) -> bool {
+    names_system_file_outside(code, None)
+}
+
+/// Roots whose directories hold kernel, device, boot or account state. A
+/// working directory below one of them is never read as a checkout.
+static STATE_ROOT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^/(?:private/)?(?:etc|proc|sys|boot|dev)(?:/|$)").unwrap());
+
+/// The directory the program runs in, when a literal path below it can be
+/// read as the relative path it spells. It must be a plain absolute path at
+/// least two directories below the root, with no hidden directory in it, not
+/// the home directory and not below a kernel, device, boot or account root.
+/// A checkout such as `/root/src/app` qualifies; `/root`, `/root/.ssh`,
+/// `/etc/cron.d` and the home directory never do.
+fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a str> {
+    let cwd = cwd?;
+    let parts: Vec<&str> = cwd.split('/').skip(1).collect();
+    let plain = cwd.starts_with('/')
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && !part.starts_with('.'));
+    let home = home_dir.is_some_and(|home| home.trim_end_matches('/') == cwd);
+    (plain && parts.len() >= 2 && !home && !STATE_ROOT.is_match(cwd)).then_some(cwd)
+}
+
+/// Whether `code` names a system file by a literal path that does not lie
+/// inside `local`. A path inside the directory the program runs in is the
+/// same file its relative spelling names, and that spelling is never read as
+/// a system file, so a checkout under `/root` is not system state merely
+/// because of where it was cloned. The path is resolved first, so
+/// `<local>/../.bashrc` is still judged as the file it opens.
+fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
     ABSOLUTE_PATH.captures_iter(code).any(|captures| {
         let path = &lexical(&captures[1]);
         let path = path.as_str();
-        SYSTEM_ROOT.is_match(path)
+        let inside = local.is_some_and(|local| {
+            path == local
+                || path
+                    .strip_prefix(local)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        });
+        !inside
+            && SYSTEM_ROOT.is_match(path)
             && !matches!(path, "/usr" | "/var" | "/private/var")
             && !NOT_SYSTEM_STATE.iter().any(|prefix| {
                 // `/var/tmp/` resolves to `/var/tmp`: the directory itself
@@ -76,16 +115,17 @@ pub(super) fn names_system_file(code: &str) -> bool {
 }
 
 fn programs_name_system_file(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let local = local_root(context.cwd, context.home_dir);
     let modeled = assess_programs(model, context, false).iter().any(|found| {
         found.sources.iter().any(|source| match found.language {
-            Some(language) => names_system_file(&without_comments(language, source)),
-            None => names_system_file(source),
+            Some(language) => names_system_file_outside(&without_comments(language, source), local),
+            None => names_system_file_outside(source, local),
         })
     });
     modeled
         || super::destructive_git::other_inline_sources(model, context)
             .iter()
-            .any(|source| names_system_file(source))
+            .any(|source| names_system_file_outside(source, local))
 }
 
 /// Whether an inline program the POSIX shell text `command` launches names a
