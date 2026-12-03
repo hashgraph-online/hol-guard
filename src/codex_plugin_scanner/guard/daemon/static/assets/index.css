@@ -10544,6 +10544,9 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     opacity: .5;
   }
 }
+/* Shell navigation styles, split to stay within the file-size guideline.
+ * Order is the cascade: base mobile shell, then the drawer layer, then the
+ * width and preference queries that override both. */
 :root {
   --guard-shell-rail-width: 4.75rem;
   --guard-shell-sidebar-width: 16rem;
@@ -10850,7 +10853,6 @@ input:focus-visible, button:focus-visible, a:focus-visible {
 .guard-shell-workspace[data-view="about"] {
   max-width: 72rem;
 }
-
 .guard-navigation-drawer-layer {
   position: fixed;
   inset: 0;
@@ -11126,7 +11128,6 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     display: inline;
   }
 }
-
 @media (min-width: 48rem) {
   .guard-shell-mobile-header,
   .guard-shell-bottom-nav {
@@ -11617,8 +11618,7 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   .guard-shell-navigation-link--sidebar[data-active="true"]::before {
     background: Highlight;
   }
-}
-.guard-navigation-drawer__quick-actions button {
+}.guard-navigation-drawer__quick-actions button {
   display: grid;
   min-height: 2.75rem;
   grid-template-columns: 1.25rem minmax(0, 1fr) auto;

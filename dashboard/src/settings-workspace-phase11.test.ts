@@ -88,10 +88,13 @@ function testResponsiveLayoutContract(): void {
     new URL("./settings/settings-section-shell.tsx", import.meta.url),
     "utf8",
   );
-  const shellNavigationCss = readFileSync(
-    new URL("./shell-navigation.css", import.meta.url),
-    "utf8",
-  );
+  const shellNavigationCss = [
+    ...readFileSync(new URL("./shell-navigation.css", import.meta.url), "utf8").matchAll(
+      /@import "\.\/([^"]+)";/g,
+    ),
+  ]
+    .map((match) => readFileSync(new URL(`./${match[1]}`, import.meta.url), "utf8"))
+    .join("\n");
   const responsiveCss = readFileSync(
     new URL("./responsive-layout.css", import.meta.url),
     "utf8",

@@ -22,6 +22,18 @@ function source(path: string): string {
   return readFileSync(new URL(path, import.meta.url), "utf8");
 }
 
+function stylesheetImports(path: string): string[] {
+  return [...source(path).matchAll(/@import "\.\/([^"]+)";/g)].map((match) => match[1]);
+}
+
+/* The size-limited partials are the stylesheet; read them in import order so the
+ * assertions see the same cascade the build does. */
+function stylesheet(path: string): string {
+  return stylesheetImports(path)
+    .map((name) => source(`./${name}`))
+    .join("\n");
+}
+
 assert(SHELL_NAV_ITEMS.length === 13, "The shell exposes every top-level Guard destination");
 assert(
   new Set(SHELL_NAV_ITEMS.map((item) => item.href)).size === SHELL_NAV_ITEMS.length,
@@ -140,7 +152,7 @@ assert(
   "Compact navigation has explicit primary and overflow semantics",
 );
 
-const css = source("./shell-navigation.css");
+const css = stylesheet("./shell-navigation.css");
 const drawerSource = source("./shell-navigation-drawer.tsx");
 const layoutSource = source("./approval-center-layout.tsx");
 const appSource = source("./app.tsx");
@@ -217,7 +229,7 @@ assert(
   "Workspace CSS no longer swaps the desktop sidebar for a select-based header",
 );
 
-const stylesSource = source("./styles.css");
+const stylesSource = stylesheet("./styles.css");
 const documentSource = source("../index.html");
 
 assert(
@@ -305,6 +317,40 @@ assert(
   bulkDrawerSource.includes("max-h-[92dvh]") &&
     bulkDrawerSource.includes("pb-[env(safe-area-inset-bottom)]"),
   "The bulk decision sheet tracks the dynamic viewport and keeps its footer above the home indicator",
+);
+
+function assertSplitStylesheet(path: string, expected: string[], prelude = ""): void {
+  const imports = stylesheetImports(path);
+  assert(
+    imports.join(",") === expected.join(","),
+    `${path} imports its partials in cascade order`,
+  );
+  const rules = source(path).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+  assert(
+    rules
+      === [prelude, ...imports.map((name) => `@import "./${name}";`)]
+        .filter((line) => line !== "")
+        .join(" "),
+    `${path} holds imports only, so no rule escapes the size-limited partials`,
+  );
+  for (const name of imports) {
+    const lines = source(`./${name}`).split("\n").filter((line) => line.trim() !== "");
+    assert(
+      lines.length <= 500,
+      `${name} stays within the 500-line source guideline (${lines.length} non-blank lines)`,
+    );
+  }
+}
+
+assertSplitStylesheet("./shell-navigation.css", [
+  "shell-navigation-mobile.css",
+  "shell-navigation-drawer.css",
+  "shell-navigation-responsive.css",
+]);
+assertSplitStylesheet(
+  "./styles.css",
+  ["styles-base.css", "styles-motion.css", "styles-evidence.css", "styles-surfaces.css"],
+  '@import "tailwindcss";',
 );
 
 console.log("shell-navigation.test.tsx: all assertions passed");
