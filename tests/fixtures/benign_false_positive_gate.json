@@ -35669,6 +35669,125 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-signing-key-noreply-address-named-author-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.name=dev -c user.email=4815162+dev@users.noreply.github.com -c user.signingkey=4815162+dev@users.noreply.github.com commit -m 'fix: handle retry'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-signing-key-quoted-address-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.signingkey='4815162+dev@users.noreply.github.com' commit -m 'fix: handle retry'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-signing-key-numbered-address-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.signingkey=8812345@example.com commit -m 'fix: handle retry'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-author-email-noreply-address-env-commit",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "GIT_AUTHOR_NAME=dev GIT_AUTHOR_EMAIL=4815162+dev@users.noreply.github.com git commit -m 'fix: handle retry'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-signing-key-noreply-address-status",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.signingkey=4815162+dev@users.noreply.github.com status --short"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-signing-key-noreply-address-log",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.signingkey=4815162+dev@users.noreply.github.com -c core.pager=cat log --oneline -3"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-signing-key-generated-address-commit",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c user.signingkey=Xq7vR2mK9pL4wT8nB3cZ6hJ1@example.com commit -m 'fix: handle retry'"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-signing-key-id-read-with-pager-program",
       "fix_area": "negative",
       "harnesses": [
