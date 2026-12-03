@@ -387,5 +387,4 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
         _emit(result, args.extension_builder_command, output)
     if args.extension_builder_command == "diff" and result.get("changed"):
         return 1
-    failed_conformance = (result.get("provider") or result.get("secret_provider")) and result.get("passed") is False
-    return 1 if failed_conformance else 0
+    return 1 if result.get("provider") and result.get("passed") is False else 0

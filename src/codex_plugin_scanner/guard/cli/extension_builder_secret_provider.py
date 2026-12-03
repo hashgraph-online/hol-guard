@@ -100,6 +100,7 @@ def validate_secret_provider_manifest(manifest: Path) -> dict[str, object]:
     problems = reply.get("problems")
     return {
         "validated": True,
+        "provider": True,
         "secret_provider": True,
         "provider_id": reply.get("provider_id"),
         "passed": reply.get("passed") is True,
