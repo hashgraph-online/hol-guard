@@ -76,6 +76,7 @@ PAGES: dict[str, dict[str, Any]] = {
             },
             {"ref": "e4", "role": "button", "name": "Attach a log file", "file": True},
             {"ref": "e5", "role": "link", "name": "Community forum", "href": "https://forum.example.test/"},
+            {"ref": "e6", "role": "combobox", "name": "Docs section", "options": ["guides", "reference"]},
         ],
     },
     # The docs article's "Next" page, where the site-grant navigation cases land.
@@ -373,6 +374,14 @@ class BrowserState:
                 return f"{element['name']} is not editable", True
             self.typed[ref] = len(str(arguments.get("text") or ""))
             return f"Typed {self.typed[ref]} characters into {element['name']}", False
+        if name.endswith("select_option") and element is not None:
+            options = element.get("options")
+            values = [str(value) for value in arguments.get("values") or []]
+            if not isinstance(options, list):
+                return f"{element['name']} is not a select control", True
+            if not values or any(value not in options for value in values):
+                return f"{element['name']} has no option {values}", True
+            return f"Selected {', '.join(values)} in {element['name']}", False
         if name.endswith("fill_form"):
             return self.fill_form(arguments.get("fields"))
         if name.endswith("file_upload"):

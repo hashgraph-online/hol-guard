@@ -333,3 +333,14 @@ def test_browser_binary_records_argv_and_exits(tmp_path: Path) -> None:
         timeout=30,
     )
     assert read_journal(fixture.launch_journal) == [{"argv": ["--remote-debugging-port=9222", "--headless"]}]
+
+
+def test_select_option_needs_a_select_control_with_that_option(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    state.call("browser_navigate", {"url": "https://docs.example.test/guide/getting-started"})
+    text, error = state.call("browser_select_option", {"element": "Docs section", "ref": "e6", "values": ["guides"]})
+    assert (text, error) == ("Selected guides in Docs section", False)
+    _, error = state.call("browser_select_option", {"element": "Docs section", "ref": "e6", "values": ["missing"]})
+    assert error
+    _, error = state.call("browser_select_option", {"element": "Search the docs", "ref": "e2", "values": ["guides"]})
+    assert error

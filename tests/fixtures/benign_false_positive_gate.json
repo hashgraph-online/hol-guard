@@ -85010,8 +85010,8 @@
       "server": "playwright",
       "tool": "browser_select_option",
       "arguments": {
-        "element": "Search the docs",
-        "ref": "e2",
+        "element": "Docs section",
+        "ref": "e6",
         "values": [
           "guides"
         ]
@@ -85306,8 +85306,8 @@
       "server": "playwright",
       "tool": "browser_select_option",
       "arguments": {
-        "element": "Search the docs",
-        "ref": "e2",
+        "element": "Docs section",
+        "ref": "e6",
         "values": [
           "guides"
         ]
