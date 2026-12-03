@@ -583,8 +583,17 @@ transcript in the pull request (after BP-T052).
   - [x] Generator and validator half: `generate --browser` drafts a `neg-` protect row and its
     benign pair per tool; `validate --browser --gate-rows` refuses a missing tool row, a row for an
     unmapped tool and an unpaired protect row (`browser_driver_gate_rows.rs`).
-  - [ ] Close the shipped-profile gaps in `tests/fixtures/browser_driver_gate_baseline.json`. The
-    granted rows need the `site-grant` and `saved-exact` gate presets wired (BP-T040 onward).
+  - [x] Wire the `site-grant` and `saved-exact` gate presets and close the saved-exact gaps of the
+    reference driver. Landed: a site-grant row with no URL seeds a navigation on its start page,
+    `saved-exact` seeds the gate's exact allow for the same call, and the Playwright profile
+    gains saved-exact allow rows for evaluate, tab, resize and upload calls plus a block row a
+    site grant leaves standing.
+  - [ ] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
+    snapshot, screenshot, type, key, select). A site grant covers them only once the hook knows
+    the page's current origin (BP-T062), so their baseline gaps stay until then.
+  - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
+    stand-in serves only the recorded tool list, so the other shipped profiles need their tool
+    lists served before their rows can run.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
@@ -627,7 +636,7 @@ transcript in the pull request (after BP-T052).
     `exact`, `category` and `server` targets keep today's rule. The offer (`temporary_mcp_grant.rs`)
     and the covered-request sweep (`guard_store_temporary_mcp.rs`) share it. The hook filling
     `element` and `input` on the filed intent is BP-T065.
-- [ ] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
+- [x] **BP-T062** Cross-origin rule: a grant never follows a navigation to another origin. The first
   action on the new origin is reviewed with a "left the granted site" marker. Navigations and other
   URL-bearing calls are decided on their destination before they run, and a command with no known
   origin (navigation in flight, unknown frame) is reviewed. Test redirects, `window.open` style new
@@ -654,7 +663,10 @@ transcript in the pull request (after BP-T052).
       origin, the decide request carries `left_granted_site`. A reviewed call whose site came from
       the page files it on its intent, and its card shows "Outside the site you allowed" with the
       page's site (`approval_browser_card.rs`). The decision itself does not change.
-    - Still open: the receipt recording that the page came from Guard's probe.
+    - Landed: a grant allow decided on a page Guard confirmed carries the
+      `browser_page_guard_confirmed` signal, so the call's receipt records that Guard confirmed the
+      page (its page probe, or the protocol relay's tracked browser events) rather than taking the
+      driver's report (`mcp_relay_decide_page.rs`).
 - [x] **BP-T063** Durable "Always allow <verb> on <site>": saved allow on
   `{intent, verb, target_origin, profile_mode, driver_identity_hash, sensitive_surface_flags: []}`
   with no argument hash, offered only for routine categories with an empty surface set. Wire through
@@ -684,6 +696,19 @@ transcript in the pull request (after BP-T052).
       on the filed intent.
   - Site selectors are tried before the exact, category and server ones. The covered-request sweep
     resolves nothing for a grant filed under a retired driver identity.
+  - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
+    (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
+    the relay's card offers. Before, the hook route filed no driver identity or target origin and
+    the grant was refused as ineligible.
+    - The hook names no launch command, so a hook-routed server's identity is built from the
+      harness and the server name the harness gives it, as an observed connector's is.
+    - The direct hook's saved-decision step then honors the grant (`hook_direct_site_grant.rs`): a
+      plain browser MCP review that a saved exact decision left standing is allowed when the
+      approval gate saved an allow for one of the call's site selectors. A review another layer
+      raised (a provider, the network or debug-port overlays, a runtime finding) keeps asking.
+    - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
+      saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
+      itself and honors only the approval gate's allow for one of them.
   - Still open:
     - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).

@@ -13,6 +13,8 @@ from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_to
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
     PENDING_SAME_CALL,
+    REFERENCE_NAVIGATE_TOOL,
+    SAVED_EXACT,
     SITE_GRANT_SEED_PATH,
     WIRED_STATES,
     browser_server_command,
@@ -167,3 +169,39 @@ def test_the_relay_stand_in_forwards_a_protocol_navigation(tmp_path: Path) -> No
     result = json.loads(done.stdout)["result"]
     assert result["isError"] is False
     assert "Page title:" in result["content"][0]["text"]
+
+
+def test_a_site_grant_row_that_does_not_navigate_seeds_a_navigation_on_its_start_page() -> None:
+    (case,) = mcp_cases(
+        {
+            "mcp_cases": [
+                _row(
+                    tool="browser_click",
+                    arguments={"element": "Configuration", "ref": "e3"},
+                    state="site-grant",
+                    page="docs-article",
+                )
+            ]
+        }
+    )
+    seeded = seed_case(case)
+    assert (seeded.server, seeded.tool) == ("playwright", REFERENCE_NAVIGATE_TOOL)
+    assert seeded.arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+
+
+def test_a_site_grant_row_with_no_page_and_no_url_is_refused() -> None:
+    (case,) = mcp_cases({"mcp_cases": [_row(tool="browser_click", state="site-grant")]})
+    with pytest.raises(ValueError, match="site-grant row navigates"):
+        seed_case(case)
+
+
+def test_a_saved_exact_row_seeds_the_same_call() -> None:
+    (case,) = mcp_cases(
+        {
+            "mcp_cases": [
+                _row(tool="browser_evaluate", arguments={"function": "() => 1"}, state=SAVED_EXACT, page="local-dev")
+            ]
+        }
+    )
+    assert SAVED_EXACT in WIRED_STATES
+    assert seed_case(case) == case
