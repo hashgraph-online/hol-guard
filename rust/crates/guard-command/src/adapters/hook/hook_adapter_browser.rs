@@ -374,7 +374,9 @@ fn omp_flattened(rest: &str) -> Option<(String, String)> {
 }
 
 /// Cursor's `beforeMCPExecution` launch command and the package it runs. A call reached by URL,
-/// or a command that names no package (`server_launch`), has none.
+/// or a command that names no package (`server_launch`), has none. A server Guard's installer
+/// wrapped in its relay runs the package the relay launches; the command stays as Cursor reported
+/// it, so the launch lookup finds the configured entry and checks the wrapper itself.
 fn cursor_launch(prepared: &crate::hook_adapter_value::OMap) -> Option<(String, String)> {
     if prepared.get_str("cursor_source_hook_event") != Some("beforeMCPExecution")
         || string_value(prepared.get("url")).is_some()
@@ -382,7 +384,8 @@ fn cursor_launch(prepared: &crate::hook_adapter_value::OMap) -> Option<(String, 
         return None;
     }
     let command = string_value(prepared.get("command"))?;
-    let mut words = command.split_whitespace();
+    let launched = crate::browser_hook_mcp::relayed_launch(&command);
+    let mut words = launched.as_deref().unwrap_or(&command).split_whitespace();
     let program = words.next()?;
     let args: Vec<String> = words.map(str::to_owned).collect();
     let launch = server_launch(program, &args)?;

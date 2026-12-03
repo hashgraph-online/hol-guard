@@ -19,9 +19,7 @@ pub(crate) fn verified_note_directory_target(
     value: &str,
     context: super::super::PathContext<'_>,
 ) -> Option<String> {
-    if cfg!(windows) || context.cwd.is_none() {
-        return None;
-    }
+    context.cwd?;
     let home = context.home_dir?;
     let spelled;
     let value = match super::home_variable::tilde_spelling(value) {
@@ -55,15 +53,25 @@ pub(crate) fn verified_note_directory_target(
     }
     // No link anywhere in the spelling: the operand must already be the
     // canonical directory it names.
-    let canonical = std::fs::canonicalize(supplied).ok()?;
-    if canonical != supplied || !canonical.is_dir() {
+    if !super::sibling::own_canonical_spelling(supplied) || !supplied.is_dir() {
         return None;
     }
-    let home = std::fs::canonicalize(home).ok()?;
-    if !note_directory(&canonical, &home) {
+    // `canonicalize` answers with the `\\?\` verbatim form on Windows, which
+    // no reported directory is written as, so there the home and the
+    // directory are compared in the drive spelling both were checked in.
+    #[cfg(windows)]
+    let (directory, home) = {
+        if !super::sibling::own_canonical_spelling(Path::new(home)) {
+            return None;
+        }
+        (supplied.to_path_buf(), PathBuf::from(home))
+    };
+    #[cfg(not(windows))]
+    let (directory, home) = (supplied.to_path_buf(), std::fs::canonicalize(home).ok()?);
+    if !note_directory(&directory, &home) {
         return None;
     }
-    canonical.to_str().map(str::to_owned)
+    directory.to_str().map(str::to_owned)
 }
 
 /// `dir` is a notes root or a visible directory below one. A notes root is
@@ -71,7 +79,7 @@ pub(crate) fn verified_note_directory_target(
 /// and must resolve to itself.
 fn note_directory(dir: &Path, home: &Path) -> bool {
     let rooted = |root: PathBuf, relative: &Path| {
-        std::fs::canonicalize(&root).is_ok_and(|resolved| resolved == root) && visible(relative)
+        super::sibling::own_canonical_spelling(&root) && visible(relative)
     };
     let shared = super::super::read_paths::AGENT_NOTE_ROOTS
         .iter()

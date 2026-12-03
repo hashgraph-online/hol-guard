@@ -23,7 +23,7 @@ def test_ci_contract_plan_has_a_required_focused_test_provider() -> None:
     job = workflow["jobs"]["ci-contract-tests"]
     required = workflow["jobs"]["required"]["needs"]
     assert "ci-contract-tests" in required
-    assert "needs.plan.outputs.platform_required == 'false'" in job["if"]
+    assert "needs.plan.outputs.contract_only == 'true'" in job["if"]
     assert "tests/test_ci_*.py" in job["steps"][-1]["run"]
     assert "git diff -z --name-only" in job["steps"][-1]["run"]
     assert job["timeout-minutes"] == 8
