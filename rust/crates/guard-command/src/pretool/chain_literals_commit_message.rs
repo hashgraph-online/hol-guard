@@ -85,8 +85,9 @@ pub(super) fn message_slot(
     if segment.contains("\\ ") || segment.contains("\\\t") {
         return false;
     }
-    // A line continuation joins the lines into one command.
-    let segment = segment.replace("\\\n", " ");
+    // A line continuation is removed, so the words on either side of it join
+    // unless a blank already stands between them.
+    let segment = segment.replace("\\\n", "");
     let words: Vec<&str> = segment.split_whitespace().collect();
     commit_message_flag(&words) || gh_text::text_flag(&words)
 }

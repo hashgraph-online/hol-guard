@@ -23,10 +23,11 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
     {
         return false;
     }
-    // The turn tools belong to the Claude desktop app, which serves them to
-    // Claude Code. Under any other harness the same name could only come
-    // from a server the user configured, so it keeps its MCP review.
-    if host_turn_tool && harness != "claude-code" {
+    // The Claude desktop app serves the turn tools to Claude Code only; under
+    // another harness the name comes from a configured server and is reviewed.
+    if (host_turn_tool && harness != "claude-code")
+        || task_tools::foreign_task_tool(tool_name, harness)
+    {
         return false;
     }
     let Some(root) = payload.as_object() else {
@@ -209,6 +210,7 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         return false;
     };
     todos.len() <= 64
+        && task_tools::inert_task_text(input)
         && todos.iter().all(|todo| {
             let Some(item) = todo.as_object() else {
                 return false;

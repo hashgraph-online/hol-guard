@@ -112,7 +112,12 @@ pub(super) fn text_flag(words: &[&str]) -> bool {
     };
     *gh == "gh"
         && texts.contains(last)
-        && !before.contains(&"--")
+        // `--` ends gh's flags however it is quoted, as in `'--'` or `\--`.
+        && !before.iter().any(|word| {
+            word.chars()
+                .filter(|character| !matches!(character, '"' | '\'' | '\\'))
+                .eq("--".chars())
+        })
         && before
             .last()
             .is_none_or(|previous| not_a_valued_flag(previous, switches))

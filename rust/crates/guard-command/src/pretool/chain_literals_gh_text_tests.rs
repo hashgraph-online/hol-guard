@@ -59,6 +59,12 @@ fn other_gh_slots_keep_the_heredoc_opaque() {
         // An escaped blank glues the flag to the word before it.
         "gh release create v1 \\ --notes",
         "gh pr create -- --body",
+        // A quoted or escaped `--` still ends gh's flags.
+        "gh release create v1 '--' README.md --notes",
+        "gh release create v1 \"--\" README.md --notes",
+        "gh release create v1 \\-- README.md --notes",
+        // A line continuation with no blank before it joins two words.
+        "gh release create v1 --title=x\\\n--notes",
         // Commands that do not post the text, or flags not listed.
         "gh pr view --body",
         "gh api repos/o/r/issues -f body=x --body",
@@ -81,4 +87,10 @@ fn other_gh_slots_keep_the_heredoc_opaque() {
     ] {
         assert_eq!(projected(command), None, "{command}");
     }
+}
+
+#[test]
+fn a_line_continuation_after_a_blank_keeps_the_words_apart() {
+    let command = format!("gh release create v1 --title x \\\n--notes \"{BODY}\"");
+    assert!(projected(&command).is_some(), "{command}");
 }
