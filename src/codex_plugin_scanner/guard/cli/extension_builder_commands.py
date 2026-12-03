@@ -382,7 +382,7 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
     except KeyboardInterrupt:
         return 130
     if args.json:
-        print(canonical_json(result), end="", file=output)
+        output.write(canonical_json(result))
     else:
         _emit(result, args.extension_builder_command, output)
     if args.extension_builder_command == "diff" and result.get("changed"):
