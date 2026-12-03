@@ -322,7 +322,15 @@ fn subject() -> McpToolPolicySubjectV1 {
 }
 
 fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<String>> {
-    let subject = subject();
+    selectors_in_session(observations, None)
+}
+
+fn selectors_in_session(
+    observations: &[McpToolPolicyObservationV1],
+    session: Option<&str>,
+) -> Flow<Vec<String>> {
+    let mut subject = subject();
+    subject.noise_session = session.map(str::to_owned);
     let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
         .expect("normalizes")
         .expect("browser intent");
@@ -358,6 +366,49 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
     assert!(selectors[2..]
         .iter()
         .all(|selector| selector.starts_with("mcp-temporary-grant:v1:")));
+}
+
+/// The row path files a call's session through `scope_intent`, and the policy flow names the
+/// session in `selectors_in_order`; both must name the same session-site grant.
+#[test]
+fn filed_session_grant_is_the_one_the_policy_flow_tries() {
+    let session = "0123456789abcdef0123456789abcdef";
+    let home = tempfile::tempdir().expect("home");
+    let Err(Stop::Need(need)) = selectors_in_session(&[], Some(session)) else {
+        panic!("expected the driver scope need");
+    };
+    let result = answer(None, Some(home.path()), &need).expect("answered");
+    let observed = [McpToolPolicyObservationV1 { need, result }];
+    let tried = |session: Option<&str>| match selectors_in_session(&observed, session) {
+        Ok(selectors) => selectors,
+        _ => panic!("expected selectors"),
+    };
+    let subject = subject();
+    let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
+        .expect("normalizes")
+        .expect("browser intent");
+    let mut projection = crate::mcp_relay_decide::ask_row::Projection {
+        launch_target: String::new(),
+        risk_summary: String::new(),
+        browser_intent: filed_intent(&intent),
+    };
+    crate::mcp_relay_decide::ask_row::scope_intent(
+        &mut projection,
+        &home.path().to_string_lossy(),
+        &element_arguments(),
+        "codex",
+        (None, Some(session)),
+    );
+    let filed = projection.browser_intent.expect("filed intent");
+    let risks = ["browser_interaction"];
+    let session_grants: Vec<String> = site_grant_selectors(&filed, &risks)
+        .into_iter()
+        .filter(|selector| selector.contains(":session:"))
+        .collect();
+    assert_eq!(session_grants.len(), 1, "{session_grants:?}");
+    assert!(tried(Some(session)).contains(&session_grants[0]));
+    assert!(!tried(Some("fedcba9876543210fedcba9876543210")).contains(&session_grants[0]));
+    assert!(!tried(None).contains(&session_grants[0]));
 }
 
 #[test]
