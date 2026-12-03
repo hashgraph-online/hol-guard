@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 mod file_mutation_output;
 mod output_instructions;
 mod source_slice;
+mod test_source_name;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractedOutput {
@@ -534,7 +535,9 @@ fn local_samples_should_be_unsuppressed(path: &str) -> bool {
         "test",
         "tests",
     ];
-    if parts.iter().any(|part| docs.contains(part)) {
+    if parts.iter().any(|part| docs.contains(part))
+        || test_source_name::is_test_source_name(&normalized)
+    {
         return false;
     }
     ![".adoc", ".md", ".mdx", ".rst", ".txt"]
