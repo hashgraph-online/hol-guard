@@ -43417,6 +43417,102 @@
       "expect": "not_allow"
     },
     {
+      "id": "grep-repo-past-committed-credential-named-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repo-for-function-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "def reset",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-vectors-folder-for-absent-word",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "ApiKeyForm",
+        "path": "${HOME}/Code/scanner-kit/testdata"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-repo-for-key-name-in-committed-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "aws_access_key_id",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-vectors-folder-for-any-character",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/Code/scanner-kit/testdata"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-from-repo-into-cloud-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
       "id": "source-file-named-for-credential-cd-count-and-print",
       "fix_area": "shell",
       "harnesses": [
