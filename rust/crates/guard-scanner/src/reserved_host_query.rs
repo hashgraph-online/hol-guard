@@ -76,6 +76,11 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     !value.is_empty()
         && !value.starts_with(['&', '#'])
         && !carries_second_link(value)
+        // A percent escape splits the runs the generated-value checks look
+        // for, so an encoded key would read as a short sample. Sample links
+        // have no reason to escape a value, so an escaped one keeps its
+        // finding.
+        && !value.contains('%')
         && !super::has_long_alphanumeric_run(value)
         && !super::has_mixed_case_key_run(value)
 }
@@ -135,6 +140,22 @@ mod tests {
         ] {
             assert!(!flagged(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_percent_encoded_generated_value_keeps_the_finding() {
+        // Built from pieces so the file holds no key-shaped literal.
+        let key: String = ["Qw8", "Zt4", "Lm2", "Rx6", "Vb9", "Hn3", "Jk7", "Pd5"].concat();
+        let encoded: String = key.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        for parameter in ["token", "api_key", "access_token"] {
+            let plain = format!("see https://app.example.test/?{parameter}={key}\n");
+            let escaped = format!("see https://app.example.test/?{parameter}={encoded}\n");
+            let partly = format!("see https://app.example.test/?{parameter}=ab%2D{key}\n");
+            assert!(flagged(&plain), "plain {parameter}");
+            assert!(flagged(&escaped), "escaped {parameter}");
+            assert!(flagged(&partly), "partly escaped {parameter}");
+        }
+        assert!(!flagged("see https://app.example.test/?token=abc123\n"));
     }
 
     #[test]
