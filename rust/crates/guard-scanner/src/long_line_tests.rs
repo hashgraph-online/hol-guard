@@ -41,10 +41,25 @@ fn long_lines_of_other_set_aside_shapes_scan_in_linear_time() {
         // Field copies, with a trailing comment or a following field.
         "password = cfg.password # from the config ",
         "token: session.token, ",
-        // A format placeholder and an ellipsis stand-in.
-        "f\"token={value}\" ",
+        // An ellipsis stand-in.
         "password = \"...\" ",
     ] {
-        scan_within_budget(&repeated(unit));
+        // A shape that is not set aside ends the scan at its first match,
+        // which would leave the rest of the line untested.
+        let result = scan_within_budget(&repeated(unit));
+        assert!(
+            result.matches.is_empty(),
+            "{unit:?} {:?}",
+            result.reason_code
+        );
     }
+}
+
+#[test]
+fn a_match_that_runs_onto_the_next_line_reads_that_line_again() {
+    // The second match's code span closes on the next line, after the value,
+    // so facts kept for the first line must not answer for it.
+    let text = "Set `TOKEN=` then `PASSWORD:\n` to `Zq8wV3nB7kL2pT6r` first.\n";
+    let result = scan_text(text, false, true, MAX_SCAN_BYTES, None);
+    assert!(!result.matches.is_empty());
 }
