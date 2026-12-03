@@ -804,10 +804,15 @@ transcript in the pull request (after BP-T052).
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
   Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
   forgotten from the page; a new site allow is made from the approval card or the CLI.
-- [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
+- [x] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
   native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
-  only forwards the arguments. `sites allow` waits on its daemon route.
+  only forwards the arguments.
+  - Landed: `sites allow SITE` files nothing and calls no route. It answers
+    `site_allow_needs_approval_card` and says to allow the site on its approval card. A route proof
+    is a challenge the caller reads back, which the agent Guard reviews could answer itself, so an
+    allow from the command line would be self-approval. The daemon keeps no allow route, as the
+    BP-T073 routes already promise.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.

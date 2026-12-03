@@ -394,6 +394,55 @@ fn a_missing_challenge_or_empty_site_is_refused() {
 }
 
 #[test]
+fn sites_allow_files_nothing_and_points_to_the_card() {
+    assert_eq!(
+        command(&["sites", "allow", "https://shop.example.test"]).action,
+        Action::SitesAllow("https://shop.example.test".to_owned())
+    );
+    assert!(parse(&argv(&["sites", "allow", "example.test", "--yes"])).is_err());
+    assert_eq!(
+        parse(&argv(&["sites", "allow"])),
+        Err("the following arguments are required: site".to_owned())
+    );
+    let mut daemon = FakeDaemon::default();
+    let mut asked = prompt(true, "y");
+    let outcome = drive(
+        &["sites", "allow", "https://shop.example.test"],
+        &mut daemon,
+        &mut asked,
+    );
+    assert_eq!(outcome.code, 2);
+    assert!(outcome.out.is_empty());
+    assert!(outcome.err.starts_with(
+        "site_allow_needs_approval_card: Guard allows a site only from its approval card"
+    ));
+    // No preview, no proof and no question: nothing reaches the daemon.
+    assert!(daemon.calls.is_empty());
+    assert_eq!(asked.asked, 0);
+    let outcome = drive(
+        &["--json", "sites", "allow", "example.test"],
+        &mut daemon,
+        &mut prompt(false, ""),
+    );
+    let answer: Value = serde_json::from_str(outcome.out.trim()).expect("json");
+    assert_eq!(answer["ok"], json!(false));
+    assert_eq!(
+        answer["error"]["code"],
+        json!("site_allow_needs_approval_card")
+    );
+    assert!(daemon.calls.is_empty());
+    let outcome = drive(
+        &["sites", "allow", " "],
+        &mut daemon,
+        &mut prompt(false, ""),
+    );
+    assert_eq!(
+        outcome.err,
+        "invalid_request: Name a site, for example https://shop.example.test.\n"
+    );
+}
+
+#[test]
 fn daemon_failures_keep_their_code() {
     let ok = daemon_answer(&json!({"ok": {"grants": []}})).expect("row");
     assert_eq!(ok.get("grants"), Some(&json!([])));

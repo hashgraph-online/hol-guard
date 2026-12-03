@@ -5,7 +5,9 @@
 //! argument here. This module calls the daemon's browser routes (`/v1/browser/...`, BP-T073) and
 //! writes the answer. The daemon owns every rule: which rows are live, what a site block or forget
 //! covers, and the one-use proofs. Each change previews first, shows what it touches, asks, then
-//! presents the preview's proof. Nothing here can produce an allow.
+//! presents the preview's proof. Nothing here can produce an allow: `sites allow` names a site and
+//! says where it is allowed instead. An allow from a command line would let the agent Guard reviews
+//! allow a site for itself, so a site is allowed only by the user, on the site's approval card.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -32,6 +34,8 @@ const SESSIONS_PATH: &str = "/v1/browser/sessions";
 const GRANTS_PATH: &str = "/v1/browser/grants";
 const SITES_PATH: &str = "/v1/browser/sites";
 const TIMEOUT_MS: u64 = 10_000;
+/// The refusal `sites allow` answers with: a site is allowed on its approval card.
+const SITE_ALLOW_ON_CARD: &str = "site_allow_needs_approval_card";
 
 /// The daemon's browser routes. The runtime uses the loopback client; tests use a fake.
 trait Daemon {
@@ -128,6 +132,7 @@ impl Session<'_> {
             Action::GrantsList => self.emit(&daemon.get(GRANTS_PATH)?, render::grants),
             Action::SitesList => self.emit(&daemon.get(SITES_PATH)?, render::sites),
             Action::GrantsRevoke(id) => self.revoke(daemon, *id),
+            Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
         }
@@ -229,6 +234,20 @@ fn named_site(site: &str) -> Result<&str, Failure> {
         ));
     }
     Ok(site)
+}
+
+/// Why `sites allow` files nothing, and where the user allows a site instead.
+fn site_allow(site: &str) -> Failure {
+    if let Err(refusal) = named_site(site) {
+        return refusal;
+    }
+    failure(
+        SITE_ALLOW_ON_CARD,
+        "Guard allows a site only from its approval card, never from a command, because the \
+         agent Guard reviews can run commands too. When Guard next asks about a browser action \
+         on this site, choose a site grant or \"Always allow this action on this site\" on the \
+         card. Remove a remembered allow with hol-guard browser sites forget SITE.",
+    )
 }
 
 fn challenge(preview: &Map<String, Value>) -> Result<String, Failure> {
