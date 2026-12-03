@@ -207,6 +207,8 @@ class BenignFixture:
             # A checkout whose tests folder keeps an environment fixture beside its sources.
             "ledger_service": self.home / "Code" / "ledger-service",
             "credential_named_sources": self.home / "Code" / "scanner-kit",
+            # A checkout that commits gzip test data named for lexer tokens.
+            "binary_data_sources": self.home / "Code" / "parser-lab",
             # A checkout whose Cargo configuration hands `rustc` a codegen backend.
             "cargo_codegen_backend": self.home / "Code" / "codegen-lab",
             "feature_app": feature_app_path(self.home),

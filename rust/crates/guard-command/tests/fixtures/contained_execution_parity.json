@@ -254,6 +254,39 @@
       }
     },
     {
+      "operation": "python_runtime_args",
+      "input": {
+        "command": [
+          "python3",
+          "-u",
+          "-I",
+          "-c",
+          "print(1)"
+        ]
+      },
+      "expected": {
+        "value": [
+          "-u",
+          "-I"
+        ]
+      }
+    },
+    {
+      "operation": "python_runtime_args",
+      "input": {
+        "command": [
+          "python3",
+          "-u",
+          "-u",
+          "-c",
+          "print(1)"
+        ]
+      },
+      "expected": {
+        "value": null
+      }
+    },
+    {
       "operation": "contained_kind",
       "input": {
         "command": [
