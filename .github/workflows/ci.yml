@@ -1523,6 +1523,7 @@ jobs:
                                  "native-gates"]
           platform_providers = ["native-runtime-test-archive", "native-workspace",
                                 "native-offline-previous", "native-offline-upgrade", "dashboard",
+                                "dashboard-integration-wheel", "dashboard-integration",
                                 "native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]

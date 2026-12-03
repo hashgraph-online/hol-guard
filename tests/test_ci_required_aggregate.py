@@ -190,6 +190,8 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         "native-offline-previous",
         "native-offline-upgrade",
         "dashboard",
+        "dashboard-integration-wheel",
+        "dashboard-integration",
         "ci-contract-tests",
     ):
         needs[provider]["result"] = "skipped"
