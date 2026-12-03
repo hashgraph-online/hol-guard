@@ -16,6 +16,8 @@
 //! a longer value and stays flagged. Every other mark stays flagged too, since the rule reads the second character of `==`, `=>` or `={`
 //! as the value and the real value follows it.
 
+use crate::line_view::LineView;
+
 /// The most characters an ellipsis value may have.
 const MAX_DOTS: usize = 3;
 
@@ -23,15 +25,15 @@ const MAX_DOTS: usize = 3;
 const MIN_SECRET_RUN: usize = 12;
 
 /// Whether `value` is an ellipsis, or a backtick that closes the code span
-/// the name was written in. `preceding` is the text before the match and
-/// `rest` the text after it on the same line.
-pub(crate) fn is_bare_marks(value: &str, preceding: &str, rest: &str) -> bool {
+/// the name was written in. `line` holds the facts of the match's line: the
+/// text in front of the match and the text after it.
+pub(crate) fn is_bare_marks(value: &str, line: &LineView<'_>) -> bool {
+    let rest = line.rest_of_line();
     let count = value.chars().count();
     let ellipsis = (1..=MAX_DOTS).contains(&count)
         && value.chars().all(|mark| matches!(mark, '.' | '…'))
         && !continues_value(rest);
-    let line = preceding.rsplit(['\r', '\n']).next().unwrap_or("");
-    let closes_span = value == "`" && opens_code_span(line) && !holds_secret_shape(rest);
+    let closes_span = value == "`" && opens_code_span(line) && !holds_secret_shape(line, rest);
     ellipsis || closes_span
 }
 
@@ -45,37 +47,42 @@ fn continues_value(rest: &str) -> bool {
 /// Whether the rest of the line holds a run that could be the value the
 /// prose goes on to give, as in "set `NAME=` to `<value>`": twelve or more
 /// letters, digits or token marks with at least one letter and one digit.
-fn holds_secret_shape(rest: &str) -> bool {
-    rest.split(|mark: char| {
-        !(mark.is_ascii_alphanumeric() || matches!(mark, '_' | '-' | '+' | '/'))
-    })
-    .any(|run| {
-        run.len() >= MIN_SECRET_RUN
-            && run.bytes().any(|byte| byte.is_ascii_digit())
-            && run.bytes().any(|byte| byte.is_ascii_alphabetic())
-    })
+fn holds_secret_shape(line: &LineView<'_>, rest: &str) -> bool {
+    line.holds_run(rest, is_run_mark, secret_shaped)
 }
 
-/// Whether `line` ends inside a code span: it holds an odd number of
-/// backticks and the last one starts a word, as a span opener in prose does.
-/// A backtick written inside a string, such as `'`'`, follows a quote and
-/// opens nothing.
-fn opens_code_span(line: &str) -> bool {
-    if line.matches('`').count() % 2 == 0 {
+fn is_run_mark(mark: char) -> bool {
+    mark.is_ascii_alphanumeric() || matches!(mark, '_' | '-' | '+' | '/')
+}
+
+fn secret_shaped(run: &str) -> bool {
+    run.len() >= MIN_SECRET_RUN
+        && run.bytes().any(|byte| byte.is_ascii_digit())
+        && run.bytes().any(|byte| byte.is_ascii_alphabetic())
+}
+
+/// Whether the line in front of the match ends inside a code span: it holds
+/// an odd number of backticks and the last one starts a word, as a span
+/// opener in prose does. A backtick written inside a string, such as `'`'`,
+/// follows a quote and opens nothing.
+fn opens_code_span(line: &LineView<'_>) -> bool {
+    let (backticks, last) = line.backticks_before();
+    if backticks % 2 == 0 {
         return false;
     }
-    let Some(at) = line.rfind('`') else {
+    let Some(before) = last else {
         return false;
     };
-    line[..at]
-        .chars()
-        .next_back()
-        .is_none_or(|before| before.is_whitespace() || matches!(before, '(' | '[' | '*' | '_'))
+    before.is_none_or(|before| before.is_whitespace() || matches!(before, '(' | '[' | '*' | '_'))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_bare_marks;
+    use crate::line_view::OwnedLine;
+
+    fn is_bare_marks(value: &str, preceding: &str, rest: &str) -> bool {
+        super::is_bare_marks(value, &OwnedLine::new(preceding, "", rest).view())
+    }
     use crate::scan_text;
     use guard_rules::MAX_SCAN_BYTES;
 
