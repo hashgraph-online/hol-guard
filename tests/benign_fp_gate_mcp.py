@@ -402,6 +402,17 @@ def evidence_drained(worker: HookWorker) -> Iterator[None]:
             publisher.request_publish()
 
 
+_RECEIPT_KEYS = (
+    "artifact_name",
+    "policy_decision",
+    "approval_source",
+    "harness",
+    "capabilities_summary",
+    "diff_summary",
+    "provenance_summary",
+)
+
+
 def drain_report(worker: HookWorker) -> dict[str, object]:
     """What the evidence drain did, named in a failing case's message."""
     publisher = worker.policy_snapshot_publisher
@@ -414,8 +425,12 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
         "transport": callable(transport) and transport() is not None,
         "bound": getattr(publisher, "_direct_lane_evidence_bound", None),
         # Which receipts the drain wrote, so a missing review row names its step.
+        # The hash prefix and summaries show whether a saved row's hash still matched the call.
         "receipts": [
-            {key: receipt.get(key) for key in ("artifact_name", "policy_decision", "approval_source", "harness")}
+            {
+                **{key: receipt.get(key) for key in _RECEIPT_KEYS},
+                "artifact_hash": str(receipt.get("artifact_hash") or "")[:12],
+            }
             for receipt in worker.store.list_receipts(limit=5)
         ],
     }
