@@ -42,7 +42,10 @@ pub(in crate::pretool) fn carry_settings(
     let contained = projected.minimum_action == "sandbox-required"
         && projected.reason_code.starts_with("native_")
         && projected.reason_code.ends_with("_containment_required");
-    if !contained || projected.action.sensitive_target || !sandbox_host {
+    if !(contained || plain_python_behind_local_path(projected, command, projected_command))
+        || projected.action.sensitive_target
+        || !sandbox_host
+    {
         return false;
     }
     // A `PYTHONPATH` adds directories the program imports from, which the
@@ -85,6 +88,30 @@ pub(in crate::pretool) fn carry_settings(
         mark_contained(projected);
     }
     admitted
+}
+
+/// Whether `command` is a Python run Guard lets run directly once its
+/// settings are removed (`projected_command`), behind nothing but a
+/// `PYTHONPATH` of directories inside the working directory
+/// (`PYTHONPATH=src python3 -c 'print(1)'`). The setting only adds places the
+/// program imports from, so the workspace sandbox, which runs the text as
+/// sent, holds the run without a review. The callers' import scan still
+/// keeps the review when a module there needs what the sandbox withholds.
+fn plain_python_behind_local_path(
+    projected: &PreToolResultV1,
+    command: &str,
+    projected_command: &str,
+) -> bool {
+    matches!(projected.minimum_action.as_str(), "allow" | "warn")
+        && crate::native_command_controls::local_pythonpath(command.trim()).is_some_and(
+            |(_, program)| {
+                program == projected_command.trim()
+                    && program
+                        .split_whitespace()
+                        .next()
+                        .is_some_and(|word| matches!(word, "python" | "python3"))
+            },
+        )
 }
 
 /// The sibling repository root the sink runs `command` from, if any.
