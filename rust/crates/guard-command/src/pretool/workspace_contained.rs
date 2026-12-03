@@ -793,6 +793,35 @@ fn windows_chain(
     mark_contained(result);
 }
 
+/// Whether the Windows planner reads `command`, settings included, and none
+/// of the chain gate's content checks keep its review. The command without
+/// its settings already passed the whole gate.
+fn windows_settings_admitted(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let Some(chain) = super::windows_workspace::split(command, Path::new(cwd), context.home_dir)
+    else {
+        return false;
+    };
+    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    }) else {
+        return false;
+    };
+    let mut scratch = projected.clone();
+    !credential_names::names_credential_path(&model, &chain.root)
+        && !windows_content_keeps_review(&mut scratch, &model, command, context)
+        && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+}
+
 /// Whether a command the Windows planner reads still keeps its review for
 /// what its program does: it reaches the network, a system file or the
 /// checkout's Git machinery, or is Python fed on standard input that reaches

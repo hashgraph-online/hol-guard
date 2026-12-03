@@ -72,6 +72,16 @@ pub(in crate::pretool) fn carry_settings(
     {
         return false;
     }
+    // Windows runs no shell in its sandbox: the planner reads the command as
+    // sent, settings included, into steps, and the same content checks the
+    // chain gate applies to the command without its settings apply to it.
+    if cfg!(windows) {
+        let admitted = super::windows_settings_admitted(projected, command, context);
+        if admitted {
+            mark_contained(projected);
+        }
+        return admitted;
+    }
     let admitted =
         super::super::workspace_git_environment::session_git_variables(execution_environment)
             .and_then(|variables| {
