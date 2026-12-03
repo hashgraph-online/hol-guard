@@ -50991,6 +50991,153 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-route-read-auth-status-codes",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/routes/items_route.ts"
+      },
+      "tool_response": {
+        "stdout": "import { NextResponse } from 'next/server';\n\nconst DEFAULT_AUTH_MESSAGE = 'Authentication required';\n\nexport async function POST(request: Request) {\n  try {\n    return NextResponse.json(await handle(request));\n  } catch (error) {\n    if (error instanceof AdminAuthError) {\n      const errorToken = 'AUTH_REQUIRED';\n      return NextResponse.json(\n        { error: { code: errorToken, token: 'missing', message: DEFAULT_AUTH_MESSAGE } },\n        { status: 401 },\n      );\n    }\n    throw error;\n  }\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-route-read-live-value-beside-status-codes",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/routes/items_route.ts"
+      },
+      "tool_response": {
+        "stdout": "import { NextResponse } from 'next/server';\n\nconst DEFAULT_AUTH_MESSAGE = 'Authentication required';\n\nexport async function POST(request: Request) {\n  try {\n    return NextResponse.json(await handle(request));\n  } catch (error) {\n    if (error instanceof AdminAuthError) {\n      const errorToken = 'AUTH_REQUIRED';\n      return NextResponse.json(\n        { error: { code: errorToken, token: 'Kq7vR2mX9pL4wT8zQ1sB6nYd', message: DEFAULT_AUTH_MESSAGE } },\n        { status: 401 },\n      );\n    }\n    throw error;\n  }\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "post-tool-route-grep-context-auth-status-codes",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n -B3 -A6 \"catch\" src/routes/items_route.ts"
+      },
+      "tool_response": {
+        "stdout": "5-export async function POST(request: Request) {\n6-  try {\n7-    return NextResponse.json(await handle(request));\n8:  } catch (error) {\n9-    if (error instanceof AdminAuthError) {\n10-      const errorToken = 'AUTH_REQUIRED';\n11-      return NextResponse.json(\n12-        { error: { code: errorToken, token: 'missing', message: DEFAULT_AUTH_MESSAGE } },\n13-        { status: 401 },\n14-      );\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-route-grep-context-live-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "grep -n -B3 -A6 \"catch\" src/routes/items_route.ts"
+      },
+      "tool_response": {
+        "stdout": "5-export async function POST(request: Request) {\n6-  try {\n7-    return NextResponse.json(await handle(request));\n8:  } catch (error) {\n9-    if (error instanceof AdminAuthError) {\n10-      const errorToken = 'AUTH_REQUIRED';\n11-      return NextResponse.json(\n12-        { error: { code: errorToken, token: 'Kq7vR2mX9pL4wT8zQ1sB6nYd', message: DEFAULT_AUTH_MESSAGE } },\n13-        { status: 401 },\n14-      );\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "post-tool-spec-read-reserved-example-link-parameter",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,11p src/routes/items_route.spec.ts"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it, vi } from 'vitest';\nimport { reportError } from './report';\n\ndescribe('reportError', () => {\n  it('keeps the draft out of the log', async () => {\n    const log = vi.fn();\n    const draft = 'Draft notes https://dashboard.example.test/review?token=abc123 for the board';\n    await reportError(new Error('boom'), { draft, log });\n    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n  });\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-spec-read-live-value-in-example-link",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,11p src/routes/items_route.spec.ts"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it, vi } from 'vitest';\nimport { reportError } from './report';\n\ndescribe('reportError', () => {\n  it('keeps the draft out of the log', async () => {\n    const log = vi.fn();\n    const draft = 'Draft notes https://dashboard.example.test/review?token=Kq7vR2mX9pL4wT8zQ1sB6nYd for the board';\n    await reportError(new Error('boom'), { draft, log });\n    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n  });\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-spec-read-link-parameter-on-real-looking-host",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,11p src/routes/items_route.spec.ts"
+      },
+      "tool_response": {
+        "stdout": "import { describe, expect, it, vi } from 'vitest';\nimport { reportError } from './report';\n\ndescribe('reportError', () => {\n  it('keeps the draft out of the log', async () => {\n    const log = vi.fn();\n    const draft = 'Draft notes https://dashboard.example-corp.com/review?token=abc123 for the board';\n    await reportError(new Error('boom'), { draft, log });\n    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('abc123'));\n  });\n});\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "post-tool-source-read-format-string-credential-placeholder",
       "fix_area": "secrets",
       "harnesses": [

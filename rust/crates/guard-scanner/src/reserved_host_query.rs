@@ -1,0 +1,124 @@
+//! A credential-named query parameter in a link to a reserved example host.
+//!
+//! Tests and docs write `https://app.example.test/review?token=abc123` to check
+//! that a link's parameters are redacted, or to show where a parameter goes.
+//! `example.com`, `example.net`, `example.org` and every name under `.test`,
+//! `.example` and `.invalid` are reserved (RFC 2606, RFC 6761) and never reach
+//! a real service, so the value has nowhere to be used. A value with the shape
+//! of a generated key keeps its finding, since that may be a real one pasted
+//! into a sample link, and so does a link that carries an account (`user@`)
+//! or names `localhost`, which can be a real local service.
+
+/// Whether `matched` is a parameter of a URL to a reserved example host that
+/// ends `preceding`, with a value that does not look generated.
+pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
+    if !preceding.ends_with(['?', '&'])
+        || !matched.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return false;
+    }
+    let url_start = preceding
+        .rfind(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}'
+                )
+        })
+        .map_or(0, |index| index + 1);
+    let url = &preceding[url_start..];
+    let Some(scheme_end) = url.find("://") else {
+        return false;
+    };
+    let scheme = &url[..scheme_end];
+    if scheme.is_empty()
+        || !scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    {
+        return false;
+    }
+    let after_scheme = &url[scheme_end + 3..];
+    let authority = &after_scheme[..after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len())];
+    if authority.contains('@') {
+        return false;
+    }
+    let host = authority
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.');
+    if !is_reserved_example_host(host) {
+        return false;
+    }
+    let value = super::assignment_value(matched).unwrap_or_default();
+    let value = &value[..value.find(['&', '#']).unwrap_or(value.len())];
+    !value.is_empty()
+        && !super::has_long_alphanumeric_run(value)
+        && !super::has_mixed_case_key_run(value)
+}
+
+fn is_reserved_example_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let Some((rest, tld)) = host.rsplit_once('.') else {
+        return false;
+    };
+    if rest.is_empty() || rest.split('.').any(str::is_empty) {
+        return false;
+    }
+    match tld {
+        "test" | "example" | "invalid" => true,
+        "com" | "net" | "org" => rest == "example" || rest.ends_with(".example"),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::scan_text;
+
+    fn flagged(text: &str) -> bool {
+        [false, true].into_iter().any(|local| {
+            scan_text(text, local, true, crate::MAX_SCAN_BYTES, None)
+                .matches
+                .iter()
+                .any(|found| found.classifier == "credential-assignment")
+        })
+    }
+
+    #[test]
+    fn a_sample_link_to_a_reserved_host_is_not_a_credential() {
+        for text in [
+            "const draft = 'Draft notes https://dashboard.example.test/review?token=abc123 for the board';\n",
+            "    const draft = 'see https://app.example.test/cb?access_token=not-a-real-one&state=x';\n",
+            "    const draft = 'see https://example.test/hook?secret=placeholder';\n",
+            "fetch(`https://api.example.com/v1/items?page=2&api_key=demo-key`)\n",
+            "Open https://portal.example.org:8443/share?password=hunter2 to see the form.\n",
+            "<a href=\"https://docs.example/login?auth_token=sample\">sign in</a>\n",
+            "redirect: https://sso.example.invalid/callback?state=1&token=abc\n",
+            "- [link](https://example.net/reset?token=reset-1)\n",
+        ] {
+            assert!(!flagged(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_real_host_an_account_or_a_generated_value_keeps_the_finding() {
+        let generated = ["Kq7", "vX2m", "9LpR", "w4Tz", "Nb8e"].concat();
+        let long_run = "a1".repeat(12);
+        for text in [
+            "see https://dashboard.example-corp.com/review?token=abc123 now\n".to_string(),
+            "see https://example.com.evil.io/review?token=abc123 now\n".to_string(),
+            "see https://localhost:3000/review?token=abc123 now\n".to_string(),
+            "see https://ci.test.io/review?token=abc123 now\n".to_string(),
+            "see https://alice@app.example.test/review?token=abc123 now\n".to_string(),
+            format!("see https://app.example.test/review?token={generated} now\n"),
+            format!("see https://app.example.test/review?token={long_run} now\n"),
+            "token=abc123 https://app.example.test/review?\n".to_string(),
+        ] {
+            assert!(flagged(&text), "{text}");
+        }
+    }
+}
