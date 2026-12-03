@@ -8,8 +8,9 @@
 //!
 //! An address is public: it goes into every commit it signs or authors. Only
 //! Git's `user.signingkey` and names that end in `email` or `mail` qualify,
-//! and the part before `@` must not itself look generated, so a key written
-//! as `<generated>@example.com` keeps its screen.
+//! and neither the part before `@` nor any label of the domain may look
+//! generated, so a key written as `<generated>@example.com` or
+//! `dev@<generated>.example.com` keeps its screen.
 
 use super::looks_random;
 
@@ -63,6 +64,7 @@ fn plain_domain(domain: &str) -> bool {
                 && label
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && !looks_random(label)
         })
         && labels
             .last()

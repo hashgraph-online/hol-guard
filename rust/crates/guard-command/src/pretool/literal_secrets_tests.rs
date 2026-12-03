@@ -451,6 +451,8 @@ fn a_signing_or_author_address_is_not_a_secret() {
     let generated = joined(&["Xq7vR2", "mK9pL4", "wT8nB3", "cZ6hJ1"]);
     for text in [
         format!("git -c user.signingkey={generated}@example.com commit -m x"),
+        format!("git -c user.signingkey=dev@{generated}.example.com commit -m x"),
+        format!("GIT_AUTHOR_EMAIL=dev@mail.{generated}.io git commit -m x"),
         format!("GIT_AUTHOR_EMAIL={generated} git commit -m x"),
         format!("git -c user.signingkey={generated} commit -m x"),
         "API_KEY=4815162+dev@users.noreply.github.com npm publish".to_string(),
