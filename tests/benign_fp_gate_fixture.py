@@ -48,6 +48,7 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, scenario_files
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
@@ -344,6 +345,9 @@ def build_fixture(root: Path) -> BenignFixture:
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
+    # The typed-parameter helpers the live Gauntlet prints with `cat`.
+    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
+        _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.

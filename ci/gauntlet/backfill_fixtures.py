@@ -159,6 +159,11 @@ _LOCALE_STRINGS = (
 )
 
 
+def scenario_files(scenario_id: str) -> dict[str, bytes]:
+    """The project files one backfilled case commits, for fixtures that replay it."""
+    return _files(scenario_id)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
