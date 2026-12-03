@@ -19,30 +19,17 @@
 //! string, or anything after the closing quote besides `,`, `;` and closing
 //! brackets keeps the match.
 
+use crate::line_view::LineView;
+
 /// Lines longer than this are not decoded.
 const MAX_LINE_BYTES: usize = 4096;
 
 /// Whether `matched` sits in a line kept as one string whose decoded text
-/// holds nothing `flagged` reports. `preceding` is the text before the
-/// match and `rest_of_line` the text after it up to the line break.
-pub(crate) fn is_clean(
-    matched: &str,
-    preceding: &str,
-    rest_of_line: &str,
-    flagged: impl Fn(&str) -> bool,
-) -> bool {
-    // A line over the cap is never decoded, so look back no further than
-    // the cap and copy nothing when the line cannot fit.
-    let mut window = preceding.len().saturating_sub(MAX_LINE_BYTES + 1);
-    while !preceding.is_char_boundary(window) {
-        window += 1;
-    }
-    let line_start = match preceding[window..].rfind(['\n', '\r']) {
-        Some(at) => window + at + 1,
-        None if window == 0 => 0,
-        None => return false,
-    };
-    let head = &preceding[line_start..];
+/// holds nothing `flagged` reports. `line` holds the text in front of the
+/// match on its line and the text after it up to the line break.
+pub(crate) fn is_clean(matched: &str, line: &LineView<'_>, flagged: impl Fn(&str) -> bool) -> bool {
+    let (head, rest_of_line) = (line.line_before(), line.rest_of_line());
+    // A line over the cap is never decoded, so copy nothing when it cannot fit.
     if head.len() + matched.len() + rest_of_line.len() > MAX_LINE_BYTES {
         return false;
     }

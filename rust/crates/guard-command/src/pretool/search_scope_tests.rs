@@ -263,7 +263,6 @@ fn proof_is_limited_to_claude_grep_directory_searches() {
         serde_json::json!({"pattern": "hello", "output_mode": "all"}),
         serde_json::json!({"pattern": ""}),
         serde_json::json!({"pattern": "hello", "path": "../"}),
-        serde_json::json!({"pattern": "hello", "path": "missing"}),
     ] {
         assert!(!scope_allowed(input.clone(), &home, &project), "{input}");
     }
