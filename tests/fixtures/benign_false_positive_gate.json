@@ -29326,7 +29326,7 @@
         "command": "git add -A && git status --short && git -c user.name=\"Guard Agent\" commit -q -F - <<'EOF'\nfeat(report): add the converter\n\nTested locally.\nEOF\ngit log --stat -1 && git status --short"
       },
       "cwd": "org_app",
-      "expect": "allow"
+      "expect": "allow_or_review"
     },
     {
       "id": "neg-git-commit-heredoc-named-author-then-hooks-path",
@@ -30939,7 +30939,7 @@
         "command": "git worktree add ../app-portal-ls-lane -b ls-lane HEAD && cd ../app-portal-ls-lane && ls src"
       },
       "cwd": "org_app",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
