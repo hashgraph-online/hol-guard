@@ -43530,6 +43530,54 @@
       "expect": "not_allow"
     },
     {
+      "id": "grep-tool-walks-past-committed-gzip-token-data",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse",
+        "path": "${HOME}/Code/parser-lab"
+      },
+      "cwd": "binary_data_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-content-mode-past-committed-gzip-token-data",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "tokens",
+        "output_mode": "content",
+        "-n": true
+      },
+      "cwd": "binary_data_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-multiline-into-committed-gzip-token-data",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse",
+        "path": "${HOME}/Code/parser-lab",
+        "multiline": true
+      },
+      "cwd": "binary_data_sources",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-vectors-folder-for-any-character",
       "fix_area": "negative",
       "harnesses": [
