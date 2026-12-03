@@ -385,3 +385,60 @@ fn a_page_origin_is_left_out_of_the_saved_browser_exact_key() {
     assert_eq!(from_page, unscoped);
     assert_ne!(from_call, unscoped);
 }
+
+#[test]
+fn a_page_scoped_filed_intent_saves_the_context_its_lookup_reads() {
+    use guard_contracts::{BrowserMcpArtifactV1, McpToolArgumentsV1};
+    let artifact = BrowserMcpArtifactV1 {
+        name: "playwright".to_owned(),
+        command: Some("browser_tabs".to_owned()),
+        metadata: serde_json::json!({
+            "server_name": "playwright",
+            "mcp_server_identity": {"identity_hash": "server"},
+            "mcp_tool_identity": {"schema_hash": "schema", "identity_hash": "tool"},
+        })
+        .as_object()
+        .cloned()
+        .unwrap(),
+    };
+    let args = serde_json::json!({"action": "list"})
+        .as_object()
+        .cloned()
+        .unwrap();
+    let filed =
+        crate::mcp_proxy_projection::browser_intent(artifact.clone(), &args).expect("filed");
+    let scoped = crate::browser_grant_scope::scoped_intent(
+        &filed,
+        Some("driver"),
+        &args,
+        "codex",
+        Some("https://docs.example.test/guide/article"),
+    );
+    let pick = |key: &str| scoped.get(key).cloned().unwrap_or(Value::Null);
+    let glue = serde_json::json!({
+        "intent": pick("intent"), "operation": pick("operation"),
+        "target_origin": pick("target_origin"), "origin_source": pick("origin_source"),
+        "target_path_prefix": pick("target_path_prefix"), "profile_mode": pick("profile_mode"),
+        "mcp_server_identity_hash": pick("mcp_server_identity_hash"),
+        "mcp_tool_identity_hash": pick("mcp_tool_identity_hash"),
+        "mcp_schema_hash": pick("mcp_schema_hash"),
+        "sensitive_surface_flags": pick("sensitive_surface_flags"),
+    });
+    let approval: guard_contracts::ApprovalResolutionPlanApprovalV1 =
+        serde_json::from_value(serde_json::json!({
+            "artifact_id": "codex:project:mcp-tool:playwright:browser_tabs",
+            "artifact_type": "tool_call",
+            "browser_intent": glue.clone(),
+        }))
+        .expect("approval");
+    let saved_ctx = super::browser_context(approval.browser_intent.as_ref().unwrap());
+    let normalized = crate::mcp_tool_policy_grants::normalized_browser_intent(
+        &artifact,
+        &McpToolArgumentsV1::Mapping {
+            entries: args.clone().into_iter().collect(),
+        },
+    )
+    .expect("normalize");
+    let lookup_ctx = crate::mcp_tool_policy_grants::exact_match_context(normalized.as_ref());
+    assert_eq!(saved_ctx, lookup_ctx, "filed={filed}\nscoped={scoped}");
+}

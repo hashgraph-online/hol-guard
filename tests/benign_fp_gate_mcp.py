@@ -449,7 +449,43 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
             }
             for receipt in worker.store.list_receipts(limit=5)
         ],
+        # Which saved rows and filed browser intents a saved-exact row's lookup could have matched.
+        "saved": _saved_rows(worker.store),
+        "filed": _filed_intents(worker.store),
     }
+
+
+_INTENT_KEYS = ("intent", "operation", "target_origin", "origin_source", "target_path_prefix", "profile_mode")
+_HASH_KEYS = ("mcp_server_identity_hash", "mcp_tool_identity_hash", "mcp_schema_hash")
+
+
+def _saved_rows(store: GuardStore) -> list[dict[str, object]]:
+    return [
+        {
+            "artifact_id": str(row.get("artifact_id") or "")[:48],
+            **{key: row.get(key) for key in ("harness", "scope", "action", "source")},
+            "workspace": row.get("workspace") is not None,
+        }
+        for row in store.list_policy_decisions()[-6:]
+    ]
+
+
+def _filed_intents(store: GuardStore) -> list[dict[str, object]]:
+    filed: list[dict[str, object]] = []
+    for row in store.list_approval_requests(status=None, limit=6):
+        intent = row.get("browser_intent")
+        if not isinstance(intent, dict):
+            continue
+        filed.append(
+            {
+                "artifact_id": row.get("artifact_id"),
+                "status": row.get("status"),
+                **{key: intent.get(key) for key in _INTENT_KEYS},
+                **{key: str(intent.get(key) or "")[:8] for key in _HASH_KEYS},
+                "flags": intent.get("sensitive_surface_flags"),
+            }
+        )
+    return filed
 
 
 def replay(
