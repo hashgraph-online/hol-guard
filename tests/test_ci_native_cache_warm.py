@@ -59,10 +59,11 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
         # Other workflows can build the same SHA; they must not displace a
         # required producer from the single pending slot in the shared group.
         assert required["concurrency"] == {
-            "group": "${{ (github.event_name == 'push' && "
+            "group": "${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
             "github.ref == 'refs/heads/main') "
             f"&& format('native-ci-build-{{0}}-{platform}', github.sha) "
             f"|| format('native-ci-build-run-{{0}}-{platform}', github.run_id) }}}}",
+            "queue": "max",
             "cancel-in-progress": False,
         }
         assert f"./.github/actions/{action}" in [step.get("uses") for step in job["steps"]]

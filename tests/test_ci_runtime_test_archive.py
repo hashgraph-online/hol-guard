@@ -19,7 +19,12 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
     uploads = [step for step in steps if step.get("name") == "Retain Rust test compilation timings"]
     assert len(uploads) == 1
     upload = uploads[0]
-    assert upload["if"] == ("always() && matrix.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true'")
+    assert upload["if"] == (
+        "always() && "
+        "matrix.check != 'clippy' && "
+        "!startsWith(matrix.check, 'test-runtime-') && "
+        "steps.runtime-archive.outputs.cache-hit != 'true'"
+    )
     assert upload["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     assert upload["with"] == {
         "name": "rust-test-compilation-timings-${{ matrix.check }}-${{ github.run_attempt }}",
@@ -36,7 +41,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
         ("pull_request", "refs/pull/1/merge", False, True),
         ("push", "refs/heads/main", False, False),
         ("schedule", "refs/heads/main", False, True),
-        ("workflow_dispatch", "refs/heads/main", False, True),
+        ("workflow_dispatch", "refs/heads/main", False, False),
         ("push", "refs/heads/release/3.2", False, True),
         ("pull_request", "refs/pull/1/merge", True, False),
         ("push", "refs/heads/main", True, False),
@@ -116,7 +121,6 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
 
 
 def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     action = yaml.safe_load((ROOT / ".github/actions/restore-runtime-tests/action.yml").read_text())
     stages = action["runs"]["steps"]
     restore = next(step for step in stages if step.get("id") == "archive")
@@ -137,11 +141,33 @@ def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
     assert identify["env"]["ARCHIVE_PARTITION"] == "${{ inputs.partition }}"
     assert 'rust_test_archive_inputs --partition "$ARCHIVE_PARTITION"' in identify["run"]
 
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    producer = workflow["jobs"]["native-runtime-test-archive"]
+    producer_steps = producer["steps"]
+    producer_restore = next(step for step in producer_steps if step.get("id") == "runtime-archive")
+    archive = next(step for step in producer_steps if step.get("name") == "Build the exact runtime test archive")
+    upload = next(step for step in producer_steps if step.get("name") == "Upload same-run runtime test archive")
+    save = next(step for step in producer_steps if step.get("name") == "Save successful runtime test archive")
+    assert producer_restore["with"]["partition"] == "runtime"
+    assert archive["run"] == 'bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"'
+    assert archive["env"]["CARGO_CHECK"] == "test-runtime-1"
+    assert upload["with"]["name"] == "rust-test-archive-runtime"
+    assert upload["with"]["overwrite"] is True
+    assert save["if"] == (
+        "steps.runtime-archive.outputs.cache-hit != 'true' && "
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "github.ref == 'refs/heads/main'"
+    )
+    assert save["with"]["key"] == "${{ steps.runtime-archive.outputs.cache-primary-key }}"
+    assert save["with"]["path"] == "${{ runner.temp }}/runtime-test-archive.tar.zst"
+
     consumers = workflow["jobs"]["native-workspace"]["steps"]
-    restore_consumer = next(step for step in consumers if step.get("id") == "runtime-archive")
-    assert restore_consumer["if"] == "matrix.check != 'clippy'"
-    assert restore_consumer["uses"] == "./.github/actions/restore-runtime-tests"
-    assert "matrix.check == 'test-command'" in restore_consumer["with"]["partition"]
+    download = next(step for step in consumers if step.get("name") == "Download the producer runtime archive")
+    stage = next(step for step in consumers if step.get("name") == "Stage the producer runtime archive")
+    validate = next(step for step in consumers if step.get("name") == "Validate the locked Rust workspace")
+    assert download["if"] == "startsWith(matrix.check, 'test-runtime-')"
+    assert stage["if"] == download["if"]
+    assert "RUNTIME_ARCHIVE_HIT" in validate["env"]
 
 
 def test_literal_rust_includes_are_covered_by_the_archive_key():

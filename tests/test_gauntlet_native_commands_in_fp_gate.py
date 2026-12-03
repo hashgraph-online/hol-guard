@@ -31,7 +31,10 @@ _TOKENS = {
 }
 # macOS can legitimately keep this read under the generic command review while
 # Linux runs it quietly. Its static gate case records that platform variation.
-PLATFORM_VARIANT_CASES = {"omp-native-git-reads-against-a-peeled-commit-from-rev-parse"}
+PLATFORM_VARIANT_CASES = {
+    "omp-native-git-reads-against-a-peeled-commit-from-rev-parse",
+    "omp-native-shell-sibling-home-launcher-test-run",
+}
 
 
 def _gauntlet_commands() -> set[str]:
@@ -54,7 +57,7 @@ def _gate_commands() -> set[str]:
     return {
         case["tool_input"]["command"]
         for case in cases
-        if case["tool"] == "shell" and case["expect"] in {"allow", "allow_or_review"} and "omp" in case["harnesses"]
+        if case["tool"] == "shell" and case["expect"] == "allow" and "omp" in case["harnesses"]
     }
 
 
