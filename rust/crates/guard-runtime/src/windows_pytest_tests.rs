@@ -384,3 +384,19 @@ fn reports_a_refusal_as_a_resident_reason_code() {
     assert_eq!(value["reason_code"], json!(UNAVAILABLE));
     assert!(value.get("value").is_none());
 }
+
+/// An activation rewrites `python3` to the environment's `bin`, a path the
+/// shell completes to the `python3.exe` a Windows environment holds.
+#[test]
+fn resolves_a_path_spelled_launcher_with_its_windows_extension() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let root = canonical(directory.path()).expect("a canonical directory");
+    let binaries = root.join(".venv/bin");
+    std::fs::create_dir_all(&binaries).expect("a binaries directory");
+    std::fs::write(binaries.join("python3.exe"), b"MZ").expect("a launcher");
+
+    let launcher = resolved(".venv/bin/python3", &root, "").expect("a resolved launcher");
+    assert_eq!(launcher, binaries.join("python3.exe"));
+    assert_eq!(environment_root(&launcher), Some(root.join(".venv")));
+    assert!(resolved(".venv/bin/missing", &root, "").is_none());
+}

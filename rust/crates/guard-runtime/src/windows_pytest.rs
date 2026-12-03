@@ -109,7 +109,15 @@ const LAUNCHER_EXTENSIONS: [&str; 3] = [".exe", ".cmd", ".bat"];
 /// workspace, which is checked once it is known.
 fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
     if name.contains('/') || name.contains('\\') {
-        return located(&cwd.join(name));
+        // An activation hands the shell's own lookup to the environment's
+        // `bin`, written as a path: `.venv/bin/python3` is the
+        // `bin/python3.exe` a Windows environment holds, which the shell
+        // completes the same way it does a bare name.
+        return located(&cwd.join(name)).or_else(|| {
+            LAUNCHER_EXTENSIONS
+                .iter()
+                .find_map(|extension| located(&cwd.join(format!("{name}{extension}"))))
+        });
     }
     let mut names = vec![name.to_owned()];
     names.extend(
