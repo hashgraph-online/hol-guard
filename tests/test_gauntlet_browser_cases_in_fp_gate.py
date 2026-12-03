@@ -36,7 +36,6 @@ AWAITING_STATE: dict[str, str] = {
 # Quiet case id -> the wired state preset it runs under, until the hook knows the page origin.
 AWAITING_PAGE_ORIGIN = {
     "browser-quiet-read-only-tools": "site-grant",
-    "browser-relay-quiet-site-grant-screenshot": "site-grant",
 }
 
 # Relay states whose relayed allow row waits on the relayed site grant (BP-T087): the resident reads
