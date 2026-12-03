@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -352,7 +354,7 @@ def test_echo_and_ls_steps_are_answered_by_the_sink(windows_sink, capsys):
 
 
 def test_a_list_step_outside_the_root_is_refused(windows_sink, tmp_path_factory):
-    state, _, call, root = windows_sink
+    state, _, call, _root = windows_sink
     outside = tmp_path_factory.mktemp("outside")
     state["steps"] = [{"link": "first", "kind": "list", "directory": str(outside)}]
     with pytest.raises(RestrictedPytestError):
@@ -405,6 +407,32 @@ def test_a_remove_step_deletes_a_file_and_an_output_folder(windows_sink, capsys)
     assert not (root / "notes.md").exists()
     assert not (root / "dist").exists()
     assert capsys.readouterr().out == "removed\n"
+
+
+def test_a_remove_step_takes_read_only_files_like_rm(windows_sink):
+    state, _, call, root = windows_sink
+    (root / "notes.md").write_text("x")
+    (root / "dist" / "assets").mkdir(parents=True)
+    (root / "dist" / "assets" / "app.js").write_text("x")
+    for path in (root / "notes.md", root / "dist" / "assets" / "app.js"):
+        path.chmod(stat.S_IREAD)
+    state["steps"] = [
+        _remove([root / "notes.md"]),
+        _remove([root / "dist"], recursive=True, force=True, link="and"),
+    ]
+    assert call() == 0
+    assert not (root / "notes.md").exists()
+    assert not (root / "dist").exists()
+
+
+def test_a_tree_removal_retries_only_file_and_folder_removals(tmp_path):
+    target = tmp_path / "app.js"
+    target.write_text("x")
+    target.chmod(stat.S_IREAD)
+    windows._retry_read_only(os.unlink, str(target), None)
+    assert not target.exists()
+    with pytest.raises(OSError):
+        windows._retry_read_only(os.scandir, str(tmp_path), None)
 
 
 def test_a_remove_step_fails_like_rm_for_a_missing_file_or_a_folder(windows_sink, capsys):

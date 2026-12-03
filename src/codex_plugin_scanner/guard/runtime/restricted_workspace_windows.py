@@ -175,6 +175,26 @@ def _raise(error: OSError) -> None:
     raise error
 
 
+def _writable(path: str) -> None:
+    """Clear the read-only attribute, which Windows keeps from removing a file."""
+    os.chmod(path, os.lstat(path).st_mode | stat.S_IWRITE)
+
+
+def _retry_read_only(function: Callable[..., object], path: str, _error: object) -> None:
+    """Retry a file or folder removal that a read-only attribute refused."""
+    if function not in (os.unlink, os.rmdir, os.remove):
+        raise OSError(f"cannot remove {path}")
+    _writable(path)
+    function(path)
+
+
+def _remove_tree(directory: Path) -> None:
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(directory, onexc=_retry_read_only)
+    else:
+        shutil.rmtree(directory, onerror=_retry_read_only)
+
+
 def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
     """Remove entries inside the root the way `rm [-r] [-f]` does."""
     paths = step.get("paths")
@@ -211,8 +231,12 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
                 # there when the planner read it; it is never taken.
                 if not _plain_tree(entry):
                     raise _reject("Invalid workspace sandbox plan.")
-                shutil.rmtree(entry)
+                _remove_tree(entry)
             else:
+                # POSIX `rm` removes a write-protected file when it does not
+                # ask; Windows refuses one with the read-only attribute.
+                if not os.access(entry, os.W_OK):
+                    _writable(str(entry))
                 entry.unlink()
         except FileNotFoundError:
             if not force:
