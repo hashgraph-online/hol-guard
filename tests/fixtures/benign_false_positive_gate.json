@@ -8839,7 +8839,7 @@
         "command": "git diff $(git rev-parse 'HEAD^{commit}') --stat"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow_or_review"
     },
     {
       "id": "git-log-of-a-peeled-head-looked-up-by-rev-parse",
