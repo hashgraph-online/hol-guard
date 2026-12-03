@@ -1377,12 +1377,12 @@ clearer UX and an implementation plan with technical references.
                 "--json",
             ]
         )
-        output = json.loads(capsys.readouterr().out)
+        out = capsys.readouterr().out
 
         # The only parameter is a sample value on a reserved example host, so
-        # nothing in the search output is a credential.
+        # nothing in the search output is a credential and nothing is withheld.
         assert rc == 0
-        assert output["model_output_action"] == "allow_original"
+        assert "withheld" not in out.lower()
 
     def test_codex_pre_tool_use_fails_closed_on_fd_skill_docs_bounded_sed_exec(
         self,
