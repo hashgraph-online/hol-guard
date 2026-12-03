@@ -1071,6 +1071,7 @@
       "src/shims/digest_binding_sink.rs",
       "src/shims/frozen.rs",
       "src/shims/generate.rs",
+      "src/shims/import_root.rs",
       "src/shims/manifest.rs",
       "src/shims/mod.rs",
       "src/shims/path_order.rs",
