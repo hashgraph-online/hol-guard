@@ -189,6 +189,17 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "kind": "list",
                 "directory": directory,
             }),
+            Action::Remove {
+                paths,
+                recursive,
+                force,
+            } => json!({
+                "link": link(step.link),
+                "kind": "remove",
+                "paths": paths,
+                "recursive": recursive,
+                "force": force,
+            }),
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",

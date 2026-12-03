@@ -107,6 +107,15 @@ pub enum Action {
     List {
         directory: PathBuf,
     },
+    /// `rm [-r] [-f] <path> ...`: the sink removes `paths`, each an entry
+    /// inside the root that is neither the root, a link, nor in or of Git's
+    /// own directory. `recursive` lets it remove a directory; `force` keeps a
+    /// missing entry from failing the step.
+    Remove {
+        paths: Vec<PathBuf>,
+        recursive: bool,
+        force: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -527,6 +536,14 @@ fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> O
             Action::List {
                 directory: python_resolved(&directory, directory.clone()),
             }
+        } else if first == "rm" {
+            runs += 1;
+            let (paths, recursive, force) = remove(tokens, &current, root)?;
+            Action::Remove {
+                paths,
+                recursive,
+                force,
+            }
         } else {
             runs += 1;
             Action::Run(run(tokens, &current, root)?)
@@ -612,6 +629,84 @@ fn list(tokens: &[Token], current: &Path, root: &Path) -> Option<PathBuf> {
         None => current.to_path_buf(),
     };
     (directory.is_dir() && within(&directory, root)).then_some(directory)
+}
+
+/// The most entries one `rm` step may name.
+const MAX_REMOVALS: usize = 16;
+
+/// The entries `rm [-r|-R] [-f] <path> ...` removes, and its two switches.
+///
+/// Each operand is a plain relative word (quotes around one change
+/// nothing) whose parent resolves inside `root`.
+/// The root itself, Git's own directory and anything in it, a link (which
+/// `rm` would remove in place of what it names, but whose spelling a later
+/// step could still follow), and a directory without `-r` are not read.
+fn remove(tokens: &[Token], current: &Path, root: &Path) -> Option<(Vec<PathBuf>, bool, bool)> {
+    let (mut recursive, mut force) = (false, false);
+    let mut paths = Vec::new();
+    for token in &tokens[1..] {
+        if operator(token).is_some() || token.1 {
+            return None;
+        }
+        let text = token.0.as_str();
+        if let Some(flags) = text.strip_prefix('-') {
+            if !paths.is_empty() || flags.is_empty() {
+                return None;
+            }
+            for flag in flags.chars() {
+                match flag {
+                    'r' | 'R' => recursive = true,
+                    'f' => force = true,
+                    _ => return None,
+                }
+            }
+            continue;
+        }
+        if !plain(text) || paths.len() == MAX_REMOVALS {
+            return None;
+        }
+        paths.push(removable(text, current, root, recursive)?);
+    }
+    (!paths.is_empty()).then_some((paths, recursive, force))
+}
+
+/// The entry one `rm` operand names, when it may be removed (see [`remove`]).
+fn removable(operand: &str, current: &Path, root: &Path, recursive: bool) -> Option<PathBuf> {
+    let spelled = Path::new(operand);
+    // A drive prefix (`C:x`) names a directory other than the current one.
+    if spelled.is_absolute() || operand.ends_with('/') || operand.contains(':') {
+        return None;
+    }
+    let mut parts = spelled.components();
+    let Some(Component::Normal(name)) = parts.next_back() else {
+        return None;
+    };
+    let parent = std::fs::canonicalize(current.join(parts.as_path())).ok()?;
+    let entry = parent.join(name);
+    if !within(&parent, root) || entry == root {
+        return None;
+    }
+    let inside = entry.strip_prefix(root).ok()?;
+    if inside
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+    {
+        return None;
+    }
+    if let Ok(found) = std::fs::symlink_metadata(&entry) {
+        if found.file_type().is_symlink() || (found.is_dir() && !recursive) {
+            return None;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const REPARSE_POINT: u32 = 0x400;
+            if found.file_attributes() & REPARSE_POINT != 0 {
+                return None;
+            }
+        }
+    }
+    Some(python_resolved(&entry, entry.clone()))
 }
 
 /// A Git step of plain words only: nothing the sandbox could not read back

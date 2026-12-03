@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
+import stat
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -143,6 +145,56 @@ def _list_step(step: Mapping[str, object], *, root: Path) -> int:
     return 0
 
 
+def _is_link(entry: Path) -> bool:
+    try:
+        details = entry.lstat()
+    except FileNotFoundError:
+        return False
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return stat.S_ISLNK(details.st_mode) or bool(getattr(details, "st_file_attributes", 0) & reparse)
+
+
+def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
+    """Remove entries inside the root the way `rm [-r] [-f]` does."""
+    paths = step.get("paths")
+    recursive, force = step.get("recursive"), step.get("force")
+    if not isinstance(paths, list) or not paths or not isinstance(recursive, bool) or not isinstance(force, bool):
+        raise _reject("Invalid workspace sandbox plan.")
+    base = root.resolve()
+    status = 0
+    for raw in paths:
+        named = Path(str(raw))
+        # The planner read each entry; one that has since moved outside the
+        # root, become the root itself or turned into a link is refused
+        # rather than followed.
+        parent = named.parent.resolve()
+        entry = parent / named.name
+        if not named.name or not parent.is_relative_to(base) or entry == base:
+            raise _reject("Invalid workspace sandbox plan.")
+        if any(part.lower() == ".git" for part in entry.relative_to(base).parts):
+            raise _reject("Invalid workspace sandbox plan.")
+        if _is_link(entry):
+            raise _reject("Invalid workspace sandbox plan.")
+        try:
+            if entry.is_dir():
+                if not recursive:
+                    sys.stderr.write(f"rm: cannot remove '{entry}': Is a directory\n")
+                    status = 1
+                    continue
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        except FileNotFoundError:
+            if not force:
+                sys.stderr.write(f"rm: cannot remove '{entry}': No such file or directory\n")
+                status = 1
+        except OSError as error:
+            sys.stderr.write(f"rm: cannot remove '{entry}': {error.strerror or 'failed'}\n")
+            status = 1
+    sys.stderr.flush()
+    return status
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -208,6 +260,8 @@ def run_windows_chain(
             status = 0
         elif kind == "list":
             status = _list_step(step, root=Path(str(planned["root"])))
+        elif kind == "remove":
+            status = _remove_step(step, root=Path(str(planned["root"])))
         elif kind == "run":
             status = _run_step(step, timeout_seconds=timeout_seconds)
         elif kind == "host":

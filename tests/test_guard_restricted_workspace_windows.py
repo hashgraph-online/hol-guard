@@ -378,3 +378,60 @@ def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys)
     ]
     state["codes"] = [0, 0]
     assert call() == 2
+
+
+def _remove(paths: list[Path], *, recursive: bool = False, force: bool = False, link: str = "first"):
+    return {"link": link, "kind": "remove", "paths": [str(path) for path in paths], "recursive": recursive, "force": force}
+
+
+def test_a_remove_step_deletes_a_file_and_an_output_folder(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    (root / "notes.md").write_text("x")
+    (root / "dist" / "assets").mkdir(parents=True)
+    (root / "dist" / "assets" / "app.js").write_text("x")
+    state["steps"] = [
+        _remove([root / "notes.md"]),
+        _remove([root / "dist"], recursive=True, force=True, link="and"),
+        {"link": "and", "kind": "print", "text": "removed\n"},
+    ]
+    assert call() == 0
+    assert not launches
+    assert not (root / "notes.md").exists()
+    assert not (root / "dist").exists()
+    assert capsys.readouterr().out == "removed\n"
+
+
+def test_a_remove_step_fails_like_rm_for_a_missing_file_or_a_folder(windows_sink, capsys):
+    state, _, call, root = windows_sink
+    (root / "src").mkdir()
+    state["steps"] = [_remove([root / "gone.md"])]
+    assert call() == 1
+    assert "No such file or directory" in capsys.readouterr().err
+    state["steps"] = [_remove([root / "gone.md"], force=True)]
+    assert call() == 0
+    state["steps"] = [_remove([root / "src"])]
+    assert call() == 1
+    assert "Is a directory" in capsys.readouterr().err
+    assert (root / "src").is_dir()
+
+
+def test_a_remove_step_outside_the_root_or_in_git_is_refused(windows_sink, tmp_path_factory):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.md").write_text("x")
+    (root / ".git").mkdir()
+    (root / ".git" / "config").write_text("x")
+    (root / "src").mkdir()
+    (root / "src" / "away").symlink_to(outside, target_is_directory=True)
+    for step in (
+        _remove([outside / "keep.md"]),
+        _remove([root / ".git" / "config"]),
+        _remove([root], recursive=True),
+        _remove([root / "src" / "away"], recursive=True),
+        _remove([root / "src" / "away" / "keep.md"]),
+    ):
+        state["steps"] = [step]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert (outside / "keep.md").exists()
+    assert (root / ".git" / "config").exists()
