@@ -193,7 +193,8 @@ def prepare_workspace_policy(
         covered = callable(admissible_without_overlay) and admissible_without_overlay(
             workspace, deadline=readiness_deadline
         )
-        # Older installed residents do not expose the Rust posture yet.
+        # If neither the resident nor the bundled runtime can answer, fail fast
+        # rather than reclassifying the error in Python.
         should_wait = native_wait if native_wait is not None else no_publication_error
         if callable(wait_until_ready) and should_wait:
             pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))

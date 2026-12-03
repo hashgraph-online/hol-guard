@@ -152,6 +152,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     }
     let payload: Map<String, Value> = serde_json::from_slice(input)
         .map_err(|_| "hook_policy_admission_request_invalid".to_owned())?;
+    if payload.get("schema").and_then(Value::as_str) != Some(REQUEST_SCHEMA) {
+        return Err("hook_policy_admission_payload_invalid".to_owned());
+    }
     let request_id = payload
         .get("request_id")
         .and_then(Value::as_str)
