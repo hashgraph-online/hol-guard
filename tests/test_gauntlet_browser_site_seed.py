@@ -77,9 +77,10 @@ def test_the_seed_opens_another_page_of_the_site() -> None:
 
 
 def test_unseedable_routes_are_refused() -> None:
-    refuse_unseedable(_NAVIGATE, "claude-code")
-    with pytest.raises(ValueError, match="codex hook"):
-        refuse_unseedable(_NAVIGATE, "codex")
+    for harness in ("claude-code", "codex", "cursor"):
+        refuse_unseedable(_NAVIGATE, harness)
+    with pytest.raises(ValueError, match="omp hook"):
+        refuse_unseedable(_NAVIGATE, "omp")
     with pytest.raises(ValueError, match="managed relay"):
         refuse_unseedable(_SCENARIOS["browser-relay-quiet-site-grant-navigate"], "claude-code")
 

@@ -204,7 +204,8 @@ class ExtensionControlHost:
 
         try:
             view = self.store.enroll_extension_control_authority_by_default(
-                BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest
+                BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest,
+                migration_registry=BUILT_IN_COMMAND_EXTENSION_REGISTRY,
             )
         except Exception as error:
             background_loop_gate.report_failure(
