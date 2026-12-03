@@ -68,7 +68,10 @@ pub(crate) fn continues_past(text: &str, close: usize) -> bool {
     // Blanks before an escaped break end the cut line as they would a real
     // one, so the break is read from where it starts.
     let spaced = after.trim_start_matches([' ', '\t']);
-    let after = if ESCAPED_BREAKS.iter().any(|escape| spaced.starts_with(escape)) {
+    let after = if ESCAPED_BREAKS
+        .iter()
+        .any(|escape| spaced.starts_with(escape))
+    {
         spaced
     } else {
         after
