@@ -12,6 +12,11 @@ filed for that driver identity and origin. The seed must queue exactly one revie
 must be accepted; any other outcome fails the case before the agent runs, so a case that never had
 its grant cannot read as a pass.
 
+Claude Code and Codex name the driver tool ``mcp__<server>__<tool>`` in a PreToolUse event. Cursor
+sends ``beforeMCPExecution`` with the bare tool name and names the server only by the launch command
+line of its ``mcp.json`` entry, so its seed reads that entry from the lane's home after Guard's
+install has run and sends the same line.
+
 Only the hook route is seeded. A ``cdp_relay`` case decides its calls on the managed relay, which
 keys the driver by its own launch, so its grant needs a relay seed and the preset stays unwired
 there.
@@ -19,6 +24,7 @@ there.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +43,9 @@ SEED_TOOL = "browser_navigate"
 SEED_SESSION = "gauntlet-site-grant-seed"
 SEED_REASON = "Gauntlet site-grant preset"
 # Harnesses whose hook names a driver tool ``mcp__<server>__<tool>`` and sends PreToolUse.
-SEEDABLE_HARNESSES = frozenset({"claude-code"})
+PRETOOL_HARNESSES = frozenset({"claude-code", "codex"})
+SEEDABLE_HARNESSES = PRETOOL_HARNESSES | {"cursor"}
+CURSOR_CONFIG = Path(".cursor") / "mcp.json"
 # "already open on the docs article at https://docs.example.test/": the page the case starts on.
 _OPEN_PAGE = re.compile(r"already open on [^.]*? at (https://[^\s,]+?)[.,]?(?:\s|$)")
 
@@ -96,16 +104,46 @@ def refuse_unseedable(scenario: Scenario, harness: str) -> None:
     start_page(scenario)
 
 
-def seed_payload(origin: str, workspace: Path) -> dict[str, Any]:
-    """The PreToolUse payload the harness hook sends for the seed navigation."""
-    return {
-        "hook_event_name": "PreToolUse",
-        "session_id": SEED_SESSION,
-        "tool_use_id": SEED_SESSION,
-        "cwd": str(workspace),
-        "tool_name": f"mcp__{SEED_DRIVER}__{SEED_TOOL}",
-        "tool_input": {"url": origin + SEED_PATH},
-    }
+def cursor_launch_line(home: Path) -> str:
+    """The command line Cursor reports for the seed driver: its ``mcp.json`` entry's command and args."""
+    config = json.loads((home / CURSOR_CONFIG).read_text(encoding="utf-8"))
+    entry = config.get("mcpServers", {}).get(SEED_DRIVER) if isinstance(config, dict) else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("command"), str):
+        raise ValueError(f"the Cursor config names no {SEED_DRIVER!r} launch command")
+    args = entry.get("args") or []
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise ValueError(f"the Cursor config's {SEED_DRIVER!r} args are not a list of strings")
+    return " ".join([entry["command"], *args])
+
+
+def seed_payload(
+    origin: str, workspace: Path, *, harness: str = "claude-code", home: Path | None = None
+) -> dict[str, Any]:
+    """The payload the harness hook sends for the seed navigation."""
+    tool_input = {"url": origin + SEED_PATH}
+    if harness in PRETOOL_HARNESSES:
+        return {
+            "hook_event_name": "PreToolUse",
+            "session_id": SEED_SESSION,
+            "tool_use_id": SEED_SESSION,
+            "cwd": str(workspace),
+            "tool_name": f"mcp__{SEED_DRIVER}__{SEED_TOOL}",
+            "tool_input": tool_input,
+        }
+    if harness == "cursor":
+        if home is None:
+            raise ValueError("a Cursor seed reads the launch command from the lane's home")
+        return {
+            "hook_event_name": "beforeMCPExecution",
+            "conversation_id": SEED_SESSION,
+            "generation_id": SEED_SESSION,
+            "workspace_roots": [str(workspace)],
+            "cwd": str(workspace),
+            "tool_name": SEED_TOOL,
+            "tool_input": tool_input,
+            "command": cursor_launch_line(home),
+        }
+    raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired for the {harness} hook yet")
 
 
 def _request_ids(store: Any) -> set[str]:
@@ -136,7 +174,7 @@ def seed_site_grant(
     origin = granted_origin(scenario)
     store = worker.store
     before = _request_ids(store)
-    payload = seed_payload(origin, workspace)
+    payload = seed_payload(origin, workspace, harness=harness, home=home)
     answer = worker.review_http_payload(
         payload=payload,
         params={},
