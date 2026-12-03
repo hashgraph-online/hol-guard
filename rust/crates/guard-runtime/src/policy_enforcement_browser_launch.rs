@@ -189,7 +189,7 @@ enum Relayed {
     /// Not a relay launch: the entry's own command runs.
     Not,
     /// Guard's relay, which launches this server.
-    Launch(crate::mcp_relay_args::RelayArgs),
+    Launch(Box<crate::mcp_relay_args::RelayArgs>),
     /// This runtime's `mcp-relay` with arguments it would refuse.
     Unreadable,
 }
@@ -203,7 +203,7 @@ fn relayed_launch(command: &str, args: &[String]) -> Relayed {
         return Relayed::Not;
     }
     match crate::mcp_relay_args::parse(&args[1..]) {
-        Ok(relay) => Relayed::Launch(relay),
+        Ok(relay) => Relayed::Launch(Box::new(relay)),
         Err(_) => Relayed::Unreadable,
     }
 }
