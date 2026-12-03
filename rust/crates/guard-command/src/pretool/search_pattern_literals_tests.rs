@@ -47,6 +47,10 @@ fn a_pattern_a_dialect_could_read_wider_is_refused() {
         // Inline flags: `(?x)` drops spaces and starts comments.
         "(?x) a b c",
         "(?i)abc",
+        // A verb: `(*ACCEPT)` ends the match before the runs after it.
+        "abc(*ACCEPT)zzz",
+        "(*ACCEPT)zzz",
+        "(*UTF)abc",
         // Escapes that name a character or change the parse.
         r"\x41bc",
         r"\101bc",

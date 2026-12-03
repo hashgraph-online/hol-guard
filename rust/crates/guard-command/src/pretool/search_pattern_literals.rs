@@ -12,12 +12,13 @@
 //! The character before a quantifier is dropped from its run, since `ab*`
 //! needs only `a`. Groups, classes and intervals contribute no run: in basic
 //! `grep` a parenthesis is literal, and reading less keeps the check wide.
-//! Anything that could change what a later character means is refused
-//! instead: an inline flag such as `(?x)`, a numbered or lettered escape
-//! other than the plain class and boundary escapes, an escaped parenthesis or
-//! brace (a group or interval in basic `grep`), `\|` inside a group (an
-//! alternative in basic `grep` even there), a brace that is not an interval,
-//! and any byte that is not printable ASCII.
+//! Anything that could change what a later character means, or end the
+//! match before it, is refused instead: an inline flag such as `(?x)`, a
+//! verb such as `(*ACCEPT)`, a numbered or lettered escape other than the
+//! plain class and boundary escapes, an escaped parenthesis or brace (a
+//! group or interval in basic `grep`), `\|` inside a group (an alternative
+//! in basic `grep` even there), a brace that is not an interval, and any
+//! byte that is not printable ASCII.
 
 /// The regex a file must match before `pattern` could match it, or `None`
 /// when the pattern cannot be read that way. Each alternative becomes its
@@ -40,8 +41,11 @@ pub(super) fn required_reading(pattern: &str) -> Option<String> {
                 finish(&mut run, alternatives.last_mut()?);
                 alternatives.push(Vec::new());
             }
+            // `(?` opens an inline flag or an assertion, and `(*` a
+            // Perl-compatible verb such as `(*ACCEPT)`, which ends the match
+            // before the runs after it.
             b'(' => {
-                if bytes.get(index) == Some(&b'?') {
+                if matches!(bytes.get(index), Some(b'?' | b'*')) {
                     return None;
                 }
                 finish(&mut run, alternatives.last_mut()?);
