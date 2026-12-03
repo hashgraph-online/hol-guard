@@ -130,6 +130,7 @@ def _host_step(
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
         or not isinstance(text, str)
+        or not isinstance(program, str)
         or program not in _HOST_PROGRAMS
         or not text.endswith(_host_text(program, arguments))
         or not cwd.resolve().is_relative_to(root.resolve())
