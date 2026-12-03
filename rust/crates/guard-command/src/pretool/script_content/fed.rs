@@ -25,7 +25,9 @@ pub(in crate::pretool) fn python_alone(projected: &str) -> bool {
         Some((head, tail)) => (head, Some(tail.trim())),
         None => (projected, None),
     };
-    crate::native_command_controls::python_stdin(head.trim())
+    // A `PYTHONPATH` naming workspace directories only widens the import path.
+    let head = crate::native_command_controls::without_local_pythonpath(head.trim());
+    crate::native_command_controls::python_stdin(head)
         && tail.is_none_or(|tail| {
             tail.strip_prefix("tee ").is_some_and(|files| {
                 !files.trim().is_empty()
@@ -44,15 +46,33 @@ pub(in crate::pretool) fn text_needs_withheld(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
+    assessed(command, context, |found| {
+        found.network || found.credential_store || found.host_reach
+    })
+}
+
+/// [`text_needs_withheld`] with the local-port grant: a program whose only
+/// network use is serving the ports the sandbox opens to it
+/// (`found.loopback`) runs there, as it does without its settings.
+pub(in crate::pretool) fn text_needs_withheld_past_loopback(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    assessed(command, context, |found| {
+        (found.network && found.loopback.is_none()) || found.credential_store || found.host_reach
+    })
+}
+
+fn assessed(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+    needs: impl Fn(&super::Findings) -> bool,
+) -> bool {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
         transport: "shell_string".to_owned(),
         extraction_provenance: "guard-shell".to_owned(),
     })
-    .is_ok_and(|model| {
-        super::assess(&model, context)
-            .iter()
-            .any(|found| found.network || found.credential_store || found.host_reach)
-    })
+    .is_ok_and(|model| super::assess(&model, context).iter().any(needs))
 }

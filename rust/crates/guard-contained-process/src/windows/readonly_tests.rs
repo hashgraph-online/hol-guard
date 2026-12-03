@@ -2,7 +2,7 @@ use super::*;
 use std::time::Duration;
 
 /// LPAC can read only installed runtimes; a per-user interpreter is not usable.
-fn installed_python() -> Option<PathBuf> {
+pub(super) fn installed_python() -> Option<PathBuf> {
     guard_runtime_windows_process::trusted_install_roots()
         .into_iter()
         .filter_map(|root| fs::read_dir(root).ok())
@@ -19,7 +19,7 @@ fn installed_python() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn workspace() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn workspace() -> (tempfile::TempDir, PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let workspace = PathBuf::from(
         directory
@@ -71,6 +71,7 @@ fn run_python(workspace: &Path, code: &str, timeout: Duration) -> Option<Capture
             },
             build: None,
             stage_executable: false,
+            staged_environment: None,
         })
         .unwrap(),
     )
@@ -113,6 +114,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         },
         build: None,
         stage_executable: false,
+        staged_environment: None,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -248,6 +250,7 @@ fn snapshot_budget_fails_closed() {
         job_limits: Default::default(),
         build: None,
         stage_executable: false,
+        staged_environment: None,
     });
     assert!(result.is_err());
 }
@@ -263,7 +266,7 @@ fn hardlinked_files_are_left_out_of_the_snapshot() {
     let withhold = |_: &Path| false;
     let limits = Limits {
         withhold: &withhold,
-        skip_linked: true,
+        linked: Linked::Skip,
         max_entries: 100,
         max_bytes: 1024 * 1024,
     };
@@ -367,6 +370,7 @@ fn build_run_publishes_only_declared_output() {
         },
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
         stage_executable: false,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(
@@ -428,6 +432,7 @@ fn failed_build_publishes_nothing() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -476,6 +481,7 @@ fn build_network_is_unavailable() {
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: false,
+        staged_environment: None,
     })
     .unwrap();
     assert_eq!(

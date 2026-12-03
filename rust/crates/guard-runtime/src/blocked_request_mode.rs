@@ -261,6 +261,16 @@ const READ_REVIEW_PREFIX: &str = "HOL Guard requires review before this file rea
 /// would repeat or contradict it.
 const CHAIN_REVIEW_PREFIX: &str = "HOL Guard requires review because this command chains ";
 
+/// `_UNPROVEN_REVIEW_PREFIX`: the generic review already says the command
+/// could not be confirmed read-only and, for several steps, that splitting it
+/// helps, so the hint keeps only the advice the reason does not give.
+const UNPROVEN_REVIEW_PREFIX: &str =
+    "HOL Guard requires review because this command could not be confirmed read-only.";
+
+/// `_UNPROVEN_REVIEW_HINT`: the one part of the
+/// `native_command_review_required` hint the generic reason lacks.
+const UNPROVEN_REVIEW_HINT: &str = "Use a simpler built-in tool where one fits.";
+
 /// `_REASON_CODE_HINTS`: plain-language next steps keyed by the native
 /// decision's reason code; unknown codes have none.
 fn reason_code_hint(reason_code: &str) -> &'static str {
@@ -344,6 +354,10 @@ pub(crate) fn safe_alternative_reason_with_retry(
         .any(|prefix| reason.starts_with(prefix))
     {
         ""
+    } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)
+        && reason_code == Some("native_command_review_required")
+    {
+        UNPROVEN_REVIEW_HINT
     } else {
         reason_code_hint(reason_code.unwrap_or_default())
     };

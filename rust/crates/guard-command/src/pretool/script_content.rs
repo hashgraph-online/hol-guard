@@ -24,6 +24,7 @@ mod launch;
 mod loopback;
 mod loopback_bases;
 mod python_path_entries;
+mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
 mod source_lines;
@@ -826,7 +827,18 @@ fn assess_programs(
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
-        let Some((sources, complete)) = read_graph(language, entry) else {
+        // A local `PYTHONPATH` before the interpreter adds directories the
+        // program imports from, so the modules found there are read too.
+        let launch = imports_from();
+        let paths = match (language, launch.as_deref()) {
+            (Language::Python, Some(cwd)) => {
+                python_search_paths::search_paths(segment.text.trim(), cwd)
+            }
+            _ => python_search_paths::SearchPaths::default(),
+        };
+        let Some((sources, complete)) =
+            read_graph_within(language, entry, &paths.directories, launch.as_deref())
+        else {
             continue;
         };
         let mut found = Findings::default();
@@ -841,8 +853,11 @@ fn assess_programs(
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
         }
-        // A local module the graph left unread could reach the host too.
-        found.host_reach |= fed_python && !complete;
+        // A local module the graph left unread could reach the host too, and
+        // so could one in an archive on the program's `PYTHONPATH`, inline
+        // or fed.
+        found.host_reach |= (fed_python && !complete) || paths.unread;
+        let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
         }
@@ -1043,6 +1058,20 @@ enum Entry {
 /// Packages and the standard library are not read. The flag says whether
 /// every local import found was read.
 fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
+    read_graph_within(language, entry, &[], None)
+}
+
+/// `read_graph`, resolving a Python absolute import from each of `paths`
+/// (the program's `PYTHONPATH`) as well as from the launch directory.
+/// `launch` is the working directory the program starts in, which a relative
+/// `sys.path` entry names a directory under; without it the script's own
+/// directory stands in.
+fn read_graph_within(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+    launch: Option<&Path>,
+) -> Option<(Vec<String>, bool)> {
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1061,6 +1090,9 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
         }
     };
     let mut queue = VecDeque::new();
+    if language == Language::Python {
+        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+    }
     let mut sources = Vec::new();
     let mut total = 0usize;
     let mut complete = true;
@@ -1076,14 +1108,17 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
                 // Statements after a `;` import too.
                 Language::Python => {
                     let code = code_lines(language, &source);
-                    for entry in python_path_entries::entries(&code, root) {
+                    // Python resolves a relative `sys.path` entry from the
+                    // working directory, not from the script's own.
+                    let base = launch.unwrap_or(root);
+                    for entry in python_path_entries::entries(&code, base) {
                         if !added.contains(&entry) {
                             added.push(entry);
                         }
                     }
                     let mut imports = python_imports(&code, root, directory);
-                    for base in &added {
-                        imports.extend(python_imports(&code, base, directory));
+                    for path in paths.iter().chain(&added) {
+                        imports.extend(python_imports(&code, path, directory));
                     }
                     (imports, true)
                 }

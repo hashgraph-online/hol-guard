@@ -158,6 +158,7 @@ mod update_support;
 mod which;
 mod zcode;
 mod zcode_desktop_keys;
+mod zcode_presence;
 
 pub(crate) use codex_repair_verify::{verify_captured, Verdict};
 

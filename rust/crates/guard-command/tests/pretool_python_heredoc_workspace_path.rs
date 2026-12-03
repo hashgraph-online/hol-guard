@@ -35,9 +35,25 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "SEEN = open('/etc/passwd').read()\n",
     )
     .unwrap();
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(
+        project.join("scripts/main.py"),
+        "import sys\nsys.path.insert(0, 'src')\nimport probe\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
+}
+
+/// Whether Guard reads `workspace` by its absolute spelling at all: a
+/// checkout under a path with a space or another character a Python string
+/// or the reach screen reads specially keeps the absolute form in review,
+/// so only the relative cases apply there.
+fn plain_spelling(workspace: &str) -> bool {
+    workspace
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '+' | '@'))
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
@@ -58,9 +74,14 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
     let (root, _cleanup) = checkout("allow");
     let workspace = root.join("project");
     let workspace = workspace.to_str().unwrap();
+    let relative =
+        "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport pkg\nprint(pkg.X)\nEOF";
+    assert_eq!(outcome(&root, relative), (CONTAINED.0.into(), CONTAINED.1.into()));
+    if !plain_spelling(workspace) {
+        eprintln!("skipping the absolute spellings: {workspace:?} is not a plain path");
+        return;
+    }
     for command in [
-        "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport pkg\nprint(pkg.X)\nEOF"
-            .to_owned(),
         format!(
             "python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}/src')\nimport pkg\nprint(pkg.X)\nEOF"
         ),
@@ -94,6 +115,14 @@ fn a_probe_using_the_workspace_spelling_any_other_way_keeps_its_review() {
         // A module found through the added directory is read as well.
         "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport probe\nEOF".to_owned(),
         format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}/src')\nimport probe\nEOF"),
+        // The statement inside a string is data the program can still read
+        // a path from, so it is not read as the relative entry.
+        format!(
+            "python3 << 'EOF'\nimport os\np = \"\"\"\nsys.path.insert(0, '{workspace}')\n\"\"\"\nprint(os.listdir(p.split(\"'\")[1][0]))\nEOF"
+        ),
+        // A script adds `src` from the working directory, as Python does,
+        // not from the script's own directory.
+        "python3 scripts/main.py".to_owned(),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!(action, "review", "{command}: {reason}");

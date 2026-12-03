@@ -52,14 +52,16 @@ pub(super) fn localize<'a>(source: &'a str, spellings: &[String]) -> Cow<'a, str
         return Cow::Borrowed(source);
     }
     let mut changed = false;
+    let statements = statement_lines(source);
     let lines: Vec<String> = source
         .split('\n')
-        .map(|line| match local_entry(line, spellings) {
-            Some(local) => {
+        .zip(statements)
+        .map(|(line, statement)| match local_entry(line, spellings) {
+            Some(local) if statement => {
                 changed = true;
                 local
             }
-            None => line.to_owned(),
+            _ => line.to_owned(),
         })
         .collect();
     if changed {
@@ -67,6 +69,82 @@ pub(super) fn localize<'a>(source: &'a str, spellings: &[String]) -> Cow<'a, str
     } else {
         Cow::Borrowed(source)
     }
+}
+
+/// For each line of `source`, whether Python reads it as the start of a
+/// statement: not inside a string, which a triple-quoted literal or a
+/// backslash before the line break carries across lines, and not the
+/// continuation of the line before it. A line inside a string is data the
+/// program may still use as a path, so it is never rewritten.
+fn statement_lines(source: &str) -> Vec<bool> {
+    #[derive(PartialEq)]
+    enum State {
+        Code,
+        Comment,
+        Quoted { quote: char, triple: bool },
+    }
+    let chars: Vec<char> = source.chars().collect();
+    let mut starts = vec![true];
+    let mut state = State::Code;
+    let mut index = 0;
+    while index < chars.len() {
+        let c = chars[index];
+        match state {
+            State::Code => match c {
+                '#' => state = State::Comment,
+                '\'' | '"' => {
+                    let triple = chars.get(index + 1) == Some(&c) && chars.get(index + 2) == Some(&c);
+                    state = State::Quoted { quote: c, triple };
+                    if triple {
+                        index += 2;
+                    }
+                }
+                // A backslash before the line break joins the next line to
+                // this statement.
+                '\\' if chars.get(index + 1) == Some(&'\n') => {
+                    starts.push(false);
+                    index += 2;
+                    continue;
+                }
+                _ => {}
+            },
+            State::Comment => {
+                if c == '\n' {
+                    state = State::Code;
+                }
+            }
+            State::Quoted { quote, triple } => {
+                if c == '\\' {
+                    // The escaped character, a line break included, stays in
+                    // the string.
+                    if chars.get(index + 1) == Some(&'\n') {
+                        starts.push(false);
+                    }
+                    index += 2;
+                    continue;
+                }
+                if c == quote
+                    && (!triple
+                        || (chars.get(index + 1) == Some(&quote)
+                            && chars.get(index + 2) == Some(&quote)))
+                {
+                    if triple {
+                        index += 2;
+                    }
+                    state = State::Code;
+                } else if c == '\n' && !triple {
+                    // An unterminated literal does not compile; nothing after
+                    // it is read as a statement.
+                    state = State::Quoted { quote, triple: true };
+                }
+            }
+        }
+        if c == '\n' {
+            starts.push(state == State::Code);
+        }
+        index += 1;
+    }
+    starts
 }
 
 /// `line` with its `sys.path` entry made relative, when the whole line is
@@ -125,6 +203,14 @@ mod tests {
                 "    sys.path.append('/work/app/lib/py')",
                 "    sys.path.append('lib/py')",
             ),
+            (
+                "doc = \"\"\"x\"\"\"  # it's \"\nsys.path.insert(0, '/work/app/src')",
+                "doc = \"\"\"x\"\"\"  # it's \"\nsys.path.insert(0, 'src')",
+            ),
+            (
+                "s = 'a\\'b'\nsys.path.append('/work/app')",
+                "s = 'a\\'b'\nsys.path.append('.')",
+            ),
         ] {
             assert_eq!(localize(source, &spellings), local, "{source:?}");
         }
@@ -150,6 +236,21 @@ mod tests {
             "sys.path.insert(0, '/work/app/src/')",
             "sys.path.insert(0, f'/work/app/{x}')",
             "sys.path.insert(0, '/work/app/src\")",
+        ] {
+            assert_eq!(localize(source, &spellings), source, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_statement_inside_a_string_stays_as_written() {
+        let spellings = vec!["/work/app".to_owned()];
+        for source in [
+            "p = \"\"\"\nsys.path.insert(0, '/work/app')\n\"\"\"",
+            "p = '''x\nsys.path.insert(0, '/work/app')\n'''",
+            "p = r\"\"\"a \\\"\"\" b\nsys.path.insert(0, '/work/app')\n\"\"\"",
+            "p = 'a\\\nsys.path.insert(0, '/work/app')'",
+            "x = 1 + \\\nsys.path.insert(0, '/work/app')",
+            "p = 'open\nsys.path.insert(0, '/work/app')",
         ] {
             assert_eq!(localize(source, &spellings), source, "{source:?}");
         }
