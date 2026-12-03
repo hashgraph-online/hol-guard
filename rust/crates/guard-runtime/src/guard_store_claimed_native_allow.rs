@@ -28,7 +28,7 @@ use guard_contracts::{
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use crate::claim_reuse::{claim_approval_reuse_decisions_with, ClaimEvidence};
+use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_exact_cloud_apply::integrity_material;
@@ -150,7 +150,9 @@ fn settle_with(
     // `claim_evidence_binding(connection, bundle=False)`: a local-once member
     // needs neither the policy state nor the bundle re-read.
     let binding = ClaimEvidenceBindingV1::default();
-    let claimed = claim_approval_reuse_decisions_with(
+    // The answer-by time is checked again under the claim's write lock, just
+    // before it commits, so a claim that waited out the deadline rolls back.
+    let claimed = claim_approval_reuse_decisions_then(
         connection,
         std::slice::from_ref(decision),
         &now,
@@ -164,8 +166,13 @@ fn settle_with(
             )
         },
         true,
+        &mut |_| {
+            let late =
+                crate::guard_store_native_review_consume::past_spend_deadline(args).unwrap_or(true);
+            Ok((!late).then_some(()))
+        },
     )?;
-    Ok(json!(claimed))
+    Ok(json!(claimed.is_some()))
 }
 
 /// `settle_claimed_native_review`: a claimed retry's whole settle in one
@@ -188,36 +195,64 @@ pub(crate) fn settle_review(
         return Ok(json!("blocked"));
     }
     let claim = args.flag("claim_saved_approval")?;
-    let late = claim && consume::past_spend_deadline(args)?;
-    // A claimed allow that cannot be read is no allow; the approve-once spend
-    // still runs, as it did when the daemon asked for each step on its own.
-    // A late retry only reads it, so nothing is claimed.
-    match settle_with(connection, guard_home, args, claim && !late) {
-        Ok(Value::Bool(true)) => return Ok(json!(if late { "pending" } else { "allowed" })),
-        Err(_) if !connection.is_autocommit() => connection.execute_batch("ROLLBACK")?,
-        Ok(_) | Err(_) => {}
+    if !(claim && consume::past_spend_deadline(args)?) {
+        // A claimed allow that cannot be read is no allow; the approve-once
+        // spend still runs, as it did when the daemon asked for each step on
+        // its own.
+        if claimed_allow(connection, guard_home, args, claim)? {
+            return Ok(json!("allowed"));
+        }
+        if !claim {
+            return Ok(Value::Null);
+        }
+        // The block check runs again with the spend, as one transaction, and
+        // so does the answer-by time: a spend that waited out the deadline
+        // for the write lock spends nothing.
+        connection.execute_batch("BEGIN IMMEDIATE")?;
+        let settled = if consume::past_spend_deadline(args).unwrap_or(true) {
+            Ok(None)
+        } else {
+            consume::settled(connection, args, true).map(Some)
+        };
+        connection.execute_batch(if matches!(settled, Ok(Some(_))) {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        })?;
+        if let Some(settled) = settled? {
+            return Ok(settled);
+        }
     }
-    if !claim {
-        return Ok(Value::Null);
+    // Late: only read. Either approval stays for the next retry, unless a
+    // Keep blocked was resolved while this retry was being answered.
+    let waiting = claimed_allow(connection, guard_home, args, false)?
+        || consume::unspent_allow(connection, args)? == Value::Bool(true);
+    if consume::matching_block(connection, args)? == Value::Bool(true) {
+        return Ok(json!("blocked"));
     }
-    if late {
-        return Ok(
-            if consume::unspent_allow(connection, args)? == Value::Bool(true) {
-                json!("pending")
-            } else {
-                Value::Null
-            },
-        );
-    }
-    // The block check runs again with the spend, as one transaction.
-    connection.execute_batch("BEGIN IMMEDIATE")?;
-    let settled = consume::settled(connection, args, true);
-    connection.execute_batch(if settled.is_ok() {
-        "COMMIT"
+    Ok(if waiting {
+        json!("pending")
     } else {
-        "ROLLBACK"
-    })?;
-    settled
+        Value::Null
+    })
+}
+
+/// `settle_with`, with a failure read as no claimed allow and any transaction
+/// it left open rolled back.
+fn claimed_allow(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    claim: bool,
+) -> StoreResult<bool> {
+    match settle_with(connection, guard_home, args, claim) {
+        Ok(Value::Bool(true)) => Ok(true),
+        Err(_) if !connection.is_autocommit() => {
+            connection.execute_batch("ROLLBACK")?;
+            Ok(false)
+        }
+        Ok(_) | Err(_) => Ok(false),
+    }
 }
 
 fn allows_request(decision: &Value, request_id: Option<&str>) -> bool {

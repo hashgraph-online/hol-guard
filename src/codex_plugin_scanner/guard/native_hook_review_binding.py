@@ -246,9 +246,8 @@ def native_review_settle(
         settled = settle(**identity_args)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
-    if settled == "pending" and (peek or spend_before_ms is not None):
-        return "pending"
-    return settled if settled in ("blocked", "allowed") else None
+    # The store only answers "pending" to a peek or a late spend; it decides.
+    return settled if settled in ("blocked", "allowed", "pending") else None
 
 
 @overload

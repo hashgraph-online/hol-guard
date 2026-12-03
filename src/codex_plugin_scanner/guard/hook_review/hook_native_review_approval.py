@@ -44,6 +44,17 @@ _KEPT_FOR_RETRY_REASON = (
 _KEPT_FOR_RETRY_REASON_CODE = "native_review_approval_kept_for_retry"
 
 
+def kept_for_retry(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
+    """Deny this attempt and say its unspent Allow once waits for the retry."""
+    return fail_closed_pre_tool(
+        harness,
+        reason=_KEPT_FOR_RETRY_REASON,
+        reason_code=_KEPT_FOR_RETRY_REASON_CODE,
+        guard_home=guard_home,
+        deadline=deadline,
+    )
+
+
 def _policy_binding_failed(harness: str, native_result: Mapping[str, object], guard_home: Path) -> dict[str, object]:
     failed = dict(native_result)
     failed.update(
@@ -161,13 +172,7 @@ def pause_native_pre_tool_for_approval(
         spend_before_ms=spend_before_ms,
     )
     if reuse == "pending":
-        return fail_closed_pre_tool(
-            harness,
-            reason=_KEPT_FOR_RETRY_REASON,
-            reason_code=_KEPT_FOR_RETRY_REASON_CODE,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
     if reuse is not None:
         rendered = native_render_cli(
             "review_reuse",
