@@ -1,6 +1,7 @@
 //! Python reading its program from a heredoc on standard input.
 
 use std::borrow::Cow;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -54,36 +55,60 @@ pub(crate) fn python_stdin(command: &str) -> bool {
 }
 
 /// `command` without one leading `PYTHONPATH=` setting that names only
-/// directories below the working directory (`PYTHONPATH=src`,
-/// `PYTHONPATH=.:lib`), or `command` as written. Such a setting only adds
-/// workspace directories to the import path, as `sys.path.insert(0, 'src')`
-/// in the program would, so the workspace sandbox reads it the same way. An
-/// absolute or home path, a climb out with `..`, an expansion or a quote
-/// keeps the setting in place.
-pub(crate) fn without_local_pythonpath(command: &str) -> &str {
-    local_pythonpath(command).map_or(command, |(_, program)| program)
+/// directories inside the working directory (`PYTHONPATH=src`,
+/// `PYTHONPATH=.:lib`, or an absolute path below `workspace` when the caller
+/// knows it), or `command` as written. Such a setting only adds workspace
+/// directories to the import path, as `sys.path.insert(0, 'src')` in the
+/// program would, so the workspace sandbox reads it the same way. A home
+/// path, an absolute path elsewhere, a climb out with `..`, an expansion or
+/// a quote keeps the setting in place.
+pub(crate) fn without_local_pythonpath<'a>(command: &'a str, workspace: Option<&Path>) -> &'a str {
+    local_pythonpath(command, workspace).map_or(command, |(_, program)| program)
 }
 
 /// The directories of one leading local `PYTHONPATH=` setting, as
 /// `without_local_pythonpath` accepts it, and the command after it. The
 /// checks that read what a program imports search these directories too.
-pub(crate) fn local_pythonpath(command: &str) -> Option<(Vec<&str>, &str)> {
+pub(crate) fn local_pythonpath<'a>(
+    command: &'a str,
+    workspace: Option<&Path>,
+) -> Option<(Vec<&'a str>, &'a str)> {
     let (value, program) = command
         .strip_prefix("PYTHONPATH=")
         .and_then(|rest| rest.split_once(' '))?;
-    let local = |entry: &str| {
+    let plain = |entry: &str| {
         !entry.is_empty()
-            && !entry.starts_with(['/', '-'])
+            && !entry.starts_with('-')
             && entry
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c))
             && entry.split('/').all(|part| part != "..")
+    };
+    let local = |entry: &str| {
+        plain(entry)
+            && (!entry.starts_with('/') || workspace.is_some_and(|root| below(entry, root)))
     };
     let entries: Vec<&str> = value.split(':').collect();
     entries
         .iter()
         .all(|entry| local(entry))
         .then(|| (entries, program.trim_start()))
+}
+
+/// Whether the absolute directory `entry` is `workspace` or below it, both
+/// as written and, when it exists, once links are resolved.
+fn below(entry: &str, workspace: &Path) -> bool {
+    let canonical_root = std::fs::canonicalize(workspace).ok();
+    let entry = Path::new(entry);
+    let written = entry.starts_with(workspace)
+        || canonical_root
+            .as_deref()
+            .is_some_and(|root| entry.starts_with(root));
+    written
+        && match std::fs::canonicalize(entry) {
+            Ok(resolved) => canonical_root.is_some_and(|root| resolved.starts_with(root)),
+            Err(_) => !entry.exists(),
+        }
 }
 
 /// `command` with each bare `timeout DURATION` before Python removed. The
@@ -105,7 +130,7 @@ mod tests {
             ("PYTHONPATH=.:lib/py python3", "python3"),
             ("PYTHONPATH=.venv-tools/site python -u -", "python -u -"),
         ] {
-            assert_eq!(without_local_pythonpath(command), peeled, "{command}");
+            assert_eq!(without_local_pythonpath(command, None), peeled, "{command}");
         }
         for command in [
             "PYTHONPATH=/opt/lib python3 -",
@@ -120,7 +145,48 @@ mod tests {
             "PYTHONPATH=src",
             "PYTHONHOME=src python3 -",
         ] {
-            assert_eq!(without_local_pythonpath(command), command, "{command}");
+            assert_eq!(
+                without_local_pythonpath(command, None),
+                command,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_absolute_pythonpath_is_peeled_only_inside_the_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("ws");
+        std::fs::create_dir_all(workspace.join("src")).unwrap();
+        std::fs::create_dir_all(root.path().join("other")).unwrap();
+        let ws = workspace.display();
+        let inside = format!("PYTHONPATH={ws}/src:{ws} python3 -");
+        assert_eq!(
+            without_local_pythonpath(&inside, Some(&workspace)),
+            "python3 -"
+        );
+        assert_eq!(without_local_pythonpath(&inside, None), inside);
+        let not_yet = format!("PYTHONPATH={ws}/build/lib python3 -");
+        assert_eq!(
+            without_local_pythonpath(&not_yet, Some(&workspace)),
+            "python3 -"
+        );
+        let outside = root.path().join("other");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, workspace.join("link")).unwrap();
+        let mut kept = vec![
+            format!("PYTHONPATH={} python3 -", outside.display()),
+            format!("PYTHONPATH={ws}/../other python3 -"),
+            format!("PYTHONPATH={ws}x python3 -"),
+        ];
+        if cfg!(unix) {
+            kept.push(format!("PYTHONPATH={ws}/link python3 -"));
+        }
+        for command in kept {
+            assert_eq!(
+                without_local_pythonpath(&command, Some(&workspace)),
+                command
+            );
         }
     }
 

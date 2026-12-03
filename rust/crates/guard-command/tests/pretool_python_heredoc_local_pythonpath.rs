@@ -5,9 +5,11 @@
 //! sandbox, and so does a fed program that adds `src` with
 //! `sys.path.insert`. The same program fed with `PYTHONPATH=src python3 -
 //! <<'EOF'` was held for review, so agents had to rewrite a working probe.
-//! A relative setting inside the workspace now gets the same verdict; an
-//! absolute, home or climbing one keeps its review, and so does a program
-//! whose module imported from that directory reads the host.
+//! A setting naming directories inside the workspace, relative or absolute,
+//! now gets the same verdict, and so does a plain `-c` program behind one.
+//! A home path, a path elsewhere or one climbing or linking out keeps its
+//! review, and so does a program whose module imported from that directory
+//! reads the host.
 //!
 //! The fixture lives under Cargo's target directory rather than the system
 //! temporary directory, which the reach screen already treats as local.
@@ -97,6 +99,52 @@ fn a_fed_program_behind_a_pythonpath_outside_the_workspace_keeps_its_review() {
         "PYTHONPATH=src python3 - <<'EOF'\nimport urllib.request\nurllib.request.urlopen('https://example.invalid')\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+#[test]
+fn an_absolute_pythonpath_inside_the_workspace_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("absolute");
+    let project = root.join("project");
+    let project = project.display();
+    for command in [
+        format!("PYTHONPATH={project}/src python3 -c 'print(1)'"),
+        format!("PYTHONPATH={project} python3 -c 'import json; print(json.dumps(1))'"),
+        format!("PYTHONPATH={project}/src python3 -c 'import pkg; print(pkg.X)'"),
+        format!("PYTHONPATH={project}/src python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF"),
+        format!("PYTHONPATH={project}/src:. python3 <<'EOF'\nimport json\nprint(1)\nEOF"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn an_absolute_pythonpath_that_leaves_the_workspace_keeps_its_review() {
+    let (root, _cleanup) = checkout("absolute-out");
+    let project = root.join("project");
+    std::fs::create_dir_all(root.join("outside")).unwrap();
+    std::fs::write(root.join("outside/sitecustomize.py"), "print(1)\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("outside"), project.join("escape")).unwrap();
+    let (root_text, project) = (root.display(), project.display());
+    let mut commands = vec![
+        format!("PYTHONPATH={root_text}/outside python3 -c 'print(1)'"),
+        format!("PYTHONPATH={root_text}/outside python3 - <<'EOF'\nprint(1)\nEOF"),
+        format!("PYTHONPATH={project}/../outside python3 -c 'print(1)'"),
+        format!("PYTHONPATH={project}/hooks python3 -c 'print(1)'"),
+        format!("PYTHONPATH={project}/src python3 -c 'import probe'"),
+    ];
+    if cfg!(unix) {
+        commands.push(format!("PYTHONPATH={project}/escape python3 -c 'print(1)'"));
+        commands.push(format!(
+            "PYTHONPATH={project}/escape python3 - <<'EOF'\nprint(1)\nEOF"
+        ));
+    }
+    for command in commands {
+        let (action, reason) = outcome(&root, &command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");
         assert_ne!(action, "allow", "{command}: {reason}");
     }
