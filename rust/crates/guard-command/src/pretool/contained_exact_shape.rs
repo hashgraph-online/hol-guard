@@ -71,6 +71,15 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         {
             return Some(shape);
         }
+        // `PYTHONPATH=src:$PYTHONPATH pytest`: the parser models only a
+        // literal setting, so the shape is read with the inherited value
+        // written as the working directory, and the raw text runs whole.
+        if let Some(shape) = crate::native_command_controls::literal_inherited_pythonpath(text)
+            .and_then(|literal| reading_shape(&literal, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
         let direct = match chain_literals::substitute(text) {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),
