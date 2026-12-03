@@ -678,7 +678,7 @@ transcript in the pull request (after BP-T052).
     - A site grant allows a call with no URL only on a confirmed page
       (`mcp_relay_decide_page.rs`). When the grant is what allows the call, the resident asks the
       relay to send the driver's probe and decides again on the page it reports
-      (`mcp_relay_core_probe.rs`). The wait is about one second; a probe that times out, errors or
+      (`mcp_relay_core_probe.rs`). The wait is at most three seconds; a probe that times out, errors or
       reports no single page leaves the call reviewed. A driver with no probe is reviewed. The
       probe is Guard's own call: the host never sees it and it spends no approval.
     - When a call is allowed on a confirmed page, the relay keeps that page's origin as the
