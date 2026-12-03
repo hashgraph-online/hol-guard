@@ -185,7 +185,15 @@ impl SearchFilter {
     /// does: a pattern without a `/` matches a name at any depth, and one
     /// with a `/` matches the path from that folder. Both sides are folded
     /// to lower case, so a host that ignores letter case selects no more.
+    ///
+    /// A leading `./` names the listed folder itself and is dropped. Any
+    /// other `.` or `..` component is refused: the walk renders paths
+    /// without them, so the proof could select less than the host.
     pub(super) fn from_glob_tool(pattern: &str) -> Option<Self> {
+        let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
+        if pattern.split('/').any(|part| part == "." || part == "..") {
+            return None;
+        }
         let folded = pattern.to_lowercase();
         let mut filter = Self::from_rg_inclusions(&[folded.as_str()])?;
         filter.fold_case = true;

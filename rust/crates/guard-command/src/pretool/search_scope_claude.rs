@@ -104,8 +104,18 @@ pub(in crate::pretool) fn glob_selector_names_proven(
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    let Some(rest) = selector.strip_prefix(directory) else {
-        return false;
+    // The folder ends only at a path boundary: `.` names the working
+    // directory, so `.env*` keeps its leading dot.
+    let rest = if directory == "." {
+        selector.strip_prefix("./").unwrap_or(selector)
+    } else {
+        let Some(rest) = selector.strip_prefix(directory) else {
+            return false;
+        };
+        if !(directory.ends_with('/') || rest.is_empty() || rest.starts_with('/')) {
+            return false;
+        }
+        rest
     };
     let rest = rest.trim_start_matches('/');
     !directory.is_empty()
@@ -189,3 +199,7 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
 #[cfg(test)]
 #[path = "qoder_git_and_glob_tests.rs"]
 mod qoder_git_and_glob_tests;
+
+#[cfg(test)]
+#[path = "search_scope_claude_dot_tests.rs"]
+mod dot_tests;
