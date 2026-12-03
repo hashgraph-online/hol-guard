@@ -376,6 +376,9 @@ mod workspace_contained_name_pattern_tests;
 #[path = "workspace_contained_package_tests.rs"]
 mod workspace_contained_package_tests;
 #[cfg(test)]
+#[path = "workspace_contained_qoder_tests.rs"]
+mod workspace_contained_qoder_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]

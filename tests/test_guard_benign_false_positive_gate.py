@@ -70,6 +70,7 @@ _SHELL_TOOL = {
     "cursor": "Shell",
     "muse": "bash",
     "grok": "run_terminal_command",
+    "qoder": "Bash",
 }
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}

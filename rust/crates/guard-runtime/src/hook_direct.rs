@@ -45,7 +45,7 @@ use guard_contracts::{
 pub(crate) use names::DIRECT_HARNESSES;
 use names::{
     CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
-    PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
+    PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -408,11 +408,11 @@ fn answer(
         }
         rule_payload
     });
-    // Claude Code, ZCode and Grok apply `updatedInput`, so the daemon routes
-    // their sandbox requirements to contained execution with the sink command
-    // it binds.
-    let contained = pre_tool
-        && (request.harness == CLAUDE_CODE || request.harness == ZCODE || request.harness == GROK);
+    // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
+    // routes their sandbox requirements to contained execution with the sink
+    // command it binds.
+    let contained =
+        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action
