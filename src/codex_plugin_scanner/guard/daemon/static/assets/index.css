@@ -1468,8 +1468,8 @@
     min-height: min(28rem, 100dvh - 18rem);
   }
 
-  .min-h-screen {
-    min-height: 100vh;
+  .min-h-dvh {
+    min-height: 100dvh;
   }
 
   .w-0 {
@@ -9291,6 +9291,10 @@
   --ease-out-expo: cubic-bezier(.16, 1, .3, 1);
 }
 
+html {
+  overscroll-behavior-y: none;
+}
+
 body {
   min-height: 100dvh;
   color: hsl(var(--foreground-hsl));
@@ -9298,7 +9302,6 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizelegibility;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
   background: #fff;
   margin: 0;
 }

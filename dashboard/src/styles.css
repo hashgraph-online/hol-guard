@@ -86,6 +86,12 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* Only the root element's value reaches the viewport; body is not a scroll
+ * container, so declaring it there leaves the page edge rubber-banding. */
+html {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   /* 100dvh tracks the collapsing chrome of an in-app browser; 100vh is the fallback. */
@@ -96,9 +102,8 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  /* WKWebView paints a default tap highlight and a white rubber-band gap otherwise. */
+  /* WKWebView paints a default tap highlight over the navigation otherwise. */
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
 }
 
 #guard-dashboard-root {

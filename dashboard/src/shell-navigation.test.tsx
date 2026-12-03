@@ -237,8 +237,12 @@ assert(
   "Taps do not paint the WKWebView default highlight over the navigation",
 );
 assert(
-  stylesSource.includes("overscroll-behavior-y: none"),
-  "Root overscroll cannot rubber-band a white gap into view",
+  stylesSource.includes("html {\n  overscroll-behavior-y: none;\n}"),
+  "Root overscroll is suppressed on the root element, the only value that reaches the viewport",
+);
+assert(
+  layoutSource.includes('className="min-h-dvh bg-white text-brand-dark"'),
+  "The mounted page wrapper tracks the dynamic viewport instead of forcing 100vh under the shell",
 );
 assert(
   stylesSource.includes("min-height: 100dvh"),
