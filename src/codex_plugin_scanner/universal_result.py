@@ -254,7 +254,7 @@ def build_universal_result(
     runtime_verified = has_behavior_evidence and verify_pass
     confidence = (
         "high"
-        if has_identity and runtime_verified and not incomplete_integrations
+        if has_identity and runtime_verified and not incomplete_integrations and coverage["analyzerGapCount"] == 0
         else "medium"
         if has_identity
         else "low"

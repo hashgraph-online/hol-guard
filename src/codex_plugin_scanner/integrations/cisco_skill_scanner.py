@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_pr
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
 MAX_CISCO_DIAGNOSTIC_BYTES = 65_536
+_ANALYZER_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
 class CiscoIntegrationStatus(str, Enum):
@@ -359,13 +361,20 @@ def _extract_analyzer_gaps(summary: object, results: object) -> tuple[str, ...]:
     """Keep failed analyzer names structured while omitting diagnostic text."""
 
     gaps: list[str] = []
+
+    def add_names(value: object) -> None:
+        entries = value.keys() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
+        for entry in entries:
+            if isinstance(entry, dict):
+                entry = entry.get("analyzer") or entry.get("analyzer_name") or entry.get("name")
+            if isinstance(entry, str):
+                candidate = entry.strip()
+                if _ANALYZER_NAME_RE.fullmatch(candidate):
+                    gaps.append(candidate)
+
     if isinstance(summary, dict):
         for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
-            value = summary.get(key)
-            if isinstance(value, dict):
-                gaps.extend(str(name).strip() for name in value if str(name).strip())
-            else:
-                gaps.extend(_normalize_string_items(value))
+            add_names(summary.get(key))
     if isinstance(results, list):
         for result in results:
             if not isinstance(result, dict):
@@ -373,8 +382,7 @@ def _extract_analyzer_gaps(summary: object, results: object) -> tuple[str, ...]:
             status = str(result.get("status") or "").strip().lower()
             if status in {"failed", "error", "timed_out", "timeout"}:
                 name = result.get("analyzer") or result.get("analyzer_name") or result.get("name")
-                if isinstance(name, str) and name.strip():
-                    gaps.append(name.strip())
+                add_names([name])
     return tuple(dict.fromkeys(gaps))
 
 

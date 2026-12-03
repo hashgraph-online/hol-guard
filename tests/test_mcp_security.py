@@ -698,3 +698,32 @@ def test_scan_skips_oversized_mcp_config(monkeypatch, tmp_path: Path) -> None:
     assert summary.status == CiscoIntegrationStatus.ENABLED
     assert summary.targets_scanned == 1
     assert all(not path.endswith(".mcp.json") for path in analyzed_paths)
+
+
+def test_scan_reports_analyzer_failure_on_any_target(monkeypatch, tmp_path: Path) -> None:
+    plugin_dir = tmp_path / "plugin"
+    _write_plugin(plugin_dir)
+
+    class StableAnalyzer:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            return None
+
+        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
+            return []
+
+    class PartialAnalyzer(StableAnalyzer):
+        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
+            if str((context or {}).get("file_path", "")).endswith("server.py"):
+                raise RuntimeError("diagnostic must stay private")
+            return []
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
+        lambda: {"StableAnalyzer": StableAnalyzer, "PartialAnalyzer": PartialAnalyzer},
+    )
+
+    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
+
+    assert summary.status == CiscoIntegrationStatus.ENABLED
+    assert summary.analyzer_gaps == ("partial",)
+    assert "diagnostic must stay private" not in summary.message

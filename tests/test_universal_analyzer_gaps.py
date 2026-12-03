@@ -117,6 +117,39 @@ def test_universal_result_exposes_partial_analyzer_failures() -> None:
     ]
 
 
+def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> None:
+    result = build_universal_result(
+        _result(
+            IntegrationResult(
+                name="cisco-mcp-scanner",
+                status="enabled",
+                message="one analyzer failed",
+                metadata={"analyzers": "policy", "analyzer_gaps": "protocol"},
+            ),
+        ),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=True,
+        raw_score=100,
+        effective_score=100,
+        source_revision="abc123",
+        now=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        verification={
+            "verify_pass": True,
+            "traces": [
+                {
+                    "evidenceType": "behavior",
+                    "transport": "stdio",
+                    "evidenceHash": "a" * 64,
+                }
+            ],
+        },
+    )
+
+    assert result["decision"]["confidence"] == "medium"
+    assert result["decision"]["safetyGate"] == "pass"
+
+
 def test_analyzer_gap_fields_match_the_public_scan_schema() -> None:
     payload = build_json_payload(
         _result(IntegrationResult(name="mcp", status="unavailable", message="missing")),

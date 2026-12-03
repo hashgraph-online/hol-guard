@@ -636,7 +636,7 @@
     "universalCoverage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["applicableCheckCount", "completedCheckCount", "integrationCount", "incompleteIntegrationCount", "pointsCovered", "pointsAvailable", "coveragePercent", "analyzerGapCount", "analyzerGaps"],
+      "required": ["applicableCheckCount", "completedCheckCount", "integrationCount", "incompleteIntegrationCount", "pointsCovered", "pointsAvailable", "coveragePercent"],
       "properties": {
         "applicableCheckCount": {"type": "integer", "minimum": 0},
         "completedCheckCount": {"type": "integer", "minimum": 0},
