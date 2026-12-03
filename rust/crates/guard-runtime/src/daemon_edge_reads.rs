@@ -696,6 +696,13 @@ fn answer_request(
     }
     if let Some(request) = request
         .as_ref()
+        .filter(|request| vault::owns(request.method, request.path))
+    {
+        let response = vault::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
         .filter(|request| request.method == "GET" && releases::owns(request.path))
     {
         let response = releases_response(request, config, reads).unwrap_or_else(|| {
@@ -1159,6 +1166,8 @@ mod browser;
 mod discovery;
 #[path = "daemon_edge_integrations.rs"]
 mod integrations;
+#[path = "daemon_edge_vault.rs"]
+mod vault;
 
 /// Starts the daemon's provider lookup pass (BP-T122), off the decision path.
 pub(super) fn start_provider_lookup_pass(reads: &Arc<NativeReads>) {

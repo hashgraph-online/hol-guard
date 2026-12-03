@@ -276,6 +276,8 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
         || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
         // Browser protection: the edge answers them, never a hosted origin.
         || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // Native Vault: local loopback only, never a hosted origin.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
         || (n == 3
             && starts_with(&parts, &["v1", "apps"])
             && HEADLESS_APP_ACTIONS.contains(&parts[2]))
@@ -347,6 +349,8 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
         || (n >= 3 && starts_with(&parts, &["v1", "integrations", "providers"]))
         // The local Protection Center's browser screens.
         || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
+        // The local Vault screen's native reference index and write-only import.
+        || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
     {
         return true;
     }
