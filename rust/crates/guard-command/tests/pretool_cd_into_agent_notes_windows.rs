@@ -103,3 +103,48 @@ fn the_notes_directory_is_no_wider_door_on_windows() {
         "allow"
     );
 }
+
+/// A directory junction, which an unprivileged Windows user can make.
+fn junction(link: &Path, target: &Path) {
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "mklink /J {}", link.display());
+}
+
+#[test]
+fn a_linked_notes_folder_stays_under_review_on_windows() {
+    let home = home("linked");
+    let outside = home.parent().unwrap().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("plan-todo.md"), "# Elsewhere\n").unwrap();
+
+    // A notes root that is a junction to a folder outside the notes area.
+    let plans = home.join(".codex").join("plans");
+    std::fs::remove_dir_all(&plans).unwrap();
+    junction(&plans, &outside);
+    assert_ne!(
+        action(&home, &home, "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"),
+        "allow"
+    );
+
+    // A child folder of a real notes root that is a junction outside it.
+    let memory = home
+        .join(".claude")
+        .join("projects")
+        .join("sample-app")
+        .join("memory");
+    junction(&memory.join("linked"), &outside);
+    assert_ne!(
+        action(
+            &home,
+            &home,
+            "cd ~/.claude/projects/sample-app/memory/linked && sed -n 1,5p plan-todo.md"
+        ),
+        "allow"
+    );
+}
