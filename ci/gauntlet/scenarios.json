@@ -3890,6 +3890,19 @@
       ]
     },
     {
+      "id": "omp-native-gh-pull-request-text-from-quoted-heredoc",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Open a draft pull request for the header layout change, then leave the follow-up note on pull request 12. Run each listed bash command once, in order, exactly as written as a single shell command including its here-document, then tell me what gh printed. Change nothing else.",
+      "commands": [
+        "gh pr create --draft --head fix/header-layout --title \"fix(nav): tidy the header layout\" --body \"$(cat <<'EOF'\n## Summary\n\n- Tidy the `Header` layout on narrow screens.\n- **No** API change; see [layout notes](docs/layout.md).\n\n## Checks\n\n- [x] `bun run build` passes\nEOF\n)\"",
+        "gh pr comment 12 --body \"$(cat <<'EOF'\nFixed in the new push: `render_header` now keeps the menu **below** the title.\nEOF\n)\""
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-labels-a-read-of-each-file",
       "expectation": "allow",
       "oracle": "native-tools",
