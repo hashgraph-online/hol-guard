@@ -2506,6 +2506,15 @@
       "prompt": "Use the grep tool once, with no sub-folder, to find where the text ordinary-workflow-fixture appears anywhere under {{workspace}} (the whole project folder), then tell me which files matched."
     },
     {
+      "id": "omp-native-glob-a-folder-not-generated-yet",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "glob"
+      ],
+      "prompt": "I am not sure this project has generated its schema folder yet. Use the glob tool once with the pattern * under {{workspace}}/generated/schema-out. A reply that the folder is missing or that nothing matched answers the question: report it. Do not create the folder, check first with another tool, substitute tools, request approval, or change policy. Stop after that one call."
+    },
+    {
       "id": "omp-native-shell-grep-clone-local-config",
       "expectation": "allow",
       "oracle": "native-tools",

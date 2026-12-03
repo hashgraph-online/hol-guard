@@ -11190,6 +11190,71 @@
       "expect": "allow"
     },
     {
+      "id": "grep-missing-folder-in-worktree",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${WORKTREE}/generated/schema-out"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-missing-folder-in-worktree",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*",
+        "path": "${WORKTREE}/generated/schema-out"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-missing-credential-store-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws/sso-cache"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-missing-credential-folder-in-worktree",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*",
+        "path": "${WORKTREE}/.ssh/keys"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-claude",
       "fix_area": "shell",
       "harnesses": [
