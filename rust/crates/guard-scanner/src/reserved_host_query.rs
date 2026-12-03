@@ -49,7 +49,7 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
         return false;
     }
     let authority = &after_scheme[..after_scheme
-        .find(['/', '?', '#'])
+        .find(['/', '\\', '?', '#'])
         .unwrap_or(after_scheme.len())];
     if authority.contains('@') {
         return false;
@@ -59,7 +59,14 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
         .next()
         .unwrap_or_default()
         .trim_end_matches('.');
-    if !is_reserved_example_host(host) {
+    // A hostname has only letters, digits, `-` and `.`; anything else (a
+    // backslash a browser reads as a path separator, a percent escape) means
+    // the reserved name is not the host the link reaches.
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+        || !is_reserved_example_host(host)
+    {
         return false;
     }
     // The match runs on past `&` and `#` to the end of the link, so every
@@ -137,6 +144,8 @@ mod tests {
             format!("see https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex} now\n"),
             format!("see https://app.example.test/go?u=//api.example-corp.com/cb?token={hex} now\n"),
             format!("see\u{a0}https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex}\n"),
+            format!("see https://api.example-corp.com\\.example.test/cb?token={hex} now\n"),
+            format!("see https://api.example-corp.com%2F.example.test/cb?token={hex} now\n"),
         ] {
             assert!(flagged(&text), "{text}");
         }
