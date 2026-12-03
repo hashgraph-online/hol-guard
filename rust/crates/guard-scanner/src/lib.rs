@@ -294,6 +294,21 @@ fn suppressible(classifier: &str) -> bool {
     )
 }
 
+/// Whether `value` holds a run of twelve or more letters and digits that
+/// mixes upper case, lower case and digits, the shape of a generated key. A
+/// placeholder word such as `withheld-` joined to one does not make the value
+/// a stand-in, however short the run is next to the 20-character rule.
+fn has_mixed_case_key_run(value: &str) -> bool {
+    value
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|run| {
+            run.len() >= 12
+                && run.bytes().any(|byte| byte.is_ascii_uppercase())
+                && run.bytes().any(|byte| byte.is_ascii_lowercase())
+                && run.bytes().any(|byte| byte.is_ascii_digit())
+        })
+}
+
 fn has_long_alphanumeric_run(token: &str) -> bool {
     token
         .split(|character: char| !character.is_ascii_alphanumeric())
@@ -455,7 +470,8 @@ fn is_sample(
                 || (declared_sample_value_regex().is_match(value)
                     && !interpolates(value)
                     && !deployed_value_marker_regex().is_match(value)
-                    && !has_long_alphanumeric_run(value))
+                    && !has_long_alphanumeric_run(value)
+                    && !has_mixed_case_key_run(value))
         })
 }
 

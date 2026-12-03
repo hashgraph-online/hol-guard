@@ -34,6 +34,13 @@ fn a_placeholder_named_withheld_or_sentinel_is_not_a_credential() {
             "    let line = \"TOKEN=withheld-\" + \"{}\";\n",
             live_value()
         ),
+        // A value shorter than the sample length rule still counts once it
+        // is joined after the placeholder word.
+        format!("TOKEN=withheld-{}\n", &live_value()[..12]),
+        format!(
+            "    let line = \"TOKEN=withheld-\" + \"{}\";\n",
+            &live_value()[..12]
+        ),
     ] {
         assert!(!found(&line, false).is_empty(), "{line}");
     }
@@ -56,6 +63,9 @@ fn a_setting_in_a_code_span_ends_where_the_span_closes() {
         format!("Set `API_TOKEN=` to `{value}` in the job environment.\n"),
         format!("Set ``//registry.example.test/:_authToken=${{NPM}}``{value} here.\n"),
         format!("`NPM_TOKEN: ${{{{ secrets.NPM_TOKEN }}}}`{value} glued.\n"),
+        format!("    const t = `TOKEN=withheld-` + \"{value}\";\n"),
+        format!("    const t = `TOKEN=withheld-` .. \"{value}\";\n"),
+        format!("Set `API_TOKEN=sentinel-` + `{value}` here.\n"),
     ] {
         assert!(!found(&line, false).is_empty(), "{line}");
     }

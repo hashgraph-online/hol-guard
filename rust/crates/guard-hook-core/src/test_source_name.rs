@@ -8,9 +8,9 @@
 //! Only source-code extensions count: `prod_test.env` or `keys.test.json` is a
 //! data file whatever its name says, and keeps the stricter scan.
 
-const SOURCE_EXTENSIONS: [&str; 17] = [
-    "c", "cc", "cjs", "cpp", "cs", "go", "java", "js", "jsx", "kt", "mjs", "php", "py", "rb", "rs",
-    "ts", "tsx",
+const SOURCE_EXTENSIONS: [&str; 19] = [
+    "c", "cc", "cjs", "cpp", "cs", "cts", "go", "java", "js", "jsx", "kt", "mjs", "mts", "php",
+    "py", "rb", "rs", "ts", "tsx",
 ];
 
 /// Whether the last part of `normalized` (lowercase, `/`-separated) names a
@@ -44,6 +44,8 @@ mod tests {
             "app/test_settings.py",
             "app/conftest.py",
             "web/src/form.test.ts",
+            "web/src/form.test.mts",
+            "web/src/form.spec.cts",
             "web/src/form.spec.js",
         ] {
             assert!(is_test_source_name(path), "{path}");

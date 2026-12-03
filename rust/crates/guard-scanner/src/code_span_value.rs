@@ -44,6 +44,11 @@ pub(crate) fn span_close(line: &str, start: usize, value_from: usize) -> Option<
         if run_start <= value_from || line[value_from..run_start].trim().is_empty() {
             return None;
         }
+        // An operator after the span, as in `` `KEY=mock-` + "value" ``, joins
+        // more onto the value, so the line is read whole.
+        if crate::continuation::continues_as_expression(&line[index..]) {
+            return None;
+        }
         return match line[index..].chars().next() {
             None => Some(run_start),
             Some(next) if next.is_whitespace() || ".,;:)]!?".contains(next) => Some(run_start),
