@@ -64,6 +64,22 @@ impl Directory {
         parent.verify()
     }
 
+    /// Read a file with one bound open of its full path. The open holds every
+    /// ancestor without delete sharing and rejects links and junctions on the
+    /// way, and the returned handle shares only reads, so the name keeps
+    /// naming the bytes that were read while the handle is open. Any number of
+    /// directory entries is accepted; the caller decides what a second one
+    /// means.
+    #[cfg(windows)]
+    pub fn read_held(&self, path: &Path, max_bytes: usize) -> io::Result<(ReadFile, File)> {
+        relative_components(path)?;
+        let mut file =
+            guard_runtime_windows_process::open_bound_executable_file(&self.path.join(path))?;
+        let read = read_executable(&mut file, max_bytes)?;
+        self.verify()?;
+        Ok((read, file))
+    }
+
     pub fn metadata(&self, path: &Path) -> io::Result<Metadata> {
         relative_components(path)?;
         if path == Path::new(".") {

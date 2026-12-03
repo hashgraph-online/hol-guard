@@ -378,7 +378,9 @@ fn copy_tree(
         if budget.entries > run.max_entries {
             return Err(budget_exceeded());
         }
-        let metadata = source.metadata(&child)?;
+        // Only sorts the entry: a stale answer is safe, because directories
+        // are listed and files are read through bound opens that refuse links.
+        let metadata = fs::symlink_metadata(source.path().join(&child))?;
         if metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0 {
             continue;
         }
@@ -388,26 +390,23 @@ fn copy_tree(
             copy_tree(source, &child, target, run, budget)?;
         } else if metadata.is_file() {
             let remaining = run.max_bytes.saturating_sub(budget.bytes);
-            let path = source.path().join(&child);
-            let file = match run.linked {
-                Linked::Refuse => source.read(&child, remaining)?,
-                _ if guard_runtime_windows_process::is_single_link_file(&path)? => {
-                    source.read(&child, remaining)?
-                }
-                Linked::Skip => continue,
-                Linked::PackageStores => {
-                    // Read first, then check the names of the file that was
-                    // read, so a swap between the check and the read is caught.
-                    let file = source.read_installed(&child, remaining)?;
-                    if !guard_runtime_windows_process::links_stay_in_package_stores(&path)?
-                        || bound_fs::identity(&source.open_installed_file(&child)?)?
-                            != file.identity
-                    {
-                        continue;
+            let (file, handle) = source.read_held(&child, remaining)?;
+            if !guard_runtime_windows_process::is_single_link_handle(&handle)? {
+                match run.linked {
+                    Linked::Skip => continue,
+                    Linked::Refuse => return Err(bound_fs::changed()),
+                    // The held handle keeps this name on the file that was
+                    // read while its other names are checked.
+                    Linked::PackageStores => {
+                        if !guard_runtime_windows_process::links_stay_in_package_stores(
+                            &source.path().join(&child),
+                        )? {
+                            continue;
+                        }
                     }
-                    file
                 }
-            };
+            }
+            drop(handle);
             budget.bytes += file.bytes.len();
             fs::write(&destination, &file.bytes)?;
         }
