@@ -547,7 +547,9 @@ fn walk_scope_inner(
                     // their own.
                     Tracked::Unproven => {
                         tracked.tracked_image(&path)
-                            || clearance.is_some_and(|clearance| clearance.clears(&path))
+                            || clearance.is_some_and(|clearance| {
+                                clearance.clears_reached(&path, || tracked.committed(&path))
+                            })
                     }
                 }
             {
