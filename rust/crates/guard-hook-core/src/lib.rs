@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 mod file_mutation_output;
 mod output_instructions;
+mod secret_output_lines;
 mod source_slice;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -875,7 +876,7 @@ fn review_inline(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
     if !scan.matches.is_empty() {
         return HookReviewResponseV1::deny(
             "output_secret_match",
-            "HOL Guard blocked this output because it contains sensitive content.",
+            secret_output_lines::withheld_reason(&extracted.text, local_content, deadline(request)),
         );
     }
     // Each part is screened on its own line too, so an instruction that
