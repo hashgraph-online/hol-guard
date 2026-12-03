@@ -145,13 +145,34 @@ def _list_step(step: Mapping[str, object], *, root: Path) -> int:
     return 0
 
 
-def _is_link(entry: Path) -> bool:
+def _is_link(entry: Path) -> bool | None:
+    """Whether `entry` is a link or reparse point; `None` when unreadable."""
     try:
         details = entry.lstat()
     except FileNotFoundError:
         return False
+    except OSError:
+        return None
     reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
     return stat.S_ISLNK(details.st_mode) or bool(getattr(details, "st_file_attributes", 0) & reparse)
+
+
+def _git_name(name: str) -> bool:
+    """Windows drops trailing dots and spaces and compares without case."""
+    return name.rstrip(". ").lower() == ".git"
+
+
+def _plain_tree(directory: Path) -> bool:
+    """A tree with no Git directory and no link or reparse point inside."""
+    for current, names, files in os.walk(directory, followlinks=False, onerror=_raise):
+        for name in [*names, *files]:
+            if _git_name(name) or _is_link(Path(current) / name) is not False:
+                return False
+    return True
+
+
+def _raise(error: OSError) -> None:
+    raise error
 
 
 def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
@@ -171,9 +192,14 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
         entry = parent / named.name
         if not named.name or not parent.is_relative_to(base) or entry == base:
             raise _reject("Invalid workspace sandbox plan.")
-        if any(part.lower() == ".git" for part in entry.relative_to(base).parts):
+        if any(_git_name(part) for part in entry.relative_to(base).parts):
             raise _reject("Invalid workspace sandbox plan.")
-        if _is_link(entry):
+        linked = _is_link(entry)
+        if linked is None:
+            sys.stderr.write(f"rm: cannot remove '{entry}': Permission denied\n")
+            status = 1
+            continue
+        if linked:
             raise _reject("Invalid workspace sandbox plan.")
         try:
             if entry.is_dir():
@@ -181,6 +207,10 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
                     sys.stderr.write(f"rm: cannot remove '{entry}': Is a directory\n")
                     status = 1
                     continue
+                # A nested repository or a link inside the tree was not
+                # there when the planner read it; it is never taken.
+                if not _plain_tree(entry):
+                    raise _reject("Invalid workspace sandbox plan.")
                 shutil.rmtree(entry)
             else:
                 entry.unlink()

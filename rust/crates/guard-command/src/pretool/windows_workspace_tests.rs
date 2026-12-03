@@ -441,6 +441,12 @@ fn a_remove_step_never_reaches_past_the_root_git_or_a_link() {
         "rm -rf .git",
         "rm .git/config",
         "rm -rf .GIT",
+        "rm -rf .git.",
+        "rm -rf '.git '",
+        "rm -rf .git./config",
+        "rm docs/notes.md/.",
+        "rm -rf docs/.",
+        "rm docs//notes.md",
         "rm docs",
         "rm -rf docs/",
         "rm docs/*.md",
@@ -461,4 +467,14 @@ fn a_remove_step_never_reaches_past_the_root_git_or_a_link() {
     }
     // From inside a sub-folder, the root itself is still refused.
     assert!(chain(&f, "cd dashboard && rm -rf ..").is_none());
+}
+
+#[test]
+fn a_recursive_remove_never_takes_a_nested_repository() {
+    let f = fixture();
+    touch(&f.app.join("dist/repo/.git/HEAD"));
+    touch(&f.app.join("build/out/app.js"));
+    assert!(chain(&f, "rm -rf dist").is_none());
+    assert!(chain(&f, "rm -rf dist/repo").is_none());
+    assert!(chain(&f, "rm -rf build").is_some());
 }

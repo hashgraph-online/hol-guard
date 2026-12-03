@@ -54,10 +54,17 @@ impl<'a> IgnoreProbe<'a> {
         self.nested[at].1.as_ref()?.output(&query)
     }
 
+    /// Whether Git ignores `operand` and tracks nothing beneath it: a file
+    /// added with `--force` inside an ignored directory is still work.
     pub(super) fn ignores(&mut self, operand: &str) -> bool {
-        self.probe()
-            .and_then(|probe| probe.text(&["check-ignore", "--", operand]))
-            .is_some()
+        let Some(probe) = self.probe() else {
+            return false;
+        };
+        let literal = format!(":(literal){operand}");
+        probe.text(&["check-ignore", "--", operand]).is_some()
+            && probe
+                .output(&["ls-files", "-z", "--", &literal])
+                .is_some_and(|tracked| tracked.is_empty())
     }
 
     /// Everything a successful read-only Git query prints.

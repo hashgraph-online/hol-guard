@@ -381,7 +381,13 @@ def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys)
 
 
 def _remove(paths: list[Path], *, recursive: bool = False, force: bool = False, link: str = "first"):
-    return {"link": link, "kind": "remove", "paths": [str(path) for path in paths], "recursive": recursive, "force": force}
+    return {
+        "link": link,
+        "kind": "remove",
+        "paths": [str(path) for path in paths],
+        "recursive": recursive,
+        "force": force,
+    }
 
 
 def test_a_remove_step_deletes_a_file_and_an_output_folder(windows_sink, capsys):
@@ -435,3 +441,26 @@ def test_a_remove_step_outside_the_root_or_in_git_is_refused(windows_sink, tmp_p
             call()
     assert (outside / "keep.md").exists()
     assert (root / ".git" / "config").exists()
+
+
+def test_a_remove_step_never_takes_a_nested_repository_or_a_trailing_dot_git(windows_sink, tmp_path_factory):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.md").write_text("x")
+    (root / "dist" / "repo" / ".git").mkdir(parents=True)
+    (root / "dist" / "repo" / ".git" / "HEAD").write_text("x")
+    (root / "out" / "inner").mkdir(parents=True)
+    (root / "out" / "inner" / "away").symlink_to(outside, target_is_directory=True)
+    (root / ".git").mkdir()
+    for step in (
+        _remove([root / "dist"], recursive=True, force=True),
+        _remove([root / "out"], recursive=True, force=True),
+        _remove([root / ".git."], recursive=True, force=True),
+        _remove([root / ".GIT "], recursive=True, force=True),
+    ):
+        state["steps"] = [step]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert (root / "dist" / "repo" / ".git" / "HEAD").exists()
+    assert (outside / "keep.md").exists()
+    assert (root / ".git").is_dir()
