@@ -9,9 +9,11 @@ use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_direc
 use serde_json::Value;
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
-/// directory where no sensitive file the pattern can select is reachable. The
-/// pattern must stay inside that directory: relative, no `..`, no alternation
-/// or escapes.
+/// directory where no sensitive file the pattern can select is reachable,
+/// or under a directory inside the workspace, where a name is no more than
+/// `find .` or Oh My Pi's `glob` would print. Reading a sensitive file it
+/// names stays gated. The pattern must stay inside that directory: relative,
+/// no `..`, no alternation or escapes.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -66,6 +68,7 @@ pub(super) fn bounded_glob_scope_proven(
     }
     selected_names_proven(pattern, target, home_dir, cwd)
         || unfiltered_directory_scope_proven(target, home_dir, cwd)
+        || super::omp_glob_scope_proven(target, home_dir, cwd, false)
 }
 
 /// True when no sensitive file below `target` is one `pattern` selects. The
