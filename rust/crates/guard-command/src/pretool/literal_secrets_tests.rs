@@ -449,7 +449,11 @@ fn a_signing_or_author_address_is_not_a_secret() {
         assert!(!holds_literal_secret(text), "{text}");
     }
     let generated = joined(&["Xq7vR2", "mK9pL4", "wT8nB3", "cZ6hJ1"]);
+    // A digit run in the domain makes the whole address read as a sequence,
+    // so each part is judged on its own.
+    let hex_local = joined(&["7f3a9b2c", "4d6e8f01"]);
     for text in [
+        format!("git -c user.signingkey={hex_local}@01234567.example.com commit -m x"),
         format!("git -c user.signingkey={generated}@example.com commit -m x"),
         format!("git -c user.signingkey=dev@{generated}.example.com commit -m x"),
         format!("GIT_AUTHOR_EMAIL=dev@mail.{generated}.io git commit -m x"),

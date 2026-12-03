@@ -23,16 +23,38 @@ const MAX_DOMAIN: usize = 253;
 /// Whether `value`, assigned to `name`, is an email address that names who
 /// signs or authors a commit.
 pub(super) fn identity_address(name: &str, value: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let holds_address =
-        name == "user.signingkey" || name.ends_with("email") || name.ends_with("mail");
-    if !holds_address {
+    if !holds_address(name) {
         return false;
     }
     let Some((local, domain)) = value.split_once('@') else {
         return false;
     };
     plain_local(local) && plain_domain(domain)
+}
+
+/// Whether `value`, assigned to Git's `user.signingkey`, has the shape of an
+/// address but a part before `@` or a domain label that looks generated. The
+/// whole value can read as words (a run of digits counts as a sequence), so
+/// each part is judged on its own. Only the signing key is judged this way:
+/// it is where a key can be written in the shape of a UID, while an author
+/// or contact address with a generated part is ordinary in tests.
+pub(super) fn generated_address(name: &str, value: &str) -> bool {
+    if !name.eq_ignore_ascii_case("user.signingkey") {
+        return false;
+    }
+    let Some((local, domain)) = value.split_once('@') else {
+        return false;
+    };
+    let login = match local.split_once('+') {
+        Some((number, login)) if number.bytes().all(|byte| byte.is_ascii_digit()) => login,
+        _ => local,
+    };
+    looks_random(login) || domain.split('.').any(looks_random)
+}
+
+fn holds_address(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "user.signingkey" || name.ends_with("email") || name.ends_with("mail")
 }
 
 fn plain_local(local: &str) -> bool {

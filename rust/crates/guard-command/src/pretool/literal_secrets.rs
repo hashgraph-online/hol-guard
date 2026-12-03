@@ -277,7 +277,8 @@ fn holds_spelled_secret(text: &str) -> bool {
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
-                looks_random(value.as_str())
+                (looks_random(value.as_str())
+                    || address::generated_address(&found["k"], value.as_str()))
                     && !git_signing_key_id(&found["k"], value.as_str())
                     && !address::identity_address(&found["k"], value.as_str())
             })
