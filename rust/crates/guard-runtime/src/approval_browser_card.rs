@@ -106,12 +106,7 @@ pub(crate) fn approval_browser_card(
     let mcp_server = envelope_text(envelope, "mcp_server");
     let mcp_tool = envelope_text(envelope, "mcp_tool");
     let harness_tool_name = tool_name.or(mcp_tool)?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name,
-        mcp_server_name: mcp_server,
-        mcp_tool_name: mcp_tool,
-        package: None,
-    };
+    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let arguments = tool_input(envelope);
     let context = BrowserProjectionContext {

@@ -197,12 +197,11 @@ fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value
     let Some(harness_tool_name) = envelope_text(envelope, "tool_name").or(mcp_tool) else {
         return not_browser();
     };
-    let call = BrowserToolCallIdentity {
+    let call = BrowserToolCallIdentity::named(
         harness_tool_name,
-        mcp_server_name: envelope_text(envelope, "mcp_server"),
-        mcp_tool_name: mcp_tool,
-        package: None,
-    };
+        envelope_text(envelope, "mcp_server"),
+        mcp_tool,
+    );
     let Some(matched) = match_browser_driver(drivers, &call) else {
         return not_browser();
     };
