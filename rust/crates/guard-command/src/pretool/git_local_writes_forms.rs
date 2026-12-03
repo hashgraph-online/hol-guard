@@ -98,11 +98,18 @@ pub(in crate::pretool) fn commit_needs_keyring(
         }
         let leading = &segment.arguments[..idx];
         let override_sign = leading.windows(2).rev().find_map(|pair| {
-            (pair[0] == "-c")
-                .then(|| pair[1].split_once('='))
-                .flatten()
-                .filter(|(k, _)| k.eq_ignore_ascii_case("commit.gpgsign"))
-                .map(|(_, v)| !super::super::git_remote_ops::pull::disabled(v))
+            if pair[0] != "-c" {
+                return None;
+            }
+            let (key, value) = match pair[1].split_once('=') {
+                Some((k, v)) => (k, Some(v)),
+                None => (pair[1].as_str(), None),
+            };
+            key.eq_ignore_ascii_case("commit.gpgsign").then(|| {
+                value.is_none_or(|v| {
+                    !v.is_empty() && !super::super::git_remote_ops::pull::disabled(v)
+                })
+            })
         });
         match override_sign {
             Some(true) => return true,
