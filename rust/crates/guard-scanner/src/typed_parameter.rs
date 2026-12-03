@@ -129,15 +129,62 @@ fn ends_annotation(tail: &str) -> bool {
     closes(tail, &[')', ',', ';', '>', ']', '}'])
 }
 
-/// Whether `tail` is empty or starts with one of `closers` and its first word
-/// holds only punctuation. A word that runs on past the closer, as in the
-/// YAML value `string;rest`, is one value rather than a type and its end.
+/// Whether `tail` is empty, or starts with one of `closers` and what follows
+/// on the line reads as the rest of a declaration rather than a value.
+///
+/// A word that runs on past the closer, as in the YAML value `string;rest`,
+/// is one value rather than a type and its end, and so is a word after the
+/// closer and a space (`string; rest`), unless it continues the declaration:
+/// another typed parameter, a modifier, a return type, a body or a comment.
+/// Even then a quote, or a word that mixes letters and digits the way a
+/// generated key does, keeps the finding.
 fn closes(tail: &str, closers: &[char]) -> bool {
-    tail.is_empty()
-        || (tail.starts_with(closers)
-            && tail.split_whitespace().next().is_some_and(|word| {
-                !word.contains(|c: char| c.is_alphanumeric() || matches!(c, '_' | '"' | '\'' | '`'))
-            }))
+    if tail.is_empty() {
+        return true;
+    }
+    if !tail.starts_with(closers) {
+        return false;
+    }
+    let rest = tail.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, ')' | ',' | ';' | '>' | ']' | '}')
+    });
+    continues_declaration(rest)
+        && !rest.contains(['"', '\'', '`'])
+        && !rest
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(value_shaped)
+}
+
+/// Keywords that open the next parameter or field of a declaration.
+const MODIFIERS: [&str; 16] = [
+    "private", "public", "protected", "readonly", "internal", "override", "static", "final",
+    "val", "var", "let", "const", "mut", "ref", "in", "out",
+];
+
+/// What the rest of a declaration line may start with once a type has been
+/// closed: nothing, a body, a comment, a return type, or the next parameter.
+fn continues_declaration(rest: &str) -> bool {
+    if rest.is_empty()
+        || rest.starts_with(['{', '#', ':'])
+        || ["//", "/*", "--", "->", "=>"]
+            .iter()
+            .any(|opener| rest.starts_with(opener))
+    {
+        return true;
+    }
+    let word_length = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    let word = &rest[..word_length];
+    !word.is_empty()
+        && (MODIFIERS.contains(&word) || rest[word_length..].trim_start().starts_with([':', '?']))
+}
+
+/// A word that mixes letters and digits at a generated key's length.
+fn value_shaped(word: &str) -> bool {
+    word.len() >= 8
+        && word.bytes().any(|byte| byte.is_ascii_digit())
+        && word.bytes().any(|byte| byte.is_ascii_alphabetic())
 }
 
 fn inert_default(text: &str) -> bool {
