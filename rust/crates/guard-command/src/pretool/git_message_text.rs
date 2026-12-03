@@ -163,6 +163,8 @@ fn message_positions(arguments: &[String], quoted: bool) -> Option<Vec<usize>> {
 /// ANSI-C (`$'...'`) and locale (`$"..."`) strings also count as unquoted:
 /// inside `$'...'` the shell reads `\'` as an escaped quote, so a scanner that
 /// treats every `'` as a toggle would lose track of which text is quoted.
+/// A command substitution (`$(...)` or a backtick) counts as unquoted too,
+/// quoted or not: the quotes inside it do not close the ones around it.
 fn shell_text_quoted(text: &str) -> bool {
     const SYNTAX: [char; 9] = ['{', '}', '*', '?', '[', ']', '<', '>', '\\'];
     let mut quote: Option<char> = None;
@@ -175,6 +177,8 @@ fn shell_text_quoted(text: &str) -> bool {
                 }
             }
             Some(_) => match character {
+                '$' if characters.peek() == Some(&'(') => return false,
+                '`' => return false,
                 '"' => quote = None,
                 // `\"` and `\\` inside double quotes do not close the quote.
                 '\\' => {
@@ -183,7 +187,8 @@ fn shell_text_quoted(text: &str) -> bool {
                 _ => {}
             },
             None => match character {
-                '$' if matches!(characters.peek(), Some('\'' | '"')) => return false,
+                '$' if matches!(characters.peek(), Some('\'' | '"' | '(')) => return false,
+                '`' => return false,
                 '\'' | '"' => quote = Some(character),
                 _ if SYNTAX.contains(&character) => return false,
                 _ => {}

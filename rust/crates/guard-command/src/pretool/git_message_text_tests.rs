@@ -164,6 +164,8 @@ fn an_unquoted_redirect_beside_a_quoted_trailer_keeps_the_screen() {
         "git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\"",
         "git commit -m $'\\'' -m .env* -m \"'\"\"'\"",
         "git commit -m $'\\'' -m .env? -m \"'\"\"'\"",
+        "git -c user.name=\"$(printf '\"')\" commit -m {note,.env} --author=\"$(printf 'Dev \" ')\"",
+        "git -c user.name=\"`printf '\"'`\" commit -m {note,.env} --author=\"`printf 'Dev \" '`\"",
     ] {
         assert!(sensitive_command_input(command), "{command}");
     }
@@ -181,4 +183,6 @@ fn quoting_is_read_from_the_segment_text() {
         "git commit -m $'\\'' -m {x,.env} -m \"'\"\"'\""
     ));
     assert!(!super::shell_text_quoted("git commit -m $\"a <b>\""));
+    assert!(!super::shell_text_quoted("git commit -m \"$(date) <b>\""));
+    assert!(!super::shell_text_quoted("git commit -m \"`date` <b>\""));
 }
