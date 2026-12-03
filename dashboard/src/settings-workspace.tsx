@@ -95,6 +95,7 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
+import { BrowserSettings } from "./settings/browser-settings";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
 import { ContextDataRepairPanel } from "./context-assistance/data-repair-panel";
@@ -2036,6 +2037,8 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
             </details>
           </div>
         )}
+
+        {activeTab === "browser" && <BrowserSettings />}
 
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
 

@@ -163,6 +163,8 @@ pub(super) fn answer(
             crate::context_assistance_prompt::seen::restarted(harness, id.trim());
         }
     }
+    // BP-T040: an ended harness session takes its browser sessions with it.
+    crate::browser_debug_ports::on_lifecycle_event(&compact, guard_home, harness, payload);
     let claude_permission =
         harness == CLAUDE_CODE && CLAUDE_PERMISSION_EVENTS.contains(&compact.as_str());
     let passthrough_permission = PASSTHROUGH_PERMISSION_HARNESSES.contains(&harness)
@@ -197,6 +199,10 @@ pub(super) fn answer(
     }
     if passthrough_permission {
         return Ok(json!({ "harness_response": passthrough_permission_response() }));
+    }
+    // Claude Code's `SessionEnd` cannot be blocked: the daemon answers it with `{}`.
+    if harness == CLAUDE_CODE && compact == "sessionend" {
+        return Ok(json!({ "harness_response": {} }));
     }
     // `str(payload.get("notification_type") or "") == "permission_prompt"`.
     if harness == CLAUDE_CODE

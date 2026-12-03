@@ -18,6 +18,7 @@ use crate::browser_first_party_drivers::{
     first_party_operation_intent, first_party_profile_mode, BROWSERMCP_DRIVER_ID,
     CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
+use crate::browser_relay_intent::{is_relayed, relayed_call};
 use crate::cloud_audit_sync::{urlparse_path_end, urlsplit, urlunsplit, UrlSplit};
 use crate::local_supply_chain::{unquote_plus, urlencode};
 use crate::target_identities::py_str;
@@ -589,17 +590,56 @@ fn normalize_with_arguments<'a>(
     artifact: &BrowserMcpArtifactV1,
     read_arguments: impl FnOnce() -> Result<Arguments<'a>, &'static str>,
 ) -> Result<Option<BrowserAutomationIntentV1>, &'static str> {
+    let server = scalar_text(artifact.metadata.get("server_name"));
+    let operation = tool_operation(artifact);
+    if is_relayed(&server, operation) {
+        let arguments = read_arguments()?;
+        let Some(relayed) = relayed_call(
+            arguments.values.get("method"),
+            arguments.values.get("params"),
+        ) else {
+            return Ok(None);
+        };
+        let mut intent = intent_for(
+            artifact,
+            &server,
+            operation,
+            relayed.intent,
+            relayed.url,
+            &arguments,
+        );
+        intent.profile_mode = BrowserProfileModeV1::RemoteDebugging;
+        for surface in relayed.sensitive_surfaces {
+            if !intent.sensitive_surface_flags.contains(&surface) {
+                intent.sensitive_surface_flags.push(surface);
+            }
+        }
+        return Ok(Some(intent));
+    }
     if !is_browser_server(artifact) {
         return Ok(None);
     }
-    let server = scalar_text(artifact.metadata.get("server_name"));
-    let operation = tool_operation(artifact);
     let Some(intent) = classify_operation(operation, &server) else {
         return Ok(None);
     };
     let arguments = read_arguments()?;
-    let target = target_url(&arguments.values)
-        .or_else(|| optional_str(artifact.metadata.get("browser_current_page_url")));
+    let target = target_url(&arguments.values);
+    Ok(Some(intent_for(
+        artifact, &server, operation, intent, target, &arguments,
+    )))
+}
+
+/// The normalized intent of one browser call of kind `intent` whose own destination, if any,
+/// is `target`. A call without one is placed on the page the browser reports.
+fn intent_for(
+    artifact: &BrowserMcpArtifactV1,
+    server: &str,
+    operation: &str,
+    intent: BrowserIntentV1,
+    target: Option<&str>,
+    arguments: &Arguments<'_>,
+) -> BrowserAutomationIntentV1 {
+    let target = target.or_else(|| optional_str(artifact.metadata.get("browser_current_page_url")));
     let parsed = target.and_then(|target| urlsplit(target).ok());
     let server_identity = artifact
         .metadata
@@ -617,7 +657,7 @@ fn normalize_with_arguments<'a>(
         Transfer => BrowserMethodV1::Upload,
         Privileged => BrowserMethodV1::Privileged,
     };
-    Ok(Some(BrowserAutomationIntentV1 {
+    BrowserAutomationIntentV1 {
         version: 1,
         intent,
         operation: operation.to_owned(),
@@ -633,7 +673,7 @@ fn normalize_with_arguments<'a>(
         target_path_prefix: parsed.as_ref().map(path_prefix),
         method,
         profile_mode: profile_mode(&artifact.metadata),
-        mcp_server_name: server.into_owned(),
+        mcp_server_name: server.to_owned(),
         mcp_server_identity_hash: server_identity
             .and_then(|identity| optional_str(identity.get("identity_hash")))
             .map(str::to_owned),
@@ -649,8 +689,8 @@ fn normalize_with_arguments<'a>(
             &arguments.values,
             &artifact.metadata,
         ),
-        volatile_fields_dropped: arguments.volatile,
-    }))
+        volatile_fields_dropped: arguments.volatile.clone(),
+    }
 }
 
 fn display(
@@ -801,12 +841,12 @@ pub(crate) fn browser_risk_facts(
     artifact: &BrowserMcpArtifactV1,
     raw_arguments: &Value,
 ) -> Option<BrowserRiskFacts> {
-    if !is_browser_server(artifact) {
-        return None;
-    }
     let server = scalar_text(artifact.metadata.get("server_name"));
     let operation = tool_operation(artifact);
-    let intent = classify_operation(operation, &server)?;
+    let relayed = is_relayed(&server, operation);
+    if !relayed && !is_browser_server(artifact) {
+        return None;
+    }
     let values = match raw_arguments {
         Value::Object(object) => ArgumentValues::Object(object),
         Value::String(text) => {
@@ -818,7 +858,13 @@ pub(crate) fn browser_risk_facts(
         }
         _ => ArgumentValues::Parsed(Map::new()),
     };
-    let argument_target = target_url(&values);
+    let (intent, argument_target, relayed_surfaces) = if relayed {
+        let call = relayed_call(values.get("method"), values.get("params"))?;
+        (call.intent, call.url, call.sensitive_surfaces)
+    } else {
+        let intent = classify_operation(operation, &server)?;
+        (intent, target_url(&values), Vec::new())
+    };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);
     let destination = argument_target
@@ -844,7 +890,12 @@ pub(crate) fn browser_risk_facts(
     visit_sensitive_surfaces(operation, &values, &artifact.metadata, |_| {
         sensitive_surface = true
     });
-    let profile = profile_mode(&artifact.metadata);
+    sensitive_surface |= !relayed_surfaces.is_empty();
+    let profile = if relayed {
+        BrowserProfileModeV1::RemoteDebugging
+    } else {
+        profile_mode(&artifact.metadata)
+    };
     Some(BrowserRiskFacts {
         intent,
         external_domain,

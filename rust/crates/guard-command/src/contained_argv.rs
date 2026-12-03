@@ -1128,6 +1128,12 @@ fn command_words(input: &Value) -> Result<Vec<String>, RestrictedPytestError> {
                 "Invalid restricted execution request.",
             )
         })?;
+    // A single Python heredoc runs the program `python -c BODY` runs; the
+    // review routes it on that reading, so the planner is handed the same
+    // words. The receipt is still drawn over the command as issued.
+    if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(text) {
+        return Ok(argv);
+    }
     split_with(PLAIN_LEXER, text).map_err(|_| {
         RestrictedPytestError::new(
             "pytest_restricted_invalid_command",

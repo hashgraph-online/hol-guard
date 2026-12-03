@@ -598,9 +598,11 @@ transcript in the pull request (after BP-T052).
   - Landed: the store and its tables in `browser_session_store.rs` (keyed per harness session).
     Recording a debugging-port launch now drops sessions idle past the two-hour bound, so the table
     stays bounded without a sweeper. The idempotent schema step runs on every native write.
-  - Open: expiry when the harness session ends (`expire_harness_session` has no caller because the
-    runtime receives no session-end event yet), and moving the schema step into the native
-    `ensure_schema` op, which does not exist yet.
+  - Landed: expiry when the harness session ends. Claude Code installs a `SessionEnd` hook, and both
+    the direct hook lane and the daemon's lifecycle route drop that harness session's browser
+    sessions, so its recorded debugging ports stop counting as held.
+  - Open: moving the schema step into the native `ensure_schema` op, which does not exist yet, and a
+    session-end signal for harnesses that send none (they keep the idle bound).
 - [x] **BP-T060** Add targets `site-category`, `site`, `site-group`, `session-site` and duration
   `session` to `rust/crates/guard-runtime/src/temporary_mcp_grant.rs` with the selectors in PRD 5.5.
   Extend `guard_store_temporary_mcp.rs` (`covers`, `covered_request_ids`, `resolve_covered`) with
@@ -687,6 +689,19 @@ transcript in the pull request (after BP-T052).
     a `session-site` grant covers only calls in the session it was granted in. The protocol relay
     sends its session too. A hook call and a silent relay record carry no session and are offered
     no `session-site` grant.
+  - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
+    (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
+    the relay's card offers. Before, the hook route filed no driver identity or target origin and
+    the grant was refused as ineligible.
+    - The hook names no launch command, so a hook-routed server's identity is built from the
+      harness and the server name the harness gives it, as an observed connector's is.
+    - The direct hook's saved-decision step then honors the grant (`hook_direct_site_grant.rs`): a
+      plain browser MCP review that a saved exact decision left standing is allowed when the
+      approval gate saved an allow for one of the call's site selectors. A review another layer
+      raised (a provider, the network or debug-port overlays, a runtime finding) keeps asking.
+    - A hook the direct lane leaves to the daemon gets the same answer: the daemon's
+      saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
+      itself and honors only the approval gate's allow for one of them.
   - Still open:
     - The filed intent does not carry `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).
@@ -1278,12 +1293,18 @@ transcript in the pull request (after BP-T052).
   it off.
   - In progress: benign-gate rows pin each relayed shape (a navigation, a cookie read, a
     screenshot, a script). With nothing set up, the navigation is a policy block and the others are
-    held as connector setup. The relayed site-grant row waits on BP-T087: the resident reads no site
-    from a relayed navigation's `params.url` yet. `ci/gauntlet/browser_cdp_peer.py` is the scripted peer, and
+    held as connector setup. `ci/gauntlet/browser_cdp_peer.py` is the scripted peer, and
     a `cdp_relay` case runs the reference driver in managed mode against it on the Codex and Cursor
     lanes. Three cases (`browser-relay-*`) judge what reached the peer, and the browser budgets report
     each budget with the relay on and off. Open: the cases run under `site-grant`, which the harness
     lane does not seed yet, so the live budget evidence waits on that preset.
+  - Landed: the resident now normalizes a relayed `protocol` call to a browser intent
+    (`browser_relay_intent.rs`). Its kind and sensitive surfaces come from the CDP verb table
+    through `relay_action`, its destination is `params.url` for `Page.navigate` and
+    `Target.createTarget` only, and its profile is remote debugging. A filed review of a relayed
+    navigation therefore names its site. The relayed site-grant row still waits on a session
+    reference: under a remote-debugging profile only a `session-site` grant may cover a call, and
+    no relayed call carries a `session_ref_digest` yet (BP-T065).
 
 ## Phase 5: page layer (planning only)
 

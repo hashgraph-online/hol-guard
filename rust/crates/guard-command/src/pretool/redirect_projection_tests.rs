@@ -108,6 +108,21 @@ fn projects_literal_redirects_and_standard_input_read_as_data() {
             "cat package.json | sort  | head -3",
             false,
         ),
+        // A quoted literal target keeps its quotes, and each step of a list
+        // reads its own file.
+        ("wc -l < \"README.md\"", "cat \"README.md\" | wc -l", false),
+        ("cat <'README.md'", "cat 'README.md' | cat", false),
+        (
+            "wc -l < README.md; wc -l < CHANGELOG.md",
+            "cat README.md | wc -l ; cat CHANGELOG.md | wc -l",
+            false,
+        ),
+        // A loop over plain words is the list it writes out.
+        (
+            "for f in README.md CHANGELOG.md; do wc -l <\"$f\"; done",
+            "cat \"README.md\" | wc -l ; cat \"CHANGELOG.md\" | wc -l",
+            false,
+        ),
     ] {
         let projection = project(command, context()).unwrap_or_else(|| panic!("{command}"));
         // The test workspace does not exist, so no write is bounded.
@@ -184,6 +199,18 @@ fn keeps_redirects_that_can_execute_hide_input_or_reach_sensitive_paths_unprojec
         "wc -l < $FILE",
         "wc -l < \"$HOME/notes.txt\"",
         "wc -l < a.txt < b.txt",
+        "wc -l < \"a.txt\" < b.txt",
+        "wc -l < \"a b.txt\"",
+        "wc -l < \"-n\"",
+        "wc -l < \"a\"b.txt",
+        "wc -l < 'a'\"b\"",
+        "wc -l < \"unterminated",
+        "wc -l < \"$FILE\"",
+        "wc -l < \"`id`\"",
+        // A loop that writes keeps the construct's answer, and a pattern
+        // loop is not written out.
+        "for f in a.txt b.txt; do wc -l < $f > counts.txt; done",
+        "for f in *.txt; do wc -l < $f; done",
         "ls | wc -l < a.txt",
         "wc -l <&3",
         "cat <> notes.txt",

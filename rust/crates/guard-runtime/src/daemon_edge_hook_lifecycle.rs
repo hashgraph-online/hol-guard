@@ -42,6 +42,7 @@ const COPY_UNAVAILABLE: &str = "HOL Guard is holding this Claude request for rev
 const PERMISSION_PROMPT: &str = "claude_permission_prompt";
 const PERMISSION_REQUEST: &str = "claude_permission_request";
 const TURN_STOP: &str = "claude_turn_stop";
+const SESSION_END: &str = "SessionEnd";
 const QUESTION_SETTLE: &str = "claude_question_settle";
 const QUESTION_SAVE: &str = "claude_question_save";
 const QUESTION_CONSUME: &str = "claude_question_consume";
@@ -233,6 +234,9 @@ impl Hook<'_> {
         payload: &Map<String, Value>,
         expires: f64,
     ) -> Option<Value> {
+        if event == SESSION_END {
+            return self.session_end(harness, payload);
+        }
         if harness == "claude-code" {
             if event == "PostToolUse" {
                 return self.settle_question(payload, expires);
@@ -247,6 +251,19 @@ impl Hook<'_> {
         }
         (event == "PermissionRequest" && PASSTHROUGH_HARNESSES.contains(&harness))
             .then(|| json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}))
+    }
+
+    /// A harness session ended: its browser sessions, and the debugging ports recorded on them,
+    /// go with it (BP-T040). Claude Code's `SessionEnd` cannot be blocked and needs no answer, so it
+    /// gets `{}`; another harness's goes on as before.
+    fn session_end(&self, harness: &str, payload: &Map<String, Value>) -> Option<Value> {
+        crate::browser_debug_ports::on_lifecycle_event(
+            "sessionend",
+            &self.config.guard_home,
+            harness,
+            payload,
+        );
+        (harness == "claude-code").then(|| json!({}))
     }
 
     /// `_settle_claude_guard_question`: `{}` once the question settled the

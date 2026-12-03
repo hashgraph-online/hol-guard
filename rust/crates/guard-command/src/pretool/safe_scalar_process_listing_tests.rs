@@ -92,3 +92,26 @@ fn ps_reads_a_bsd_style_column_list() {
         assert!(!super::safe_ps_arguments(&arguments(values)), "{values:?}");
     }
 }
+
+#[test]
+fn ps_selects_processes_by_command_name() {
+    for values in [
+        &["-o", "pid,etime,stat,cmd", "-C", "pytest", "-C", "python"][..],
+        &["-C", "node", "-o", "pid,etime"],
+        &["-fC", "python3"],
+    ] {
+        assert!(super::safe_ps_arguments(&arguments(values)), "{values:?}");
+    }
+    // BSD `ps` takes `-C` without a value, so a glued or dash-led name would
+    // be read there as more flags, `e` among them.
+    for values in [
+        &["-Ce"][..],
+        &["-Cpytest"],
+        &["-C", "-e"],
+        &["-C", "-ewww"],
+        &["-C"],
+        &["-C", "py$(id)"],
+    ] {
+        assert!(!super::safe_ps_arguments(&arguments(values)), "{values:?}");
+    }
+}

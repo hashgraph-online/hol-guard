@@ -310,13 +310,18 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
+            // Reading `$((...))` as arithmetic rather than a program holds
+            // only while every name it reads is bound to a number: a name
+            // bound by `read`, `for` or another name may hold a subscript
+            // whose substitution runs.
+            || (shell.contains("$((") && substitution::arithmetic_reads_unbounded_text(shell))
             // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
             // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
             // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
             // while the `~` spelling reached review.
             || synthesizes_program(
-                &unquoted_literal(&xargs::with_fixed_home(
-                    &substitution::without_clock_arithmetic(shell),
+                &unquoted_literal(&substitution::without_arithmetic_brackets(
+                    &xargs::with_fixed_home(&substitution::without_clock_arithmetic(shell)),
                 )),
                 sourced_bounded,
             )
@@ -476,8 +481,17 @@ impl CompiledNativeCommandControls {
         // where a contributed program reads settings such as the host or
         // repository it acts on. A contributed owner of one of those
         // programs keeps the evaluation failure.
+        //
+        // A name no program reads for itself (`SDKROOT`, `VERSION`) steers
+        // nothing there: a later program sees it only where the text expands
+        // it, and the receivers already count every such program. Refusing
+        // it blocked `export SDKROOT=$(xcrun --show-sdk-path); cargo build`
+        // with no approval left to give, while the unexported spelling
+        // reached review. Such a chain still reviews at the owner's floor.
         if bounded.as_ref().is_some_and(|bounded| {
-            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+            bounded.exported
+                && !bounded.exported_ordinary
+                && self.contributed_owner_names_a_program(&bounded.receivers)
         }) {
             return None;
         }
@@ -836,13 +850,13 @@ fn reviewable_structure(
         // trailing `&` blocked outright while the same command with a redirect
         // reached review, because the redirect reason wins the parser's scan.
         Some("background_job_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !background_pipeline(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
                 && !backgrounded_nested_executor(normalized)
         }
         Some("compound_shell_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             !moves_data(&literal)
                 || literal_redirects_only(normalized)
                 || named_xargs_pipeline(normalized)
@@ -906,7 +920,7 @@ fn reviewable_structure(
         // before any floor is read, and so is a brace form the shell
         // evaluates rather than substitutes (see `expansion`).
         Some("parameter_expansion_not_yet_supported") => {
-            let literal = unquoted_literal(normalized);
+            let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
                 && (!moves_data(&literal) || literal_redirects_only(normalized))
@@ -1074,10 +1088,12 @@ fn bare_ampersand(text: &str) -> bool {
 /// Whether shell text redirects, substitutes or sets the environment of a
 /// command, such as `PATH`, outside single quotes.
 fn moves_data(literal: &str) -> bool {
+    let pieces = command_pieces(literal);
+    let bindings = expansion::names_the_text_binds(literal, &pieces);
     literal.contains(['<', '>', '`'])
         || literal.contains("$(")
         || pieces_leading_words(
-            command_pieces(literal)
+            pieces
                 .into_iter()
                 .filter(|piece| {
                     !declares_substituted_output(piece)
@@ -1086,11 +1102,13 @@ fn moves_data(literal: &str) -> bool {
                 .collect(),
         )
         .any(|(word, standalone)| {
+            let bound = expansion::bound_before(&bindings, literal, word);
             !(!is_assignment(word)
                 || saves_job_pid(word)
                 || assigns_nothing(word)
                 || compound::binds_a_shell_variable(word)
                 || standalone && compound::binds_a_scratch_name(word)
+                || expansion::copies_a_parameter(word, standalone, &bound)
                 || keeps_substituted_output(word))
                 || matches!(
                     word,
@@ -1111,17 +1129,20 @@ fn moves_data(literal: &str) -> bool {
 /// exported value changes nothing a later program would act on beyond what
 /// it reads by name. The leading builtin made the whole text look as if it
 /// moved data, which blocked `export VERSION=$(git describe --tags)` with no
-/// approval left to give it. An option such as `export -f`, a second word or
-/// a builtin spelled with quotes keeps that refusal.
+/// approval left to give it. `declare -x` and `typeset -x` export the same
+/// way. Any other option, such as `export -f` or `declare -n`, a second word
+/// or a builtin spelled with quotes keeps that refusal.
 fn declares_substituted_output(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
         .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("export" | "local" | "readonly"), Some(word), None)
-            if keeps_substituted_output(word)
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("export" | "local" | "readonly"), Some(word), None, None)
+        | (Some("declare" | "typeset"), Some("-x"), Some(word), None) => {
+            keeps_substituted_output(word)
+        }
+        _ => false,
+    }
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1618,7 +1639,7 @@ fn glues_a_word(character: char) -> bool {
 }
 
 fn synthesizes_program(literal: &str, sourced: bool) -> bool {
-    let plain = expansion::without_literal_subscripts(literal);
+    let plain = expansion::as_plain_parameters(literal);
     let masked = mask_double_quoted_separators(&without_case_labels(&plain));
     let mut words = command_words(&masked).filter(|word| !is_assignment(word));
     words.any(|word| {
@@ -1875,6 +1896,10 @@ mod export_settings;
 mod heredoc_lead_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_locate_read_tests.rs"]
+mod locate_read_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_export_redirect_tests.rs"]
 mod export_redirect_tests;
 
@@ -1909,6 +1934,10 @@ mod operands_tests;
 mod expansion_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_expansion_copy_tests.rs"]
+mod expansion_copy_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_clock_tests.rs"]
 mod clock_tests;
 
@@ -1934,6 +1963,9 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "native_command_unmodeled_exported_substitution_tests.rs"]
+mod exported_substitution_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]

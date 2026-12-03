@@ -79,3 +79,33 @@ fn a_malformed_request_is_refused() {
         assert!(ask(request).is_err());
     }
 }
+
+/// A durable install's shims name no CLI module: the `/bin/sh` shim execs the
+/// recorded `hol-guard`, and the Windows shim calls `run-shim`.
+#[test]
+fn a_durable_installs_shim_is_the_artifact() {
+    let durable_sh = "#!/bin/sh\n# base_command = ['/app/core/current-hol-guard', 'run', 'stubtool']\n\
+        guard_cli='/app/core/current-hol-guard'\nif [ ! -x \"$guard_cli\" ]; then\n        exit 127\nfi\n\
+        exec \"$guard_cli\" run stubtool --guard-home /g \"$@\"\n";
+    let durable_cmd = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n\
+        \"C:\\app\\hol-guard.exe\" \"run-shim\" \"--guard-home\" \"C:\\g\" \"stubtool\" %*\r\n";
+    let not_guard = [
+        "#!/bin/sh\nexec stubtool \"$@\"\n",
+        "#!/bin/sh\nguard_cli=/bin/true\nexec \"$guard_cli\" version\n",
+        "@echo off\r\necho HOL Guard needs a durable Windows install before this launcher can run. 1>&2\r\n",
+    ];
+    for (text, expected) in [(durable_sh, true), (durable_cmd, true)]
+        .into_iter()
+        .chain(not_guard.into_iter().map(|text| (text, false)))
+    {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("guard-stubtool"), text).unwrap();
+        let guard_home = home.path().to_string_lossy().into_owned();
+        let found =
+            ask(json!({"harness": "stubtool", "guard_home": guard_home, "names": ["stubtool"]}))
+                .unwrap();
+        assert_eq!(found["launcher_artifact"].is_object(), expected, "{text}");
+    }
+}

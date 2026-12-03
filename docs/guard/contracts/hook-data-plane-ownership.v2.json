@@ -335,6 +335,7 @@
     "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
     "src/codex_plugin_scanner/guard/native_hook_direct_route.py",
     "src/codex_plugin_scanner/guard/native_hook_render.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_input.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
     "src/codex_plugin_scanner/guard/native_decision_receipt.py",
     "src/codex_plugin_scanner/guard/native_transport_error.py",
