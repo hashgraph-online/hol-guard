@@ -73,16 +73,50 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     // The match runs on past `&` and `#` to the end of the link, so every
     // later parameter and the fragment are judged too.
     let value = super::assignment_value(matched).unwrap_or_default();
+    // A percent escape splits the runs the generated-value checks look for,
+    // so an encoded key would read as a short sample. The checks therefore
+    // run on the decoded text as well as the raw text.
+    let Some(decoded) = percent_decoded(value) else {
+        return false;
+    };
     !value.is_empty()
         && !value.starts_with(['&', '#'])
         && !carries_second_link(value)
-        // A percent escape splits the runs the generated-value checks look
-        // for, so an encoded key would read as a short sample. Sample links
-        // have no reason to escape a value, so an escaped one keeps its
-        // finding.
-        && !value.contains('%')
-        && !super::has_long_alphanumeric_run(value)
-        && !super::has_mixed_case_key_run(value)
+        && !carries_second_link(&decoded)
+        && !super::has_long_alphanumeric_run(&decoded)
+        && !super::has_mixed_case_key_run(&decoded)
+}
+
+/// Decodes `%XX` escapes. A value that still holds an escape after one pass
+/// was encoded more than once, which no sample link needs, so it gets no
+/// decoded form and keeps its finding.
+fn percent_decoded(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if let Some(byte) = bytes
+                .get(index + 1..index + 3)
+                .and_then(|pair| std::str::from_utf8(pair).ok())
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    let decoded = String::from_utf8_lossy(&out).into_owned();
+    percent_decoded_once_is_plain(&decoded).then_some(decoded)
+}
+
+fn percent_decoded_once_is_plain(decoded: &str) -> bool {
+    !decoded.as_bytes().windows(3).any(|window| {
+        window[0] == b'%' && window[1].is_ascii_hexdigit() && window[2].is_ascii_hexdigit()
+    })
 }
 
 /// A later parameter can name another link. Browsers read `\` as `/` in
@@ -190,5 +224,21 @@ mod tests {
         ] {
             assert!(flagged(&text), "{text}");
         }
+    }
+
+    #[test]
+    fn an_escaped_later_parameter_leaves_a_sample_link_alone() {
+        for text in [
+            "curl 'https://example.test/items?api_key=sample-key&tags%5B%5D=one'",
+            "see https://docs.example.com/list?token=demo&filter%3Dname=a%20b",
+        ] {
+            assert!(!flagged(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_doubly_escaped_value_keeps_the_finding() {
+        let text = "https://example.test/?token=%2541%2542%2543";
+        assert!(flagged(text), "{text}");
     }
 }
