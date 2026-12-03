@@ -10885,6 +10885,57 @@
       "expect": "allow"
     },
     {
+      "id": "read-kotlin-typed-hash-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat app/TokenHash.kt"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-typescript-typed-claim-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/session/claim.ts"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-rust-typed-sign-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/sign.rs"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
       "id": "post-tool-print-typed-token-and-secret-parameters",
       "fix_area": "secrets",
       "harnesses": [
