@@ -81,7 +81,7 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         return false;
     };
     let Some(root) = verified_directory_root(target, home_dir, cwd) else {
-        return false;
+        return super::absent_search_root(target, home_dir, cwd);
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
