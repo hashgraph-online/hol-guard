@@ -121,6 +121,19 @@ fn launched_package_strips_the_version() {
         Some("example-browser-mcp")
     );
     assert_eq!(launched_package("node server.js"), None);
+    // Cursor reports a configured absolute launcher as written.
+    assert_eq!(
+        launched_package("/opt/tools/bin/npx -y @playwright/mcp --isolated").as_deref(),
+        Some("@playwright/mcp")
+    );
+    assert_eq!(
+        launched_package("C:\\tools\\npx.cmd @playwright/mcp").as_deref(),
+        Some("@playwright/mcp")
+    );
+    assert_eq!(
+        launched_package("/opt/tools/bin/run-browser @playwright/mcp"),
+        None
+    );
 }
 
 #[test]
