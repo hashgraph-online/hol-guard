@@ -79,14 +79,18 @@ fn claude_searches_pass_a_secret_manifest_they_cannot_print() {
     for pattern in ["secret", "Mode", "export|cHJv", "export.*"] {
         assert!(!grep(pattern), "{pattern}");
     }
-    // Untracked, the manifest is held for its name, as before.
+    // Untracked, the manifest is held for its name, as before, by a listing
+    // that can select it; one that cannot never prints it.
     write_index(&project.join(".git"), &["src/one.ts"]);
     assert!(!grep("export"));
-    assert!(!glob("**/*.ts"));
-    // Committed again, an `.env` beside it still holds the listing.
+    assert!(!glob("**/*.yaml"));
+    assert!(glob("**/*.ts"));
+    // Committed again, an `.env` beside it still holds a listing that can
+    // select it.
     write_index(&project.join(".git"), &["src/one.ts", manifest]);
     write(&project.join(".env"), "MODE=prod\n");
-    assert!(!glob("**/*.ts"));
+    assert!(glob("**/*.yaml"));
+    assert!(!glob("**/*"));
     assert!(!grep("mode"));
 }
 

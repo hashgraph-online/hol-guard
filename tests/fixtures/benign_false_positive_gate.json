@@ -11223,6 +11223,178 @@
       "expect": "allow"
     },
     {
+      "id": "glob-sources-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-readme-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "README.md",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-worker-sources-beside-dev-vars",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "workers/**/*.ts",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-manifests-beside-env-backup",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*.json",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-backup-by-prefix",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": ".env*",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-dev-vars-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/.dev.vars",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-backups-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.bak",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-every-entry-beside-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "omp-glob-sources-beside-env-backup",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-glob-worker-sources-beside-dev-vars",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/workers/**/*.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-glob-dev-vars-anywhere",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/.dev.vars"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-omp-glob-every-entry-beside-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/edge-clone/**/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-missing-credential-store-folder",
       "fix_area": "negative",
       "harnesses": [

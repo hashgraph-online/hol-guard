@@ -271,7 +271,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
         let root_glob = evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",
-            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*.ts"}}),
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*"}}),
             None,
             None,
             f.home.to_str(),
@@ -315,7 +315,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
     let secret_inside = evaluate_pre_tool_envelope_with_context(
         "qoder",
         "PreToolUse",
-        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*.ts"}}),
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*"}}),
         None,
         None,
         f.home.to_str(),
@@ -334,5 +334,18 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
         f.home.to_str(),
         f.repo.to_str(),
     );
-    assert_ne!(hidden_prefix.minimum_action, "allow", "{hidden_prefix:?}");
+    // The pattern selects nothing outside `.hidden`, so the `.env` files
+    // elsewhere are never listed; one inside it is.
+    assert_eq!(hidden_prefix.minimum_action, "allow", "{hidden_prefix:?}");
+    fs::write(f.repo.join(".hidden/.env"), "API_TOKEN=synthetic_hidden\n").unwrap();
+    let hidden_secret = evaluate_pre_tool_envelope_with_context(
+        "qoder",
+        "PreToolUse",
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": ".hidden/**/*"}}),
+        None,
+        None,
+        f.home.to_str(),
+        f.repo.to_str(),
+    );
+    assert_ne!(hidden_secret.minimum_action, "allow", "{hidden_secret:?}");
 }

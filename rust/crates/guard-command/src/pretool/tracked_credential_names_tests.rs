@@ -315,6 +315,10 @@ fn a_linked_worktree_of_the_same_repository_is_proven() {
 #[path = "tracked_secret_manifest_walk_tests.rs"]
 mod secret_manifest_walk;
 
+#[cfg(test)]
+#[path = "glob_pattern_scope_tests.rs"]
+mod glob_pattern_scope;
+
 #[cfg(unix)]
 const ORDINARY: &str = "contributions/extensions/command.kubectl-get.json";
 #[cfg(unix)]
