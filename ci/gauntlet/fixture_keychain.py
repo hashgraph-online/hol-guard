@@ -15,10 +15,11 @@ writes only that directory's preferences and never adds an item to the operator'
 The keychain is removed with the fixture home.
 
 A run stages thousands of homes, and each ``security`` start is a round trip to the keychain
-service every other program on the machine shares. So a process builds the empty keychain once,
-in a private directory, and each home gets a copy of that file, a preference file written here
-in the form ``security`` writes it, and one ``security`` start to unlock its copy: one start per
-home where there were five. A copy keeps the no-timeout setting, which lives in the keychain file.
+service every other program on the machine shares. So the empty keychain is built once, in the
+user's private cache folder where every case process of a run (and later runs) finds it, and each
+home gets a copy of that file, a preference file written here in the form ``security`` writes it,
+and one ``security`` start to unlock its copy: one start per home where there were five. A copy
+keeps the no-timeout setting, which lives in the keychain file.
 
 Every fixture home stages one, not only provider cases. Without it, a keychain write from a
 fixture home resolves to the operator's login keychain: a home with no keychain preferences falls
@@ -31,7 +32,6 @@ Other platforms need nothing: Linux and Windows do not read the keychain from ``
 
 from __future__ import annotations
 
-import atexit
 import os
 import plistlib
 import shutil
@@ -52,6 +52,9 @@ TIMEOUT_SECONDS = 15
 KEYCHAIN_MODULE_GUID = "{87191ca3-0fc9-11d4-849a-000502b52122}"
 KEYCHAIN_SUBSERVICE = 6
 PREFERENCES = "com.apple.security.plist"
+TEMPLATE_DIRECTORY = "hol-guard-fixture-keychain"
+# `_CS_DARWIN_USER_CACHE_DIR` in <unistd.h>; Python has no name for it.
+DARWIN_USER_CACHE_DIR = 65538
 
 _template: Path | None = None
 
@@ -69,19 +72,38 @@ def _security(home: Path, *step: str) -> None:
         raise RuntimeError(f"the fixture keychain step {step[0]} failed with exit {completed.returncode}")
 
 
+def _cache_directory() -> Path:
+    # The per-user cache folder is private to this user and does not move when a case points
+    # TMPDIR at its own home, so parallel case processes and later runs reuse one template.
+    try:
+        cache = os.confstr(DARWIN_USER_CACHE_DIR)
+    except (OSError, ValueError):
+        cache = None
+    return Path(cache or tempfile.gettempdir())
+
+
 def _template_keychain() -> Path:
-    """The empty keychain this process copies into each home, built on first use."""
+    """The empty keychain copied into each home, built once and shared by every case process."""
     global _template
-    if _template is None or not _template.is_file():
-        directory = Path(tempfile.mkdtemp(prefix="guard-fixture-keychain-"))
-        atexit.register(shutil.rmtree, directory, ignore_errors=True)
-        (directory / "Library" / "Preferences").mkdir(parents=True)
-        keychain = directory / KEYCHAIN_NAME
-        _security(directory, "create-keychain", "-p", KEYCHAIN_PASSWORD, str(keychain))
-        # No arguments: no lock timeout and no lock on sleep, for the length of a case.
-        _security(directory, "set-keychain-settings", str(keychain))
-        _template = keychain
-    return _template
+    if _template is not None and _template.is_file():
+        return _template
+    shared = _cache_directory() / TEMPLATE_DIRECTORY
+    template = shared / KEYCHAIN_NAME
+    if not template.is_file():
+        shared.mkdir(mode=0o700, parents=True, exist_ok=True)
+        build = Path(tempfile.mkdtemp(prefix="build-", dir=shared))
+        try:
+            (build / "Library" / "Preferences").mkdir(parents=True)
+            keychain = build / KEYCHAIN_NAME
+            _security(build, "create-keychain", "-p", KEYCHAIN_PASSWORD, str(keychain))
+            # No arguments: no lock timeout and no lock on sleep, for the length of a case.
+            _security(build, "set-keychain-settings", str(keychain))
+            # Atomic, so a process racing this one copies either no template or a whole one.
+            os.replace(keychain, template)
+        finally:
+            shutil.rmtree(build, ignore_errors=True)
+    _template = template
+    return template
 
 
 def _entry(keychain: Path) -> dict[str, object]:

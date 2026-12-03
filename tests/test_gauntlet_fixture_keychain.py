@@ -11,7 +11,9 @@ import pytest
 from ci.gauntlet import fixture_keychain
 
 
-def _record(monkeypatch: pytest.MonkeyPatch, platform: str) -> list[tuple[tuple[str, ...], str]]:
+def _record(
+    monkeypatch: pytest.MonkeyPatch, platform: str, cache: Path | None = None
+) -> list[tuple[tuple[str, ...], str]]:
     calls: list[tuple[tuple[str, ...], str]] = []
 
     def run(argv, *, env, **_kwargs):
@@ -22,15 +24,17 @@ def _record(monkeypatch: pytest.MonkeyPatch, platform: str) -> list[tuple[tuple[
 
     monkeypatch.setattr(fixture_keychain.sys, "platform", platform)
     monkeypatch.setattr(fixture_keychain.subprocess, "run", run)
-    # Each test builds its own first keychain, as a fresh process does.
+    # Each test builds its own first keychain, as a fresh process with an empty cache does.
     monkeypatch.setattr(fixture_keychain, "_template", None)
+    if cache is not None:
+        monkeypatch.setattr(fixture_keychain, "_cache_directory", lambda: cache)
     return calls
 
 
 def test_a_macos_fixture_home_gets_its_own_unlocked_default_keychain(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    calls = _record(monkeypatch, "darwin")
+    calls = _record(monkeypatch, "darwin", tmp_path / "cache")
     home = tmp_path / "home"
     keychain = fixture_keychain.stage_fixture_keychain(home)
     assert keychain == home / fixture_keychain.KEYCHAIN_DIRECTORY / fixture_keychain.KEYCHAIN_NAME
@@ -62,9 +66,14 @@ def test_a_macos_fixture_home_gets_its_own_unlocked_default_keychain(
 
 def test_a_run_of_many_homes_starts_security_once_per_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # Each start is a round trip to the keychain service the whole machine shares.
-    calls = _record(monkeypatch, "darwin")
+    calls = _record(monkeypatch, "darwin", tmp_path / "cache")
     homes = [tmp_path / f"home-{index}" for index in range(6)]
-    keychains = [fixture_keychain.stage_fixture_keychain(home) for home in homes]
+    keychains = []
+    for index, home in enumerate(homes):
+        if index % 2:
+            # Parallel cases run in separate processes: a fresh one finds the shared template.
+            monkeypatch.setattr(fixture_keychain, "_template", None)
+        keychains.append(fixture_keychain.stage_fixture_keychain(home))
     assert len({str(keychain) for keychain in keychains}) == len(homes)
     steps = [argv[1] for argv, _ in calls]
     assert steps.count("create-keychain") == 1 and steps.count("set-keychain-settings") == 1
@@ -88,6 +97,7 @@ def test_a_failed_step_stops_the_case(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(fixture_keychain.sys, "platform", "darwin")
     monkeypatch.setattr(fixture_keychain.subprocess, "run", run)
     monkeypatch.setattr(fixture_keychain, "_template", None)
+    monkeypatch.setattr(fixture_keychain, "_cache_directory", lambda: tmp_path / "cache")
     with pytest.raises(RuntimeError, match="unlock-keychain"):
         fixture_keychain.stage_fixture_keychain(tmp_path)
 
@@ -124,19 +134,31 @@ def test_a_real_fixture_keychain_is_the_homes_default_and_stores_a_key(tmp_path:
     assert "no-timeout" in security("show-keychain-info", str(keychain)).stderr
     searched = security("list-keychains", "-d", "user").stdout.split()
     assert len(searched) == 2 and "Library/Keychains/login.keychain" in searched[1]
-    # A second home's keychain is a file of its own: the first home's key is not in it.
+    # A second home's keychain is a usable file of its own: its own item reads back, and the
+    # first home's item is missing from it (exit 44 is "item not found", not "cannot read").
     other = tmp_path / "other"
     second = fixture_keychain.stage_fixture_keychain(other)
     assert second is not None and second != keychain
-    missing = subprocess.run(
-        (fixture_keychain.SECURITY, "find-generic-password", "-s", "guard-fixture", str(second)),
-        env={"HOME": str(other), "PATH": "/usr/bin:/bin"},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=fixture_keychain.TIMEOUT_SECONDS,
-        check=False,
+    other_environment = {"HOME": str(other), "PATH": "/usr/bin:/bin"}
+
+    def other_security(*argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            (fixture_keychain.SECURITY, *argv),
+            env=other_environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=fixture_keychain.TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    assert (
+        other_security("add-generic-password", "-s", "guard-other", "-a", "fixture", "-w", "other-value").returncode
+        == 0
     )
-    assert missing.returncode != 0
+    own = other_security("find-generic-password", "-s", "guard-other", "-a", "fixture", "-w", str(second))
+    assert own.returncode == 0 and own.stdout.strip() == "other-value"
+    assert other_security("find-generic-password", "-s", "guard-fixture", str(second)).returncode == 44
     # Staging again reuses the keychain.
     assert fixture_keychain.stage_fixture_keychain(home) == keychain
 
