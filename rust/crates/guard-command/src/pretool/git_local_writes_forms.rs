@@ -55,11 +55,85 @@ pub(super) fn commit(rest: &[&str]) -> bool {
     commit_form(rest).is_some()
 }
 
-/// Whether a `git commit` segment asks Git to sign the commit, which starts
-/// the configured signing program (`git_local_writes_signing`).
+/// Whether a `git commit` segment asks Git to sign the commit (`-S`/`--gpg-sign`).
 pub(super) fn signs(segment: &CommandSegmentV1) -> bool {
     let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
     matches!(words.split_first(), Some((&"commit", rest)) if commit_form(rest) == Some(true))
+}
+
+/// Whether any `git` segment in `model` runs `git commit` that will sign
+/// (explicit `-S`/`--gpg-sign`, `-c commit.gpgsign=true`, or configured
+/// `commit.gpgsign=true` without `--no-gpg-sign` / `-c commit.gpgsign=false`),
+/// which needs the user's keyring outside the scratch-home workspace sandbox.
+pub(in crate::pretool) fn commit_needs_keyring(
+    model: &CanonicalCommandV1,
+    context: super::super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let mut probe_leadings: Vec<Vec<String>> = Vec::new();
+    for segment in &model.segments {
+        if segment
+            .executable
+            .as_deref()
+            .map(super::super::executable_basename)
+            != Some("git")
+        {
+            continue;
+        }
+        let Some(idx) = crate::command_compatibility::git_command_index(&segment.arguments) else {
+            continue;
+        };
+        let Some(tail) = segment.arguments.get(idx..) else {
+            continue;
+        };
+        let words: Vec<&str> = tail.iter().map(String::as_str).collect();
+        let Some((&"commit", rest)) = words.split_first() else {
+            continue;
+        };
+        if commit_form(rest) == Some(true) {
+            return true;
+        }
+        if rest.contains(&"--no-gpg-sign") {
+            continue;
+        }
+        let leading = &segment.arguments[..idx];
+        let override_sign = leading.windows(2).rev().find_map(|pair| {
+            (pair[0] == "-c")
+                .then(|| pair[1].split_once('='))
+                .flatten()
+                .filter(|(k, _)| k.eq_ignore_ascii_case("commit.gpgsign"))
+                .map(|(_, v)| !super::super::git_remote_ops::pull::disabled(v))
+        });
+        match override_sign {
+            Some(true) => return true,
+            Some(false) => continue,
+            None => {
+                let mut chdir = Vec::new();
+                let mut i = 0;
+                while i + 1 < leading.len() {
+                    if leading[i] == "-C" {
+                        chdir.push(leading[i].clone());
+                        chdir.push(leading[i + 1].clone());
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                probe_leadings.push(chdir);
+            }
+        }
+    }
+    probe_leadings.into_iter().any(|leading| {
+        super::super::git_session_probe::Probe::new(
+            "git",
+            &leading,
+            context,
+            None,
+            execution_environment,
+        )
+        .and_then(|probe| probe.config())
+        .is_some_and(|(effective, _)| super::signs_by_default(&effective))
+    })
 }
 
 /// `Some(signs)` for a commit form the proof accepts. An author or a reset
@@ -80,18 +154,14 @@ pub(crate) fn message_from_standard_input(rest: &[&str]) -> bool {
     commit_options(rest).is_some_and(|form| form.standard_input)
 }
 
-/// The identity settings a leading `-c` pair may carry without changing
-/// what the Git step runs: they name the commit's author and nothing else.
-const IDENTITY_KEYS: [&str; 2] = ["user.name", "user.email"];
-
-/// Whether the value of one `-c <key>=<value>` pair only names the commit's
-/// author. The key is matched without regard to case, as Git reads it; a
-/// pair with no `=` sets the key to true and is not an identity.
+/// Whether one `-c <key>=<value>` pair only names the commit author or a
+/// keyring OpenPGP signing key ID/email UID (never a file path or program).
 pub(crate) fn names_the_author(setting: &str) -> bool {
-    setting.split_once('=').is_some_and(|(key, _)| {
-        IDENTITY_KEYS
-            .iter()
-            .any(|identity| key.eq_ignore_ascii_case(identity))
+    setting.split_once('=').is_some_and(|(key, value)| {
+        key.eq_ignore_ascii_case("user.name")
+            || key.eq_ignore_ascii_case("user.email")
+            || (key.eq_ignore_ascii_case("user.signingkey")
+                && super::super::literal_secrets::is_git_signing_key_value(value))
     })
 }
 

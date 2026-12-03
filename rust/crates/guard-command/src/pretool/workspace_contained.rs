@@ -571,8 +571,15 @@ pub(super) fn convert(
         })
         // The sandbox writes anywhere in the workspace, so a hook overwritten
         // with a do-nothing script, or renamed away, stays switched off once
-        // the contained run ends.
-        || model.is_some_and(|model| super::hook_neutering::neuters_git_hooks(&model.normalized_text))
+        // the contained run ends; signed commits need the user's real keyring.
+        || model.is_some_and(|model| {
+            super::hook_neutering::neuters_git_hooks(&model.normalized_text)
+                || super::git_local_writes::forms::commit_needs_keyring(
+                    model,
+                    context,
+                    execution_environment,
+                )
+        })
     {
         return;
     }

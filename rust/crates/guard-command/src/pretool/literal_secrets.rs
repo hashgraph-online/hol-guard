@@ -120,25 +120,48 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
             || secret.chars().count() >= 8)
 }
 
-/// Whether `name = value` is Git's `user.signingkey` set to an OpenPGP key ID
-/// or fingerprint: eight, sixteen or forty hex digits, with an optional `0x`
-/// and the trailing `!` that pins a subkey. That value picks the key GnuPG signs
-/// with from the user's keyring. It is a public identifier, printed by
-/// `gpg --list-keys` and published with the key, not a credential, so
-/// `git -c user.signingkey=<id> commit -S` writes no secret into the command.
-///
-/// Only the dotted Git name is read. A bare `signingKey` holding hex digits is
-/// the way an HMAC or JWT secret is written in code, and keeps its screen.
-fn git_signing_key_id(name: &str, value: &str) -> bool {
-    if !name.eq_ignore_ascii_case("user.signingkey") {
-        return false;
-    }
+/// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
+/// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
+pub(super) fn is_git_signing_key_value(value: &str) -> bool {
     let id = value
         .strip_prefix("0x")
         .or_else(|| value.strip_prefix("0X"))
         .unwrap_or(value);
     let id = id.strip_suffix('!').unwrap_or(id);
-    matches!(id.len(), 8 | 16 | 40) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    (matches!(id.len(), 8 | 16 | 40) && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || is_plain_email_uid(value)
+}
+
+fn is_plain_email_uid(value: &str) -> bool {
+    let Some((local, domain)) = (3..=254)
+        .contains(&value.len())
+        .then(|| value.split_once('@'))
+        .flatten()
+    else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.starts_with(['-', '.'])
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+        })
+}
+
+/// Only `user.signingkey` accepts a keyring ID or email UID; bare `signingKey`
+/// keeps its literal-secret screen.
+fn git_signing_key_id(name: &str, value: &str) -> bool {
+    name.eq_ignore_ascii_case("user.signingkey") && is_git_signing_key_value(value)
 }
 
 /// Whether `text` holds a credential that looks real.
