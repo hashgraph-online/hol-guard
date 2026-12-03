@@ -263,6 +263,15 @@ class BrowserState:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
 
+    def tab_list(self) -> str:
+        """The one open tab, in the reference driver's report shape: the tab list, then the page state.
+
+        Guard's page probe reads the page from this answer, as it does from the real driver's.
+        """
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        return f"### Open tabs\n- 0: (current) [{title}] ({self.url})\n\n### Page state\n- Page URL: {self.url}"
+
     def navigate(self, url: str) -> str:
         if page_for_url(url) is None:
             return f"Navigation failed: {url} is not a fixture page"
@@ -375,7 +384,7 @@ class BrowserState:
         if name.endswith("evaluate"):
             return "Evaluated (fixture: no script runs)", False
         if name.endswith("tabs"):
-            return f"1 tab: {self.url}", False
+            return self.tab_list(), False
         return f"{name} done", False
 
 

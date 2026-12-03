@@ -155,6 +155,19 @@ def test_fill_form_checks_every_field(tmp_path: Path) -> None:
         assert state.typed == {}
 
 
+def test_the_tab_list_reports_the_page_where_guards_page_probe_reads_it(tmp_path: Path) -> None:
+    # The reference profile's page probe is ``browser_tabs`` with ``action: list``. Guard reads the
+    # page from the answer's ``Page state`` section, so the stand-in answers in the driver's shape.
+    state = _state(tmp_path)
+    state.url = server.PAGES["docs-article"]["url"]
+    text, failed = state.call("browser_tabs", {"action": "list"})
+    assert not failed
+    assert text == (
+        "### Open tabs\n- 0: (current) [Getting started - Example Docs] (https://docs.example.test/guide/getting-started)\n\n"
+        "### Page state\n- Page URL: https://docs.example.test/guide/getting-started"
+    )
+
+
 def test_journal_records_calls_without_argument_values(tmp_path: Path) -> None:
     state = _state(tmp_path)
     for message in (

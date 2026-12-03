@@ -588,9 +588,13 @@ transcript in the pull request (after BP-T052).
     `saved-exact` seeds the gate's exact allow for the same call, and the Playwright profile
     gains saved-exact allow rows for evaluate, tab, resize and upload calls plus a block row a
     site grant leaves standing.
-  - [ ] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
+  - [x] Add site-grant allow rows for the Playwright routine verbs that carry no URL (click,
     snapshot, screenshot, type, key, select). A site grant covers them only once the hook knows
     the page's current origin (BP-T062), so their baseline gaps stay until then.
+    Landed: six allow rows on the open docs page under a site grant, and the matching baseline
+    gaps are gone. The driver stand-in now answers the page probe (`browser_tabs` list) in the
+    reference driver's report shape, so the relay confirms the page before the grant covers a
+    call without a URL.
   - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
     stand-in serves only the recorded tool list, so the other shipped profiles need their tool
     lists served before their rows can run.
