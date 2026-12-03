@@ -32,11 +32,14 @@ pub(crate) struct LineTally {
     closed_runs: HashMap<usize, usize>,
     /// The backtick run that ends at `position`, if any.
     open_run: usize,
-    /// The last `,` or `;` search: where it started and what it found.
-    separator: Cell<Option<(usize, Option<usize>)>>,
-    /// The start of the last run on the line with the shape of a secret, once
-    /// a check has asked for it.
-    shaped_run: Cell<Option<Option<usize>>>,
+    /// The last `,` or `;` search: where the line it searched ended, where
+    /// the search started and what it found.
+    separator: Cell<Option<(usize, usize, Option<usize>)>>,
+    /// Where the line ended and the start of its last run with the shape of a
+    /// secret, once a check has asked for it. A match on a line cut short at
+    /// a closing code span sees a shorter line, so each answer is kept with
+    /// the line end it was read up to.
+    shaped_run: Cell<Option<(usize, Option<usize>)>>,
 }
 
 impl LineTally {
@@ -181,13 +184,13 @@ impl<'a> LineView<'a> {
         let Some(from) = self.offset_of_line_tail(rest) else {
             return rest.find([',', ';']);
         };
-        if let Some((searched, found)) = self.tally.separator.get() {
-            if searched <= from && found.is_none_or(|at| from <= at) {
+        if let Some((line_end, searched, found)) = self.tally.separator.get() {
+            if line_end == self.line_end && searched <= from && found.is_none_or(|at| from <= at) {
                 return found.map(|at| at - from);
             }
         }
         let found = rest.find([',', ';']).map(|at| from + at);
-        self.tally.separator.set(Some((from, found)));
+        self.tally.separator.set(Some((self.line_end, from, found)));
         found.map(|at| at - from)
     }
 
@@ -220,8 +223,10 @@ impl<'a> LineView<'a> {
         is_run: impl Fn(char) -> bool,
         shaped: impl Fn(&str) -> bool,
     ) -> Option<usize> {
-        if let Some(found) = self.tally.shaped_run.get() {
-            return found;
+        if let Some((line_end, found)) = self.tally.shaped_run.get() {
+            if line_end == self.line_end {
+                return found;
+            }
         }
         let line = &self.text[self.tally.line_start..self.line_end];
         let mut found = None;
@@ -241,7 +246,7 @@ impl<'a> LineView<'a> {
             }
         }
         let found = found.map(|begin| self.tally.line_start + begin);
-        self.tally.shaped_run.set(Some(found));
+        self.tally.shaped_run.set(Some((self.line_end, found)));
         found
     }
 
@@ -253,6 +258,14 @@ impl<'a> LineView<'a> {
             && self.text.is_char_boundary(from)
             && std::ptr::eq(self.text[from..self.line_end].as_ptr(), tail.as_ptr()))
         .then_some(from)
+    }
+}
+
+#[cfg(test)]
+impl<'a> LineView<'a> {
+    /// The same match on its line cut short at `line_end`.
+    fn cut_at(&self, line_end: usize) -> Self {
+        Self::new(self.text, self.start, self.end, line_end, self.tally)
     }
 }
 
@@ -327,6 +340,20 @@ mod tests {
         assert_eq!(view.backtick_runs_with("", 1), 1);
         assert_eq!(view.backtick_runs_with("`x", 2), 1);
         assert_eq!(view.backticks_before(), (1, Some(Some(' '))));
+    }
+
+    #[test]
+    fn a_line_cut_short_is_answered_apart_from_the_whole_line() {
+        let line = OwnedLine::new("lead ", "KEY=", "ab, abcdef");
+        let whole = line.view();
+        assert_eq!(whole.separator_in(whole.rest_of_line()), Some(2));
+        assert!(whole.holds_run(whole.rest_of_line(), word, long));
+        let cut = whole.cut_at(whole.end + 2);
+        assert_eq!(cut.rest_of_line(), "ab");
+        assert_eq!(cut.separator_in(cut.rest_of_line()), None);
+        assert!(!cut.holds_run(cut.rest_of_line(), word, long));
+        assert_eq!(whole.separator_in(whole.rest_of_line()), Some(2));
+        assert!(whole.holds_run(whole.rest_of_line(), word, long));
     }
 
     #[test]

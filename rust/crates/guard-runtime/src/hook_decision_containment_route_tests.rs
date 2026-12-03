@@ -370,6 +370,42 @@ fn grok_is_routed_by_its_own_hook_and_never_on_windows() {
 }
 
 #[test]
+fn qoder_is_routed_by_its_own_hook_and_never_on_windows() {
+    // Qoder applies a `PreToolUse` `updatedInput` on an allow and rebuilds
+    // the call from it, so its hook reaches the sink the way Claude Code's
+    // does. It sends shell work as `Bash`.
+    let qoder = with(
+        workspace_inputs("macos", "qoder"),
+        "tool_name",
+        json!("Bash"),
+    );
+    assert_eq!(sink(&qoder).0.as_deref(), Some("workspace-contained-v1"));
+    let linux = with(qoder.clone(), "platform", json!("linux"));
+    assert_eq!(sink(&linux).0.as_deref(), Some("workspace-contained-v1"));
+    for (reason, profile) in [
+        (
+            "native_python_eval_readonly_containment_required",
+            "python-eval-readonly-v1",
+        ),
+        (
+            "native_node_build_output_containment_required",
+            "node-build-output-v1",
+        ),
+    ] {
+        let inputs = with(
+            sink_inputs("macos", "qoder", reason, profile),
+            "tool_name",
+            json!("Bash"),
+        );
+        assert_eq!(sink(&inputs).0.as_deref(), Some(profile), "{inputs}");
+    }
+    // Windows has no sink for Qoder, so the requirement stays an approvable
+    // review there rather than becoming a deny nothing can lift.
+    let windows = with(qoder, "platform", json!("windows"));
+    assert_eq!(kept(&windows), "platform_has_no_sink");
+}
+
+#[test]
 fn cursor_is_routed_only_by_its_shell_probe_and_never_on_windows() {
     let probe = with(
         with(pytest_inputs("macos", "cursor"), "bridge", json!(true)),

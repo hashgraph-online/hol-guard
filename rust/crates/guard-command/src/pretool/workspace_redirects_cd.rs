@@ -138,7 +138,7 @@ mod tests {
         let body = "<<'EOF'\nimport os\nprint(os.getcwd())\nEOF";
         let entered = format!("cd '{cwd}' && python3 - {body}");
         assert_eq!(super::super::project(&entered), None, "{entered}");
-        let (projected, _, _, cd) = super::super::project_scan(&entered).unwrap();
+        let (projected, _, _, cd) = super::super::project_scan(&entered, None).unwrap();
         assert!(cd, "{projected}");
         assert!(enters_cwd(&projected, context), "{projected}");
         for elsewhere in [

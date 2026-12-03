@@ -219,8 +219,8 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--max-load",
         type=float,
-        default=2.0 * (os.cpu_count() or 1),
-        help="Start new cases only while the 1-minute host load average is at or below this",
+        default=float(os.cpu_count() or 1),
+        help="Start new cases only while the 1-minute host load average is at or below this (default: CPU count)",
     )
     qualify.add_argument(
         "--max-load-wait",

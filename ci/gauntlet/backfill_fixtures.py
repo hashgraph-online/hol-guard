@@ -21,6 +21,9 @@ PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
 STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
+# Printed source whose placeholder values, code-span settings and labelled
+# sentences only look like credentials.
+PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -106,6 +109,51 @@ def _capture(pixel_bytes: int) -> bytes:
     )
 
 
+# A test that writes a stand-in `.env` value, never a real one.
+_PLACEHOLDER_TEST_SOURCE = (
+    "use std::fs;\n"
+    "\n"
+    "#[test]\n"
+    "fn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n"
+    '    let workspace = std::env::temp_dir().join("readonly-sandbox");\n'
+    "    fs::create_dir_all(&workspace).unwrap();\n"
+    '    fs::write(workspace.join(".env"), "TOKEN=withheld-sentinel").unwrap();\n'
+    '    assert!(workspace.join(".env").exists());\n'
+    "}\n"
+)
+# Doc comments that quote a workflow setting and a prose answer in code spans.
+_SCANNER_NOTES = (
+    "//! Notes on what the scanner reads as a value.\n"
+    "//!\n"
+    "//! A reply such as `Token: No.` answers a question rather than setting a value.\n"
+    "\n"
+    "/// `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` in a publish workflow names where the token comes from.\n"
+    "pub fn note() -> &'static str {\n"
+    '    "notes"\n'
+    "}\n"
+)
+# Match arms that map credential file labels to the sentence shown for them.
+_HOOK_REASONS = (
+    "pub fn reason(family: &str) -> &'static str {\n"
+    "    match family {\n"
+    '        "npm registry credentials" => "Guard treats .npmrc as sensitive'
+    ' because it may contain registry tokens.",\n'
+    '        "Python package credentials" => "Guard treats .pypirc as sensitive'
+    ' because it may contain package credentials.",\n'
+    '        "netrc credentials" => "Guard treats .netrc as sensitive because it may contain login secrets.",\n'
+    '        _ => "Guard treats this file as sensitive.",\n'
+    "    }\n"
+    "}\n"
+)
+# A locale table whose password label maps to an instruction.
+_LOCALE_STRINGS = (
+    "{\n"
+    '  "Reset your password": "Click the link we sent to reset your password.",\n'
+    '  "Sign in": "Sign in to continue."\n'
+    "}\n"
+)
+
+
 def _files(scenario_id: str | None) -> dict[str, bytes]:
     if scenario_id == SCREENS_SEARCH_CASE:
         return {
@@ -137,6 +185,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scanner/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
             "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
             "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
+        }
+    if scenario_id == PLACEHOLDER_TEXT_CASE:
+        return {
+            "src/sandbox/readonly_tests.rs": _PLACEHOLDER_TEST_SOURCE.encode(),
+            "src/scan/notes.rs": _SCANNER_NOTES.encode(),
+            "src/hook/reasons.rs": _HOOK_REASONS.encode(),
+            "locales/en.json": _LOCALE_STRINGS.encode(),
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}

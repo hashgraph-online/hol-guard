@@ -10,6 +10,7 @@ mod case_label;
 mod code_cursor;
 mod code_expression;
 mod code_shapes;
+mod code_span_value;
 mod code_value;
 mod command_value;
 mod continuation;
@@ -19,6 +20,7 @@ mod finding_location;
 mod fixture_token;
 mod format_placeholder;
 mod guard_link;
+mod label_sentence;
 mod line_view;
 mod masked_value;
 mod match_spans;
@@ -41,6 +43,10 @@ mod shell_reference_tests;
 #[cfg(test)]
 #[path = "empty_assignment_tests.rs"]
 mod empty_assignment_tests;
+
+#[cfg(test)]
+#[path = "placeholder_value_tests.rs"]
+mod placeholder_value_tests;
 
 pub use match_spans::scan_match_spans;
 pub use payment_key::holds_live_payment_key;
@@ -255,7 +261,7 @@ fn doc_sample_regex() -> &'static Regex {
 fn declared_sample_value_regex() -> &'static Regex {
     DECLARED_SAMPLE_VALUE.get_or_init(|| {
         RegexBuilder::new(
-            r"(?:^|[^a-z0-9])(?:fictional|fictitious|bogus|stub|stubbed|mock|mocked|sample|placeholder|fixture|synthetic|redacted|not[-_.]?real)(?:[^a-z0-9]|$)",
+            r"(?:^|[^a-z0-9])(?:fictional|fictitious|bogus|stub|stubbed|mock|mocked|sample|placeholder|fixture|synthetic|redacted|sentinel|withheld|not[-_.]?real)(?:[^a-z0-9]|$)",
         )
         .case_insensitive(true)
         .build()
@@ -288,6 +294,21 @@ fn suppressible(classifier: &str) -> bool {
         classifier,
         "credential-assignment" | "generic-bearer-token" | "url-credential"
     )
+}
+
+/// Whether `value` holds a run of twelve or more letters and digits that
+/// mixes upper case, lower case and digits, the shape of a generated key. A
+/// placeholder word such as `withheld-` joined to one does not make the value
+/// a stand-in, however short the run is next to the 20-character rule.
+fn has_mixed_case_key_run(value: &str) -> bool {
+    value
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|run| {
+            run.len() >= 12
+                && run.bytes().any(|byte| byte.is_ascii_uppercase())
+                && run.bytes().any(|byte| byte.is_ascii_lowercase())
+                && run.bytes().any(|byte| byte.is_ascii_digit())
+        })
 }
 
 fn has_long_alphanumeric_run(token: &str) -> bool {
@@ -407,6 +428,10 @@ fn is_sample(
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
+            || (!continued && label_sentence::is_sentence_for_label(matched, preceding))
+            || label_sentence::is_arrow_value(matched, preceding, rest_of_line, |text| {
+                assignment_flagged(text, suppress_samples, documentation_sample_context)
+            })
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
@@ -448,7 +473,8 @@ fn is_sample(
                 || (declared_sample_value_regex().is_match(value)
                     && !interpolates(value)
                     && !deployed_value_marker_regex().is_match(value)
-                    && !has_long_alphanumeric_run(value))
+                    && !has_long_alphanumeric_run(value)
+                    && !has_mixed_case_key_run(value))
         })
 }
 
@@ -464,6 +490,8 @@ fn counted_matches<'t>(
     // needs the line's last credential-shaped token, which this scan resolves
     // once per line.
     let answers = classifier == "credential-assignment";
+    let cuts = answers || classifier == "npm-auth-token";
+    let mut line_start = 0;
     let mut line_end = 0;
     let mut last_value = None;
     // Facts about the line in front of each match, read once per line rather
@@ -479,42 +507,135 @@ fn counted_matches<'t>(
         if matched.end() > line_end {
             let rest = &text[matched.end()..];
             line_end = matched.end() + rest.find(['\r', '\n']).unwrap_or(rest.len());
+            // Found once per line, so a line with many matches is not walked
+            // back to its start for each of them.
+            if cuts {
+                line_start = text[..matched.start()]
+                    .rfind(['\r', '\n'])
+                    .map_or(0, |found| found + 1);
+            }
             last_value = answers
                 .then(|| prose_answer_value::last_value_offset(&text[matched.end()..line_end]))
                 .flatten()
                 .map(|offset| matched.end() + offset);
         }
-        if answers
-            && prose_answer_value::is_prose_answer(
-                matched.as_str(),
-                &text[matched.end()..line_end],
-                &text[..matched.start()],
-                last_value.is_some_and(|start| start >= matched.end()),
-            )
-        {
-            return false;
+        if cuts {
+            if let Some(kept) = span_cut(
+                index,
+                text,
+                *matched,
+                line_start..line_end,
+                &tally,
+                suppress_samples,
+                documentation_sample_context,
+            ) {
+                return kept;
+            }
         }
-        // The parameter list is read from the lines after this one, which
-        // `is_sample` does not see.
-        if answers
-            && code_shapes::opens_typed_parameter_list(
-                matched.as_str(),
-                &text[matched.end()..line_end],
-                &text[line_end..],
-            )
-        {
-            return false;
-        }
-        !is_sample(
+        candidate_counts(
             classifier,
             matched.as_str(),
             &text[..matched.start()],
-            continuation::continues_as_expression(&text[matched.end()..]),
+            &text[matched.end()..],
             &LineView::new(text, matched.start(), matched.end(), line_end, &tally),
+            last_value.is_some_and(|start| start >= matched.end()),
             suppress_samples,
             documentation_sample_context,
         )
     })
+}
+
+/// Whether one match of `classifier` counts, given the text before it,
+/// `following` (everything after it) and `line`, the match on its line.
+/// `following` starts with the rest of that line.
+#[allow(clippy::too_many_arguments)]
+fn candidate_counts(
+    classifier: &str,
+    matched: &str,
+    preceding: &str,
+    following: &str,
+    line: &LineView<'_>,
+    answered_later: bool,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> bool {
+    let answers = classifier == "credential-assignment";
+    let rest_of_line = line.rest_of_line();
+    let line_len = rest_of_line.len();
+    if answers
+        && prose_answer_value::is_prose_answer(matched, rest_of_line, preceding, answered_later)
+    {
+        return false;
+    }
+    // The parameter list is read from the lines after this one, which
+    // `is_sample` does not see.
+    if answers
+        && code_shapes::opens_typed_parameter_list(matched, rest_of_line, &following[line_len..])
+    {
+        return false;
+    }
+    !is_sample(
+        classifier,
+        matched,
+        preceding,
+        continuation::continues_after(matched, following),
+        line,
+        suppress_samples,
+        documentation_sample_context,
+    )
+}
+
+/// Whether the match still counts once its line is cut where the inline
+/// code span around it closes, or `None` when no span cut applies.
+///
+/// `line` is the byte range of the match's line. The cut reads the whole line
+/// for each match, so a line longer than `code_span_value::MAX_CUT_LINE` is
+/// not cut at all: its matches keep the judgment of the full line, and one
+/// long crafted line cannot make the scan quadratic.
+fn span_cut(
+    index: usize,
+    text: &str,
+    matched: regex::Match<'_>,
+    line: std::ops::Range<usize>,
+    tally: &LineTally,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> Option<bool> {
+    if line.len() > code_span_value::MAX_CUT_LINE {
+        return None;
+    }
+    let line_start = line.start;
+    let line = &text[line];
+    let start = matched.start() - line_start;
+    let value_from = start + matched.as_str().find([':', '='])? + 1;
+    let close = code_span_value::span_close(line, start, value_from)?;
+    let kept = &line[..close];
+    // Only this match is judged again on the cut line. Earlier spans on the
+    // same line were judged on their own pass, and judging them again here
+    // would repeat that work once for every later span.
+    let candidate = compiled()[index]
+        .find_iter(kept)
+        .find(|found| found.start() == start)?;
+    let following = &kept[candidate.end()..];
+    let classifier = PATTERNS[index].classifier;
+    let answered_later = classifier == "credential-assignment"
+        && prose_answer_value::last_value_offset(following).is_some();
+    Some(candidate_counts(
+        classifier,
+        candidate.as_str(),
+        &text[..matched.start()],
+        following,
+        &LineView::new(
+            text,
+            matched.start(),
+            line_start + candidate.end(),
+            line_start + close,
+            tally,
+        ),
+        answered_later,
+        suppress_samples,
+        documentation_sample_context,
+    ))
 }
 
 fn classify_window(
