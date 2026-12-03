@@ -182,6 +182,26 @@ def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
     assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_CONTRACT_ONLY="true")
 
 
+def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> None:
+    needs = _results(False)
+    for provider in (
+        "native-runtime-test-archive",
+        "native-workspace",
+        "native-offline-previous",
+        "native-offline-upgrade",
+        "dashboard",
+        "ci-contract-tests",
+    ):
+        needs[provider]["result"] = "skipped"
+    assert _passes(
+        gate,
+        needs,
+        False,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="false",
+    )
+
+
 def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
     needs = _results(False)
     for provider in (

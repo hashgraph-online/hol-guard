@@ -734,7 +734,7 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+       (needs.plan.result == 'success' && needs.plan.outputs.contract_only != 'true'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the shard. The gate gains cases with each
     # false-positive fix, so a slower runner cancelled shards whose tests had
@@ -1165,7 +1165,8 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1245,7 +1246,8 @@ jobs:
       !cancelled() &&
       needs.dashboard-integration-wheel.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -1519,7 +1521,9 @@ jobs:
           data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
-          platform_providers = ["native-gates", "cross-platform", "windows-native-runtime",
+          platform_providers = ["native-runtime-test-archive", "native-workspace",
+                                "native-offline-previous", "native-offline-upgrade", "dashboard",
+                                "native-gates", "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["coverage", "native-runtime-test-archive", "native-workspace",
@@ -1561,7 +1565,7 @@ jobs:
                                    and needs.get(j, {}).get("result") == "skipped")
                           and not (contract_only and j in contract_optional_providers
                                    and needs.get(j, {}).get("result") == "skipped")
-                           and not (platform_required and j == "ci-contract-tests"
+                           and not (not contract_only and j == "ci-contract-tests"
                                     and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
