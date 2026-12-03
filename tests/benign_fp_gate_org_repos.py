@@ -197,6 +197,15 @@ CREDENTIAL_NAMED_SOURCES = {
     "src/scanner/url_secrets.rs": "pub fn strip(url: &str) -> &str {\n    url\n}\n",
     "src/billing/password_reset.py": "def reset(user):\n    return user\n",
     "web/src/api-key-form.tsx": "export const ApiKeyForm = () => null;\n",
+    # Committed scanner vectors: a credential-named data file holding a
+    # key-shaped sample the detector must still catch.
+    "testdata/scanner/secrets_vectors.json": (
+        '{"cases": [{"name": "cloud key", "aws_access_key_id": "'
+        + "AKIA"
+        + "ZT4MW9QH"
+        + "B6KXN3RV"
+        + '"}]}\n'
+    ),
 }
 
 
