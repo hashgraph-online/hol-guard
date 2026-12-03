@@ -45,6 +45,8 @@ mod child_tree;
 mod directory_binding;
 #[path = "file_identity.rs"]
 mod file_identity;
+#[path = "image_machine.rs"]
+mod image_machine;
 #[path = "windows/job_guard.rs"]
 mod job_guard;
 #[path = "package_links.rs"]
@@ -76,6 +78,7 @@ pub use directory_binding::{
 pub use file_identity::{
     is_single_link_file, is_single_link_handle, remove_file_if_same, rename_no_replace,
 };
+pub use image_machine::runs_emulated;
 pub use job_guard::{attach_suspended_process, ChildJobGuard, ResourceLimits};
 pub use package_links::links_stay_in_package_stores;
 pub use private_files::{
