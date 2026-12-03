@@ -401,3 +401,68 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
         assert!(chain(&f, command).is_none(), "{command}");
     }
 }
+
+fn python(step: &super::Step) -> (&str, &[String], &str, &[(String, String)]) {
+    match &run(step).program {
+        Program::Python {
+            interpreter,
+            runtime_arguments,
+            source,
+            environment,
+        } => (interpreter, runtime_arguments, source, environment),
+        other => panic!("expected a Python run, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_python_heredoc_is_one_python_run_from_the_workspace() {
+    let fixture = fixture();
+    let heredoc = chain(
+        &fixture,
+        "TZ=UTC python3 - <<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY",
+    )
+    .expect("heredoc chain");
+    assert_eq!(heredoc.root, fixture.app);
+    assert_eq!(heredoc.steps.len(), 1);
+    assert_eq!(run(&heredoc.steps[0]).cwd, fixture.app);
+    let (interpreter, flags, source, environment) = python(&heredoc.steps[0]);
+    assert_eq!(interpreter, "python3");
+    assert!(flags.is_empty());
+    assert_eq!(source, "import json\nprint(json.dumps({'tz': 'UTC'}))");
+    assert_eq!(environment, [("TZ".to_owned(), "UTC".to_owned())]);
+
+    let isolated = chain(&fixture, "python3 -I - <<'EOF'\nprint('a')\nEOF").expect("isolated");
+    assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
+}
+
+#[test]
+fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
+    let fixture = fixture();
+    for command in [
+        // Settings that change what the interpreter loads or where Windows
+        // finds programs stay with the command's own review.
+        "PYTHONPATH=lib python3 - <<'PY'\nprint(1)\nPY",
+        "SystemRoot=C:/x python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30 python3 - <<'PY'\nprint(1)\nPY",
+        "python3 -m - <<'PY'\nprint(1)\nPY",
+        "python3 -X dev - <<'PY'\nprint(1)\nPY",
+        // An unquoted delimiter lets the shell expand the body.
+        "python3 - <<PY\nprint('$HOME')\nPY",
+        "node - <<'JS'\nconsole.log(1)\nJS",
+    ] {
+        assert_eq!(chain(&fixture, command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_python_heredoc_from_the_home_directory_is_not_read() {
+    let fixture = fixture();
+    assert_eq!(
+        split(
+            "python3 - <<'PY'\nprint(1)\nPY",
+            &fixture.home,
+            fixture.home.to_str()
+        ),
+        None
+    );
+}

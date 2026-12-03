@@ -43,6 +43,15 @@ pub enum Program {
     Bun { entry: PathBuf },
     /// `node_modules/.bin/<tool> ...`.
     Shim { tool: String },
+    /// `[NAME=value ...] python3 [-I] [-S] - <<'PY' ... PY`: one Python
+    /// program fed on a heredoc, run as `python3 -c <source>`. The settings in
+    /// front are presentation and locale names the sink hands to the run.
+    Python {
+        interpreter: String,
+        runtime_arguments: Vec<String>,
+        source: String,
+        environment: Vec<(String, String)>,
+    },
 }
 
 /// What a run does with its standard error.
@@ -184,6 +193,9 @@ fn is_git(tokens: &[Token]) -> bool {
 }
 
 fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
+    if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
+        return python_heredoc(argv, workspace, home);
+    }
     let (tokens, exact) = lex(command).ok()?;
     if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
         return None;
@@ -216,6 +228,73 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
     roots
         .into_iter()
         .find_map(|root| rooted(&items, &root, home, hosts))
+}
+
+/// Settings a heredoc run may carry in front of the interpreter: the
+/// presentation and locale names of the sink's closed list. The system names on
+/// that list (`SystemRoot`, `PATHEXT`, ...) change how Windows finds programs
+/// and libraries, so they are not taken from the command.
+const PYTHON_SETTINGS: [&str; 13] = [
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "TZ",
+    "CI",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "COLUMNS",
+    "LINES",
+    "PYTHONUTF8",
+    "PYTHONIOENCODING",
+    "PYTHONUNBUFFERED",
+];
+
+/// A single Python program fed on a heredoc, as a one-step chain run from the
+/// workspace. `argv` is `[settings..., interpreter, flags..., "-c", source]`.
+fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Option<Chain> {
+    let at = argv.iter().position(|word| !word.contains('='))?;
+    let environment = argv[..at]
+        .iter()
+        .map(|word| {
+            let (name, value) = word.split_once('=')?;
+            PYTHON_SETTINGS
+                .contains(&name)
+                .then(|| (name.to_owned(), value.to_owned()))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let command = &argv[at..];
+    // `python_runtime_args` takes only `-I` and `-S` ahead of `-c <source>`.
+    let runtime_arguments = crate::contained_argv::python_runtime_args(command)?;
+    let [.., flag, source] = command else {
+        return None;
+    };
+    if flag != "-c" || command.len() != runtime_arguments.len() + 3 {
+        return None;
+    }
+    let root = std::fs::canonicalize(workspace).ok()?;
+    if !admissible(&root, home) {
+        return None;
+    }
+    let root = python_resolved(&root, root.clone());
+    Some(Chain {
+        steps: vec![Step {
+            link: Link::First,
+            action: Action::Run(Run {
+                cwd: root.clone(),
+                program: Program::Python {
+                    interpreter: command[0].clone(),
+                    runtime_arguments,
+                    source: source.clone(),
+                    environment,
+                },
+                arguments: Vec::new(),
+                stderr: Stderr::Keep,
+                output: None,
+            }),
+        }],
+        root,
+    })
 }
 
 /// Whether every `{` and `}` word the lexer read is a bare word in the

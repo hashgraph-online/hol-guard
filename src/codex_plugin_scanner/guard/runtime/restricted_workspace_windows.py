@@ -69,6 +69,11 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
 def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     plan = _expect_mapping(step.get("plan"))
     argv = _run_argv(plan, timeout_seconds)
+    # Settings the command put in front of a Python run; the planner admits
+    # only presentation and locale names, which the runner passes through.
+    settings = _expect_mapping(plan.get("environment", {}))
+    if not all(isinstance(name, str) and isinstance(value, str) for name, value in settings.items()):
+        raise _reject("Invalid workspace sandbox plan.")
     filtered = output_filter(step.get("output"))
     stderr = step.get("stderr")
     if stderr not in {"keep", "merge", "discard"}:
@@ -78,7 +83,7 @@ def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     with bounded_output(filtered), quiet:
         exit_code = _run_backend_process(
             argv,
-            env=os.environ,
+            env={**os.environ, **settings},
             timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
             cwd=Path(str(plan["cwd"])),
             merge_stderr=merge,

@@ -84,7 +84,10 @@ pub(crate) fn trusted_executable(path: &Path) -> Result<PathBuf, RestrictedPytes
 
 /// The first `PATH` match, as the shell would run it; a later trusted match
 /// is never substituted for an untrusted first one.
-fn resolve_executable(name: &str, search_path: &str) -> Result<PathBuf, RestrictedPytestError> {
+pub(crate) fn resolve_executable(
+    name: &str,
+    search_path: &str,
+) -> Result<PathBuf, RestrictedPytestError> {
     let candidate = Path::new(name);
     if candidate.is_absolute() {
         return trusted_executable(candidate);
@@ -424,6 +427,27 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_binaries: None,
             environment_interpreter: None,
             workspace_writes: false,
+        });
+    }
+    // A workspace-contained Python run: an all-users interpreter on the
+    // private copy, with nothing to stage, whose changes are copied back.
+    if workspace_writes && python_name(executable) {
+        return Ok(Launch {
+            workspace,
+            cwd,
+            timeout: Duration::from_secs(timeout),
+            executable: trusted_executable(Path::new(executable))?,
+            arguments: rest.iter().map(OsString::from).collect(),
+            node: false,
+            build: Some(NodeBuild {
+                dependencies: Vec::new(),
+                outputs: Vec::new(),
+            }),
+            environment: None,
+            outside_environment: None,
+            environment_binaries: None,
+            environment_interpreter: None,
+            workspace_writes,
         });
     }
     if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
