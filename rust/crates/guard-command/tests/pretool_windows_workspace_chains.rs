@@ -188,3 +188,37 @@ fn other_shapes_and_harnesses_keep_their_review() {
     );
     assert!(!contained(&verdict), "zcode: {verdict:?}");
 }
+
+/// `node_modules/.bin/vite` as the link npm makes on Unix, which a checkout
+/// installed there or under WSL carries onto Windows. The sink starts the
+/// tool's own entry either way, so the list is contained as with npm's file.
+#[test]
+fn a_linked_bin_shim_is_contained_like_a_written_one() {
+    let (_fixture, home, work, _other) = project();
+    let bin = work.join("dashboard/node_modules/.bin");
+    let package = work.join("dashboard/node_modules/vite/bin/vite");
+    touch(&package);
+    touch(&work.join("src/main.ts"));
+    std::fs::remove_file(bin.join("vite")).unwrap();
+    std::os::windows::fs::symlink_file(Path::new("../vite/bin/vite"), bin.join("vite")).unwrap();
+    for command in [
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+        "{ cd dashboard && ./node_modules/.bin/vite build; } && echo done",
+        "(cd dashboard && ./node_modules/.bin/vite build) && (cd src && ls)",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(contained(&verdict), "{command}: {verdict:?}");
+    }
+    // A link in `.bin` that leaves `node_modules` names some other program.
+    touch(&work.join("scripts/vite"));
+    std::fs::remove_file(bin.join("vite")).unwrap();
+    std::os::windows::fs::symlink_file(Path::new("../../../scripts/vite"), bin.join("vite"))
+        .unwrap();
+    let verdict = weighed(
+        &home,
+        &work,
+        "omp",
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+    );
+    assert!(!contained(&verdict), "outside link: {verdict:?}");
+}

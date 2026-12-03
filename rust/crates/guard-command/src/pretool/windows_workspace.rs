@@ -764,13 +764,37 @@ fn program<'a>(
             tail,
         ));
     }
-    // A package's own shim, spelled by path.
-    let shim = installed_file(first, current, root)?;
-    let tool = shim.file_stem()?.to_str()?.to_ascii_lowercase();
-    (shim.parent()?.file_name()? == ".bin"
+    // A package's own shim, spelled by path. npm on Windows writes the shim
+    // as a file, while a checkout installed elsewhere can hold the link npm
+    // makes on Unix; either way the sink starts the tool's own entry, so the
+    // shim is judged by the `node_modules/.bin` it is spelled in.
+    if !first.contains(['/', '\\']) {
+        return None;
+    }
+    installed_file(first, current, root)?;
+    let spelled = Path::new(first);
+    let tool = spelled.file_name()?.to_str()?.to_ascii_lowercase();
+    (shim_directory(spelled, current, root)
         && SHIMMED_TOOLS.contains(&tool.as_str())
-        && shim.extension().is_none())
+        && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// Whether `spelled` sits directly in a `node_modules/.bin` directory inside
+/// `root`, read with the directory resolved and the file name as written.
+fn shim_directory(spelled: &Path, current: &Path, root: &Path) -> bool {
+    let Some(directory) = spelled
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(current.join(parent)).ok())
+    else {
+        return false;
+    };
+    directory.starts_with(root)
+        && directory.file_name().is_some_and(|name| name == ".bin")
+        && directory
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "node_modules")
 }
 
 /// `first` as the shell finds it on `PATH`: the bare name, with or without
