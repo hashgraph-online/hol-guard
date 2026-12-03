@@ -26,6 +26,9 @@ COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-v
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
+# Printed sign-in helpers whose parameters and fields are typed `token: string`,
+# `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
+TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -207,6 +210,13 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scan/notes.rs": _SCANNER_NOTES.encode(),
             "src/hook/reasons.rs": _HOOK_REASONS.encode(),
             "locales/en.json": _LOCALE_STRINGS.encode(),
+        }
+    if scenario_id == TYPED_PARAMETER_CASE:
+        return {
+            "src/session/claim.ts": b'export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\n',
+            "src/sign.rs": b'pub fn sign(secret: &[u8], body: &str) -> String {\n    format!("{}:{}", secret.len(), body.len())\n}\n',
+            "app/auth.py": b'from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n',
+            "app/TokenHash.kt": b'fun hashToken(token: String): String {\n    return token.length.toString()\n}\n',
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
