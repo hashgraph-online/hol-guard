@@ -29553,6 +29553,23 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-commit-quoted-trailer-with-credential-word",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git commit -m \"fix: preserve URL passwords when the username is empty\n\nCo-Authored-By: Dev <noreply@example.com>\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-heredoc-message",
       "fix_area": "git",
       "harnesses": [
