@@ -62,6 +62,19 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Cargo dependency name libcrux-secrets, not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)rust/Cargo\.lock$''']
+regexes = ['''^libcrux-secrets$''']
+
+[[rules.allowlists]]
+description = "Historical Cargo lock dependency-name false positive in the agent-network commit"
+condition = "AND"
+commits = ["c07e62e816024b82e4aad07ea75df83b8debac08"]
+paths = ['''(?:^|/)rust/Cargo\.lock$''']
+
+[[rules.allowlists]]
 description = "Synthetic password literal in the benign-gate negative case for test-result field names, not a credential"
 condition = "AND"
 regexTarget = "line"

@@ -61,7 +61,7 @@ pub(super) fn unignored_grep_scope_proven(
 
 /// A glob is matched below the searched folder; one spelled as an absolute
 /// path or climbing out of it is not modeled.
-fn contained(glob: &str) -> bool {
+pub(super) fn contained(glob: &str) -> bool {
     !glob.starts_with(['/', '~', '\\'])
         && glob.as_bytes().get(1) != Some(&b':')
         && !glob.split(['/', '\\']).any(|part| part == "..")
@@ -80,7 +80,7 @@ fn contained(glob: &str) -> bool {
 /// once the list is expanded -- a top-level list such as `*.md,*.json`, an
 /// unpaired brace, or a nested list ripgrep reads differently -- is left
 /// unmodeled, and so is a negation; the walk screens every file then.
-fn name_filter(glob: &str) -> Option<SearchFilter> {
+pub(super) fn name_filter(glob: &str) -> Option<SearchFilter> {
     if glob.is_empty() || glob.contains(['/', '\\']) || glob.contains(char::is_whitespace) {
         return None;
     }

@@ -139,7 +139,7 @@ pub(crate) fn matching_block(connection: &Connection, args: &Args) -> StoreResul
 /// It writes nothing, so a caller that can no longer deliver an answer in time
 /// leaves the approval for the retry instead of spending it on a reply the
 /// harness has stopped waiting for.
-fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
+pub(crate) fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
     matching_decision(connection, args, "allow", Use::Peek)
 }
 
@@ -162,8 +162,7 @@ fn unspent_allow(connection: &Connection, args: &Args) -> StoreResult<Value> {
 /// asked as a peek instead, so a store call that outlasts the hook deadline
 /// cannot spend the approval either.
 pub(crate) fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    let late =
-        args.raw("spend_before_ms").is_some() && unix_millis() >= args.int("spend_before_ms")?;
+    let late = past_spend_deadline(args)?;
     let spend = args.flag("spend")? && !late;
     let settled = settled(connection, args, spend)?;
     if settled.is_null()
@@ -174,6 +173,12 @@ pub(crate) fn settle(connection: &Connection, args: &Args) -> StoreResult<Value>
         return Ok(json!("pending"));
     }
     Ok(settled)
+}
+
+/// Whether the caller's `spend_before_ms` answer-by time has already passed.
+/// False when the caller gave none.
+pub(crate) fn past_spend_deadline(args: &Args) -> StoreResult<bool> {
+    Ok(args.raw("spend_before_ms").is_some() && unix_millis() >= args.int("spend_before_ms")?)
 }
 
 fn unix_millis() -> i64 {

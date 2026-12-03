@@ -55,6 +55,9 @@ pub(in crate::pretool) fn contained_test_reason(
         if let Some(reason) = super::windows_script_reason(model, context) {
             return Some(reason);
         }
+        if let Some(reason) = python_heredoc_reason(model, context) {
+            return Some(reason);
+        }
     }
     let Some(core) = contained_core(model, context) else {
         // A `cd` into a project that carries a manifest and no repository
@@ -67,6 +70,28 @@ pub(in crate::pretool) fn contained_test_reason(
     let reason =
         super::readonly_test_reason(&core, cwd.as_deref()).filter(|reason| *reason != GIT)?;
     resolved(&core, reason, cwd, context)
+}
+
+/// A single Python program fed on a heredoc runs what `python -c` runs with
+/// the same source, so it takes that run's evaluation route.
+pub(in crate::pretool) fn python_heredoc_reason(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<&'static str> {
+    if model.dialect != "posix" {
+        return None;
+    }
+    let argv = crate::python_heredoc_eval::python_heredoc_argv(&model.normalized_text)?;
+    let inline = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: crate::python_heredoc_eval::posix_command(&argv),
+        dialect: model.dialect.clone(),
+        transport: model.transport.clone(),
+        extraction_provenance: model.extraction_provenance.clone(),
+    })
+    .ok()?;
+    // The inline command is never itself a heredoc, so this reads it once.
+    contained_test_reason(&inline, context)
+        .filter(|reason| *reason == "native_python_eval_readonly_containment_required")
 }
 
 /// The command and directory [`contained_test_reason`] read a pytest run
@@ -719,4 +744,53 @@ fn tool_entry_installed(entries: &[&str], directory: &Path, workspace: &Path) ->
         std::fs::canonicalize(modules.join(entry))
             .is_ok_and(|resolved| resolved.is_file() && resolved.starts_with(&modules))
     })
+}
+
+#[cfg(test)]
+mod heredoc_tests {
+    use super::python_heredoc_reason;
+    use crate::pretool::PathContext;
+
+    fn reason(command: &str, dialect: &str) -> Option<&'static str> {
+        let directory = tempfile::tempdir().unwrap();
+        let cwd = directory.path().to_str().unwrap().to_owned();
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: dialect.to_owned(),
+            transport: "shell_string".into(),
+            extraction_provenance: "guard-shell".into(),
+        })
+        .ok()?;
+        python_heredoc_reason(
+            &model,
+            PathContext {
+                cwd: Some(&cwd),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn a_python_heredoc_takes_the_inline_evaluation_route() {
+        assert_eq!(
+            reason(
+                "python3 - <<'PY'\nimport sys\nprint(sys.version)\nPY",
+                "posix"
+            ),
+            Some("native_python_eval_readonly_containment_required")
+        );
+        assert_eq!(
+            reason("python3 -I - <<'PY'\nprint('it''s')\nPY\n", "posix"),
+            Some("native_python_eval_readonly_containment_required")
+        );
+        for command in [
+            "python3 - <<'PY'\nprint(1)\nPY\nrm -rf x",
+            "python3 - <<PY\nprint('$(id)')\nPY",
+            "cd .. && python3 - <<'PY'\nprint(1)\nPY",
+            "sudo python3 - <<'PY'\nprint(1)\nPY",
+        ] {
+            assert_eq!(reason(command, "posix"), None, "{command:?}");
+        }
+        assert_eq!(reason("python3 - <<'PY'\nprint(1)\nPY", "powershell"), None);
+    }
 }

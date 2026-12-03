@@ -74,7 +74,7 @@ fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
     // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
     assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
     assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(30.0), false, false, true) - 107.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(30.0), false, false, true) - 119.75).abs() < 1e-9);
     assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
 }
 
@@ -85,7 +85,7 @@ fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
     // 3 s denied tool calls on a loaded host while the bridge still waited.
     assert!(uses_hinted_tool_budget("claude-code"));
     assert!(uses_hinted_tool_budget("omp"));
-    for route in ["codex", "pi", "cursor", "opencode", "claude", ""] {
+    for route in ["pi", "cursor", "opencode", "claude", ""] {
         assert!(!uses_hinted_tool_budget(route), "{route}");
     }
     let claude = uses_hinted_tool_budget("claude-code");
@@ -93,7 +93,35 @@ fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
     assert!((expires - 104.85).abs() < 1e-9);
     // Even a late answer has to reach the bridge before its 5.5 s wait ends.
     assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 105.25 + 1e-9);
+    // A tool hook's bridge now waits up to 17.5 s, and the review may use it
+    // rather than stopping at 8 s and denying the call for lack of time.
+    let tool = expires_at(100.0, Some(17.4), false, false, claude);
+    assert!((tool - 116.75).abs() < 1e-9);
+    assert!(tool + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
     assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
+}
+
+#[test]
+fn codex_tool_hooks_wait_as_long_as_their_bridge_does() {
+    // Codex gives a tool hook 125 s and its bridge waits 8.5 s for the daemon.
+    // A review that stopped at 3 s denied git reads on a loaded host while the
+    // bridge and Codex were both still waiting.
+    let codex = uses_hinted_tool_budget("codex");
+    assert!(codex);
+    let expires = expires_at(100.0, Some(8.4), false, false, codex);
+    assert!((expires - 107.75).abs() < 1e-9);
+    assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 108.4 + 1e-9);
+    // The bridge's own wait sets the hint it sends, so a bridge that stopped
+    // at 4 s again would cut the review back to about 3 s.
+    let bridge = crate::codex_hook_bridge::RPC_TIMEOUT.as_secs_f64();
+    let hinted = expires_at(100.0, Some(bridge - 0.1), false, false, codex);
+    assert!(
+        hinted - 100.0 >= 7.5,
+        "bridge wait leaves only {}s",
+        hinted - 100.0
+    );
+    assert!(hinted + LATE_ANSWER_GRACE.as_secs_f64() <= 100.0 + bridge);
+    assert!((expires_at(100.0, Some(8.4), false, false, false) - 103.0).abs() < 1e-9);
 }
 
 #[test]

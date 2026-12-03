@@ -9,18 +9,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .models import ScanResult, Severity
+from .score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
 from .version import __version__
 
 UNIVERSAL_RESULT_SCHEMA_VERSION = "universal-scan-result.v1"
-SECURITY_SCORE_VERSION = "security-score.v3"
-SCORE_DIMENSION_WEIGHTS = {
-    "securityBehavior": 30,
-    "packageProtocolConformance": 20,
-    "sourceDependencyProvenance": 15,
-    "runtimeBehavior": 15,
-    "maintenanceReliability": 10,
-    "transparency": 10,
-}
 EVIDENCE_TTL_DAYS = {"static": 30, "behavior": 7, "remote": 1}
 
 

@@ -481,8 +481,17 @@ impl CompiledNativeCommandControls {
         // where a contributed program reads settings such as the host or
         // repository it acts on. A contributed owner of one of those
         // programs keeps the evaluation failure.
+        //
+        // A name no program reads for itself (`SDKROOT`, `VERSION`) steers
+        // nothing there: a later program sees it only where the text expands
+        // it, and the receivers already count every such program. Refusing
+        // it blocked `export SDKROOT=$(xcrun --show-sdk-path); cargo build`
+        // with no approval left to give, while the unexported spelling
+        // reached review. Such a chain still reviews at the owner's floor.
         if bounded.as_ref().is_some_and(|bounded| {
-            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+            bounded.exported
+                && !bounded.exported_ordinary
+                && self.contributed_owner_names_a_program(&bounded.receivers)
         }) {
             return None;
         }
@@ -1120,17 +1129,20 @@ fn moves_data(literal: &str) -> bool {
 /// exported value changes nothing a later program would act on beyond what
 /// it reads by name. The leading builtin made the whole text look as if it
 /// moved data, which blocked `export VERSION=$(git describe --tags)` with no
-/// approval left to give it. An option such as `export -f`, a second word or
-/// a builtin spelled with quotes keeps that refusal.
+/// approval left to give it. `declare -x` and `typeset -x` export the same
+/// way. Any other option, such as `export -f` or `declare -n`, a second word
+/// or a builtin spelled with quotes keeps that refusal.
 fn declares_substituted_output(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
         .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("export" | "local" | "readonly"), Some(word), None)
-            if keeps_substituted_output(word)
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("export" | "local" | "readonly"), Some(word), None, None)
+        | (Some("declare" | "typeset"), Some("-x"), Some(word), None) => {
+            keeps_substituted_output(word)
+        }
+        _ => false,
+    }
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1951,6 +1963,9 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "native_command_unmodeled_exported_substitution_tests.rs"]
+mod exported_substitution_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]

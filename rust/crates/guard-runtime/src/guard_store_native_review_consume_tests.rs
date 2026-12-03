@@ -17,7 +17,7 @@ fn consume(home: &std::path::Path, args: &Value) -> Value {
     call(home, args, "consume_native_review_approval")
 }
 
-fn call(home: &std::path::Path, args: &Value, method: &str) -> Value {
+pub(crate) fn call(home: &std::path::Path, args: &Value, method: &str) -> Value {
     let mut wire: Map<String, Value> = args.as_object().unwrap().clone();
     wire.entry("workspace").or_insert(Value::Null);
     let request = GuardStoreRequestV1 {
@@ -328,7 +328,7 @@ fn settling_matches_the_separate_block_check_and_spend() {
 
 /// The first recorded scenario's rows, with its matching allow turned into a
 /// matching block when `block` is set.
-fn settle_home(label: &str, block: bool) -> (std::path::PathBuf, Value) {
+pub(crate) fn settle_home(label: &str, block: bool) -> (std::path::PathBuf, Value) {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
     let scenario = &vectors["scenarios"][0];
     let mut rows = scenario["rows"].clone();
