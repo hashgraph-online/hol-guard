@@ -21,6 +21,17 @@
 //! A `cd` changes where the program's
 //! imports resolve, so it is never a reader here.
 //!
+//! A pytest run may lead too: `pytest -q tests/test_x.py && python3 - <<'EOF'`
+//! checks the tests, then probes the result. Unlike a reader it writes, and it
+//! runs the project's own code, so a module the checks read could change before
+//! the program imports it. That gives the program nothing the run did not
+//! already have: the whole chain runs in one workspace sandbox, and pytest
+//! runs the same project code there, unscanned, before the program starts. A
+//! module it rewrites can do no more inside the program than inside the run.
+//! The program's own source still meets the script-file bar, and pytest is
+//! taken only before the program, never after, where it would run what the
+//! program prepared.
+//!
 //! Agents also look after they probe: `python3 - <<'EOF' … EOF` followed by
 //! `ls`, `rg -n x README.md` or `echo done`. Those readers run after the
 //! program, so it could prepare what they run. A plain reader runs nothing it
@@ -249,10 +260,31 @@ pub(super) fn program_after_readers(projected: &str) -> Option<usize> {
     (!lead.is_empty()
         && !piped
         && crate::native_command_controls::python_stdin(program)
-        && lead
-            .iter()
-            .all(|(start, end, _)| reader(&projected[*start..*end])))
+        && lead.iter().all(|(start, end, _)| {
+            let segment = &projected[*start..*end];
+            reader(segment) || pytest_run(segment)
+        }))
     .then_some(*start)
+}
+
+/// Whether one command of the lead runs pytest by name, as `pytest ...` or
+/// `python -m pytest ...`. The sandbox bounds what the run does; see the
+/// module note for why it may come before the program.
+fn pytest_run(segment: &str) -> bool {
+    let words = shell_words(segment);
+    match words.as_slice() {
+        [program, ..] if program == "pytest" => true,
+        [python, flag, module, ..] => {
+            flag == "-m"
+                && module == "pytest"
+                && python.strip_prefix("python").is_some_and(|version| {
+                    version
+                        .chars()
+                        .all(|character| character.is_ascii_digit() || character == '.')
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Whether one command of the lead is a plain reader. Empty commands, as

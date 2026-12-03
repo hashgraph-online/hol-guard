@@ -32719,6 +32719,74 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-import-after-pytest-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m pytest -q && python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 1}))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "python-heredoc-import-after-pytest-run-whatever-its-result",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m pytest -q; python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 1}))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-heredoc-import-then-pytest-run",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF\npython3 -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-python-heredoc-import-after-pytest-with-environment",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PYTHONPATH=/tmp pytest -q && python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-heredoc-import-after-listing-and-piped-log",
       "fix_area": "shell",
       "harnesses": [

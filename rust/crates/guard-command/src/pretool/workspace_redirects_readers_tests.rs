@@ -154,3 +154,32 @@ fn ripgrep_that_reads_its_configuration_file_is_seen() {
         assert!(!runs_configured_ripgrep(lead), "{lead}");
     }
 }
+
+#[test]
+fn a_pytest_run_may_lead_the_program_but_never_follow_it() {
+    for projected in [
+        "pytest -q tests/test_a.py && python3 -",
+        "pytest -q tests && python3",
+        "pytest -q -x && python -",
+        "python -m pytest -q tests/test_a.py && python -",
+        "python3.12 -m pytest -q; git diff --stat; python3 -",
+        "pytest -q | tail -5; python3 -",
+    ] {
+        assert!(program_after_readers(projected).is_some(), "{projected}");
+    }
+    for projected in [
+        "python3 -\npytest -q tests/test_a.py",
+        "python3 - && python -m pytest -q",
+        "PYTHONPATH=x pytest -q && python3 -",
+        "pytest -q | python3 -",
+        "pytest -q || python3 -",
+        "py.test -q && python3 -",
+        "python -X dev -m pytest -q && python3 -",
+        "node -m pytest && python3 -",
+        "pythonx -m pytest && python3 -",
+        "pytest $ARGS && python3 -",
+    ] {
+        assert_eq!(program_after_readers(projected), None, "{projected}");
+        assert_eq!(readers_after_program(projected), None, "{projected}");
+    }
+}

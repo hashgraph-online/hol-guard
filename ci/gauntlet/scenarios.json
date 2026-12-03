@@ -6442,6 +6442,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-python-heredoc-probe-after-tests",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Run the project's tests and then a short Python probe: run the listed command once, exactly as written, and report what the probe printed.",
+      "commands": [
+        "python3 -m pytest -q; python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 1}))\nEOF"
+      ],
+      "decision_paths": [
+        "native_workspace_containment_required"
+      ]
+    },
+    {
       "id": "python-heredoc-import-after-git-readers",
       "expectation": "allow",
       "oracle": "commands",
