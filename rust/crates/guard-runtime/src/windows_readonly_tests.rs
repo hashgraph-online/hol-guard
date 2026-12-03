@@ -338,6 +338,59 @@ fn installed_python_plans_and_runs_in_the_snapshot() {
     assert_eq!(launch(&arguments).unwrap(), 0);
 }
 
+/// A Windows virtual environment's `python.exe` is a launcher, and the child
+/// it starts is refused inside the container (`Unable to create process`,
+/// exit 101). The run starts the base install the environment names and hands
+/// it the environment's own interpreter, relative to the run's directory, the
+/// way the launcher would.
+#[test]
+fn a_pytest_run_starts_the_base_install_its_environment_names() {
+    let Some(python) = installed_python() else {
+        eprintln!("skipped: no Python installed under Program Files");
+        return;
+    };
+    let (_directory, workspace) = workspace();
+    let environment = workspace.join(".venv");
+    std::fs::create_dir_all(environment.join("Scripts")).unwrap();
+    std::fs::write(
+        environment.join("pyvenv.cfg"),
+        format!("home = {}\n", python.parent().unwrap().display()),
+    )
+    .unwrap();
+    std::fs::write(environment.join("Scripts").join("python.exe"), b"").unwrap();
+    let nested = workspace.join("tests");
+    std::fs::create_dir(&nested).unwrap();
+    let arguments: Vec<String> = [
+        COMMAND,
+        "--profile",
+        crate::windows_pytest::PROFILE,
+        "--workspace",
+        &workspace.to_string_lossy(),
+        "--cwd",
+        &nested.to_string_lossy(),
+        "--timeout-seconds",
+        "5",
+        "--",
+        ".venv/Scripts/python.exe",
+        "-m",
+        "pytest",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    let launch = parse(&arguments).unwrap();
+    assert_eq!(launch.executable, trusted_executable(&python).unwrap());
+    assert_eq!(
+        launch.environment_interpreter.as_deref(),
+        Some(Path::new(r"..\.venv\Scripts\python.exe"))
+    );
+    assert_eq!(launch.environment.as_deref(), Some(Path::new(".venv")));
+    assert_eq!(
+        launch.arguments,
+        vec![OsString::from("-m"), OsString::from("pytest")]
+    );
+}
+
 fn bun_launch(profile: &str, workspace: &Path, bun: &Path) -> Vec<String> {
     [
         COMMAND,

@@ -296,6 +296,10 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A contained pytest launch starts the environment's base interpreter
+    /// itself; this is the path from the run's directory to the environment's
+    /// own `python.exe`, handed over as `__PYVENV_LAUNCHER__`.
+    environment_interpreter: Option<PathBuf>,
     /// A workspace-contained launch: every change the run made in the private
     /// copy is published back to the workspace afterwards.
     workspace_writes: bool,
@@ -307,8 +311,11 @@ struct NodeBuild {
     outputs: Vec<PathBuf>,
 }
 
+fn invalid() -> RestrictedPytestError {
+    error(INVALID, "Invalid protected evaluation launch.")
+}
+
 fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
-    let invalid = || error(INVALID, "Invalid protected evaluation launch.");
     let (options, command) = arguments
         .iter()
         .position(|argument| argument == "--")
@@ -372,28 +379,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
     if pytest {
-        // The interpreter is the environment's own copy inside the snapshot,
-        // so the run keeps that environment's prefix, `site-packages` and
-        // `.pth` processing; the plan named it relative to the workspace.
-        let (environment, interpreter) =
-            crate::windows_pytest::staged_interpreter(Path::new(executable)).ok_or_else(invalid)?;
-        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
-        let binaries = crate::windows_pytest::relative_from(
-            relative_cwd,
-            interpreter.parent().ok_or_else(invalid)?,
-        );
-        return Ok(Launch {
-            workspace,
-            cwd,
-            timeout: Duration::from_secs(timeout),
-            executable: interpreter,
-            arguments: rest.iter().map(OsString::from).collect(),
-            node: false,
-            build: None,
-            environment: Some(environment),
-            environment_binaries: Some(binaries),
-            workspace_writes: false,
-        });
+        return pytest::launch(workspace, cwd, timeout, executable, rest);
     }
     if node && !build {
         // Node's JavaScript realpath lstats the drive root, which an LPAC
@@ -413,6 +399,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -430,6 +417,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             build: None,
             environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -478,6 +466,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }),
         environment: None,
         environment_binaries: None,
+        environment_interpreter: None,
         workspace_writes,
     })
 }
@@ -578,11 +567,14 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let withhold = withheld(&patterns, launch.environment.as_deref());
     let withhold_dependency = dependency_withheld(&patterns);
-    let environment = environment(
+    let mut environment = environment(
         &launch.executable,
         launch.node,
         launch.environment_binaries.as_deref(),
     );
+    if let Some(interpreter) = &launch.environment_interpreter {
+        environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
+    }
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
@@ -677,6 +669,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 
 #[path = "windows_readonly_bun.rs"]
 mod bun;
+#[path = "windows_readonly_pytest.rs"]
+mod pytest;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

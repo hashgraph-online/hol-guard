@@ -93,58 +93,9 @@ fn screened(arguments: &[String]) -> Result<(), RestrictedPytestError> {
     Ok(())
 }
 
-/// The spellings a launcher is found under when the command names it without
-/// a path. `PATHEXT` decides this for a shell; the three that matter here are
-/// what `venv`, `virtualenv` and `uv` write into `Scripts`, and the bare name
-/// is what a POSIX-shaped environment leaves for Git Bash.
-const LAUNCHER_EXTENSIONS: [&str; 3] = [".exe", ".cmd", ".bat"];
-
-/// The file a command's first word names.
-///
-/// A command that carries a path is resolved against the working directory. A
-/// bare name is resolved on the search path the hook recorded, which is how an
-/// activated environment's `pytest -q` or `python -m pytest` names an
-/// interpreter at all. Resolution does not decide whether the profile applies:
-/// the launcher still has to sit in a virtual environment inside the
-/// workspace, which is checked once it is known.
-fn resolved(name: &str, cwd: &Path, search_path: &str) -> Option<PathBuf> {
-    if name.contains('/') || name.contains('\\') {
-        return crate::windows_readonly::canonical(&cwd.join(name)).filter(|path| path.is_file());
-    }
-    let mut names = vec![name.to_owned()];
-    names.extend(
-        LAUNCHER_EXTENSIONS
-            .iter()
-            .map(|extension| format!("{name}{extension}")),
-    );
-    // The shell skips a directory without `python3`, such as an environment's
-    // `Scripts`, so the whole search path is tried for the real spelling first.
-    // Only when none exists anywhere does the POSIX name read `python.exe`, the
-    // interpreter a Windows `venv` writes in its place; the search path's order
-    // still decides which one.
-    let found = crate::windows_readonly::first_on_path(&names, search_path).or_else(|| {
-        python3_alias(name)
-            .then(|| {
-                crate::windows_readonly::first_on_path(&["python.exe".to_owned()], search_path)
-            })
-            .flatten()
-    });
-    found
-        .as_deref()
-        .and_then(crate::windows_readonly::canonical)
-        .filter(|path| path.is_file())
-}
-
-/// `python3` and `python3.<minor>`, the names a POSIX environment gives its
-/// interpreter and a Windows one does not.
-fn python3_alias(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let stem = name.strip_suffix(".exe").unwrap_or(&name);
-    stem == "python3"
-        || stem.strip_prefix("python3.").is_some_and(|minor| {
-            !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
+#[path = "windows_pytest_launcher.rs"]
+mod launcher;
+use launcher::resolved;
 
 /// A workspace-relative path whose components are all ordinary names.
 fn relative_within(path: &Path, workspace: &Path) -> Option<PathBuf> {
@@ -170,12 +121,11 @@ fn environment_root(launcher: &Path) -> Option<PathBuf> {
 
 /// The all-users install a `pyvenv.cfg` records as the environment's base.
 ///
-/// The interpreter the container runs is the environment's own copy, so this
-/// does not decide which bytes execute. It decides whether the directory is a
-/// virtual environment of a Python the machine installed for every user at
-/// all: an environment that cannot name one is not a shape this profile
-/// contains, and it keeps its review.
-fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
+/// The container runs this install, not the environment's own `python.exe`,
+/// which on Windows is a launcher that would start it as a child process. An
+/// environment that cannot name an install the machine made for every user is
+/// not a shape this profile contains, and it keeps its review.
+pub(crate) fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
     let configuration = environment.join("pyvenv.cfg");
     let unreadable = || {
         unavailable("Contained pytest on Windows runs from a virtual environment; this directory has no readable `pyvenv.cfg`.")

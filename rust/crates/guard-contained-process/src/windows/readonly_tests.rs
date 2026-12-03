@@ -520,3 +520,29 @@ fn publish_refuses_a_withheld_output() {
         super::super::publish::publish_outputs(&workspace, staged.path(), &build, &withhold);
     assert!(result.is_err());
 }
+
+/// The relative launcher a plan names is anchored at the run's directory in
+/// the snapshot, so the interpreter starts with an absolute, normalized prefix.
+#[test]
+fn a_relative_venv_launcher_is_anchored_in_the_snapshot() {
+    let directory = Path::new(r"C:\staging\snapshot\tests");
+    let mut environment = vec![
+        (
+            OsString::from("__PYVENV_LAUNCHER__"),
+            OsString::from(r"..\.venv\Scripts\python.exe"),
+        ),
+        (OsString::from("PATH"), OsString::from(r"..\.venv\Scripts")),
+    ];
+    anchored_launcher(&mut environment, directory);
+    assert_eq!(
+        environment[0].1,
+        OsString::from(r"C:\staging\snapshot\.venv\Scripts\python.exe")
+    );
+    assert_eq!(environment[1].1, OsString::from(r"..\.venv\Scripts"));
+    let mut absolute = vec![(
+        OsString::from("__PYVENV_LAUNCHER__"),
+        OsString::from(r"C:\elsewhere\python.exe"),
+    )];
+    anchored_launcher(&mut absolute, directory);
+    assert_eq!(absolute[0].1, OsString::from(r"C:\elsewhere\python.exe"));
+}
