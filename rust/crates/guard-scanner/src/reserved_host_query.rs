@@ -74,9 +74,19 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     let value = super::assignment_value(matched).unwrap_or_default();
     !value.is_empty()
         && !value.starts_with(['&', '#'])
-        && !value.contains("//")
+        && !carries_second_link(value)
         && !super::has_long_alphanumeric_run(value)
         && !super::has_mixed_case_key_run(value)
+}
+
+/// A later parameter can name another link. Browsers read `\` as `/` in
+/// http(s) links and accept `https:/host`, and redirect parameters are
+/// usually percent-encoded, so any slash-like separator counts.
+fn carries_second_link(value: &str) -> bool {
+    let lowered = value.to_ascii_lowercase();
+    ["//", ":/", "\\", "%2f", "%5c"]
+        .iter()
+        .any(|separator| lowered.contains(separator))
 }
 
 fn is_reserved_example_host(host: &str) -> bool {
@@ -146,6 +156,10 @@ mod tests {
             format!("see https://app.example.test/?token=abc&next=https://api.example-corp.com/cb?token={hex} now\n"),
             format!("see https://app.example.test/go?u=//api.example-corp.com/cb?token={hex} now\n"),
             format!("see\u{a0}https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex}\n"),
+            format!("see https://app.example.test/?token=abc&next=https%3A%2F%2Fapi.example-corp.com%2Fcb%3Ftoken%3D{hex} now\n"),
+            format!("see https://app.example.test/?token=abc&next=https:\\api.example-corp.com/cb?token={hex} now\n"),
+            format!("see https://app.example.test/?token=abc&next=https:/api.example-corp.com/cb?token={hex} now\n"),
+            format!("see https://app.example.test/?token=abc&next=https%3A%5C%5Capi.example-corp.com%5Ccb?token={hex} now\n"),
             format!("see https://api.example-corp.com\\.example.test/cb?token={hex} now\n"),
             format!("see https://api.example-corp.com%2F.example.test/cb?token={hex} now\n"),
         ] {
