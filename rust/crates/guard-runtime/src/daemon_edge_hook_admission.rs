@@ -21,10 +21,12 @@ const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
 /// Oh My Pi stops an extension's `tool_call` handler only after 30 s
 /// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
 /// 7.35 s for a tool hook, so a loaded host may take that long to review one.
-/// Claude Code gives Guard's `PreToolUse` hook 30 s, and its bridge waits up
-/// to 5.5 s for the daemon and hints what is left of that. Codex gives each
-/// tool hook 125 s, and its bridge waits up to 8.5 s for the daemon.
-const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 8.0;
+/// Claude Code gives Guard's `PreToolUse` and `PostToolUse` hooks 30 s, and
+/// its bridge waits up to 17.5 s for the daemon on them and hints what is
+/// left of that. Codex gives each tool hook 125 s, and its bridge waits up to
+/// 8.5 s for the daemon. Each client's hint, not this cap, sets how long a
+/// review may run; the cap only bounds a hint no bridge would send.
+const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 20.0;
 /// How long past its deadline a hook still waits for a review to finish.
 pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
 
