@@ -51,7 +51,7 @@ def _gate_commands() -> set[str]:
     return {
         case["tool_input"]["command"]
         for case in cases
-        if case["tool"] == "shell" and case["expect"] == "allow" and "omp" in case["harnesses"]
+        if case["tool"] == "shell" and case["expect"] in {"allow", "allow_or_review"} and "omp" in case["harnesses"]
     }
 
 
