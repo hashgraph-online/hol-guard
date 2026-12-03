@@ -74,6 +74,7 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     let value = super::assignment_value(matched).unwrap_or_default();
     !value.is_empty()
         && !value.starts_with(['&', '#'])
+        && !value.contains("//")
         && !super::has_long_alphanumeric_run(value)
         && !super::has_mixed_case_key_run(value)
 }
@@ -142,6 +143,7 @@ mod tests {
             format!("see https://app.example.test/?token=abc123&api_key={generated} now\n"),
             format!("see https://app.example.test/?token=abc123#{generated} now\n"),
             format!("see https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex} now\n"),
+            format!("see https://app.example.test/?token=abc&next=https://api.example-corp.com/cb?token={hex} now\n"),
             format!("see https://app.example.test/go?u=//api.example-corp.com/cb?token={hex} now\n"),
             format!("see\u{a0}https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex}\n"),
             format!("see https://api.example-corp.com\\.example.test/cb?token={hex} now\n"),
