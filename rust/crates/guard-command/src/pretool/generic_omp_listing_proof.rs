@@ -170,6 +170,12 @@ fn listing_target_proven(
             context.path.cwd,
             gitignore,
         )
+        && !crate::pretool::search_scope::glob_selector_names_proven(
+            selector,
+            target,
+            context.path.home_dir,
+            context.path.cwd,
+        )
     {
         return false;
     }

@@ -79,7 +79,8 @@ fn claude_searches_pass_a_secret_manifest_they_cannot_print() {
     for pattern in ["secret", "Mode", "export|cHJv", "(?i)export"] {
         assert!(!grep(pattern), "{pattern}");
     }
-    // Untracked, the manifest is held for its name, as before.
+    // Untracked, the manifest is held for its name, as before, by a listing
+    // that can select it; one that cannot never prints it.
     write_index(&project.join(".git"), &["src/one.ts"]);
     assert!(!grep("export"));
     // A glob inside the project prints names only, so neither holds it.
