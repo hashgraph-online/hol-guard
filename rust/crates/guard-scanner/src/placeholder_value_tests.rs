@@ -249,3 +249,14 @@ fn a_document_written_as_one_json_string_keeps_its_live_values() {
         );
     }
 }
+
+#[test]
+fn a_value_joined_past_the_line_of_its_span_keeps_the_match() {
+    let value = live_value();
+    for text in [
+        format!("const line = `API_TOKEN=sentinel-` \n  + '{value}';\n"),
+        plan_as_json(&format!("- [ ] Set `API_TOKEN=sentinel-` \\n  + '{value}';")),
+    ] {
+        assert!(!found(&text, false).is_empty(), "{}", &text[..20]);
+    }
+}

@@ -56,6 +56,26 @@ pub(crate) fn escaped_line(
     (end - start <= MAX_CUT_LINE).then_some(start..end)
 }
 
+/// Whether the value whose code span closes at `close`, a byte offset into
+/// `text`, goes on past the line it was cut on.
+///
+/// The cut line ends at a line break, escaped or real, so an operator that
+/// opens the next line, as in `` `KEY=mock-` `` followed by `+ 'value'`, is
+/// outside it. At most [`MAX_CUT_LINE`] bytes after the span are read.
+pub(crate) fn continues_past(text: &str, close: usize) -> bool {
+    let end = floor_boundary(text, (close + MAX_CUT_LINE).min(text.len()));
+    let after = text[close..end].trim_start_matches('`');
+    // Blanks before an escaped break end the cut line as they would a real
+    // one, so the break is read from where it starts.
+    let spaced = after.trim_start_matches([' ', '\t']);
+    let after = if ESCAPED_BREAKS.iter().any(|escape| spaced.starts_with(escape)) {
+        spaced
+    } else {
+        after
+    };
+    crate::continuation::continues_as_expression(after)
+}
+
 fn floor_boundary(text: &str, mut at: usize) -> usize {
     while !text.is_char_boundary(at) {
         at -= 1;

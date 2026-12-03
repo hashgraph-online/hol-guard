@@ -602,6 +602,9 @@ fn span_cut(
     let start = matched.start() - line_start;
     let value_from = start + matched.as_str().find([':', '='])? + 1;
     let close = code_span_value::span_close(line, start, value_from)?;
+    if code_span_value::continues_past(text, line_start + close) {
+        return None;
+    }
     let kept = &line[..close];
     // Only this match is judged again on the cut line. Earlier spans on the
     // same line were judged on their own pass, and judging them again here
