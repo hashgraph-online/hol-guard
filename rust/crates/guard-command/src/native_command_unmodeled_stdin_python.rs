@@ -88,11 +88,45 @@ pub(crate) fn local_pythonpath<'a>(
         plain(entry)
             && (!entry.starts_with('/') || workspace.is_some_and(|root| below(entry, root)))
     };
-    let entries: Vec<&str> = value.split(':').collect();
+    // The setting's own inherited value (`src:$PYTHONPATH`) is what the
+    // program runs with when the setting is left out, so it adds nothing to
+    // read. When it is unset the entry is empty, which Python reads as the
+    // working directory, so it is read as `.`.
+    let entries: Vec<&str> = value
+        .split(':')
+        .map(|entry| match entry {
+            "$PYTHONPATH" | "${PYTHONPATH}" => ".",
+            entry => entry,
+        })
+        .collect();
     entries
         .iter()
         .all(|entry| local(entry))
         .then(|| (entries, program.trim_start()))
+}
+
+/// `command` with each `$PYTHONPATH` entry of its leading `PYTHONPATH=`
+/// setting written as `.`, the directory Python reads an empty entry as, or
+/// `None` when it has none. The parser models only a literal setting, so the
+/// sandbox reads the shape of `PYTHONPATH=src:$PYTHONPATH python3 -m pytest`
+/// from this text; the raw text still runs, and the sandbox bounds whatever
+/// the inherited value names, as it does for the program without the setting.
+pub(crate) fn literal_inherited_pythonpath(command: &str) -> Option<String> {
+    let (value, program) = command
+        .strip_prefix("PYTHONPATH=")
+        .and_then(|rest| rest.split_once(' '))?;
+    let mut inherited = false;
+    let entries: Vec<&str> = value
+        .split(':')
+        .map(|entry| match entry {
+            "$PYTHONPATH" | "${PYTHONPATH}" => {
+                inherited = true;
+                "."
+            }
+            entry => entry,
+        })
+        .collect();
+    inherited.then(|| format!("PYTHONPATH={} {program}", entries.join(":")))
 }
 
 /// Whether the absolute directory `entry` is `workspace` or below it, both
@@ -121,7 +155,29 @@ pub(crate) fn without_python_timeouts(command: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{python_stdin, without_local_pythonpath, without_python_timeouts};
+    use super::{
+        literal_inherited_pythonpath, python_stdin, without_local_pythonpath,
+        without_python_timeouts,
+    };
+
+    #[test]
+    fn an_inherited_pythonpath_reads_as_the_working_directory() {
+        assert_eq!(
+            literal_inherited_pythonpath("PYTHONPATH=src:$PYTHONPATH python3 -m pytest").as_deref(),
+            Some("PYTHONPATH=src:. python3 -m pytest")
+        );
+        assert_eq!(
+            literal_inherited_pythonpath("PYTHONPATH=${PYTHONPATH}:src python3").as_deref(),
+            Some("PYTHONPATH=.:src python3")
+        );
+        for command in [
+            "PYTHONPATH=src python3",
+            "PYTHONPATH=src:$HOME python3",
+            "LC_ALL=C PYTHONPATH=src:$PYTHONPATH python3",
+        ] {
+            assert_eq!(literal_inherited_pythonpath(command), None, "{command}");
+        }
+    }
 
     #[test]
     fn a_local_pythonpath_is_peeled_and_any_other_kept() {
@@ -129,6 +185,8 @@ mod tests {
             ("PYTHONPATH=src python3 -", "python3 -"),
             ("PYTHONPATH=.:lib/py python3", "python3"),
             ("PYTHONPATH=.venv-tools/site python -u -", "python -u -"),
+            ("PYTHONPATH=src:$PYTHONPATH python3 -", "python3 -"),
+            ("PYTHONPATH=${PYTHONPATH}:src python3", "python3"),
         ] {
             assert_eq!(without_local_pythonpath(command, None), peeled, "{command}");
         }
@@ -138,6 +196,8 @@ mod tests {
             "PYTHONPATH=src/../.. python3 -",
             "PYTHONPATH=~/lib python3 -",
             "PYTHONPATH=$HOME/lib python3 -",
+            "PYTHONPATH=src:$NODE_PATH python3 -",
+            "PYTHONPATH=src:$PYTHONPATH/x python3 -",
             "PYTHONPATH='src' python3 -",
             "PYTHONPATH=src: python3 -",
             "PYTHONPATH= python3 -",

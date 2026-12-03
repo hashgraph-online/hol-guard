@@ -149,3 +149,37 @@ fn an_absolute_pythonpath_that_leaves_the_workspace_keeps_its_review() {
         assert_ne!(action, "allow", "{command}: {reason}");
     }
 }
+
+#[test]
+fn a_pythonpath_that_keeps_the_inherited_value_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("inherited");
+    let project = root.join("project");
+    let ws = project.display();
+    for command in [
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'".to_owned(),
+        "PYTHONPATH=${PYTHONPATH}:src python3 -c 'import pkg; print(pkg.X)'".to_owned(),
+        "PYTHONPATH=src:$PYTHONPATH python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF".to_owned(),
+        "PYTHONPATH=src:$PYTHONPATH python3 -m pytest -q".to_owned(),
+        format!("PYTHONPATH={ws}:$PYTHONPATH /usr/bin/python3 -c 'print(1)'"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn an_inherited_pythonpath_keeps_the_review_of_what_it_sits_beside() {
+    let (root, _cleanup) = checkout("inherited-review");
+    for command in [
+        "PYTHONPATH=hooks:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'import probe'",
+        "PYTHONPATH=/opt/lib:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:$PYTHONPATH/x python3 -c 'print(1)'",
+        "PYTHONPATH=src:$NODE_PATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:$PYTHONPATH aws s3 ls",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}

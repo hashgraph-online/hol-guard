@@ -114,7 +114,8 @@ fn plain_python_behind_local_path(
                 && program
                     .split_whitespace()
                     .next()
-                    .is_some_and(|word| matches!(word, "python" | "python3"))
+                    .and_then(|word| word.rsplit('/').next())
+                    .is_some_and(|name| matches!(name, "python" | "python3"))
         })
 }
 
