@@ -223,3 +223,42 @@ fn a_linked_bin_shim_is_contained_like_a_written_one() {
     );
     assert!(!contained(&verdict), "outside link: {verdict:?}");
 }
+
+/// A Git worktree that borrows its main checkout's installed packages: the
+/// worktree's `dashboard/node_modules` is a link to the main checkout's,
+/// outside the workspace, and `.bin/vite` is npm's Unix link inside it. The
+/// planner stages the linked directory, so the list is contained.
+#[test]
+fn a_shim_in_a_borrowed_node_modules_is_contained() {
+    let (_fixture, home, work, _other) = project();
+    let main = home.join("main-checkout/dashboard/node_modules");
+    touch(&main.join("vite/bin/vite"));
+    touch(&main.join("vite/bin/vite.js"));
+    std::fs::create_dir_all(main.join(".bin")).unwrap();
+    std::os::windows::fs::symlink_file(Path::new(r"..\vite\bin\vite"), main.join(".bin/vite"))
+        .unwrap();
+    let borrowed = work.join("dashboard/node_modules");
+    std::fs::remove_dir_all(&borrowed).unwrap();
+    std::os::windows::fs::symlink_dir(&main, &borrowed).unwrap();
+    touch(&work.join("src/main.ts"));
+    for command in [
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15; cd ..",
+        "(cd dashboard && ./node_modules/.bin/vite build) && (cd src && ls)",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(contained(&verdict), "{command}: {verdict:?}");
+    }
+    // A borrowed link must lead to a directory named `node_modules`.
+    let elsewhere = home.join("main-checkout/dashboard/packages");
+    std::fs::rename(&main, &elsewhere).unwrap();
+    std::fs::remove_dir(&borrowed).unwrap();
+    std::os::windows::fs::symlink_dir(&elsewhere, &borrowed).unwrap();
+    let verdict = weighed(
+        &home,
+        &work,
+        "omp",
+        "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
+    );
+    assert!(!contained(&verdict), "renamed target: {verdict:?}");
+}

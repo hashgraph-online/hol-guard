@@ -138,7 +138,8 @@ fn program<'a>(
 }
 
 /// Whether `spelled` sits directly in a `node_modules/.bin` directory inside
-/// `root`, read with the directory resolved and the file name as written.
+/// `root`, read with the directory resolved and the file name as written. A
+/// `node_modules` borrowed through a link counts as the one it is spelled in.
 fn shim_directory(spelled: &Path, current: &Path, root: &Path) -> bool {
     let Some(directory) = spelled
         .parent()
@@ -146,12 +147,13 @@ fn shim_directory(spelled: &Path, current: &Path, root: &Path) -> bool {
     else {
         return false;
     };
-    directory.starts_with(root)
-        && directory.file_name().is_some_and(|name| name == ".bin")
-        && directory
-            .parent()
+    let modules = directory.parent();
+    directory.file_name().is_some_and(|name| name == ".bin")
+        && modules
             .and_then(Path::file_name)
             .is_some_and(|name| name == "node_modules")
+        && (directory.starts_with(root)
+            || spelled_modules(spelled, current, root).as_deref() == modules)
 }
 
 /// `first` as the shell finds it on `PATH`: the bare name, with or without
@@ -173,14 +175,49 @@ fn heap_option(argument: &str) -> Option<u32> {
 }
 
 /// A file a word names that lies inside a `node_modules` directory of `root`.
+/// A checkout may borrow its `node_modules` from another checkout through a
+/// link, as a Git worktree beside its main checkout often does, and the
+/// planner stages the linked directory as it does a real one; such a file is
+/// read through the `node_modules` the word is spelled in.
 fn installed_file(word: &str, current: &Path, root: &Path) -> Option<PathBuf> {
     let file = std::fs::canonicalize(current.join(word)).ok()?;
-    let inside = file.strip_prefix(root).ok()?;
-    (file.is_file()
-        && inside
+    if !file.is_file() {
+        return None;
+    }
+    let inside = file.strip_prefix(root).is_ok_and(|inside| {
+        inside
             .components()
-            .any(|part| matches!(part, Component::Normal(name) if name == "node_modules")))
+            .any(|part| matches!(part, Component::Normal(name) if name == "node_modules"))
+    });
+    (inside
+        || spelled_modules(Path::new(word), current, root)
+            .is_some_and(|modules| file.starts_with(modules)))
     .then_some(file)
+}
+
+/// The resolved `node_modules` directory `spelled` reaches from `current`:
+/// the first `node_modules` it names, reached through real directories of
+/// `root` with nothing but plain names on the way, and itself a directory of
+/// that name wherever its link leads.
+fn spelled_modules(spelled: &Path, current: &Path, root: &Path) -> Option<PathBuf> {
+    let mut directory = current.to_path_buf();
+    for part in spelled.components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(name) if name == "node_modules" => {
+                let real = std::fs::canonicalize(&directory).ok()? == directory;
+                let modules = std::fs::canonicalize(directory.join(name)).ok()?;
+                let named = modules
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("node_modules"));
+                return (real && directory.starts_with(root) && named && modules.is_dir())
+                    .then_some(modules);
+            }
+            Component::Normal(name) => directory.push(name),
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// An argument naming a path inside `root` as the path from `current`, which
