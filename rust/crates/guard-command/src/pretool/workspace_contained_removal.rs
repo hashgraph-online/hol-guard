@@ -12,7 +12,6 @@
 //! hide behind containment; perl's runs in the sandbox like any perl. A
 //! recursive removal could take uncommitted work, so its targets must be missing
 //! or Git-ignored, and it must run before any other command, perl included.
-use super::super::git_session_probe::Probe;
 use super::PathContext;
 use crate::CanonicalCommandV1;
 use guard_contracts::{
@@ -23,6 +22,9 @@ use std::path::Path;
 
 #[path = "workspace_contained_edit_scripts.rs"]
 mod edit_scripts;
+#[path = "workspace_contained_ignore_probe.rs"]
+mod ignore_probe;
+use ignore_probe::IgnoreProbe;
 
 pub(super) const SHELL_DESTRUCTION: &str = "command.shell-mutations.destructive-shell";
 
@@ -294,9 +296,15 @@ pub(super) fn loses_work(
         };
         let segment = &model.segments[*index];
         if let Some(found) = crate::find_regenerated_removal(&segment.arguments) {
-            return super::find_delete::reaches_kept_files(&found, directories, &root, |query| {
-                ignore.output(query)
-            });
+            return super::find_delete::reaches_kept_files(
+                &found,
+                directories,
+                &root,
+                |repository, query| match repository {
+                    None => ignore.output(query),
+                    Some(repository) => ignore.nested_output(repository, query),
+                },
+            );
         }
         directories.iter().any(|directory| {
             operands.iter().any(|operand| {
@@ -356,50 +364,6 @@ pub(super) fn rsync_replaces_work(
         context.cwd.map(Path::new),
         &mut |operand| ignore.ignores(operand),
     )
-}
-
-/// Git's answer to whether a path is ignored. The repository is asked only
-/// when a path exists, and only after its configuration proves inert.
-struct IgnoreProbe<'a> {
-    context: PathContext<'a>,
-    execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
-    probe: Option<Option<Probe>>,
-}
-
-impl<'a> IgnoreProbe<'a> {
-    fn new(
-        context: PathContext<'a>,
-        execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
-    ) -> Self {
-        Self {
-            context,
-            execution_environment,
-            probe: None,
-        }
-    }
-
-    fn probe(&mut self) -> Option<&Probe> {
-        let (context, environment) = (self.context, self.execution_environment);
-        self.probe
-            .get_or_insert_with(|| {
-                let probe = Probe::new("git", &[], context, None, environment)?;
-                let (effective, repository) = probe.config()?;
-                super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
-            })
-            .as_ref()
-    }
-
-    fn ignores(&mut self, operand: &str) -> bool {
-        self.probe()
-            .and_then(|probe| probe.text(&["check-ignore", "--", operand]))
-            .is_some()
-    }
-
-    /// Everything a successful read-only Git query prints.
-    fn output(&mut self, query: &[String]) -> Option<Vec<u8>> {
-        let query: Vec<&str> = query.iter().map(String::as_str).collect();
-        self.probe()?.output(&query)
-    }
 }
 
 /// Whether a destructive argument names the whole workspace, an ancestor of

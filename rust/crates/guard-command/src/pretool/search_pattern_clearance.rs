@@ -22,6 +22,13 @@
 //! UTF-16, Latin-1 or any other encoding a locale could read differently), a
 //! key container, or inside a credential store is never cleared either, so
 //! those keep the review.
+//!
+//! A search tool that runs ripgrep without `--text` or `--search-zip`, as
+//! Claude Code's `Grep` does, stops reading a file at its first NUL byte, and
+//! the native `grep` of Oh My Pi skips such a file outright. A committed data
+//! file whose first bytes hold a NUL, such as a gzip archive, can then show at
+//! most those few header bytes, whatever its name says, so
+//! [`PatternClearance::stopping_at_binary`] lets such a file pass.
 
 use super::search::SECRET_EXTENSIONS;
 use std::cell::Cell;
@@ -55,7 +62,11 @@ pub(in crate::pretool) struct PatternClearance {
     matcher: regex::bytes::Regex,
     spent: Cell<u64>,
     files: Cell<usize>,
+    binary_stops: bool,
 }
+
+/// Bytes a binary file may show before the NUL that stops the search.
+const BINARY_HEAD_BYTES: usize = 8;
 
 impl PatternClearance {
     /// `None` unless `pattern` is plain enough to read the same way in every
@@ -86,13 +97,32 @@ impl PatternClearance {
             matcher,
             spent: Cell::new(0),
             files: Cell::new(0),
+            binary_stops: false,
         })
+    }
+
+    /// The clearance for a search that stops at a file's first NUL byte, as
+    /// ripgrep does without `--text`, `--search-zip` or `--multiline`. A
+    /// committed file with a NUL among its first [`BINARY_HEAD_BYTES`] bytes
+    /// then prints at most the header before it, so it is cleared unread.
+    /// Shell searches never get this: `grep -a`, `rg -uuu` and their configs
+    /// read binary files through.
+    pub(in crate::pretool) fn stopping_at_binary(mut self) -> Self {
+        self.binary_stops = true;
+        self
     }
 
     /// The expression this clearance matches with: two clearances that share
     /// it clear the same files, so a walk can be remembered under it.
     pub(in crate::pretool) fn expression(&self) -> &str {
         self.matcher.as_str()
+    }
+
+    /// Whether this clearance passes a committed file that a NUL in its first
+    /// bytes stops the search at: two clearances clear the same files only
+    /// when this matches too.
+    pub(in crate::pretool) fn stops_at_binary(&self) -> bool {
+        self.binary_stops
     }
 
     /// The bytes and files this clearance has read so far. A walk that starts
@@ -115,6 +145,33 @@ impl PatternClearance {
     /// Whether `path` is a regular file whose bytes the pattern cannot match.
     pub(in crate::pretool) fn clears(&self, path: &Path) -> bool {
         clearable_name(path, false) && self.clears_bytes(path)
+    }
+
+    /// [`Self::clears`] for a file a walk refused by its name. A source or
+    /// data file the repository tracks may also carry a credential word in
+    /// its name, since that word then names what the code or its test vectors
+    /// are about (`secrets_vectors.json`, `auth_token.rs`). Its bytes still
+    /// have to rule the pattern out, and the store, extension and family rules
+    /// still apply; a name without a document extension, such as `id_rsa`, is
+    /// key material and never read. `committed` is asked only when the name
+    /// alone does not qualify.
+    pub(in crate::pretool) fn clears_reached(
+        &self,
+        path: &Path,
+        committed: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut pending = Some(committed);
+        let mut known = None;
+        let mut committed =
+            || *known.get_or_insert_with(|| pending.take().is_some_and(|ask| ask()));
+        let named = clearable_name(path, false)
+            || (guard_secure_fs::source_document_extension(path)
+                && clearable_name(path, true)
+                && committed());
+        if named && self.clears_bytes(path) {
+            return true;
+        }
+        self.binary_stops && clearable_name(path, true) && self.binary_head(path) && committed()
     }
 
     /// [`Self::clears`] for a committed manifest the walk holds for the
@@ -159,6 +216,32 @@ impl PatternClearance {
             return false;
         }
         !self.matcher.is_match(&bytes)
+    }
+
+    /// Whether `path` is a regular file with a NUL among its first
+    /// [`BINARY_HEAD_BYTES`] bytes and no byte-order mark. ripgrep decodes a
+    /// file that opens with a UTF-16 mark and searches its text, which a
+    /// UTF-32 mark also starts with, so a marked file is never passed. Each
+    /// file read counts against the file budget.
+    fn binary_head(&self, path: &Path) -> bool {
+        if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+            return false;
+        }
+        self.files.set(self.files.get() + 1);
+        if self.files.get() > MAX_FILES {
+            return false;
+        }
+        let Ok(file) = crate::pretool::regular_file::open_regular(path) else {
+            return false;
+        };
+        let mut head = Vec::with_capacity(BINARY_HEAD_BYTES);
+        file.take(BINARY_HEAD_BYTES as u64)
+            .read_to_end(&mut head)
+            .is_ok()
+            && head.contains(&0)
+            && ![&b"\xff\xfe"[..], b"\xfe\xff", b"\xef\xbb\xbf"]
+                .iter()
+                .any(|mark| head.starts_with(mark))
     }
 
     /// Whether a walk that refused `path` by its name may go on: a file the

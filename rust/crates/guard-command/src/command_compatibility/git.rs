@@ -366,6 +366,7 @@ fn read_only_plumbing(arguments: &[String]) -> bool {
         // forms that run a configured program; the read proof still decides.
         "shortlog" | "check-ignore" | "count-objects" | "check-attr" | "fsck"
         | "sparse-checkout" => crate::pretool::git_listing_reads::read_form(command, rest),
+        "verify-commit" | "verify-tag" => crate::pretool::git_history_reads::verify_read_form(rest),
         "rev-list" => !rest.iter().any(|argument| {
             matches!(argument.as_str(), "--output" | "-o") || argument.starts_with("--output=")
         }),
@@ -434,10 +435,13 @@ pub(super) fn inspection_arguments<'a>(
         Some(record @ ("bisect" | "notes" | "replace")) => {
             crate::pretool::git_side_record_reads::read_form(record, &remaining[1..])
         }
-        // `sparse-checkout` prints the patterns the tree is narrowed to in one
-        // spelling and changes that narrowing in every other.
+        // `sparse-checkout` prints in one spelling; `verify-commit`/`verify-tag`
+        // verify signatures through the configuration probe.
         Some("sparse-checkout") => {
             crate::pretool::git_listing_reads::read_form("sparse-checkout", &remaining[1..])
+        }
+        Some("verify-commit" | "verify-tag") => {
+            crate::pretool::git_history_reads::verify_read_form(&remaining[1..])
         }
         _ => false,
     };

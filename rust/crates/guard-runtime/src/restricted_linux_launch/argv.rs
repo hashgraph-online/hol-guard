@@ -1,7 +1,7 @@
 //! Preserve lexical runtime aliases while avoiding redundant readonly mounts.
 use super::plan::Result;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[allow(clippy::too_many_arguments)]
@@ -13,6 +13,7 @@ pub(super) fn compose(
     mounts: Vec<PathBuf>,
     writes: Vec<PathBuf>,
     images: BTreeSet<PathBuf>,
+    aliases: BTreeMap<PathBuf, PathBuf>,
     snapshot: &Path,
     digest: &str,
     directory: &str,
@@ -68,6 +69,13 @@ pub(super) fn compose(
     for path in writes {
         bind("--bind", &path, &path);
     }
+    // An approved program's spelled path, such as `/bin/sh`, is bound from
+    // the image it was approved as, never by resolving the spelled path again,
+    // and only when that image is one the plan already binds.
+    let aliases: Vec<(PathBuf, PathBuf)> = aliases
+        .into_iter()
+        .filter(|(_, image)| images.contains(image))
+        .collect();
     let mut images: Vec<_> = images.into_iter().collect();
     images.sort_by_key(|path| (path.components().count(), path.clone()));
     for path in images {
@@ -75,6 +83,9 @@ pub(super) fn compose(
             .canonicalize()
             .map_err(|_| "Linux approved image could not be resolved.")?;
         bind("--ro-bind", &source, &path);
+    }
+    for (path, image) in aliases {
+        bind("--ro-bind", &image, &path);
     }
     argv.extend([
         "--perms".into(),

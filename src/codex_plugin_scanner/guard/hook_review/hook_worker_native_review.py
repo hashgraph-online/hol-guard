@@ -23,6 +23,7 @@ from ..native_policy_fence_window import (
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import run_resident_evidence
+from .hook_worker_native_evidence import final_pre_tool_handoff_supported
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -284,7 +285,20 @@ def _review_native_edge_once(
                 deadline=deadline,
             )
         deferred_receipt = deferred_receipts[0] if deferred_receipts else None
-        if deferred_receipt is not None:
+
+        def submit_deferred_receipt_before_unavailable() -> None:
+            """Keep deferred receipts when the final activity handoff cannot run."""
+
+            if deferred_receipt is None or event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker):
+                return
+            submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
+            if callable(submit):
+                with suppress(Exception):
+                    run_resident_evidence(worker, lambda receipt=deferred_receipt: submit(receipt=receipt))
+
+        if deferred_receipt is not None and (
+            event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
+        ):
             submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
             if callable(submit):
                 with suppress(Exception):
@@ -315,8 +329,18 @@ def _review_native_edge_once(
                             spend=True,
                             claimed_saved_allow_hash=claimed_saved_allow_hash,
                             claimed_approval_request_id=claimed_approval_request_id,
+                            # The hook's answer-by time: a spend the store only
+                            # reaches after it keeps the approval for a retry.
+                            spend_before_ms=(
+                                None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
+                            ),
                         )
+                    if spent == "pending":
+                        from .hook_native_review_approval import kept_for_retry
+
+                        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
                     if spent != "allowed":
+                        submit_deferred_receipt_before_unavailable()
                         return worker._apply_structured_unavailable_overlay(
                             _record_unavailable_native(
                                 worker,

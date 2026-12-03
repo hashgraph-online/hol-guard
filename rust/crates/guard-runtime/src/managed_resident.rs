@@ -22,6 +22,8 @@ mod handoff;
 pub(crate) use handoff::answer_shutdown;
 #[path = "managed_resident_handoff_record.rs"]
 mod handoff_record;
+#[path = "managed_resident_keychain.rs"]
+mod keychain;
 #[path = "managed_resident_lease.rs"]
 mod lease;
 #[path = "managed_resident_liveness.rs"]
@@ -229,6 +231,11 @@ pub(crate) fn serve_managed(
     if generation == 0 || owner_process_id == 0 || runtime_digest()? != expected_digest {
         return Err("native_resident_runtime_identity_mismatch".to_owned());
     }
+    // Before any secure-state read: a Keychain dialog nobody answers must not
+    // hold the approval-authority transition. If the switch fails, the resident
+    // starts with the platform default, as it did before: refusing to start
+    // would refuse every hook, while the default only stalls one on a dialog.
+    let _ = keychain::disable_keychain_interaction_for_process();
     let owner_start_marker = process_start_marker(owner_process_id)?;
     let scope = state_scope(state_base, expected_digest)?;
     let owner_lock = acquire_managed_owner_lock(state_base)?;

@@ -6,7 +6,7 @@ use super::args::{parse, Action, Command, Parsed};
 use super::{daemon_answer, execute, Daemon, Failure, Prompt, Reply};
 
 #[derive(Default)]
-struct FakeDaemon {
+pub(super) struct FakeDaemon {
     replies: VecDeque<Reply>,
     calls: Vec<(String, String, Value)>,
 }
@@ -39,7 +39,7 @@ impl Daemon for FakeDaemon {
     }
 }
 
-struct FakePrompt {
+pub(super) struct FakePrompt {
     interactive: bool,
     answer: &'static str,
     asked: usize,
@@ -56,7 +56,7 @@ impl Prompt for FakePrompt {
     }
 }
 
-fn prompt(interactive: bool, answer: &'static str) -> FakePrompt {
+pub(super) fn prompt(interactive: bool, answer: &'static str) -> FakePrompt {
     FakePrompt {
         interactive,
         answer,
@@ -68,7 +68,7 @@ fn argv(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
 }
 
-fn command(words: &[&str]) -> Command {
+pub(super) fn command(words: &[&str]) -> Command {
     match parse(&argv(words)) {
         Ok(Parsed::Run(command)) => command,
         other => panic!("not a command: {other:?}"),
@@ -391,6 +391,55 @@ fn a_missing_challenge_or_empty_site_is_refused() {
         "invalid_request: Name a site, for example https://shop.example.test.\n"
     );
     assert!(daemon.calls.is_empty());
+}
+
+#[test]
+fn sites_allow_files_nothing_and_points_to_the_card() {
+    assert_eq!(
+        command(&["sites", "allow", "https://shop.example.test"]).action,
+        Action::SitesAllow("https://shop.example.test".to_owned())
+    );
+    assert!(parse(&argv(&["sites", "allow", "example.test", "--yes"])).is_err());
+    assert_eq!(
+        parse(&argv(&["sites", "allow"])),
+        Err("the following arguments are required: site".to_owned())
+    );
+    let mut daemon = FakeDaemon::default();
+    let mut asked = prompt(true, "y");
+    let outcome = drive(
+        &["sites", "allow", "https://shop.example.test"],
+        &mut daemon,
+        &mut asked,
+    );
+    assert_eq!(outcome.code, 2);
+    assert!(outcome.out.is_empty());
+    assert!(outcome.err.starts_with(
+        "site_allow_needs_approval_card: Guard allows a site only from its approval card"
+    ));
+    // No preview, no proof and no question: nothing reaches the daemon.
+    assert!(daemon.calls.is_empty());
+    assert_eq!(asked.asked, 0);
+    let outcome = drive(
+        &["--json", "sites", "allow", "example.test"],
+        &mut daemon,
+        &mut prompt(false, ""),
+    );
+    let answer: Value = serde_json::from_str(outcome.out.trim()).expect("json");
+    assert_eq!(answer["ok"], json!(false));
+    assert_eq!(
+        answer["error"]["code"],
+        json!("site_allow_needs_approval_card")
+    );
+    assert!(daemon.calls.is_empty());
+    let outcome = drive(
+        &["sites", "allow", " "],
+        &mut daemon,
+        &mut prompt(false, ""),
+    );
+    assert_eq!(
+        outcome.err,
+        "invalid_request: Name a site, for example https://shop.example.test.\n"
+    );
 }
 
 #[test]

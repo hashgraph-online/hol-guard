@@ -97,7 +97,10 @@ pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
-pub(crate) use stdin_python::{python_stdin, without_python_timeouts};
+pub(crate) use stdin_python::{
+    literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
+    without_python_timeouts,
+};
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
 
@@ -310,13 +313,18 @@ impl CompiledNativeCommandControls {
         let sourced_bounded = sources_files && sourced.is_some();
         if shell.contains("$'")
             || shell.contains("$\"")
+            // Reading `$((...))` as arithmetic rather than a program holds
+            // only while every name it reads is bound to a number: a name
+            // bound by `read`, `for` or another name may hold a subscript
+            // whose substitution runs.
+            || (shell.contains("$((") && substitution::arithmetic_reads_unbounded_text(shell))
             // A double-quoted `"$HOME/bin/x.sh"` names the same fixed program
             // `~/bin/x.sh` does. Read as a built name, it blocked an ordinary
             // wait-then-run (`until ...; done; "$HOME/bin/x.sh" 1`) outright,
             // while the `~` spelling reached review.
             || synthesizes_program(
-                &unquoted_literal(&xargs::with_fixed_home(
-                    &substitution::without_clock_arithmetic(shell),
+                &unquoted_literal(&substitution::without_arithmetic_brackets(
+                    &xargs::with_fixed_home(&substitution::without_clock_arithmetic(shell)),
                 )),
                 sourced_bounded,
             )
@@ -476,8 +484,17 @@ impl CompiledNativeCommandControls {
         // where a contributed program reads settings such as the host or
         // repository it acts on. A contributed owner of one of those
         // programs keeps the evaluation failure.
+        //
+        // A name no program reads for itself (`SDKROOT`, `VERSION`) steers
+        // nothing there: a later program sees it only where the text expands
+        // it, and the receivers already count every such program. Refusing
+        // it blocked `export SDKROOT=$(xcrun --show-sdk-path); cargo build`
+        // with no approval left to give, while the unexported spelling
+        // reached review. Such a chain still reviews at the owner's floor.
         if bounded.as_ref().is_some_and(|bounded| {
-            bounded.exported && self.contributed_owner_names_a_program(&bounded.receivers)
+            bounded.exported
+                && !bounded.exported_ordinary
+                && self.contributed_owner_names_a_program(&bounded.receivers)
         }) {
             return None;
         }
@@ -1115,17 +1132,20 @@ fn moves_data(literal: &str) -> bool {
 /// exported value changes nothing a later program would act on beyond what
 /// it reads by name. The leading builtin made the whole text look as if it
 /// moved data, which blocked `export VERSION=$(git describe --tags)` with no
-/// approval left to give it. An option such as `export -f`, a second word or
-/// a builtin spelled with quotes keeps that refusal.
+/// approval left to give it. `declare -x` and `typeset -x` export the same
+/// way. Any other option, such as `export -f` or `declare -n`, a second word
+/// or a builtin spelled with quotes keeps that refusal.
 fn declares_substituted_output(piece: &str) -> bool {
     let mut words = piece
         .split_whitespace()
         .skip_while(|word| matches!(*word, "do" | "then" | "else" | "elif"));
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("export" | "local" | "readonly"), Some(word), None)
-            if keeps_substituted_output(word)
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("export" | "local" | "readonly"), Some(word), None, None)
+        | (Some("declare" | "typeset"), Some("-x"), Some(word), None) => {
+            keeps_substituted_output(word)
+        }
+        _ => false,
+    }
 }
 
 /// `P=$(ls)`: a standalone assignment that keeps a substitution's output, as
@@ -1879,6 +1899,10 @@ mod export_settings;
 mod heredoc_lead_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_locate_read_tests.rs"]
+mod locate_read_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_export_redirect_tests.rs"]
 mod export_redirect_tests;
 
@@ -1942,6 +1966,9 @@ mod substitution_script_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "native_command_unmodeled_exported_substitution_tests.rs"]
+mod exported_substitution_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_shell_variable_tests.rs"]

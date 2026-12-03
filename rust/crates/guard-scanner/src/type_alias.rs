@@ -54,14 +54,14 @@ const DIGIT_WORD_LIMIT: usize = 12;
 /// The longest word of any kind that still reads as a type name.
 const WORD_LIMIT: usize = 40;
 
-pub(crate) fn is_type_alias(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
+/// `line` is the text in front of the match after the last `\n`.
+pub(crate) fn is_type_alias(matched: &str, line: &str, rest_of_line: &str) -> bool {
     let Some(index) = matched.find('=') else {
         return false;
     };
     if matched[..index].contains(':') {
         return false;
     }
-    let line = &preceding[preceding.rfind('\n').map_or(0, |at| at + 1)..];
     if !DECLARATION_LEAD.is_match(line) || !ALIAS_NAME.is_match(&matched[..index]) {
         return false;
     }

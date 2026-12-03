@@ -6,6 +6,7 @@ committed the way a cloned project holds it.
 
 from __future__ import annotations
 
+import gzip
 import subprocess
 import zlib
 from pathlib import Path
@@ -18,7 +19,16 @@ REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
 PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
+# Printed code kept one line per string: a rendered template and a notebook.
+STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
+# A grep over a folder that commits scanner vectors in a credential-named file.
+COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
+# A grep over a folder that commits a gzip token stream named for its tokens.
+COMMITTED_ARCHIVE_SEARCH_CASE = "omp-native-grep-folder-with-committed-token-archive"
+# Printed source whose placeholder values, code-span settings and labelled
+# sentences only look like credentials.
+PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -46,6 +56,43 @@ _REPORT_SCRIPT = (
     'print("all_pass = True")\n'
 )
 
+# A client the project renders from a list of lines; it reads its key from the
+# connection object, so no line holds one.
+_CLIENT_TEMPLATE_LINES = """{
+  "lines": [
+    "export async function send(connection, body) {",
+    "  const response = await fetch(connection.url, {",
+    "    method: 'POST',",
+    "    headers: {",
+    "        'X-Guard-Token': connection.authToken,",
+    "        'Content-Type': 'application/json',",
+    "    },",
+    "    body: JSON.stringify(body),",
+    "  });",
+    "  return response.json();",
+    "}"
+  ]
+}
+"""
+
+_CLIENT_NOTEBOOK = """{
+  "cells": [
+    {
+      "cell_type": "code",
+      "metadata": {},
+      "source": [
+        "api_key = settings.api_key\\n",
+        "headers = {\\"Authorization\\": config.token}\\n",
+        "response = client.get(url, headers=headers)\\n"
+      ]
+    }
+  ],
+  "metadata": {},
+  "nbformat": 4,
+  "nbformat_minor": 5
+}
+"""
+
 
 def _png(chunks: list[tuple[bytes, bytes]]) -> bytes:
     out = bytearray(b"\x89PNG\r\n\x1a\n")
@@ -65,6 +112,60 @@ def _capture(pixel_bytes: int) -> bytes:
             (b"IEND", b""),
         ]
     )
+
+
+# A test that writes a stand-in `.env` value, never a real one.
+_PLACEHOLDER_TEST_SOURCE = (
+    "use std::fs;\n"
+    "\n"
+    "#[test]\n"
+    "fn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n"
+    '    let workspace = std::env::temp_dir().join("readonly-sandbox");\n'
+    "    fs::create_dir_all(&workspace).unwrap();\n"
+    '    fs::write(workspace.join(".env"), "TOKEN=withheld-sentinel").unwrap();\n'
+    '    assert!(workspace.join(".env").exists());\n'
+    "}\n"
+)
+# Doc comments that quote a workflow setting and a prose answer in code spans.
+_SCANNER_NOTES = (
+    "//! Notes on what the scanner reads as a value.\n"
+    "//!\n"
+    "//! A reply such as `Token: No.` answers a question rather than setting a value.\n"
+    "\n"
+    "/// `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` in a publish workflow names where the token comes from.\n"
+    "pub fn note() -> &'static str {\n"
+    '    "notes"\n'
+    "}\n"
+)
+# Match arms that map credential file labels to the sentence shown for them.
+_HOOK_REASONS = (
+    "pub fn reason(family: &str) -> &'static str {\n"
+    "    match family {\n"
+    '        "npm registry credentials" => "Guard treats .npmrc as sensitive'
+    ' because it may contain registry tokens.",\n'
+    '        "Python package credentials" => "Guard treats .pypirc as sensitive'
+    ' because it may contain package credentials.",\n'
+    '        "netrc credentials" => "Guard treats .netrc as sensitive because it may contain login secrets.",\n'
+    '        _ => "Guard treats this file as sensitive.",\n'
+    "    }\n"
+    "}\n"
+)
+# A locale table whose password label maps to an instruction.
+_LOCALE_STRINGS = (
+    "{\n"
+    '  "Reset your password": "Click the link we sent to reset your password.",\n'
+    '  "Sign in": "Sign in to continue."\n'
+    "}\n"
+)
+
+
+def token_stream_archive() -> bytes:
+    """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
+    archives are, larger than the tracked-file check reads, and with a NUL in
+    its fourth byte. Shared with the benign gate's fixture repository."""
+    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
+    stream = f'{{"tokens": [{tokens}]}}\n'.encode()
+    return gzip.compress(stream, compresslevel=0, mtime=0)
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
@@ -87,12 +188,44 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "runner/README.md": b"Test runner notes. Retries are set in the runner settings.\n",
             "runner/.config/nextest.toml": b"[profile.default]\nretries = 2\n",
         }
+    if scenario_id == STRING_LINES_CASE:
+        return {
+            "templates/client.lines.json": _CLIENT_TEMPLATE_LINES.encode(),
+            "notebooks/client.ipynb": _CLIENT_NOTEBOOK.encode(),
+        }
     if scenario_id == CREDENTIAL_NAMED_SOURCE_CASE:
         # Code named for what it handles; no file holds a credential.
         return {
             "src/scanner/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
             "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
             "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
+        }
+    if scenario_id == COMMITTED_VECTORS_SEARCH_CASE:
+        # The vectors hold a key-shaped sample; the searched text is not in them.
+        return {
+            "scanner/src/api-key-form.tsx": b"export const ApiKeyForm = () => null;\n",
+            "scanner/src/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+            "scanner/testdata/secrets_vectors.json": (
+                b'{"cases": [{"name": "cloud key", "aws_access_key_id": "'
+                + b"AKIA"
+                + b"ZT4MW9QH"
+                + b"B6KXN3RV"
+                + b'"}]}\n'
+            ),
+        }
+    if scenario_id == COMMITTED_ARCHIVE_SEARCH_CASE:
+        # Lexer tokens, compressed: the fourth byte is a NUL, so the search
+        # skips the archive however its name reads.
+        return {
+            "parser/src/lexer.rs": b"pub fn parse(text: &str) -> usize {\n    text.len()\n}\n",
+            "parser/testdata/intermediate_tokens.json.gz": token_stream_archive(),
+        }
+    if scenario_id == PLACEHOLDER_TEXT_CASE:
+        return {
+            "src/sandbox/readonly_tests.rs": _PLACEHOLDER_TEST_SOURCE.encode(),
+            "src/scan/notes.rs": _SCANNER_NOTES.encode(),
+            "src/hook/reasons.rs": _HOOK_REASONS.encode(),
+            "locales/en.json": _LOCALE_STRINGS.encode(),
         }
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}

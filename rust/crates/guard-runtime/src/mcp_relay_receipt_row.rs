@@ -44,14 +44,15 @@ pub(super) fn silent_review(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    // The relay record carries no reported page, so a silent row files no
-    // page origin: its site offer is narrower, never wider.
+    // The relay record carries no reported page or session, so a silent row
+    // files no page origin and no session: its site offer is narrower, never
+    // wider.
     scope_intent(
         &mut projection,
         filed.guard_home,
         &arguments,
         plain.harness,
-        None,
+        (None, None),
     );
     let artifact: McpToolCallArtifactV1 =
         serde_json::from_value(Value::Object(plain.artifact.clone())).ok()?;

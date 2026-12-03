@@ -121,6 +121,64 @@ fn launched_package_strips_the_version() {
         Some("example-browser-mcp")
     );
     assert_eq!(launched_package("node server.js"), None);
+    // Cursor reports a configured absolute launcher as written.
+    assert_eq!(
+        launched_package("/opt/tools/bin/npx -y @playwright/mcp --isolated").as_deref(),
+        Some("@playwright/mcp")
+    );
+    assert_eq!(
+        launched_package("C:\\tools\\npx.cmd @playwright/mcp").as_deref(),
+        Some("@playwright/mcp")
+    );
+    assert_eq!(
+        launched_package("/opt/tools/bin/run-browser @playwright/mcp"),
+        None
+    );
+}
+
+/// The line Cursor reports for a server Guard's installer wrapped in its relay.
+fn relayed(launcher: &str) -> String {
+    format!(
+        "/opt/guard/_native/hol-guard-runtime mcp-relay /opt/guard/bin/python -m \
+         codex_plugin_scanner.cli guard cursor-mcp-proxy --guard-home /home/dev/.hol-guard \
+         --server-name playwright --transport stdio --command {launcher} \
+         --arg=@playwright/mcp@latest --arg=--isolated"
+    )
+}
+
+#[test]
+fn a_cursor_server_wrapped_in_guards_relay_is_read_as_the_launch_it_wraps() {
+    assert_eq!(
+        launched_package(&relayed("/opt/tools/bin/npx")).as_deref(),
+        Some("@playwright/mcp")
+    );
+    let mut call = payload(
+        "cursor",
+        "playwright",
+        "browser_navigate",
+        json!({"url": "https://docs.example.test/guide"}),
+    );
+    call["command"] = json!(relayed("npx"));
+    let call = hook_browser_mcp_call("cursor", &call).expect("browser call");
+    assert_eq!(call.artifact.name, "@playwright/mcp:browser_navigate");
+}
+
+#[test]
+fn a_relay_wrapper_that_names_no_browser_launch_is_not_read() {
+    // The relay's own launch must name a browser package.
+    assert_eq!(launched_package(&relayed("/opt/tools/bin/node")), None);
+    // Any other program, or the runtime without its relay subcommand, is not unwrapped.
+    assert_eq!(
+        launched_package(&relayed("npx").replacen("hol-guard-runtime", "run-anything", 1)),
+        None
+    );
+    assert_eq!(
+        launched_package(&relayed("npx").replacen(" mcp-relay ", " serve ", 1)),
+        None
+    );
+    // A relay line with no launch of its own reads nothing.
+    let no_launch = relayed("npx").replacen(" --command npx", "", 1);
+    assert_eq!(launched_package(&no_launch), None);
 }
 
 #[test]

@@ -34,7 +34,7 @@ function stylesheet(path: string): string {
     .join("\n");
 }
 
-assert(SHELL_NAV_ITEMS.length === 13, "The shell exposes every top-level Guard destination");
+assert(SHELL_NAV_ITEMS.length === 14, "The shell exposes every top-level Guard destination");
 assert(
   new Set(SHELL_NAV_ITEMS.map((item) => item.href)).size === SHELL_NAV_ITEMS.length,
   "Top-level navigation destinations are unique",
@@ -45,8 +45,8 @@ assert(
 );
 assert(
   SHELL_NAV_ITEMS.map((item) => item.view).join(",") ===
-    "home,inbox,fleet,swarm,cigar,extensions,policy,supply-chain,settings,vault,evidence,releases,about",
-  "Swarm, Context, and Vault are available beside the existing Guard destinations",
+    "home,inbox,fleet,swarm,networks,cigar,extensions,policy,supply-chain,settings,vault,evidence,releases,about",
+  "Swarm, Networks, Context, and Vault are available beside the existing Guard destinations",
 );
 assert(
   navigationItemForView("cigar").label === "Context" &&
@@ -62,7 +62,7 @@ assert(
   "The Swarm entry carries an Alpha status chip",
 );
 assert(
-  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm"),
+  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm" || item.view === "networks"),
   "Only prerelease workspaces carry navigation status chips",
 );
 assert(
@@ -219,6 +219,28 @@ assert(
   !markup.includes("Try alpha updates"),
   "Alpha enrollment stays hidden when the channel handler is not wired",
 );
+const stableNetworkMarkup = renderToStaticMarkup(
+  <ShellNavigation
+    queuedCount={0}
+    view="home"
+    collapsed={false}
+    onToggleCollapse={() => undefined}
+    onNavigate={() => undefined}
+    networkAvailable={false}
+  />,
+);
+assert(!stableNetworkMarkup.includes('data-navigation-item="networks"'), "Stable builds hide Network navigation");
+const enabledNetworkMarkup = renderToStaticMarkup(
+  <ShellNavigation
+    queuedCount={0}
+    view="networks"
+    collapsed={false}
+    onToggleCollapse={() => undefined}
+    onNavigate={() => undefined}
+    networkAvailable
+  />,
+);
+assert(enabledNetworkMarkup.includes('data-navigation-item="networks"'), "Enabled alpha builds show Network navigation");
 assert(
   mainSource.indexOf('import "./shell-navigation.css"') <
     mainSource.indexOf('import "./responsive-layout.css"'),

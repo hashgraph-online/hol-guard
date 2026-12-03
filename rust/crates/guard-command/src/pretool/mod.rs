@@ -196,7 +196,7 @@ mod root_removal;
 mod write_free_steps;
 use git_reads::safe_git_arguments;
 mod git_helper_context;
-mod git_history_reads;
+pub(crate) mod git_history_reads;
 mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
@@ -376,6 +376,9 @@ mod workspace_contained_name_pattern_tests;
 #[path = "workspace_contained_package_tests.rs"]
 mod workspace_contained_package_tests;
 #[cfg(test)]
+#[path = "workspace_contained_qoder_tests.rs"]
+mod workspace_contained_qoder_tests;
+#[cfg(test)]
 #[path = "workspace_contained_runner_tests.rs"]
 mod workspace_contained_runner_tests;
 #[cfg(test)]
@@ -398,11 +401,11 @@ mod package_scripts_disabled;
 pub use package_scripts_disabled::{held_command_installs, no_script_install_command};
 
 pub use directory_targets::inherited_session;
-pub use generic::bindable_setting;
 pub use generic::evaluate_pre_tool_envelope_with_context;
 pub use generic::evaluate_pre_tool_envelope_with_execution_context;
 pub use generic::evaluate_pre_tool_envelope_with_extensions;
 pub use generic::prompt_asks_for_local_secrets;
+pub use generic::{bindable_setting, reviewable_setting_name};
 pub use generic::{
     bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
 };

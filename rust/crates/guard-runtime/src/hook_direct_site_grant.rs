@@ -1,0 +1,210 @@
+//! BP-T065: a site grant answers a hook-routed browser review as it answers the same call on the
+//! relay (`mcp_tool_policy_flow::apply_temporary_grant`).
+//!
+//! - Only the plain browser MCP review (`native_mcp_tool_review` at `review`) that an approval may
+//!   override is answered. A re-approval, a block, and a review another layer raised (a provider,
+//!   the network or debug-port overlays, a runtime finding) keep asking, as the relay applies the
+//!   grant before those floors.
+//! - The call's intent is the one its review row files ([`browser_intent`]): scoped to the driver
+//!   identity and the target origin. A tool the driver profile does not map has no driver hash, so
+//!   no site grant covers it.
+//! - The site selectors are tried most specific first, through the verified lookup the exact-action
+//!   decision is read with. Only an allow the approval gate saved for exactly that selector covers
+//!   the call.
+//! - A site the user blocked is checked first, as the relay checks it (BP-T064): a block the
+//!   approval gate saved for the call's site or site group leaves the review standing, whatever a
+//!   grant would allow.
+
+use super::store::StoreShape;
+use super::{lookup, render, Context, HookDirectDefer};
+use crate::browser_grant_scope::site_grant_selectors;
+use crate::browser_site_deny::call_deny_selectors;
+use guard_command::hook_responses::Object;
+use rusqlite::Connection;
+use serde_json::{json, Map, Value};
+
+/// The edge's review of a browser MCP call no other layer has raised.
+const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+const GRANT_REASON_CODE: &str = "temporary-mcp-grant";
+const GRANT_REASON: &str = "A site approval you gave covers this routine browser action.";
+
+/// The selectors a site grant answers a call under: the grant selectors, most specific first,
+/// and the deny selectors of the call's site, checked before any of them. It reads as the grant
+/// selectors.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SiteSelectors {
+    pub(crate) deny: Vec<String>,
+    pub(crate) grant: Vec<String>,
+}
+
+impl std::ops::Deref for SiteSelectors {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        &self.grant
+    }
+}
+
+/// The site selectors that may answer `result`. Empty for any call a site grant cannot answer.
+/// It opens the store to record the driver, so it runs before the read snapshot the lookup takes.
+pub(super) fn selectors(context: &Context<'_>, result: &Object) -> SiteSelectors {
+    let launch = super::review_request::browser::HookLaunch {
+        workspace: Some(context.workspace),
+        home_dir: Some(context.home_dir),
+    };
+    site_selectors(
+        context.harness,
+        context.payload,
+        context.guard_home,
+        launch,
+        result,
+    )
+}
+
+/// Whether `lookup` found the approval gate's block saved for exactly `selector`.
+pub(crate) fn blocks(lookup: &Value, selector: &str) -> bool {
+    saved_by_gate(lookup, selector, "block")
+}
+
+/// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
+pub(crate) fn site_selectors(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
+    result: &Object,
+) -> SiteSelectors {
+    let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
+        && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+        && super::overridable(result);
+    // A provider answer that upheld the review keeps the reason code, so the review it
+    // held for this call is what says another layer asked.
+    if !reviewed || provider_held(harness, payload) {
+        return SiteSelectors::default();
+    }
+    let Some(intent) =
+        super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
+    else {
+        return SiteSelectors::default();
+    };
+    let risks: Vec<String> = intent
+        .get("risk_categories")
+        .and_then(Value::as_array)
+        .map(|risks| {
+            risks
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let grant = site_grant_selectors(&intent, &risks);
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let deny = if grant.is_empty() {
+        Vec::new()
+    } else {
+        call_deny_selectors(text("target_origin"), text("target_url"))
+    };
+    SiteSelectors { deny, grant }
+}
+
+/// Whether a provider answer raised or upheld the review this call holds (BP-T064 overlays).
+fn provider_held(harness: &str, payload: &Map<String, Value>) -> bool {
+    use crate::mcp_tool_policy_provider::hook;
+    let session = hook::session_id_of(harness, payload);
+    let call = hook::call_id_of(payload);
+    !hook::held_signals(session.as_deref(), call.as_deref()).is_empty()
+}
+
+/// `result` allowed by a site grant.
+pub(crate) fn granted(result: &Object) -> Object {
+    let mut allowed = result.clone();
+    for key in ["decision", "minimum_action", "policy_action"] {
+        allowed.insert(key.to_owned(), json!("allow"));
+    }
+    allowed.insert("reason_code".to_owned(), json!(GRANT_REASON_CODE));
+    allowed.insert("reason".to_owned(), json!(GRANT_REASON));
+    allowed
+}
+
+/// The accepted response when a site grant covers the call, or `None`.
+pub(super) fn answer(
+    context: &Context<'_>,
+    connection: &Connection,
+    result: &Object,
+    selectors: &SiteSelectors,
+) -> Result<Option<Value>, HookDirectDefer> {
+    if denied(context, connection, &selectors.deny)? {
+        return Ok(None);
+    }
+    for selector in &selectors.grant {
+        // Only a selector with a saved row is looked up, so a call no grant names reads as before.
+        let saved = StoreShape {
+            connection,
+            harness: context.harness,
+            artifact_id: selector,
+        };
+        if !saved.decided(None)? {
+            continue;
+        }
+        let found = lookup::policy_lookup(context, connection, selector, None)?;
+        if !covers(&found, selector) {
+            continue;
+        }
+        // A block saved while the grant was read still outranks it.
+        if denied(context, connection, &selectors.deny)? {
+            return Ok(None);
+        }
+        return render(context.harness, &granted(result), "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
+    }
+    Ok(None)
+}
+
+/// Whether a block is saved under any of `denies`.
+fn denied(
+    context: &Context<'_>,
+    connection: &Connection,
+    denies: &[String],
+) -> Result<bool, HookDirectDefer> {
+    for selector in denies {
+        let saved = StoreShape {
+            connection,
+            harness: context.harness,
+            artifact_id: selector,
+        };
+        if saved.decided(None)?
+            && blocks(
+                &lookup::policy_lookup(context, connection, selector, None)?,
+                selector,
+            )
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `lookup` found the approval gate's allow saved for exactly `selector`.
+pub(crate) fn covers(lookup: &Value, selector: &str) -> bool {
+    saved_by_gate(lookup, selector, "allow")
+}
+
+fn saved_by_gate(lookup: &Value, selector: &str, action: &str) -> bool {
+    if super::truthy(lookup.get("ignored_local_integrity")) {
+        return false;
+    }
+    let Some(decision) = lookup.get("decision").and_then(Value::as_object) else {
+        return false;
+    };
+    let text = |key| decision.get(key).and_then(Value::as_str);
+    text("scope") == Some("artifact")
+        && text("artifact_id") == Some(selector)
+        && text("action") == Some(action)
+        && text("source") == Some("approval-gate")
+}
+
+#[cfg(test)]
+#[path = "hook_direct_site_grant_tests.rs"]
+mod tests;

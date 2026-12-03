@@ -296,6 +296,13 @@ struct Launch {
     /// launch, after the plan was written.
     environment: Option<PathBuf>,
     environment_binaries: Option<PathBuf>,
+    /// A contained pytest launch starts the environment's base interpreter
+    /// itself; this is the path from the run's directory to the environment's
+    /// own `python.exe`, handed over as `__PYVENV_LAUNCHER__`.
+    environment_interpreter: Option<PathBuf>,
+    /// A contained pytest launch whose environment sits outside the
+    /// workspace: its live directory, copied beside the snapshot.
+    outside_environment: Option<PathBuf>,
     /// A workspace-contained launch: every change the run made in the private
     /// copy is published back to the workspace afterwards.
     workspace_writes: bool,
@@ -307,8 +314,11 @@ struct NodeBuild {
     outputs: Vec<PathBuf>,
 }
 
+fn invalid() -> RestrictedPytestError {
+    error(INVALID, "Invalid protected evaluation launch.")
+}
+
 fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
-    let invalid = || error(INVALID, "Invalid protected evaluation launch.");
     let (options, command) = arguments
         .iter()
         .position(|argument| argument == "--")
@@ -372,28 +382,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
     if pytest {
-        // The interpreter is the environment's own copy inside the snapshot,
-        // so the run keeps that environment's prefix, `site-packages` and
-        // `.pth` processing; the plan named it relative to the workspace.
-        let (environment, interpreter) =
-            crate::windows_pytest::staged_interpreter(Path::new(executable)).ok_or_else(invalid)?;
-        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
-        let binaries = crate::windows_pytest::relative_from(
-            relative_cwd,
-            interpreter.parent().ok_or_else(invalid)?,
-        );
-        return Ok(Launch {
-            workspace,
-            cwd,
-            timeout: Duration::from_secs(timeout),
-            executable: interpreter,
-            arguments: rest.iter().map(OsString::from).collect(),
-            node: false,
-            build: None,
-            environment: Some(environment),
-            environment_binaries: Some(binaries),
-            workspace_writes: false,
-        });
+        return pytest::launch(workspace, cwd, timeout, executable, rest);
     }
     if node && !build {
         // Node's JavaScript realpath lstats the drive root, which an LPAC
@@ -412,7 +401,9 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: true,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -429,7 +420,9 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             node: false,
             build: None,
             environment: None,
+            outside_environment: None,
             environment_binaries: None,
+            environment_interpreter: None,
             workspace_writes: false,
         });
     }
@@ -477,7 +470,9 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             outputs,
         }),
         environment: None,
+        outside_environment: None,
         environment_binaries: None,
+        environment_interpreter: None,
         workspace_writes,
     })
 }
@@ -569,6 +564,45 @@ fn dependency_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
     }
 }
 
+/// What a virtual environment holds at its root: its config, the folders
+/// `venv`, `virtualenv` and `uv` install into on Windows, and the POSIX-shaped
+/// ones an MSYS or Cygwin Python uses.
+const ENVIRONMENT_ROOT_ENTRIES: [&str; 9] = [
+    "pyvenv.cfg",
+    "Lib",
+    "lib64",
+    "Scripts",
+    "bin",
+    "Include",
+    "share",
+    "etc",
+    "lib",
+];
+
+/// An environment copied from outside the workspace keeps only what an
+/// environment holds at its root, so a stray file beside `pyvenv.cfg` (an
+/// environment made in a documents folder, say) never reaches the container.
+/// Below that it drops what a dependency copy drops, plus the caches the
+/// workspace copy also leaves out.
+fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + '_ {
+    let dependency = dependency_withheld(patterns);
+    move |relative: &Path| {
+        let mut components = relative.components();
+        let at_root = components.next().is_some_and(|first| {
+            ENVIRONMENT_ROOT_ENTRIES
+                .iter()
+                .any(|name| first.as_os_str().eq_ignore_ascii_case(name))
+        });
+        !at_root
+            || relative.components().any(|component| {
+                WITHHELD_DIRECTORIES
+                    .iter()
+                    .any(|name| component.as_os_str().eq_ignore_ascii_case(name))
+            })
+            || dependency(relative)
+    }
+}
+
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
@@ -578,17 +612,29 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         .map_err(|_| error(UNAVAILABLE, "Credential patterns are unavailable."))?;
     let withhold = withheld(&patterns, launch.environment.as_deref());
     let withhold_dependency = dependency_withheld(&patterns);
-    let environment = environment(
+    let withhold_outside = outside_environment_withheld(&patterns);
+    let mut environment = environment(
         &launch.executable,
         launch.node,
         launch.environment_binaries.as_deref(),
     );
+    if let Some(interpreter) = &launch.environment_interpreter {
+        environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
+    }
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
         Some(_) => (MAX_DEPENDENCY_ENTRIES, MAX_DEPENDENCY_BYTES),
         None => (MAX_ENTRIES, MAX_BYTES),
     };
+    let outside = launch.outside_environment.as_deref().map(|source| {
+        guard_contained_process::StagedEnvironment {
+            source,
+            withhold: &withhold_outside,
+            max_entries: MAX_DEPENDENCY_ENTRIES,
+            max_bytes: MAX_DEPENDENCY_BYTES,
+        }
+    });
     let cancel = AtomicBool::new(false);
     if let Some(build) = &launch.build {
         if build.outputs.iter().any(|output| withhold(output)) {
@@ -636,6 +682,7 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
             },
             build,
             stage_executable: launch.node,
+            staged_environment: outside,
         },
     )
     .map_err(|failure| {
@@ -677,6 +724,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 
 #[path = "windows_readonly_bun.rs"]
 mod bun;
+#[path = "windows_readonly_pytest.rs"]
+mod pytest;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]
