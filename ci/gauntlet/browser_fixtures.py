@@ -46,8 +46,17 @@ BROWSERMCP_DRIVER = "browsermcp"
 BROWSER_USE_DRIVER = "browser-use"
 # The Browserbase profile's driver (``contributions/browser-drivers/browser.browserbase.json``).
 BROWSERBASE_DRIVER = "browserbase"
+# The computer-use profile's driver (``contributions/browser-drivers/browser.computer-use.json``). It
+# drives a whole desktop, so it names no page and has no navigation to seed a site grant with.
+COMPUTER_USE_DRIVER = "computer-use"
 # Profiled drivers other than the reference one, each served under its real server name.
-PROFILED_DRIVERS = (PUPPETEER_DRIVER, BROWSERMCP_DRIVER, BROWSER_USE_DRIVER, BROWSERBASE_DRIVER)
+PROFILED_DRIVERS = (
+    PUPPETEER_DRIVER,
+    BROWSERMCP_DRIVER,
+    BROWSER_USE_DRIVER,
+    BROWSERBASE_DRIVER,
+    COMPUTER_USE_DRIVER,
+)
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
 # driver is installed, so a hook reads the same launch from the harness's MCP configuration as it

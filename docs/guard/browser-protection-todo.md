@@ -617,6 +617,9 @@ transcript in the pull request (after BP-T052).
     served the same way: a reviewed row per tool, a Navigate site-grant allow, and saved-exact
     allows for one command tool and one tab or session tool each. Their URL-less routine grant
     rows (and Browserbase's Attach) stay as gaps; neither profile has a page probe.
+    Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
+    click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
+    page, so no site grant can cover it and its six routine grant rows stay as gaps.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

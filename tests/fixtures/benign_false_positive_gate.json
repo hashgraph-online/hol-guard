@@ -86023,6 +86023,55 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-computer-use-screenshot",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-screenshot-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-left-click",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-type",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "hello"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-relay-navigate",
       "server": "hol-guard-cdp-relay",
       "tool": "protocol",
