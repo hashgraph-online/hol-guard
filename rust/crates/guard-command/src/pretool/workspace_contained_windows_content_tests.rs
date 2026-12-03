@@ -1,0 +1,60 @@
+//! What a command the Windows planner reads still keeps its review for.
+
+use super::{windows_content_keeps_review, windows_python_steps_keep_review};
+use guard_contracts::PreToolResultV1;
+
+fn keeps(command: &str) -> bool {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    let (home, cwd) = (home.to_str().unwrap(), app.to_str().unwrap());
+    let context = crate::pretool::PathContext {
+        home_dir: Some(home),
+        cwd: Some(cwd),
+        ..Default::default()
+    };
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "guard-shell".to_owned(),
+    })
+    .unwrap();
+    let mut result: PreToolResultV1 = crate::pretool::evaluate_pre_tool_envelope_with_context(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        None,
+        None,
+        None,
+        None,
+    );
+    let chain = crate::pretool::windows_workspace::split(command, &app, Some(home))
+        .expect("the planner reads the command");
+    windows_content_keeps_review(&mut result, &model, command, context)
+        || windows_python_steps_keep_review(&mut result, &model, &chain, context)
+}
+
+#[test]
+fn a_heredoc_program_reaching_past_the_workspace_keeps_its_review() {
+    for command in [
+        "python3 - <<'PYEOF'\nprint(open('/etc/passwd').read())\nPYEOF",
+        "timeout 30 python3 -u - <<'PYEOF'\nprint(open('/etc/passwd').read())\nPYEOF",
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('.git/config').write_text('[core]\\n\\thooksPath = /dev/null\\n')\nPY",
+        "python3 - <<'PY'\nimport urllib.request\nurllib.request.urlopen('https://example.com')\nPY",
+        "python3 - <<'PY'\nimport os\nos.system('kill 1')\nPY",
+    ] {
+        assert!(keeps(command), "{command}");
+    }
+}
+
+#[test]
+fn an_ordinary_heredoc_program_is_not_held() {
+    for command in [
+        "TZ=UTC python3 - <<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY",
+        "python3 - <<'EOF'\ndef chunk(items):\n    \"\"\"Split items into one batch.\n\n    .. note:: see the guide\n    \"\"\"\n    return [items]\n\nprint(chunk([1, 2]))\nEOF",
+    ] {
+        assert!(!keeps(command), "{command}");
+    }
+}

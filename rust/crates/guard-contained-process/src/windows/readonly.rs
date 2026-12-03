@@ -229,7 +229,12 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         )?;
         grant_snapshot(&container, &target)?;
     }
-    if run.stage_executable || run.build.is_some_and(|build| !build.executable_in_place) {
+    if run.stage_executable
+        || run
+            .build
+            .as_ref()
+            .is_some_and(|build| !build.executable_in_place)
+    {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
