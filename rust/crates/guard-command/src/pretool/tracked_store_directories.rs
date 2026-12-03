@@ -41,8 +41,8 @@ const PROJECT_CONFIG_FOLDER: &str = ".config";
 /// credential feature and ending on one (`secrets_cli`, `credentials-sdk`,
 /// `api-tokens-service`) is that feature's code.
 const PROGRAM_WORDS: &[&str] = &[
-    "cli", "sdk", "lib", "client", "server", "service", "cmd", "tool", "tools", "scanner",
-    "test", "tests", "bench", "benches", "plugin", "crate", "pkg", "ui",
+    "cli", "sdk", "lib", "client", "server", "service", "cmd", "tool", "tools", "scanner", "test",
+    "tests", "bench", "benches", "plugin", "crate", "pkg", "ui",
 ];
 
 /// Whether any component of `directory` names a credential store. A name that
@@ -83,8 +83,7 @@ fn program_folders_only(repository: &Path, parent: &Path, home: Option<&Path>) -
     home.is_some_and(|home| below_home(repository, home))
         && parent.components().all(|part| match part {
             Component::Normal(name) => name.to_str().is_some_and(|name| {
-                !guard_secure_fs::credential_directory_path(Path::new(name))
-                    || program_folder(name)
+                !guard_secure_fs::credential_directory_path(Path::new(name)) || program_folder(name)
             }),
             _ => false,
         })
@@ -98,7 +97,9 @@ fn program_folder(name: &str) -> bool {
     !lower.starts_with('.')
         && words.len() >= 2
         && words.iter().all(|word| !word.is_empty())
-        && words.last().is_some_and(|word| PROGRAM_WORDS.contains(word))
+        && words
+            .last()
+            .is_some_and(|word| PROGRAM_WORDS.contains(word))
 }
 
 /// Whether `relative` is a project settings file in the checkout's own

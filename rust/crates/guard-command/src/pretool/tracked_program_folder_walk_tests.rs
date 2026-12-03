@@ -25,11 +25,18 @@ fn a_walk_passes_committed_files_in_a_credential_tool_s_folder() {
         "packages/credentials-sdk/src/index.ts",
     ];
     write(&project.join(program[0]), "export const one = 1;\n");
-    write(&project.join(program[1]), "{\"cases\": [{\"name\": \"list\"}]}\n");
+    write(
+        &project.join(program[1]),
+        "{\"cases\": [{\"name\": \"list\"}]}\n",
+    );
     write(&project.join(program[2]), "export const list = () => [];\n");
     write_index(&project.join(".git"), &program);
     assert_eq!(blocker("export"), None);
-    for stored in ["secrets/app.json", "deploy/prod-secrets/app.json", ".secrets-cli/app.json"] {
+    for stored in [
+        "secrets/app.json",
+        "deploy/prod-secrets/app.json",
+        ".secrets-cli/app.json",
+    ] {
         write(&project.join(stored), "{\"name\": \"list\"}\n");
         let mut index = program.to_vec();
         index.push(stored);
