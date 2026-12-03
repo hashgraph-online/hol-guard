@@ -1379,9 +1379,10 @@ clearer UX and an implementation plan with technical references.
         )
         output = json.loads(capsys.readouterr().out)
 
-        assert rc == 1
-        assert output["continue"] is True
-        _assert_output_withheld(output)
+        # The only parameter is a sample value on a reserved example host, so
+        # nothing in the search output is a credential.
+        assert rc == 0
+        assert output["model_output_action"] == "allow_original"
 
     def test_codex_pre_tool_use_fails_closed_on_fd_skill_docs_bounded_sed_exec(
         self,
