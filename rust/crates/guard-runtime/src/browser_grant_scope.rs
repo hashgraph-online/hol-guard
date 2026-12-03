@@ -193,6 +193,66 @@ pub(crate) fn driver_identity_hash(guard_home: &Path, intent: &Value) -> Option<
     answered["driver_identity_hash"].as_str().map(str::to_owned)
 }
 
+/// BP-T060: records each profiled tool of a browser driver's catalog when a
+/// relay session reports the catalog, the way a filed call records it. A
+/// decision reads the ledger without writing (`covering`), so the first call
+/// of a tool nothing filed yet would otherwise find no driver identity and no
+/// site grant. A changed schema ends the driver's grants here as a call would.
+/// Answers how many tools the ledger now covers; a server no first-party
+/// profile maps opens no store.
+pub(crate) fn record_catalog(
+    guard_home: &Path,
+    server_name: &str,
+    server_identity_hash: &str,
+    tools: &[Value],
+) -> usize {
+    let mut connection = None;
+    let mut recorded = 0;
+    for definition in tools.iter().filter_map(Value::as_object) {
+        let Some(tool_name) = text(definition, "name") else {
+            continue;
+        };
+        let schema = definition
+            .get("inputSchema")
+            .or_else(|| definition.get("input_schema"))
+            .filter(|schema| !schema.is_null());
+        let identity = guard_command::mcp_decision::build_mcp_tool_identity(
+            server_identity_hash,
+            tool_name,
+            schema,
+            None,
+        );
+        let mut intent = Map::new();
+        intent.insert("mcp_server_name".to_owned(), json!(server_name));
+        intent.insert(
+            "mcp_server_identity_hash".to_owned(),
+            json!(server_identity_hash),
+        );
+        intent.insert("mcp_tool_name".to_owned(), json!(tool_name));
+        intent.insert("mcp_schema_hash".to_owned(), json!(identity.schema_hash));
+        let Some(need) = need("file", &intent) else {
+            continue;
+        };
+        if need.get("profiled").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        if connection.is_none() {
+            connection = open(guard_home);
+        }
+        let Some(store) = connection.as_ref() else {
+            return recorded;
+        };
+        if need
+            .as_object()
+            .and_then(|need| observe(store, need))
+            .is_some()
+        {
+            recorded += 1;
+        }
+    }
+    recorded
+}
+
 pub(crate) fn arguments_map(arguments: &McpToolArgumentsV1) -> Map<String, Value> {
     match arguments {
         McpToolArgumentsV1::Mapping { entries } => entries.iter().cloned().collect(),

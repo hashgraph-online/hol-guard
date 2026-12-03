@@ -601,7 +601,8 @@ transcript in the pull request (after BP-T052).
     Landed: six allow rows on the open docs page under a site grant, and the matching baseline
     gaps are gone. The driver stand-in now answers the page probe (`browser_tabs` list) in the
     reference driver's report shape, so the relay confirms the page before the grant covers a
-    call without a URL.
+    call without a URL. The relay's catalog report now records the driver's profiled tools in
+    the schema ledger, so a site grant covers the first call of a tool the session has not used.
   - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
     stand-in serves only the recorded tool list, so the other shipped profiles need their tool
     lists served before their rows can run.

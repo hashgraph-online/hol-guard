@@ -73,7 +73,9 @@ fn a_catalog_never_hands_its_server_to_the_proxy() {
             json!({"name": "exec", "inputSchema": {"properties": {"cmd": {"type": "string"}}}}),
         ],
     };
-    let answer: Value = serde_json::from_slice(&report(&request, &servers).unwrap()).unwrap();
+    let home = tempfile::tempdir().expect("home");
+    let answer: Value =
+        serde_json::from_slice(&report(&request, &servers, home.path()).unwrap()).unwrap();
     assert_eq!(answer, json!({"schema": REPORT_SCHEMA, "recorded": true}));
     assert_eq!(servers.relayable(&server("docs")), Ok(()));
 }
