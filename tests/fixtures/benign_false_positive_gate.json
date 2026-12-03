@@ -50199,6 +50199,201 @@
       "expect": "not_allow"
     },
     {
+      "id": "post-tool-test-source-read-withheld-placeholder-env",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 1,9p src/sandbox/readonly_tests.rs"
+      },
+      "tool_response": {
+        "stdout": "use std::fs;\n\n#[test]\nfn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n    let workspace = std::env::temp_dir().join(\"readonly-sandbox\");\n    fs::create_dir_all(&workspace).unwrap();\n    fs::write(workspace.join(\".env\"), \"TOKEN=withheld-sentinel\").unwrap();\n    assert!(workspace.join(\".env\").exists());\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-test-source-read-withheld-prefix-on-live-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 7p src/sandbox/readonly_tests.rs"
+      },
+      "tool_response": {
+        "stdout": "    fs::write(workspace.join(\".env\"), \"TOKEN=withheld-Kq7vR2mX9pL4wT8zQ1sB6nYd\").unwrap();\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "read-post-tool-test-source-withheld-placeholder-env",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/src/sandbox/readonly_tests.rs"
+      },
+      "tool_response": {
+        "type": "text",
+        "file": {
+          "filePath": "src/sandbox/readonly_tests.rs",
+          "content": "use std::fs;\n\n#[test]\nfn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n    let workspace = std::env::temp_dir().join(\"readonly-sandbox\");\n    fs::create_dir_all(&workspace).unwrap();\n    fs::write(workspace.join(\".env\"), \"TOKEN=withheld-sentinel\").unwrap();\n    assert!(workspace.join(\".env\").exists());\n}\n",
+          "numLines": 9,
+          "startLine": 1,
+          "totalLines": 9
+        }
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-read-post-tool-test-source-live-env-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/src/sandbox/readonly_tests.rs"
+      },
+      "tool_response": {
+        "type": "text",
+        "file": {
+          "filePath": "src/sandbox/readonly_tests.rs",
+          "content": "use std::fs;\n\n#[test]\nfn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n    let workspace = std::env::temp_dir().join(\"readonly-sandbox\");\n    fs::create_dir_all(&workspace).unwrap();\n    fs::write(workspace.join(\".env\"), \"TOKEN=Kq7vR2mX9pL4wT8zQ1sB6nYd\").unwrap();\n    assert!(workspace.join(\".env\").exists());\n}\n",
+          "numLines": 9,
+          "startLine": 1,
+          "totalLines": 9
+        }
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "post-tool-source-read-setting-and-answer-in-code-spans",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/scan/notes.rs"
+      },
+      "tool_response": {
+        "stdout": "//! Notes on what the scanner reads as a value.\n//!\n//! A reply such as `Token: No.` answers a question rather than setting a value.\n\n/// `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` in a publish workflow names where the token comes from.\npub fn note() -> &'static str {\n    \"notes\"\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-live-setting-in-code-span-then-prose",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 5p src/scan/notes.rs"
+      },
+      "tool_response": {
+        "stdout": "/// `NPM_TOKEN: Kq7vR2mX9pL4wT8zQ1sB6nYd` in a publish workflow names where the token comes from.\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "post-tool-source-read-credential-labels-mapped-to-sentences",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/hook/reasons.rs"
+      },
+      "tool_response": {
+        "stdout": "pub fn reason(family: &str) -> &'static str {\n    match family {\n        \"npm registry credentials\" => \"Guard treats .npmrc as sensitive because it may contain registry tokens.\",\n        \"Python package credentials\" => \"Guard treats .pypirc as sensitive because it may contain package credentials.\",\n        \"netrc credentials\" => \"Guard treats .netrc as sensitive because it may contain login secrets.\",\n        _ => \"Guard treats this file as sensitive.\",\n    }\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-source-read-credential-label-mapped-to-live-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "sed -n 3p src/hook/reasons.rs"
+      },
+      "tool_response": {
+        "stdout": "        \"npm registry credentials\" => \"Kq7vR2mX9pL4wT8zQ1sB6nYd\",\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "post-tool-locale-read-password-label-sentence",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat locales/en.json"
+      },
+      "tool_response": {
+        "stdout": "{\n  \"Reset your password\": \"Click the link we sent to reset your password.\",\n  \"Sign in\": \"Sign in to continue.\"\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "post-tool-source-read-format-string-credential-placeholder",
       "fix_area": "secrets",
       "harnesses": [

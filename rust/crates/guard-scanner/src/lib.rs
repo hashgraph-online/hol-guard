@@ -10,6 +10,7 @@ mod case_label;
 mod code_cursor;
 mod code_expression;
 mod code_shapes;
+mod code_span_value;
 mod code_value;
 mod command_value;
 mod continuation;
@@ -19,6 +20,7 @@ mod finding_location;
 mod fixture_token;
 mod format_placeholder;
 mod guard_link;
+mod label_sentence;
 mod masked_value;
 mod match_spans;
 mod path_segment;
@@ -40,6 +42,10 @@ mod shell_reference_tests;
 #[cfg(test)]
 #[path = "empty_assignment_tests.rs"]
 mod empty_assignment_tests;
+
+#[cfg(test)]
+#[path = "placeholder_value_tests.rs"]
+mod placeholder_value_tests;
 
 pub use match_spans::scan_match_spans;
 pub use payment_key::holds_live_payment_key;
@@ -253,7 +259,7 @@ fn doc_sample_regex() -> &'static Regex {
 fn declared_sample_value_regex() -> &'static Regex {
     DECLARED_SAMPLE_VALUE.get_or_init(|| {
         RegexBuilder::new(
-            r"(?:^|[^a-z0-9])(?:fictional|fictitious|bogus|stub|stubbed|mock|mocked|sample|placeholder|fixture|synthetic|redacted|not[-_.]?real)(?:[^a-z0-9]|$)",
+            r"(?:^|[^a-z0-9])(?:fictional|fictitious|bogus|stub|stubbed|mock|mocked|sample|placeholder|fixture|synthetic|redacted|sentinel|withheld|not[-_.]?real)(?:[^a-z0-9]|$)",
         )
         .case_insensitive(true)
         .build()
@@ -404,6 +410,10 @@ fn is_sample(
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)
             || case_label::is_case_outcome(matched, rest_of_line)
+            || label_sentence::is_sentence_for_label(matched, preceding)
+            || label_sentence::is_arrow_value(matched, preceding, rest_of_line, |line| {
+                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            })
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
@@ -461,6 +471,7 @@ fn counted_matches<'t>(
     // needs the line's last credential-shaped token, which this scan resolves
     // once per line.
     let answers = classifier == "credential-assignment";
+    let cuts = answers || classifier == "npm-auth-token";
     let mut line_end = 0;
     let mut last_value = None;
     compiled()[index].find_iter(text).filter(move |matched| {
@@ -476,6 +487,18 @@ fn counted_matches<'t>(
                 .then(|| prose_answer_value::last_value_offset(&text[matched.end()..line_end]))
                 .flatten()
                 .map(|offset| matched.end() + offset);
+        }
+        if cuts {
+            if let Some(kept) = span_cut(
+                index,
+                text,
+                *matched,
+                line_end,
+                suppress_samples,
+                documentation_sample_context,
+            ) {
+                return kept;
+            }
         }
         if answers
             && prose_answer_value::is_prose_answer(
@@ -502,12 +525,39 @@ fn counted_matches<'t>(
             classifier,
             matched.as_str(),
             &text[..matched.start()],
-            continuation::continues_as_expression(&text[matched.end()..]),
+            continuation::continues_after(matched.as_str(), &text[matched.end()..]),
             &text[matched.end()..line_end],
             suppress_samples,
             documentation_sample_context,
         )
     })
+}
+
+/// Whether the match still counts once its line is cut where the inline
+/// code span around it closes, or `None` when no span cut applies.
+fn span_cut(
+    index: usize,
+    text: &str,
+    matched: regex::Match<'_>,
+    line_end: usize,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> Option<bool> {
+    let line_start = text[..matched.start()]
+        .rfind(['\r', '\n'])
+        .map_or(0, |found| found + 1);
+    let line = &text[line_start..line_end];
+    let start = matched.start() - line_start;
+    let value_from = start + matched.as_str().find([':', '='])? + 1;
+    let close = code_span_value::span_close(line, start, value_from)?;
+    let kept = &line[..close];
+    if !compiled()[index].find_iter(kept).any(|found| found.start() == start) {
+        return None;
+    }
+    Some(
+        counted_matches(index, kept, suppress_samples, documentation_sample_context)
+            .any(|found| found.start() == start),
+    )
 }
 
 fn classify_window(

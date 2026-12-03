@@ -62,6 +62,15 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Synthetic token literal in the benign-gate negative case for a setting quoted in a code span, not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)tests/fixtures/benign_false_positive_gate\.json$''']
+regexes = [
+  '''^Kq7vR2mX9pL4wT8zQ1sB6nYd$''',
+]
+
+[[rules.allowlists]]
 description = "Synthetic password literal in the benign-gate negative case for test-result field names, not a credential"
 condition = "AND"
 regexTarget = "line"

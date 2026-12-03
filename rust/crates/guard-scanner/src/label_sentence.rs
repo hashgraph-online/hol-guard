@@ -1,0 +1,81 @@
+//! Credential-named labels that map to prose rather than to a value.
+//!
+//! A Rust or Ruby arm such as `"npm registry credentials" => "Guard treats
+//! .npmrc as sensitive because…"` puts `=>` after the credential word, and an
+//! i18n table such as `"Reset your password": "Click the link we sent to reset
+//! your password."` pairs a phrase with a sentence. Neither assigns a secret.
+
+/// Whether `matched` reads `=>` as its value, and the value after the arrow
+/// is not a credential.
+///
+/// The line is judged again with the arrow's right-hand side as the value, so
+/// a literal on the right of the arrow is still flagged.
+pub(crate) fn is_arrow_value(
+    matched: &str,
+    preceding: &str,
+    rest_of_line: &str,
+    flagged: impl Fn(&str) -> bool,
+) -> bool {
+    let Some(index) = matched.find([':', '=']) else {
+        return false;
+    };
+    if !matched[index..].starts_with('=') || matched[index + 1..].trim() != ">" {
+        return false;
+    }
+    let line_start = preceding.rfind(['\n', '\r']).map_or(0, |found| found + 1);
+    let line = format!(
+        "{}{} {}",
+        &preceding[line_start..],
+        &matched[..=index],
+        rest_of_line
+    );
+    !flagged(&line)
+}
+
+/// Whether `matched` closes a quoted multi-word label and its value is a
+/// quoted sentence about that credential, such as `credentials" => "Guard
+/// treats .pypirc as sensitive because it may contain package credentials."`.
+pub(crate) fn is_sentence_for_label(matched: &str, preceding: &str) -> bool {
+    let line = preceding.rsplit(['\n', '\r']).next().unwrap_or(preceding);
+    if line.matches('"').count() % 2 == 0 {
+        return false;
+    }
+    let label = line.rsplit('"').next().unwrap_or_default();
+    if !label.trim_start().contains(' ') || label.trim().is_empty() {
+        return false;
+    }
+    let Some(index) = matched.find([':', '=']) else {
+        return false;
+    };
+    let key = matched[..index].trim_end();
+    let Some(name) = key.strip_suffix('"') else {
+        return false;
+    };
+    if name.contains(['"', '\'']) {
+        return false;
+    }
+    let value = matched[index + 1..].trim();
+    value
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .is_some_and(is_credential_sentence)
+}
+
+/// A sentence of six or more plain words that starts with a capital, ends
+/// with `.`, `!` or `?`, and names a kind of credential. A passphrase with
+/// digits or symbols does not qualify.
+fn is_credential_sentence(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let lowered = text.to_ascii_lowercase();
+    words.len() >= 6
+        && text.starts_with(|first: char| first.is_ascii_uppercase())
+        && text.ends_with(['.', '!', '?'])
+        && words.iter().all(|word| {
+            word.trim_end_matches([',', ';', ':', '.', '!', '?'])
+                .chars()
+                .all(|letter| letter.is_ascii_alphabetic() || matches!(letter, '-' | '.' | '\''))
+        })
+        && ["credential", "key", "password", "secret", "token"]
+            .iter()
+            .any(|kind| lowered.contains(kind))
+}

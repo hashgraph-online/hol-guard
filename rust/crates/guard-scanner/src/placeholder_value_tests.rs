@@ -1,0 +1,95 @@
+use crate::scan_text;
+use guard_rules::MAX_SCAN_BYTES;
+
+/// Classifiers found in command output (`local == false`) or in a source
+/// file read from the workspace (`local == true`).
+fn found(text: &str, local: bool) -> Vec<&'static str> {
+    scan_text(text, local, true, MAX_SCAN_BYTES, None)
+        .matches
+        .iter()
+        .map(|matched| matched.classifier)
+        .filter(|classifier| matches!(*classifier, "credential-assignment" | "npm-auth-token"))
+        .collect()
+}
+
+/// A value with mixed case and digits, built at run time.
+fn live_value() -> String {
+    ["Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"].concat()
+}
+
+#[test]
+fn a_placeholder_named_withheld_or_sentinel_is_not_a_credential() {
+    for line in [
+        "    fs::write(dir.join(\".env\"), \"TOKEN=withheld-sentinel\").unwrap();\n",
+        "API_KEY=sentinel\n",
+        "    password: withheld\n",
+    ] {
+        assert!(found(line, false).is_empty(), "{line}");
+    }
+    for line in [
+        format!("TOKEN=withheld-{}\n", live_value()),
+        format!("API_KEY=sentinel{}\n", live_value()),
+        format!("    let line = \"TOKEN=withheld-\"{};\n", live_value()),
+        format!("    let line = \"TOKEN=withheld-\" + \"{}\";\n", live_value()),
+    ] {
+        assert!(!found(&line, false).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn a_setting_in_a_code_span_ends_where_the_span_closes() {
+    for line in [
+        "    // `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}` in a publish workflow names where it comes from.\n",
+        "    /// `TOKEN: ${{ secrets.TOKEN }}`, then the job reads it.\n",
+        "Set ``API_TOKEN=${API_TOKEN}`` in the job environment.\n",
+    ] {
+        assert!(found(line, false).is_empty(), "{line}");
+        assert!(found(line, true).is_empty(), "{line}");
+    }
+    let value = live_value();
+    for line in [
+        format!("Set `NPM_TOKEN: {value}` in the workflow.\n"),
+        format!("Set `API_TOKEN={value}` in the job environment.\n"),
+        format!("Set `API_TOKEN=` to `{value}` in the job environment.\n"),
+        format!("Set ``//registry.example.test/:_authToken=${{NPM}}``{value} here.\n"),
+        format!("`NPM_TOKEN: ${{{{ secrets.NPM_TOKEN }}}}`{value} glued.\n"),
+    ] {
+        assert!(!found(&line, false).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn a_prose_answer_in_a_code_span_is_not_a_credential() {
+    for line in [
+        "/// A reply such as `Token: No.` answers a question.\n",
+        "/// A reply such as `Password: No.`, then the next field.\n",
+    ] {
+        assert!(found(line, false).is_empty(), "{line}");
+        assert!(found(line, true).is_empty(), "{line}");
+    }
+    let line = format!("/// A reply such as `Token: {}.` answers it.\n", live_value());
+    assert!(!found(&line, false).is_empty(), "{line}");
+}
+
+#[test]
+fn a_credential_label_mapped_to_a_sentence_is_not_a_credential() {
+    for line in [
+        "        \"npm registry credentials\" => \"Guard treats .npmrc as sensitive because it may contain registry tokens.\",\n",
+        "        \"Python package credentials\" => \"Guard treats .pypirc as sensitive because it may contain package credentials.\",\n",
+        "        \"netrc credentials\" => \"Guard treats .netrc as sensitive because it may contain login secrets.\",\n",
+        "  \"Reset your password\": \"Click the link we sent to reset your password.\",\n",
+    ] {
+        assert!(found(line, false).is_empty(), "{line}");
+        assert!(found(line, true).is_empty(), "{line}");
+    }
+    let value = live_value();
+    for line in [
+        format!("        \"npm registry credentials\" => \"{value}\",\n"),
+        format!("        \"password\" => \"{value}\",\n"),
+        format!("        password => {value},\n"),
+        format!("        :api_token => '{value}',\n"),
+        "        \"database password\" => \"Correct9 horse battery staple held tight.\",\n".to_string(),
+    ] {
+        assert!(!found(&line, true).is_empty(), "{line}");
+    }
+}

@@ -49,6 +49,23 @@ pub(crate) fn continues_as_expression(rest: &str) -> bool {
     )
 }
 
+/// Whether the text after `matched` continues its value, as
+/// [`continues_as_expression`] reads it.
+///
+/// A match that opens a string, as in `"TOKEN=mock-value"`, holds the whole
+/// string when the next character closes it, so what follows that quote is
+/// read instead: `"TOKEN=mock-").unwrap()` ends the value, while
+/// `"TOKEN=mock-"$REAL` still continues it.
+pub(crate) fn continues_after(matched: &str, rest: &str) -> bool {
+    let Some(quote) = matched.chars().next().filter(|first| matches!(first, '"' | '\'')) else {
+        return continues_as_expression(rest);
+    };
+    match rest.strip_prefix(quote) {
+        Some(after) if matched.matches(quote).count() == 1 => continues_as_expression(after),
+        _ => continues_as_expression(rest),
+    }
+}
+
 /// Whether a character written directly after a value joins more onto it:
 /// a word or `$` substitution (shell concatenation), another quoted string,
 /// a shell word character such as `-`, `/`, `@` or `=` that the shell keeps
