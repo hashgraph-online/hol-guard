@@ -98,7 +98,8 @@ use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
 pub(crate) use stdin_python::{
-    local_pythonpath, python_stdin, without_local_pythonpath, without_python_timeouts,
+    literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
+    without_python_timeouts,
 };
 use substitution::{bounded_substitutions, reviewable_substitutions};
 use xargs::{xargs_input_is_named, xargs_names_its_program, xargs_programs};
