@@ -492,9 +492,6 @@ def test_daemon_reconcile_reinstalls_hooks_for_the_current_home_without_pinning_
     )
     monkeypatch.setattr(reconciliation, "rebind_stale_cursor_hooks", lambda *_args, **_kwargs: {"rebound": False})
     monkeypatch.setattr(reconciliation, "_package_shim_pass", lambda _context: {})
-    from codex_plugin_scanner.guard.mdm import runtime_request
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
 
     reconciliation.reconcile_runtime_artifacts(store, home_dir=home)
 
@@ -502,7 +499,7 @@ def test_daemon_reconcile_reinstalls_hooks_for_the_current_home_without_pinning_
     assert observed[0].home_dir == home.resolve()
 
 
-def test_hook_repair_keeps_another_home_or_guard_home_explicit(
+def test_hook_repair_marks_the_home_explicit_only_for_another_home(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -515,6 +512,8 @@ def test_hook_repair_keeps_another_home_or_guard_home_explicit(
     reconciliation.repair_failing_managed_harness_hooks(_Store(other_home / ".hol-guard"), home_dir=other_home)
     assert [context.home_override_explicit for context in observed] == [True]
 
+    # The CLI keeps a `--guard-home` beside the user's own home implicit too, so
+    # reconcile writes the same hooks `doctor --guard-home` expects.
     observed = _observe_repair_contexts(_Store(tmp_path / "custom-guard"), monkeypatch)
     reconciliation.repair_failing_managed_harness_hooks(_Store(tmp_path / "custom-guard"), home_dir=home)
-    assert [context.home_override_explicit for context in observed] == [True]
+    assert [context.home_override_explicit for context in observed] == [False]
