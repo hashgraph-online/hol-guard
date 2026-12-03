@@ -75,6 +75,7 @@ export type ParsedEnvRowStatus =
   | "valid"
   | "empty"
   | "invalid_key"
+  | "invalid_syntax"
   | "oversized"
   | "control_chars"
   | "duplicate";

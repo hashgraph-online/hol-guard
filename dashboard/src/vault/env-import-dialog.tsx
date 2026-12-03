@@ -99,11 +99,14 @@ export function EnvImportDialog({
         dialogRef.current?.querySelectorAll<HTMLElement>(
           "button:not([disabled]), input:not([disabled]), summary",
         ) ?? [],
-      );
+      ).filter((el) => {
+        const closedDetails = el.closest("details:not([open])");
+        return !closedDetails || el.tagName === "SUMMARY";
+      });
     if (step === "done") {
       doneButtonRef.current?.focus();
     } else {
-      focusables()[0]?.focus();
+      (focusables()[0] ?? dialogRef.current)?.focus();
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -113,7 +116,11 @@ export function EnvImportDialog({
       }
       if (event.key !== "Tab") return;
       const items = focusables();
-      if (!items.length) return;
+      if (!items.length) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -278,10 +285,11 @@ export function EnvImportDialog({
     >
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="vault-env-import-title"
-        className="max-h-[min(820px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+        className="max-h-[min(820px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl outline-none"
       >
         <div className="border-b border-brand-dark/10 px-5 py-5 sm:px-7">
           <div className="flex items-start justify-between gap-4">

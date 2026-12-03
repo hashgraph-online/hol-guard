@@ -168,6 +168,14 @@ fn sanitize_source(raw: &str) -> &'static str {
     }
 }
 
+pub(crate) fn has_capacity_for(index: &VaultReferenceIndex, digest: &str) -> bool {
+    index.references.len() < MAX_INDEX_RECORDS
+        || index
+            .references
+            .iter()
+            .any(|item| item.reference_digest == digest)
+}
+
 pub(crate) fn upsert_record(
     index: &mut VaultReferenceIndex,
     parsed: &SecretReference,

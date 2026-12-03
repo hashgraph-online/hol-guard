@@ -15,7 +15,8 @@ use zeroize::Zeroizing;
 mod index;
 
 use index::{
-    build_native_reference, index_lock, load_index, save_index, upsert_record, utc_now_isoformat,
+    build_native_reference, has_capacity_for, index_lock, load_index, save_index, upsert_record,
+    utc_now_isoformat,
 };
 pub(crate) use index::{PlatformVaultBackend, VaultSecretBackend};
 
@@ -260,6 +261,18 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
             }));
             continue;
         }
+        if !has_capacity_for(&store, &digest) {
+            failed += 1;
+            results.push(json!({
+                "name": parsed.name,
+                "field": field,
+                "reference": parsed.to_string(),
+                "reference_digest": digest,
+                "status": "error",
+                "error_code": "vault_index_full",
+            }));
+            continue;
+        }
         match backend.write(&digest, entry.value.as_str()) {
             Ok(()) => match upsert_record(&mut store, &parsed, &digest, "env-import", &now) {
                 Ok(_) => {
@@ -326,7 +339,20 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
 
     if dirty {
         if let Err(error) = save_index(guard_home, &store) {
-            return (500, json!({"ok": false, "error": error}));
+            return (
+                500,
+                json!({
+                    "ok": false,
+                    "error": error,
+                    "index_save_failed": true,
+                    "backend": backend.backend_id(),
+                    "imported_count": imported,
+                    "overwritten_count": overwritten,
+                    "skipped_count": skipped,
+                    "failed_count": failed,
+                    "results": results,
+                }),
+            );
         }
     }
     let scope = request.scope.clone();

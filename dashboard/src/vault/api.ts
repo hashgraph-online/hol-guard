@@ -216,11 +216,19 @@ export async function importVaultEnvEntries(options: {
       options.onProgress?.(completed, options.entries.length);
     } catch (error) {
       const committed = importedCount + overwrittenCount;
-      if (error instanceof VaultApiError && committed > 0) {
+      if (committed > 0) {
+        const code =
+          error instanceof VaultApiError ? error.code : "vault_transport_error";
+        const detail =
+          error instanceof VaultApiError
+            ? error.message
+            : "Connection to the local Guard daemon was interrupted.";
+        const status =
+          error instanceof VaultApiError ? error.status : undefined;
         throw new VaultApiError(
-          error.code,
-          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${error.message}`,
-          error.status,
+          code,
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${detail}`,
+          status,
           {
             ok: true,
             backend,

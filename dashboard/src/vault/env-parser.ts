@@ -47,35 +47,69 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
-function unescapeDoubleQuoted(raw: string): string {
+type QuotedScanResult = {
+  value: string;
+  unclosedQuote: boolean;
+  invalidTrailing: boolean;
+  nextLineIndex: number;
+};
+
+function scanQuotedValue(
+  rawRight: string,
+  lines: string[],
+  startNextLine: number,
+): QuotedScanResult {
+  const trimmedStart = rawRight.trimStart();
+  const quoteChar = trimmedStart[0];
   let out = "";
-  for (let i = 0; i < raw.length; i += 1) {
-    if (raw[i] === "\\" && i + 1 < raw.length) {
-      const next = raw[i + 1];
-      if (next === "n") {
-        out += "\n";
-        i += 1;
+  let escaped = false;
+  let lineText = trimmedStart.slice(1);
+  let nextLineIndex = startNextLine;
+
+  for (;;) {
+    for (let i = 0; i < lineText.length; i += 1) {
+      const ch = lineText[i];
+      if (quoteChar === '"' && escaped) {
+        if (ch === "n") out += "\n";
+        else if (ch === "r") out += "\r";
+        else if (ch === "t") out += "\t";
+        else if (ch === '"' || ch === "\\" || ch === "$") out += ch;
+        else out += `\\${ch}`;
+        escaped = false;
         continue;
       }
-      if (next === "r") {
-        out += "\r";
-        i += 1;
+      if (quoteChar === '"' && ch === "\\") {
+        escaped = true;
         continue;
       }
-      if (next === "t") {
-        out += "\t";
-        i += 1;
-        continue;
+      if (ch === quoteChar) {
+        const trailing = lineText.slice(i + 1).trimStart();
+        const invalidTrailing = trailing.length > 0 && !trailing.startsWith("#");
+        return {
+          value: out,
+          unclosedQuote: false,
+          invalidTrailing,
+          nextLineIndex,
+        };
       }
-      if (next === '"' || next === "\\" || next === "$") {
-        out += next;
-        i += 1;
-        continue;
-      }
+      out += ch;
     }
-    out += raw[i];
+    if (quoteChar === '"' && escaped) {
+      out += "\\";
+      escaped = false;
+    }
+    if (nextLineIndex >= lines.length) {
+      return {
+        value: out,
+        unclosedQuote: true,
+        invalidTrailing: false,
+        nextLineIndex,
+      };
+    }
+    out += "\n";
+    lineText = lines[nextLineIndex];
+    nextLineIndex += 1;
   }
-  return out;
 }
 
 function stripInlineComment(value: string): string {
@@ -87,34 +121,29 @@ function stripInlineComment(value: string): string {
   return value.trimEnd();
 }
 
-function parseRawValue(rawRight: string): { value: string; unclosedQuote: boolean } {
+function parseRawValue(
+  rawRight: string,
+  lines: string[],
+  nextLineIndex: number,
+): QuotedScanResult {
   const trimmedStart = rawRight.trimStart();
   if (!trimmedStart) {
-    return { value: "", unclosedQuote: false };
-  }
-  const first = trimmedStart[0];
-  if (first === '"' || first === "'") {
-    let end = -1;
-    for (let i = 1; i < trimmedStart.length; i += 1) {
-      if (first === '"' && trimmedStart[i] === "\\") {
-        i += 1;
-        continue;
-      }
-      if (trimmedStart[i] === first) {
-        end = i;
-        break;
-      }
-    }
-    if (end === -1) {
-      return { value: trimmedStart.slice(1), unclosedQuote: true };
-    }
-    const inner = trimmedStart.slice(1, end);
     return {
-      value: first === '"' ? unescapeDoubleQuoted(inner) : inner,
+      value: "",
       unclosedQuote: false,
+      invalidTrailing: false,
+      nextLineIndex,
     };
   }
-  return { value: stripInlineComment(trimmedStart), unclosedQuote: false };
+  if (trimmedStart[0] === '"' || trimmedStart[0] === "'") {
+    return scanQuotedValue(trimmedStart, lines, nextLineIndex);
+  }
+  return {
+    value: stripInlineComment(trimmedStart),
+    unclosedQuote: false,
+    invalidTrailing: false,
+    nextLineIndex,
+  };
 }
 
 export type ParsedEnvBundle = {
@@ -165,33 +194,9 @@ export function parseDotEnvContent(fileName: string, content: string): ParsedEnv
     }
 
     const rawKey = withoutExport.slice(0, eqIndex).trim();
-    let rawRight = withoutExport.slice(eqIndex + 1);
-    let parsed = parseRawValue(rawRight);
-
-    // Consume multiline quoted values so continuation lines are not misparsed as keys.
-    if (parsed.unclosedQuote) {
-      const quoteChar = rawRight.trimStart()[0];
-      const buffer = [rawRight];
-      while (i < lines.length) {
-        const nextLine = lines[i];
-        i += 1;
-        buffer.push(nextLine);
-        const joined = buffer.join("\n");
-        const attempt = parseRawValue(joined);
-        if (!attempt.unclosedQuote) {
-          parsed = attempt;
-          rawRight = joined;
-          break;
-        }
-        if (nextLine.trimEnd().endsWith(quoteChar)) {
-          parsed = { value: joined, unclosedQuote: false };
-          break;
-        }
-      }
-      if (parsed.unclosedQuote) {
-        parsed = { value: buffer.join("\n"), unclosedQuote: true };
-      }
-    }
+    const rawRight = withoutExport.slice(eqIndex + 1);
+    const parsed = parseRawValue(rawRight, lines, i);
+    i = parsed.nextLineIndex;
 
     const id = `env-row-${startLine}-${rows.length}`;
     const valueByteLength = utf8ByteLength(parsed.value);
@@ -225,6 +230,17 @@ export function parseDotEnvContent(fileName: string, content: string): ParsedEnv
         status: "invalid_key",
         reason:
           'Key name must use letters, numbers, ".", "_", or "-", be 63 bytes or fewer, and cannot be "latest".',
+      };
+    } else if (parsed.invalidTrailing) {
+      row = {
+        id,
+        line: startLine,
+        rawKey,
+        normalizedName,
+        valueByteLength,
+        status: "invalid_syntax",
+        reason:
+          "Unexpected text after the closing quote. Wrap the entire value in quotes or add a space before # comments.",
       };
     } else if (parsed.value.length === 0) {
       row = {

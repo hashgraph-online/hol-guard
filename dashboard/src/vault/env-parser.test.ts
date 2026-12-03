@@ -73,6 +73,24 @@ assert.equal(cleared.summary.duplicateCount, 1);
 assert.equal(cleared.summary.skippedCount, 1);
 assert.equal(cleared.values.size, 0);
 
+// Escaped quote inside a multiline value does not prematurely close it.
+const escapedMulti = parseDotEnvContent(
+  ".env",
+  'TOKEN="first\nsecond\\"\nINNER_KEY=fragment\nlast"',
+);
+assert.equal(escapedMulti.summary.rows.length, 1);
+assert.equal(escapedMulti.summary.rows[0]?.status, "control_chars");
+assert.equal(escapedMulti.values.size, 0);
+
+// Unexpected trailing text after a closing quote is rejected, while # comments are allowed.
+const trailingBad = parseDotEnvContent(
+  ".env",
+  'BAD_TRAIL="abc"def\nGOOD_TRAIL="abc" # comment',
+);
+assert.equal(trailingBad.summary.rows[0]?.status, "invalid_syntax");
+assert.equal(trailingBad.summary.rows[1]?.status, "valid");
+assert.equal(trailingBad.values.size, 1);
+
 // Files with more than 500 entries fail loudly instead of silently dropping keys.
 const tooMany = Array.from({ length: 501 }, (_, idx) => `K_${idx}=val`).join("\n");
 assert.throws(

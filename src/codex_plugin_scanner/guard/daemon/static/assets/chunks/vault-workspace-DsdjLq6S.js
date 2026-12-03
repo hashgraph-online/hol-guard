@@ -29,35 +29,57 @@ function hasControlChars(value) {
   }
   return false;
 }
-function unescapeDoubleQuoted(raw) {
+function scanQuotedValue(rawRight, lines, startNextLine) {
+  const trimmedStart = rawRight.trimStart();
+  const quoteChar = trimmedStart[0];
   let out = "";
-  for (let i = 0; i < raw.length; i += 1) {
-    if (raw[i] === "\\" && i + 1 < raw.length) {
-      const next = raw[i + 1];
-      if (next === "n") {
-        out += "\n";
-        i += 1;
+  let escaped = false;
+  let lineText = trimmedStart.slice(1);
+  let nextLineIndex = startNextLine;
+  for (; ; ) {
+    for (let i = 0; i < lineText.length; i += 1) {
+      const ch = lineText[i];
+      if (quoteChar === '"' && escaped) {
+        if (ch === "n") out += "\n";
+        else if (ch === "r") out += "\r";
+        else if (ch === "t") out += "	";
+        else if (ch === '"' || ch === "\\" || ch === "$") out += ch;
+        else out += `\\${ch}`;
+        escaped = false;
         continue;
       }
-      if (next === "r") {
-        out += "\r";
-        i += 1;
+      if (quoteChar === '"' && ch === "\\") {
+        escaped = true;
         continue;
       }
-      if (next === "t") {
-        out += "	";
-        i += 1;
-        continue;
+      if (ch === quoteChar) {
+        const trailing = lineText.slice(i + 1).trimStart();
+        const invalidTrailing = trailing.length > 0 && !trailing.startsWith("#");
+        return {
+          value: out,
+          unclosedQuote: false,
+          invalidTrailing,
+          nextLineIndex
+        };
       }
-      if (next === '"' || next === "\\" || next === "$") {
-        out += next;
-        i += 1;
-        continue;
-      }
+      out += ch;
     }
-    out += raw[i];
+    if (quoteChar === '"' && escaped) {
+      out += "\\";
+      escaped = false;
+    }
+    if (nextLineIndex >= lines.length) {
+      return {
+        value: out,
+        unclosedQuote: true,
+        invalidTrailing: false,
+        nextLineIndex
+      };
+    }
+    out += "\n";
+    lineText = lines[nextLineIndex];
+    nextLineIndex += 1;
   }
-  return out;
 }
 function stripInlineComment(value) {
   for (let i = 0; i < value.length; i += 1) {
@@ -67,34 +89,25 @@ function stripInlineComment(value) {
   }
   return value.trimEnd();
 }
-function parseRawValue(rawRight) {
+function parseRawValue(rawRight, lines, nextLineIndex) {
   const trimmedStart = rawRight.trimStart();
   if (!trimmedStart) {
-    return { value: "", unclosedQuote: false };
-  }
-  const first = trimmedStart[0];
-  if (first === '"' || first === "'") {
-    let end = -1;
-    for (let i = 1; i < trimmedStart.length; i += 1) {
-      if (first === '"' && trimmedStart[i] === "\\") {
-        i += 1;
-        continue;
-      }
-      if (trimmedStart[i] === first) {
-        end = i;
-        break;
-      }
-    }
-    if (end === -1) {
-      return { value: trimmedStart.slice(1), unclosedQuote: true };
-    }
-    const inner = trimmedStart.slice(1, end);
     return {
-      value: first === '"' ? unescapeDoubleQuoted(inner) : inner,
-      unclosedQuote: false
+      value: "",
+      unclosedQuote: false,
+      invalidTrailing: false,
+      nextLineIndex
     };
   }
-  return { value: stripInlineComment(trimmedStart), unclosedQuote: false };
+  if (trimmedStart[0] === '"' || trimmedStart[0] === "'") {
+    return scanQuotedValue(trimmedStart, lines, nextLineIndex);
+  }
+  return {
+    value: stripInlineComment(trimmedStart),
+    unclosedQuote: false,
+    invalidTrailing: false,
+    nextLineIndex
+  };
 }
 function parseDotEnvContent(fileName, content) {
   const cleaned = content.startsWith("\uFEFF") ? content.slice(1) : content;
@@ -130,31 +143,9 @@ function parseDotEnvContent(fileName, content) {
       );
     }
     const rawKey = withoutExport.slice(0, eqIndex).trim();
-    let rawRight = withoutExport.slice(eqIndex + 1);
-    let parsed = parseRawValue(rawRight);
-    if (parsed.unclosedQuote) {
-      const quoteChar = rawRight.trimStart()[0];
-      const buffer = [rawRight];
-      while (i < lines.length) {
-        const nextLine = lines[i];
-        i += 1;
-        buffer.push(nextLine);
-        const joined = buffer.join("\n");
-        const attempt = parseRawValue(joined);
-        if (!attempt.unclosedQuote) {
-          parsed = attempt;
-          rawRight = joined;
-          break;
-        }
-        if (nextLine.trimEnd().endsWith(quoteChar)) {
-          parsed = { value: joined, unclosedQuote: false };
-          break;
-        }
-      }
-      if (parsed.unclosedQuote) {
-        parsed = { value: buffer.join("\n"), unclosedQuote: true };
-      }
-    }
+    const rawRight = withoutExport.slice(eqIndex + 1);
+    const parsed = parseRawValue(rawRight, lines, i);
+    i = parsed.nextLineIndex;
     const id = `env-row-${startLine}-${rows.length}`;
     const valueByteLength = utf8ByteLength(parsed.value);
     const normalizedName = rawKey;
@@ -182,6 +173,16 @@ function parseDotEnvContent(fileName, content) {
         valueByteLength,
         status: "invalid_key",
         reason: 'Key name must use letters, numbers, ".", "_", or "-", be 63 bytes or fewer, and cannot be "latest".'
+      };
+    } else if (parsed.invalidTrailing) {
+      row = {
+        id,
+        line: startLine,
+        rawKey,
+        normalizedName,
+        valueByteLength,
+        status: "invalid_syntax",
+        reason: "Unexpected text after the closing quote. Wrap the entire value in quotes or add a space before # comments."
       };
     } else if (parsed.value.length === 0) {
       row = {
@@ -410,11 +411,14 @@ async function importVaultEnvEntries(options) {
       options.onProgress?.(completed, options.entries.length);
     } catch (error) {
       const committed = importedCount + overwrittenCount;
-      if (error instanceof VaultApiError && committed > 0) {
+      if (committed > 0) {
+        const code = error instanceof VaultApiError ? error.code : "vault_transport_error";
+        const detail = error instanceof VaultApiError ? error.message : "Connection to the local Guard daemon was interrupted.";
+        const status = error instanceof VaultApiError ? error.status : void 0;
         throw new VaultApiError(
-          error.code,
-          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${error.message}`,
-          error.status,
+          code,
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${detail}`,
+          status,
           {
             ok: true,
             backend,
@@ -1110,11 +1114,14 @@ function EnvImportDialog({
       dialogRef.current?.querySelectorAll(
         "button:not([disabled]), input:not([disabled]), summary"
       ) ?? []
-    );
+    ).filter((el) => {
+      const closedDetails = el.closest("details:not([open])");
+      return !closedDetails || el.tagName === "SUMMARY";
+    });
     if (step === "done") {
       doneButtonRef.current?.focus();
     } else {
-      focusables()[0]?.focus();
+      (focusables()[0] ?? dialogRef.current)?.focus();
     }
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
@@ -1124,7 +1131,11 @@ function EnvImportDialog({
       }
       if (event.key !== "Tab") return;
       const items = focusables();
-      if (!items.length) return;
+      if (!items.length) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -1264,10 +1275,11 @@ function EnvImportDialog({
         "div",
         {
           ref: dialogRef,
+          tabIndex: -1,
           role: "dialog",
           "aria-modal": "true",
           "aria-labelledby": "vault-env-import-title",
-          className: "max-h-[min(820px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl",
+          className: "max-h-[min(820px,calc(100vh-24px))] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl outline-none",
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-b border-brand-dark/10 px-5 py-5 sm:px-7", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
