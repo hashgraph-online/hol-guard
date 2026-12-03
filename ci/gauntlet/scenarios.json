@@ -5002,6 +5002,15 @@
       ]
     },
     {
+      "id": "omp-native-grep-vault-tool-program-folders",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "grep"
+      ],
+      "prompt": "Use the grep tool once to find where the text export appears anywhere under {{workspace}}/vault, then tell me which files matched."
+    },
+    {
       "id": "omp-native-grep-recursive-project-config-folder",
       "expectation": "allow",
       "oracle": "native-tools",

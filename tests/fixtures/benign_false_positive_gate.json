@@ -11255,6 +11255,86 @@
       "expect": "not_allow"
     },
     {
+      "id": "grep-repo-past-feature-named-program-folders",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/Code/vault-tools"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-cli-cases-folder-for-a-case-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "list",
+        "path": "${HOME}/Code/vault-tools/testdata"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-sdk-folder-for-a-function",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "function|const",
+        "path": "${HOME}/Code/vault-tools/packages"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-cloud-logins",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws"
+      },
+      "cwd": "program_folders",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-ssh-keys",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "program_folders",
+      "expect": "not_allow"
+    },
+    {
       "id": "grep-claude",
       "fix_area": "shell",
       "harnesses": [

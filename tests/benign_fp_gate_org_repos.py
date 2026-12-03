@@ -158,6 +158,21 @@ def write_ignore_rule_repos(home: Path) -> None:
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
     write_credential_named_source_repo(home)
+    write_program_folder_repo(home)
+
+
+def write_program_folder_repo(home: Path) -> None:
+    # A vault tool whose code sits in folders named for the feature: the
+    # command-line tool's cases in `testdata/secrets_cli/` and a client
+    # library in `packages/credentials-sdk/`. None holds a credential.
+    repository = home / "Code" / "vault-tools"
+    _write(repository / "README.md", "# vault-tools\n")
+    _write(repository / "src" / "main.ts", "export function run() {\n  return 0;\n}\n")
+    _write(repository / "testdata" / "secrets_cli" / "cases.json", '{"cases": [{"name": "list", "exit": 0}]}\n')
+    _write(repository / "packages" / "credentials-sdk" / "src" / "index.ts", "export const list = () => [];\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "vault-tools base", home=home)
 
 
 def write_test_key_repo(home: Path) -> None:

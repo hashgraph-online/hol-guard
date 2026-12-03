@@ -14,6 +14,8 @@ from pathlib import Path
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
 # A project script whose output names passing checks.
 REPORT_OUTPUT_CASE = "omp-native-report-script-pass-names-output"
+# `grep` over a tool whose code sits in folders named for the feature.
+PROGRAM_FOLDER_SEARCH_CASE = "omp-native-grep-vault-tool-program-folders"
 # `grep -rn` over a folder that holds a design tool's own committed dot-folder.
 HIDDEN_DESIGN_FOLDER_CASE = "omp-native-grep-recursive-committed-design-dot-folder"
 # `grep -rn` over a folder whose test runner keeps its settings in `.config`.
@@ -164,6 +166,14 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
         }
     if scenario_id == REPORT_OUTPUT_CASE:
         return {"tools/report.py": _REPORT_SCRIPT.encode()}
+    if scenario_id == PROGRAM_FOLDER_SEARCH_CASE:
+        # A command-line tool and a client library for a vault feature; no
+        # file holds a credential.
+        return {
+            "vault/src/main.ts": b"export function run() {\n  return 0;\n}\n",
+            "vault/testdata/secrets_cli/cases.json": b'{"cases": [{"name": "list", "exit": 0}]}\n',
+            "vault/packages/credentials-sdk/src/index.ts": b"export const list = () => [];\n",
+        }
     if scenario_id == HIDDEN_DESIGN_FOLDER_CASE:
         return {
             "design/README.md": b"Design notes. The palette lives in the design tool's own file.\n",
