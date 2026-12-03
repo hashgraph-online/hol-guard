@@ -7,10 +7,14 @@ use std::net::TcpListener;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use sha2::Digest;
 
 use super::*;
 use crate::claude_hook_bridge_fixture::{read_request, write_private, write_response, GuardHome};
+use crate::guard_store_cmd_vectors_tests::insert_rows;
 
 const TOKEN: &str = "bounded-qoder-token-fixture";
 const PRE_TOOL: &[u8] = br#"{"hook_event_name":"PreToolUse","tool_name":"Bash"}"#;
@@ -18,6 +22,7 @@ const PRE_TOOL: &[u8] = br#"{"hook_event_name":"PreToolUse","tool_name":"Bash"}"
 /// envelope plus the approval the wait names.
 const REVIEW: &str = r#"{"policy_action":"review","reason":"held for review","approval_request_id":"req 1","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"held for review"}}"#;
 const ALLOW_DOCUMENT: &str = r#"{"approval_request_id":"req 1","browser_resolution_request_id":"req 1","decision":"allow","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"},"policy_action":"allow","review_hint":"Approval received in HOL Guard. Qoder is resuming this action."}"#;
+const VECTORS: &str = include_str!("../testdata/guard_store/native_review_consume_vectors.json");
 
 fn qoder_home(label: &str, port: u16) -> GuardHome {
     let home = GuardHome::new(label);
@@ -40,6 +45,75 @@ fn qoder_config(home: &GuardHome) -> BridgeConfig {
 
 fn soon() -> Instant {
     Instant::now() + Duration::from_secs(20)
+}
+
+/// The store and shared storage gate a daemon home holds, seeded with the
+/// resolved Allow once `req 1` names. `spent` also seeds the effect an
+/// earlier use of that approval left behind.
+fn qoder_store(home: &GuardHome, spent: bool) {
+    write_private(&home.home.join("storage-access.lock"), "");
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let connection = Connection::open(home.home.join("guard.db")).unwrap();
+    connection.execute_batch("pragma journal_mode=wal").ok();
+    connection
+        .execute_batch("create table guard_review_outbox_events (stream_sequence integer primary key, payload_hash text not null default '')")
+        .unwrap();
+    for statement in vectors["schema_sql"].as_array().unwrap() {
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
+    }
+    let now = crate::lifecycle::utc_now_isoformat().unwrap();
+    let mut rows = scenario["rows"].clone();
+    let mut artifact_hash = String::new();
+    for row in rows.as_array_mut().unwrap() {
+        if row["resolution_action"] == "allow" && row["status"] == "resolved" {
+            artifact_hash = row["artifact_hash"].as_str().unwrap().to_owned();
+            row["request_id"] = json!("req 1");
+            row["resolved_at"] = json!(now);
+        }
+    }
+    insert_rows(&connection, "approval_requests", &rows);
+    if spent {
+        let (_, approved_iso) =
+            crate::guard_store_native_review_consume::instant(Some(&now)).unwrap();
+        let effect_key = hex::encode(sha2::Sha256::digest(
+            format!("native-review-once-v3\0{artifact_hash}\0{approved_iso}").as_bytes(),
+        ));
+        insert_rows(
+            &connection,
+            "guard_continuation_effects",
+            &json!([{
+                "effect_key": effect_key,
+                "request_id": "req 1",
+                "evidence_id": artifact_hash,
+                "event_name": "native-review.once-consumed",
+                "created_at": now,
+            }]),
+        );
+    }
+}
+
+/// One store op against the fixture home, as the bridge's claim runs it.
+fn store_call(home: &GuardHome, args: &Value, method: &str) -> Value {
+    let request = GuardStoreRequestV1 {
+        schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
+        request_id: "qoder-fixture".to_owned(),
+        store_path: home.home.join("guard.db").to_string_lossy().into_owned(),
+        guard_home: home.home_text().to_owned(),
+        method: method.to_owned(),
+        source: "guard".to_owned(),
+        busy_timeout_ms: 5000,
+        args: args.as_object().unwrap().clone(),
+    };
+    let bytes = crate::guard_store_op::evaluate_guard_store_request(&request).unwrap();
+    serde_json::from_slice(&bytes).unwrap()
 }
 
 /// Answer each request in turn with the next of `answers`, and return the
@@ -87,6 +161,7 @@ fn an_approved_qoder_review_lets_the_call_through() {
         ],
     );
     let home = qoder_home("bounded-qoder-allow", port);
+    qoder_store(&home, false);
 
     let route = route_hook(&qoder_config(&home), PRE_TOOL, soon());
 
@@ -99,6 +174,58 @@ fn an_approved_qoder_review_lets_the_call_through() {
             "/v1/requests/req%201"
         ]
     );
+}
+
+/// The allow the wait resumes on spends the Allow once it used: a second
+/// claim of the same approval is refused, so an identical retry cannot run
+/// the call again on it.
+#[test]
+fn a_qoder_live_resume_spends_the_allow_once() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve(
+        listener,
+        vec![
+            REVIEW,
+            r#"{"request_id":"req 1","status":"resolved","resolution_action":"allow"}"#,
+        ],
+    );
+    let home = qoder_home("bounded-qoder-spend", port);
+    qoder_store(&home, false);
+
+    let route = route_hook(&qoder_config(&home), PRE_TOOL, soon());
+
+    assert_eq!(route, respond(ALLOW_DOCUMENT, 0));
+    daemon.join().unwrap();
+    let claim = json!({
+        "request_id": "req 1",
+        "now": crate::lifecycle::utc_now_isoformat().unwrap(),
+    });
+    let reply = store_call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "the resume already spent it");
+}
+
+/// An Allow once an earlier use already spent cannot resume a second call:
+/// the wait keeps the daemon's deny envelope byte-identical.
+#[test]
+fn a_spent_qoder_approval_keeps_the_deny_envelope() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let daemon = serve(
+        listener,
+        vec![
+            REVIEW,
+            r#"{"request_id":"req 1","status":"resolved","resolution_action":"allow"}"#,
+        ],
+    );
+    let home = qoder_home("bounded-qoder-spent", port);
+    qoder_store(&home, true);
+
+    let route = route_hook(&qoder_config(&home), PRE_TOOL, soon());
+
+    assert_eq!(route, respond(REVIEW, 0));
+    assert_eq!(daemon.join().unwrap().len(), 2);
 }
 
 #[test]

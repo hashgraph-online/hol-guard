@@ -6,14 +6,17 @@
 //! identical call through and a denial keeps it blocked, so the user
 //! approves once and the work continues without a manual retry. The
 //! one-time approval binding still rejects a call whose arguments changed
-//! while it waited. `hook_approval_wait` plans and settles the wait and
-//! `hook_responses::muse` renders the document, so nothing here reads a
-//! verdict.
+//! while it waited. Qoder's resumed allow also spends the Allow once it
+//! used, under the storage gate, so an identical retry cannot run the call a
+//! second time on the same approval. `hook_approval_wait` plans and settles
+//! the wait and `hook_responses::muse` renders the document, so nothing here
+//! reads a verdict.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use guard_command::hook_responses::muse;
+use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
 use serde_json::{json, Map, Value};
 
 use super::DaemonTarget;
@@ -23,6 +26,7 @@ use crate::claude_hook_bridge_http::remaining;
 use crate::cloud_request_text::py_truthy;
 use crate::guard_config_load::approval_wait_timeout_seconds;
 use crate::hook_env_stamp::dumps;
+use crate::local_store_read::STORE_FILE_NAME;
 use crate::pyjson::{self, PyVal};
 
 /// `_RENDER_RESERVE_SECONDS`: the time a wait leaves the render.
@@ -51,7 +55,7 @@ pub(super) fn muse_answer(
     };
     let answer = daemon
         .and_then(|daemon| waited("muse", &parsed, event_name, guard_home, daemon, deadline))
-        .map(|(answer, _)| answer)
+        .map(|(answer, _, _)| answer)
         .unwrap_or(parsed);
     render_muse_document(&answer, event_name, unmap)
 }
@@ -71,8 +75,16 @@ pub(crate) fn qoder_waited(
     let Value::Object(parsed) = PyVal::Dict(entries.to_vec()).to_json()? else {
         return None;
     };
-    let (answer, settled) = waited("qoder", &parsed, event_name, guard_home, daemon, deadline)?;
+    let (answer, settled, request_id) =
+        waited("qoder", &parsed, event_name, guard_home, daemon, deadline)?;
     if !settled || answer.get("decision").and_then(Value::as_str) != Some("allow") {
+        return None;
+    }
+    // The live resume and an identical retry are two uses of one Allow once.
+    // Claim it before the allow crosses back; a claim that loses, or a store
+    // the bridge cannot write, keeps the daemon's deny envelope so the call
+    // runs at most once and the saved approval still answers the retry.
+    if !spend_live_resume(guard_home, &request_id) {
         return None;
     }
     let text = serde_json::to_string(&Value::Object(answer)).ok()?;
@@ -80,6 +92,39 @@ pub(crate) fn qoder_waited(
         PyVal::Dict(rewritten) => Some(rewritten),
         _ => None,
     }
+}
+
+/// The bridge's claim of the retry authority the resumed allow spends, under
+/// the same shared storage gate the resident's settle holds. `false` when the
+/// approval was already spent, or the gate or store could not be used: the
+/// caller keeps the deny rather than resume on an unclaimed approval.
+fn spend_live_resume(guard_home: &Path, request_id: &str) -> bool {
+    let Ok(_gate) = crate::hook_direct_saved_consume::storage_gate(guard_home) else {
+        return false;
+    };
+    let Ok(now) = crate::lifecycle::utc_now_isoformat() else {
+        return false;
+    };
+    let mut args = Map::new();
+    args.insert("request_id".to_owned(), json!(request_id));
+    args.insert("now".to_owned(), json!(now));
+    let request = GuardStoreRequestV1 {
+        schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
+        request_id: "qoder-hook-live-resume".to_owned(),
+        store_path: guard_home
+            .join(STORE_FILE_NAME)
+            .to_string_lossy()
+            .into_owned(),
+        guard_home: guard_home.to_string_lossy().into_owned(),
+        method: "spend_native_review_live_resume".to_owned(),
+        source: "default".to_owned(),
+        busy_timeout_ms: 250,
+        args,
+    };
+    let spent = crate::guard_store_op::evaluate(&request)
+        .is_ok_and(|(payload, _)| payload == Value::Bool(true));
+    crate::hook_direct_saved_consume::repair_store_permissions(guard_home);
+    spent
 }
 
 /// Serialize a resolved daemon answer for Muse without starting an approval wait.
@@ -133,10 +178,10 @@ fn ascii_json(document: &Map<String, Value>, unmap: bool) -> Option<String> {
 }
 
 /// `apply_muse_pretool_approval_wait`: the answer rewritten to how the
-/// approvals it names were resolved, or `None` when it does not wait, and
-/// whether the wait settled on an allow or a block. A wait that runs out
-/// leaves the review as the daemon gave it, so the saved approval answers
-/// the retry.
+/// approvals it names were resolved, or `None` when it does not wait, whether
+/// the wait settled on an allow or a block, and the first request it waited
+/// on. A wait that runs out leaves the review as the daemon gave it, so the
+/// saved approval answers the retry.
 fn waited(
     harness: &str,
     response: &Map<String, Value>,
@@ -144,7 +189,7 @@ fn waited(
     guard_home: &Path,
     daemon: &DaemonTarget,
     deadline: Instant,
-) -> Option<(Map<String, Value>, bool)> {
+) -> Option<(Map<String, Value>, bool, String)> {
     let configured = approval_wait_timeout_seconds(guard_home, None).ok()?;
     let left = remaining(deadline)
         .as_secs()
@@ -207,7 +252,7 @@ fn waited(
             answer.insert(key.clone(), value.clone());
         }
     }
-    Some((answer, decided))
+    Some((answer, decided, first.to_owned()))
 }
 
 /// `wait_for_approval_requests`: whether every request was resolved before

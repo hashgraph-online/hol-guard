@@ -200,6 +200,18 @@ pub(crate) fn settled(connection: &Connection, args: &Args, spend: bool) -> Stor
     Ok(Value::Null)
 }
 
+/// `spend_native_review_live_resume` — the store op a bridge wait runs to
+/// claim the Allow once it is about to resume on, so the live hook and an
+/// identical retry cannot both spend it. `false` when an earlier use already
+/// spent it: the resumed call must keep the deny the daemon gave it.
+pub(crate) fn live_resume(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    Ok(json!(spend_for_live_resume(
+        connection,
+        args.str("request_id")?,
+        args.str("now")?,
+    )?))
+}
+
 /// Spends the retry authority of `request_id`'s Allow once on behalf of a
 /// live hook that resumed on it, under the write transaction the caller
 /// holds. The live hook and an identical retry are two ways of using the same

@@ -500,3 +500,45 @@ fn a_spend_past_its_answer_by_time_keeps_the_allow() {
     assert_eq!(reply["payload"], "allowed", "{reply}");
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// The op a bridge wait claims the Allow once through spends the same
+/// capability the retry does: the first claim wins, a second claim and the
+/// identical retry are both refused.
+#[test]
+fn the_live_resume_op_spends_once_and_refuses_the_second_claim() {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let args = &scenario["calls"][0]["args"];
+    let now = args["now"].as_str().unwrap();
+    let allow = scenario["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["resolution_action"] == "allow" && row["status"] == "resolved")
+        .unwrap();
+    let request_id = allow["request_id"].as_str().unwrap();
+    let home = temp_home("live-resume-op");
+    let db = home.join("guard.db");
+    seed(&db, &vectors);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &scenario["rows"],
+    );
+    let claim = serde_json::json!({ "request_id": request_id, "now": now });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], true, "the first claim spends");
+    assert_eq!(
+        call(&home, &claim, "spend_native_review_live_resume")["payload"],
+        false,
+        "a second claim is refused"
+    );
+    assert_eq!(consume(&home, args)["payload"], false, "the identical retry is refused");
+    std::fs::remove_dir_all(home).unwrap();
+}
