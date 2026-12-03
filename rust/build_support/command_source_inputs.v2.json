@@ -763,6 +763,7 @@
       "src/pretool/script_content/loopback.rs",
       "src/pretool/script_content/loopback_bases.rs",
       "src/pretool/script_content/loopback_ports.rs",
+      "src/pretool/script_content/python_search_paths.rs",
       "src/pretool/script_content/read_only.rs",
       "src/pretool/script_content/script_arguments.rs",
       "src/pretool/script_content/script_arguments_runners.rs",

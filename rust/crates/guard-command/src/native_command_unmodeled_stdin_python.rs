@@ -53,6 +53,39 @@ pub(crate) fn python_stdin(command: &str) -> bool {
     heredoc_python(command)
 }
 
+/// `command` without one leading `PYTHONPATH=` setting that names only
+/// directories below the working directory (`PYTHONPATH=src`,
+/// `PYTHONPATH=.:lib`), or `command` as written. Such a setting only adds
+/// workspace directories to the import path, as `sys.path.insert(0, 'src')`
+/// in the program would, so the workspace sandbox reads it the same way. An
+/// absolute or home path, a climb out with `..`, an expansion or a quote
+/// keeps the setting in place.
+pub(crate) fn without_local_pythonpath(command: &str) -> &str {
+    local_pythonpath(command).map_or(command, |(_, program)| program)
+}
+
+/// The directories of one leading local `PYTHONPATH=` setting, as
+/// `without_local_pythonpath` accepts it, and the command after it. The
+/// checks that read what a program imports search these directories too.
+pub(crate) fn local_pythonpath(command: &str) -> Option<(Vec<&str>, &str)> {
+    let (value, program) = command
+        .strip_prefix("PYTHONPATH=")
+        .and_then(|rest| rest.split_once(' '))?;
+    let local = |entry: &str| {
+        !entry.is_empty()
+            && !entry.starts_with(['/', '-'])
+            && entry
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c))
+            && entry.split('/').all(|part| part != "..")
+    };
+    let entries: Vec<&str> = value.split(':').collect();
+    entries
+        .iter()
+        .all(|entry| local(entry))
+        .then(|| (entries, program.trim_start()))
+}
+
 /// `command` with each bare `timeout DURATION` before Python removed. The
 /// checks that read what a fed program does see through no wrapper, so they
 /// read this text as well as the command as sent: a `timeout` prefix only
@@ -63,7 +96,33 @@ pub(crate) fn without_python_timeouts(command: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{python_stdin, without_python_timeouts};
+    use super::{python_stdin, without_local_pythonpath, without_python_timeouts};
+
+    #[test]
+    fn a_local_pythonpath_is_peeled_and_any_other_kept() {
+        for (command, peeled) in [
+            ("PYTHONPATH=src python3 -", "python3 -"),
+            ("PYTHONPATH=.:lib/py python3", "python3"),
+            ("PYTHONPATH=.venv-tools/site python -u -", "python -u -"),
+        ] {
+            assert_eq!(without_local_pythonpath(command), peeled, "{command}");
+        }
+        for command in [
+            "PYTHONPATH=/opt/lib python3 -",
+            "PYTHONPATH=../lib python3 -",
+            "PYTHONPATH=src/../.. python3 -",
+            "PYTHONPATH=~/lib python3 -",
+            "PYTHONPATH=$HOME/lib python3 -",
+            "PYTHONPATH='src' python3 -",
+            "PYTHONPATH=src: python3 -",
+            "PYTHONPATH= python3 -",
+            "PYTHONPATH=-m python3 -",
+            "PYTHONPATH=src",
+            "PYTHONHOME=src python3 -",
+        ] {
+            assert_eq!(without_local_pythonpath(command), command, "{command}");
+        }
+    }
 
     #[test]
     fn python_timeouts_are_peeled_for_the_scan() {

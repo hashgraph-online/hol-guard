@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
 mod source_lines;
@@ -825,7 +826,16 @@ fn assess_programs(
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
-        let Some((sources, complete)) = read_graph(language, entry) else {
+        // A local `PYTHONPATH` before the interpreter adds directories the
+        // program imports from, so the modules found there are read too.
+        let paths = match (language, imports_from()) {
+            (Language::Python, Some(cwd)) => {
+                python_search_paths::search_paths(segment.text.trim(), &cwd)
+            }
+            _ => python_search_paths::SearchPaths::default(),
+        };
+        let Some((sources, complete)) = read_graph_within(language, entry, &paths.directories)
+        else {
             continue;
         };
         let mut found = Findings::default();
@@ -839,8 +849,11 @@ fn assess_programs(
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
         }
-        // A local module the graph left unread could reach the host too.
-        found.host_reach |= fed_python && !complete;
+        // A local module the graph left unread could reach the host too, and
+        // so could one in an archive on the program's `PYTHONPATH`, inline
+        // or fed.
+        found.host_reach |= (fed_python && !complete) || paths.unread;
+        let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
         }
@@ -1041,6 +1054,16 @@ enum Entry {
 /// Packages and the standard library are not read. The flag says whether
 /// every local import found was read.
 fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
+    read_graph_within(language, entry, &[])
+}
+
+/// `read_graph`, resolving a Python absolute import from each of `paths`
+/// (the program's `PYTHONPATH`) as well as from the launch directory.
+fn read_graph_within(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+) -> Option<(Vec<String>, bool)> {
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1059,6 +1082,9 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
         }
     };
     let mut queue = VecDeque::new();
+    if language == Language::Python {
+        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
+    }
     let mut sources = Vec::new();
     let mut total = 0usize;
     let mut complete = true;
@@ -1069,10 +1095,14 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
             let (imports, imports_complete) = match language {
                 Language::Node => node_imports(&source, directory),
                 // Statements after a `;` import too.
-                Language::Python => (
-                    python_imports(&code_lines(language, &source), root, directory),
-                    true,
-                ),
+                Language::Python => {
+                    let code = code_lines(language, &source);
+                    let mut imports = python_imports(&code, root, directory);
+                    for path in paths {
+                        imports.extend(python_imports(&code, path, directory));
+                    }
+                    (imports, true)
+                }
             };
             // A relative import that does not resolve is code this scan never
             // read. Leaving `complete` set would still grant that program the
