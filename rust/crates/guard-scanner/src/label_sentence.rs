@@ -26,10 +26,12 @@ pub(crate) fn is_arrow_value(
     if !matched[index..].starts_with('=') || matched[index + 1..].trim() != ">" {
         return false;
     }
-    if rest_of_line.trim().is_empty() {
+    if rest_of_line.trim().is_empty() || rest_of_line.len() > MAX_REJUDGED_LINE {
         return false;
     }
-    let line_start = preceding.rfind(['\n', '\r']).map_or(0, |found| found + 1);
+    let Some(line_start) = line_start_within(preceding, MAX_REJUDGED_LINE) else {
+        return false;
+    };
     let line = format!(
         "{}{} {}",
         without_arrows(&preceding[line_start..]),
@@ -37,6 +39,25 @@ pub(crate) fn is_arrow_value(
         without_arrows(rest_of_line)
     );
     !flagged(&line)
+}
+
+/// The longest line side the arrow check rebuilds and judges again. Each arm
+/// rescans its line, so an arm on a longer line keeps its own judgment and
+/// one long crafted line cannot make the scan quadratic.
+const MAX_REJUDGED_LINE: usize = 4096;
+
+/// Where the last line of `text` starts, looking back at most `limit` bytes,
+/// or `None` when that line is longer than `limit`.
+fn line_start_within(text: &str, limit: usize) -> Option<usize> {
+    let window = text.len().saturating_sub(limit);
+    match text.as_bytes()[window..]
+        .iter()
+        .rposition(|byte| matches!(byte, b'\n' | b'\r'))
+    {
+        Some(found) => Some(window + found + 1),
+        None if window == 0 => Some(0),
+        None => None,
+    }
 }
 
 /// `text` with each `=>` replaced by two spaces, keeping quotes and offsets.

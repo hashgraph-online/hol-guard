@@ -472,6 +472,7 @@ fn counted_matches<'t>(
     // once per line.
     let answers = classifier == "credential-assignment";
     let cuts = answers || classifier == "npm-auth-token";
+    let mut line_start = 0;
     let mut line_end = 0;
     let mut last_value = None;
     compiled()[index].find_iter(text).filter(move |matched| {
@@ -483,6 +484,13 @@ fn counted_matches<'t>(
         if matched.end() > line_end {
             let rest = &text[matched.end()..];
             line_end = matched.end() + rest.find(['\r', '\n']).unwrap_or(rest.len());
+            // Found once per line, so a line with many matches is not walked
+            // back to its start for each of them.
+            if cuts {
+                line_start = text[..matched.start()]
+                    .rfind(['\r', '\n'])
+                    .map_or(0, |found| found + 1);
+            }
             last_value = answers
                 .then(|| prose_answer_value::last_value_offset(&text[matched.end()..line_end]))
                 .flatten()
@@ -493,7 +501,7 @@ fn counted_matches<'t>(
                 index,
                 text,
                 *matched,
-                line_end,
+                line_start..line_end,
                 suppress_samples,
                 documentation_sample_context,
             ) {
@@ -553,18 +561,24 @@ fn candidate_counts(
 
 /// Whether the match still counts once its line is cut where the inline
 /// code span around it closes, or `None` when no span cut applies.
+///
+/// `line` is the byte range of the match's line. The cut reads the whole line
+/// for each match, so a line longer than `code_span_value::MAX_CUT_LINE` is
+/// not cut at all: its matches keep the judgment of the full line, and one
+/// long crafted line cannot make the scan quadratic.
 fn span_cut(
     index: usize,
     text: &str,
     matched: regex::Match<'_>,
-    line_end: usize,
+    line: std::ops::Range<usize>,
     suppress_samples: bool,
     documentation_sample_context: bool,
 ) -> Option<bool> {
-    let line_start = text[..matched.start()]
-        .rfind(['\r', '\n'])
-        .map_or(0, |found| found + 1);
-    let line = &text[line_start..line_end];
+    if line.len() > code_span_value::MAX_CUT_LINE {
+        return None;
+    }
+    let line_start = line.start;
+    let line = &text[line];
     let start = matched.start() - line_start;
     let value_from = start + matched.as_str().find([':', '='])? + 1;
     let close = code_span_value::span_close(line, start, value_from)?;

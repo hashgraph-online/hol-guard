@@ -4,6 +4,10 @@
 //! backticks is not part of its value, so the setting is judged on the span
 //! alone.
 
+/// The longest line a code span cut is tried on. Every match on a cut line
+/// reads the line again, so a longer one keeps its plain judgment.
+pub(crate) const MAX_CUT_LINE: usize = 4096;
+
 /// Where the inline code span holding the match at `start` closes, as a byte
 /// offset into `line`.
 ///

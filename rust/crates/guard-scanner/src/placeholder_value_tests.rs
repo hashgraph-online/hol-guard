@@ -142,3 +142,31 @@ fn many_arms_or_spans_on_one_line_are_judged_once_each() {
         );
     }
 }
+
+#[test]
+fn a_line_past_the_cut_bound_keeps_its_live_values() {
+    // Past the bound a code span is not cut and an arm is not judged, so the
+    // value stays a finding rather than being read as a placeholder.
+    let filler = "word ".repeat(1000);
+    let value = live_value();
+    for line in [
+        format!("{filler}Set `API_TOKEN={value}` in the shell.\n"),
+        format!("{filler}\"database password\" => \"{value}\",\n"),
+    ] {
+        assert!(
+            !found(&line, false).is_empty(),
+            "{}",
+            &line[line.len() - 48..]
+        );
+    }
+}
+
+#[test]
+fn a_short_line_still_gets_its_span_cut() {
+    // The bound applies only past the line length it names.
+    let line = format!(
+        "Set `TOKEN=${{{{ secrets.TOKEN }}}}` in the publish workflow{}\n",
+        " ".repeat(64)
+    );
+    assert!(found(&line, false).is_empty(), "{line}");
+}
