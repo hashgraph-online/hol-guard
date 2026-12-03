@@ -432,6 +432,15 @@ fn a_python_heredoc_is_one_python_run_from_the_workspace() {
     assert_eq!(source, "import json\nprint(json.dumps({'tz': 'UTC'}))");
     assert_eq!(environment, [("TZ".to_owned(), "UTC".to_owned())]);
 
+    // An import path inside the workspace is read: the runner resolves it in
+    // the private copy.
+    let imports =
+        chain(&fixture, "PYTHONPATH=src python3 - <<'PY'\nimport json\nPY").expect("imports");
+    assert_eq!(
+        python(&imports.steps[0]).3,
+        [("PYTHONPATH".to_owned(), "src".to_owned())]
+    );
+
     let isolated = chain(&fixture, "python3 -I - <<'EOF'\nprint('a')\nEOF").expect("isolated");
     assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
 }
@@ -440,9 +449,14 @@ fn a_python_heredoc_is_one_python_run_from_the_workspace() {
 fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
     let fixture = fixture();
     for command in [
-        // Settings that change what the interpreter loads or where Windows
-        // finds programs stay with the command's own review.
-        "PYTHONPATH=lib python3 - <<'PY'\nprint(1)\nPY",
+        // Settings that change what the interpreter loads from outside the
+        // workspace, or where Windows finds programs, stay with the command's
+        // own review.
+        "PYTHONPATH=../lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH=/usr/lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH=src:/usr/lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH= python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONHOME=src python3 - <<'PY'\nprint(1)\nPY",
         "SystemRoot=C:/x python3 - <<'PY'\nprint(1)\nPY",
         "timeout 30s python3 - <<'PY'\nprint(1)\nPY",
         "timeout 0 python3 - <<'PY'\nprint(1)\nPY",

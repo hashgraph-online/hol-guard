@@ -261,8 +261,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
         .iter()
         .map(|word| {
             let (name, value) = word.split_once('=')?;
-            PYTHON_SETTINGS
-                .contains(&name)
+            (PYTHON_SETTINGS.contains(&name) || (name == "PYTHONPATH" && workspace_relative(value)))
                 .then(|| (name.to_owned(), value.to_owned()))
         })
         .collect::<Option<Vec<_>>>()?;
@@ -327,6 +326,18 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
         }],
         root,
     })
+}
+
+/// Whether a `PYTHONPATH` value is one directory inside the workspace, named
+/// relative to it: the runner resolves it against the run's directory in the
+/// private copy, so it can only ever name a folder of that copy.
+fn workspace_relative(value: &str) -> bool {
+    !value.is_empty()
+        && !value.starts_with('/')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte))
+        && value.split('/').all(|part| part != "..")
 }
 
 /// Whether every `{` and `}` word the lexer read is a bare word in the

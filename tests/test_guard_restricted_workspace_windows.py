@@ -390,6 +390,7 @@ def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
         "command": ["C:/Python/python.exe", "-c", "print(1)"],
         "environment": {"TZ": "UTC", "PYTHONUNBUFFERED": "1"},
         "timeout_seconds": 30,
+        "python_path": "src",
     }
     state["steps"] = [step]
     state["codes"] = [0]
@@ -397,13 +398,28 @@ def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
     (launch,) = launches
     assert launch["env"]["TZ"] == "UTC"
     assert launch["env"]["PYTHONUNBUFFERED"] == "1"
-    assert launch["argv"][launch["argv"].index("--timeout-seconds") + 1] == "30"
+    argv = launch["argv"]
+    assert argv[argv.index("--timeout-seconds") + 1] == "30"
+    # The import path goes to the runner as its own option, before the command.
+    assert argv[argv.index("--python-path") + 1] == "src"
+    assert argv.index("--python-path") < argv.index("--")
 
 
 def test_a_run_with_malformed_settings_is_refused(windows_sink):
     state, launches, call, root = windows_sink
     step = _run(root, "")
     step["plan"] = {**step["plan"], "environment": {"TZ": 1}}
+    state["steps"] = [step]
+    state["codes"] = [0]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_run_with_a_malformed_import_path_is_refused(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {**step["plan"], "python_path": ["src"]}
     state["steps"] = [step]
     state["codes"] = [0]
     with pytest.raises(RestrictedPytestError):

@@ -77,8 +77,15 @@ fn run_plan(
             "cwd": cwd,
             "executable": executable,
             "command": command,
+            // The runner takes the import path as its own option, never from
+            // the caller's settings, and checks it names a folder of the copy.
+            "python_path": environment
+                .iter()
+                .find(|(name, _)| name == "PYTHONPATH")
+                .map(|(_, value)| value.as_str()),
             "environment": environment
                 .iter()
+                .filter(|(name, _)| name != "PYTHONPATH")
                 .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
                 .collect::<serde_json::Map<String, Value>>(),
             "timeout_seconds": timeout_seconds,
