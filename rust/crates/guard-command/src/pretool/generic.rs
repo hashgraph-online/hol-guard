@@ -16,9 +16,9 @@ pub(in crate::pretool) mod cursor_project_reads;
 mod env_prefix_projection;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
-pub use env_prefix_projection::bindable_setting;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
+pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -1353,7 +1353,7 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex"
+            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder"
         ) || super::workspace_contained::cursor_shell_route(harness, payload))
         && cwd.is_some()
         && (result.action.action_type == PreToolActionTypeV1::Command

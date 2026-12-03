@@ -95,6 +95,18 @@ fn a_bounded_harness_hook_is_answered_as_codex_is() {
         page["records"][0]["harness_response"],
         result["edge"]["harness_response"]
     );
+    // Qoder's bounded bridge asks the resident too. A Qoder hook the resident
+    // refused went to the daemon on every call and ran out its deadline
+    // whenever the daemon was slow.
+    let qoder = allowing_lane("bounded-qoder", json!({}));
+    let result = run_as(&qoder, "qoder", Some(HOME), allowed_payload(&qoder));
+    assert_eq!(result["outcome"], "answer", "{result}");
+    let page = drain(&qoder, None);
+    assert_eq!(page["records"][0]["harness"], "qoder");
+    assert_eq!(
+        page["records"][0]["harness_response"],
+        result["edge"]["harness_response"]
+    );
 }
 
 #[test]

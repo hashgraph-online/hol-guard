@@ -297,6 +297,37 @@ pub(crate) fn scoped_intent(
     Value::Object(scoped)
 }
 
+/// Domain prefix of a session reference digest, so the stored digest names the session without
+/// being the id the relay keeps its provider counts under.
+const SESSION_REF_DOMAIN: &str = "hol-guard.browser-session-ref.v1:";
+/// Longest session id a digest is taken from; the relay sends 32 hex characters.
+const MAX_SESSION_CHARS: usize = 128;
+
+/// The `session_ref_digest` a call's session-site grants name, from the relay's random id for its
+/// agent session (`noise_session`). `None` without a usable id, so the call is offered no
+/// session-site grant and none covers it.
+pub(crate) fn session_ref_digest(session: Option<&str>) -> Option<String> {
+    let session = session.map(str::trim).filter(|session| {
+        !session.is_empty()
+            && session.len() <= MAX_SESSION_CHARS
+            && session.bytes().all(|byte| byte.is_ascii_graphic())
+    })?;
+    let named = format!("{SESSION_REF_DOMAIN}{session}");
+    Some(guard_policy_snapshot::digest_bytes(named.as_bytes()))
+}
+
+/// `scoped` with the session its session-site grants name (BP-T065). A call with no session keeps
+/// none: an earlier `session_ref_digest` is dropped, never carried over.
+pub(crate) fn with_session(scoped: &mut Value, session: Option<&str>) {
+    let Some(fields) = scoped.as_object_mut() else {
+        return;
+    };
+    match session_ref_digest(session) {
+        Some(digest) => fields.insert("session_ref_digest".to_owned(), json!(digest)),
+        None => fields.remove("session_ref_digest"),
+    };
+}
+
 /// The site selectors a scoped intent may be covered by, in PRD 5.5 order.
 pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -> Vec<String> {
     let Some(fields) = scoped.as_object() else {
@@ -367,13 +398,14 @@ fn site_selectors_for(
         _ => return Err(Stop::Fail(ERR_OBSERVATION)),
     };
     let arguments = arguments_map(&subject.arguments);
-    let scoped = scoped_intent(
+    let mut scoped = scoped_intent(
         &filed,
         Some(hash),
         &arguments,
         &subject.harness,
         ctx.page_url,
     );
+    with_session(&mut scoped, subject.noise_session.as_deref());
     Ok(site_grant_selectors(&scoped, risks))
 }
 

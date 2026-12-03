@@ -296,6 +296,14 @@ def _dispatch_guard_command(
         from .doctor_incident import run_codex_incident_export
 
         return run_codex_incident_export(args, context, output_stream=output_stream)
+    if args.guard_command == "install":
+        # Desktop's post-update rebind of already active installs is the repair the
+        # daemon runs ungated on every tick; answer it before the gate asks.
+        from .install_rebind import rebind_active_installs
+
+        rebound = rebind_active_installs(args, context=context, output_stream=output_stream or sys.stdout)
+        if rebound is not None:
+            return rebound
     try:
         try:
             lifecycle_gate_context = enforce_lifecycle_gate(

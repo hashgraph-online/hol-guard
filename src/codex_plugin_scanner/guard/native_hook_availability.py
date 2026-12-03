@@ -24,6 +24,7 @@ _PASSIVE_EVENT_COMPACT = frozenset(
         "taskerror",
         "sessionshutdown",
         "permissiondenied",
+        "postcompaction",
     }
 )
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}

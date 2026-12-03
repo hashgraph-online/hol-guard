@@ -287,8 +287,20 @@ const SYSTEM_PREFIXES: [&str; 5] = [
     "/home/linuxbrew/.linuxbrew",
 ];
 
-/// The same below home, where a user installs without root.
-const HOME_PREFIXES: [&str; 4] = [".npm-global", ".local", "n", ".nodebrew/current"];
+/// Where the Windows Node installer puts Node, and so npm's default global
+/// prefix there: npm takes the directory holding `node.exe`.
+const WINDOWS_SYSTEM_PREFIXES: [&str; 2] =
+    [r"C:\Program Files\nodejs", r"C:\Program Files (x86)\nodejs"];
+
+/// The same below home, where a user installs without root. On Windows npm's
+/// own global prefix for a user is `%APPDATA%\npm`.
+const HOME_PREFIXES: [&str; 5] = [
+    ".npm-global",
+    ".local",
+    "n",
+    ".nodebrew/current",
+    "AppData/Roaming/npm",
+];
 
 /// Directories holding one prefix per installed Node version, and the
 /// component between a version and its prefix where a manager adds one.
@@ -302,7 +314,7 @@ const HOME_PREFIXES: [&str; 4] = [".npm-global", ".local", "n", ".nodebrew/curre
 /// an ordinary `npm ls` for every developer who installed Node that way,
 /// while the file they move is one only someone who can already write the
 /// home directory can write.
-const HOME_VERSION_ROOTS: [(&str, &str); 10] = [
+const HOME_VERSION_ROOTS: [(&str, &str); 13] = [
     (".nvm/versions/node", ""),
     (".fnm/node-versions", "installation"),
     (".local/share/fnm/node-versions", "installation"),
@@ -316,6 +328,11 @@ const HOME_VERSION_ROOTS: [(&str, &str); 10] = [
     (".nodenv/versions", ""),
     (".proto/tools/node", ""),
     (".volta/tools/image/node", ""),
+    // nvm-windows, fnm and Volta on Windows keep their versions below the
+    // application-data directories.
+    ("AppData/Roaming/nvm", ""),
+    ("AppData/Roaming/fnm/node-versions", "installation"),
+    ("AppData/Local/Volta/tools/image/node", ""),
 ];
 
 /// A version directory holding more entries than any machine installs is not
@@ -338,8 +355,14 @@ const MAX_VERSION_PREFIXES: usize = 64;
 /// part of the installation — Homebrew writes the prefix it installed into —
 /// and whoever can write it can write the program it sits next to.
 fn global_configuration_inert(home: &Path) -> bool {
+    let windows: &[&str] = if cfg!(windows) {
+        &WINDOWS_SYSTEM_PREFIXES
+    } else {
+        &[]
+    };
     if !SYSTEM_PREFIXES
         .iter()
+        .chain(windows)
         .all(|prefix| npmrc_inert(&Path::new(prefix).join("etc/npmrc")))
     {
         return false;

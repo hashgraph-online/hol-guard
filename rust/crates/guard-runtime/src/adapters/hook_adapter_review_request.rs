@@ -164,7 +164,7 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
         "browser_intent": query
             .exact_token
             .as_ref()
-            .and_then(|_| browser::browser_intent(harness, &fields)),
+            .and_then(|_| browser::browser_intent(harness, &fields, &query.guard_home)),
         "risk_signals": browser::review_signals(harness, &fields, result),
         "guard_version": crate::PACKAGE_VERSION,
         "first_seen_guard_version": crate::PACKAGE_VERSION,

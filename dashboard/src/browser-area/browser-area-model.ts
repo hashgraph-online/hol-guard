@@ -8,6 +8,8 @@ import type {
 } from "./browser-area-api";
 
 export const BROWSER_AREA_HREF = "/extensions/browser";
+/** Where browser configuration lives: provider connections and driver profiles. */
+export const BROWSER_SETTINGS_HREF = "/settings?section=browser";
 
 /** Densities change what the page shows, never what it asks the daemon. */
 export type BrowserAreaDensity = "simple" | "advanced" | "developer";
@@ -205,4 +207,74 @@ const ERROR_COPY: Record<string, string> = {
 
 export function browserErrorMessage(code: string): string {
   return ERROR_COPY[code] ?? "Guard could not finish that. Try again.";
+}
+
+export type BrowserHeroSummary = {
+  tone: "clear" | "review";
+  badge: string;
+  title: string;
+  detail: string;
+  facts: string[];
+  liveLabel: string;
+};
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * The line the Browser page opens with, read from the sessions Guard sees. A session on a profile
+ * that reaches the person's sign-ins, or one Guard cannot place, is the one thing worth a second look.
+ */
+export function browserHeroSummary(data: Pick<BrowserAreaData, "sites" | "sessions" | "grants">): BrowserHeroSummary {
+  const sections = siteSections(data);
+  const exposed = data.sessions.filter((session) => session.sharedProfile || session.profileMode === "unknown");
+  const hiddenChoices = sections.hiddenAllowed + sections.hiddenBlocked;
+  const facts = [
+    plural(data.sessions.length, "live session", "live sessions"),
+    plural(data.grants.length, "live grant", "live grants"),
+    plural(sections.allowed.length, "site allowed", "sites allowed"),
+    plural(sections.blocked.length, "site blocked", "sites blocked"),
+    // Rows count choices, not sites: one unopened site can hold several remembered rows.
+    ...(hiddenChoices > 0 ? [plural(hiddenChoices, "choice for an unopened site", "choices for unopened sites")] : []),
+  ];
+  const confirmed = exposed.filter((session) => session.sharedProfile);
+  if (confirmed.length === 0 && exposed.length > 0) {
+    return {
+      tone: "review",
+      badge: "Profile not known",
+      title: exposed.length === 1 ? "Guard cannot tell which profile an agent uses." : `Guard cannot tell which profile ${exposed.length} agents use.`,
+      detail: "If it is your everyday profile, the agent could reach your sign-ins and saved data, so Guard asks before sensitive actions.",
+      facts,
+      liveLabel: "Browser sessions",
+    };
+  }
+  if (exposed.length > 0) {
+    return {
+      tone: "review",
+      badge: "Everyday profile in reach",
+      title: exposed.length === 1 ? "An agent can reach your signed-in sites." : `${exposed.length} agents may reach your signed-in sites.`,
+      detail: "Their browser profile holds your sign-ins and saved data, so Guard asks more often before sensitive actions.",
+      facts,
+      liveLabel: "Browser sessions",
+    };
+  }
+  if (data.sessions.length > 0) {
+    return {
+      tone: "clear",
+      badge: "Separate profiles",
+      title: "Agents browse apart from your sign-ins.",
+      detail: "Every live session uses its own profile, so your signed-in sites and saved data are out of reach.",
+      facts,
+      liveLabel: "Browser sessions",
+    };
+  }
+  return {
+    tone: "clear",
+    badge: "Ready",
+    title: "No agent is driving a browser.",
+    detail: "Guard asks before a sensitive action on any site you have not allowed.",
+    facts,
+    liveLabel: "Browser protection",
+  };
 }

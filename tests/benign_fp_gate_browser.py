@@ -9,9 +9,10 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
 
 - ``state`` seeds the Guard home before the call. ``none`` seeds nothing; ``pending-same-call``
   makes the same call once first and leaves its review unanswered; ``site-grant`` navigates to
-  another page of the row's origin first and answers that review with a one-hour ``site`` grant, as
-  the approval card would. Every other preset names the feature that wires it and fails the row
-  until it lands.
+  another page of the row's origin first (the page the row starts on, for a row that does not
+  navigate) and answers that review with a one-hour ``site`` grant, as the approval card would;
+  ``saved-exact`` makes the same call once first and answers its review with Always allow for that
+  exact call. Every other preset names the feature that wires it and fails the row until it lands.
 - ``page`` names the scripted page the driver starts on. It reaches the driver through a
   ``start-page`` file next to the call journal, not through argv, so every row relays the same
   connector identity the harness config declares.
@@ -29,7 +30,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from ci.gauntlet.approval_rows import await_rows
 from ci.gauntlet.browser_cases import BROWSER_FIXTURES
-from ci.gauntlet.browser_driver_server import START_PAGE_FILE
+from ci.gauntlet.browser_driver_server import PAGES, START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
     PAGE_NAMES,
     REFERENCE_DRIVER,
@@ -49,7 +50,9 @@ BROWSER_STATES = BROWSER_FIXTURES
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
 SITE_GRANT = "site-grant"
-SEEDED_STATES = frozenset({PENDING_SAME_CALL, SITE_GRANT})
+# PRD 8.2: an earlier identical call was answered with Always allow for that exact call.
+SAVED_EXACT = "saved-exact"
+SEEDED_STATES = frozenset({PENDING_SAME_CALL, SITE_GRANT, SAVED_EXACT})
 WIRED_STATES = frozenset({"none", *SEEDED_STATES})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
@@ -129,17 +132,38 @@ def _row_url(case: Any) -> str:
     return str(case.arguments.get("url") or "")
 
 
+# The reference driver's navigation tool, which seeds a site grant for a row that does not navigate.
+REFERENCE_NAVIGATE_TOOL = "browser_navigate"
+
+
+def _start_url(case: Any) -> str:
+    """The URL of the page a row starts on, or empty when it names none."""
+    page = PAGES.get(case.page or "")
+    return str(page["url"]) if page else ""
+
+
+def _site_grant_seed(case: Any) -> Any:
+    """The navigation that seeds a ``site-grant`` row: another page of the row's origin."""
+    row_url = _row_url(case)
+    url = urlsplit(row_url or _start_url(case))
+    navigates = bool(row_url)
+    if not url.scheme or not url.netloc or (navigates and url.path == SITE_GRANT_SEED_PATH):
+        raise ValueError(f"{case.case_id}: a site-grant row navigates to, or starts on, a page of one origin")
+    seed_url = urlunsplit((url.scheme, url.netloc, SITE_GRANT_SEED_PATH, "", ""))
+    if _relayed(case):
+        return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
+    if navigates:
+        return replace(case, arguments={**case.arguments, "url": seed_url})
+    if case.server != REFERENCE_DRIVER:
+        raise ValueError(f"{case.case_id}: only the reference driver seeds a site grant for a row without a URL")
+    return replace(case, tool=REFERENCE_NAVIGATE_TOOL, arguments={"url": seed_url})
+
+
 def seed_case(case: Any) -> Any:
     """The call a seeded row makes first: the same call, or for ``site-grant`` the seed navigation."""
     if case.state != SITE_GRANT:
         return case
-    url = urlsplit(_row_url(case))
-    if not url.scheme or not url.netloc or url.path == SITE_GRANT_SEED_PATH:
-        raise ValueError(f"{case.case_id}: a site-grant row navigates to another page of one origin")
-    seed_url = urlunsplit((url.scheme, url.netloc, SITE_GRANT_SEED_PATH, "", ""))
-    if _relayed(case):
-        return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
-    return replace(case, arguments={**case.arguments, "url": seed_url})
+    return _site_grant_seed(case)
 
 
 def row_counts(store: Any) -> dict[str, int]:
@@ -151,17 +175,38 @@ def row_counts(store: Any) -> dict[str, int]:
     }
 
 
-def grant_site(store: Any, known: set[str]) -> None:
-    """Answer the one review the seed call queued with a one-hour ``site`` grant."""
-    from codex_plugin_scanner.guard.approvals import apply_approval_resolution
-
+def _seeded_review(store: Any, known: set[str], state: str) -> str:
+    """The one review the seed call queued."""
     pending = [
         str(row["request_id"])
         for row in store.list_approval_requests(status="pending", limit=500)
         if isinstance(row, dict) and row.get("request_id") and str(row["request_id"]) not in known
     ]
     if len(pending) != 1:
-        raise RuntimeError(f"a site-grant seed must queue one review, got {len(pending)}")
+        raise RuntimeError(f"a {state} seed must queue one review, got {len(pending)}")
+    return pending[0]
+
+
+def save_exact(store: Any, known: set[str]) -> None:
+    """Answer the one review the seed call queued with Always allow for that exact call."""
+    from codex_plugin_scanner.guard.approvals import apply_approval_resolution
+
+    apply_approval_resolution(
+        store=store,
+        request_id=_seeded_review(store, known, SAVED_EXACT),
+        action="allow",
+        scope="artifact",
+        workspace=None,
+        reason="benign gate saved exact approval",
+        persist_policy=True,
+    )
+
+
+def grant_site(store: Any, known: set[str]) -> None:
+    """Answer the one review the seed call queued with a one-hour ``site`` grant."""
+    from codex_plugin_scanner.guard.approvals import apply_approval_resolution
+
+    pending = [_seeded_review(store, known, SITE_GRANT)]
     try:
         apply_approval_resolution(
             store=store,
@@ -195,8 +240,9 @@ def seed_call(
     """Make a seeded row's first call and settle it.
 
     ``pending-same-call`` leaves the review unanswered, so the measured call is a retry;
-    ``site-grant`` answers it with a site grant. Returns the seed's answer when the relay never
-    decided it, and the row counts the measured call's rows are compared with.
+    ``site-grant`` answers it with a site grant and ``saved-exact`` with Always allow. Returns the
+    seed's answer when the relay never decided it, and the row counts the measured call's rows are
+    compared with.
     """
     if case.state not in SEEDED_STATES:
         return None, before
@@ -204,7 +250,10 @@ def seed_call(
     if "relay_defer" in seed:
         return seed, before
     await_rows(store, set(before), waiting="error" in seed, changed_from=before)
-    if case.state != SITE_GRANT:
+    if case.state == PENDING_SAME_CALL:
         return None, before
-    grant_site(store, set(before))
+    if case.state == SAVED_EXACT:
+        save_exact(store, set(before))
+    else:
+        grant_site(store, set(before))
     return None, row_counts(store)

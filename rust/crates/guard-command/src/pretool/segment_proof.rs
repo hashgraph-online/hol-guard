@@ -191,7 +191,6 @@ fn segment_proofs(
                     | "whence"
                     | "whoami"
                     | "uname"
-                    | "date"
                     | "sleep"
                     | "uptime"
                     | "pgrep"
@@ -200,7 +199,10 @@ fn segment_proofs(
                     | "pg_isready"
                     | "psql"
             ) || segment.arguments.is_empty()
-                || stdin_filter;
+                || stdin_filter
+                // `date -r FILE` prints a file's modification time, so that
+                // form takes the path context a file read takes.
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             // Context-free public wrappers cannot prove that a file operand or
             // implicit cwd is not a sensitive target. Keep extension consent
             // from upgrading those lexical-only proofs; callers with verified
@@ -238,6 +240,7 @@ fn segment_proofs(
                         | "diff"
                         | "cmp"
                         | "file"
+                        | "date"
                         | "npm"
                         | "jq"
                         | "yq"
@@ -333,10 +336,10 @@ fn segment_proofs(
                         | "printf"
                         | "whoami"
                         | "uname"
-                        | "date"
                         | "sleep"
                         | "uptime"
-                );
+                )
+                || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
                 && (!unproven_cd_transition || cwd_independent)
                 && (ls_has_explicit_target || (alone && path_context_verified()))
@@ -430,6 +433,21 @@ pub(super) fn exact_safe_segment_with_context(
 ) -> bool {
     let stripped = without_stderr_merge(segment);
     let segment = stripped.as_ref().unwrap_or(segment);
+    // Every reader learns which of its words the shell hands over as typed.
+    // A route file such as `"app/(group)/items/[slug]/page.tsx"` names one
+    // file when quoted, but the expansion matchers refuse the parentheses,
+    // so without this `sed`, `wc`, `stat` and the other readers sent the
+    // same path `cat` reads to review.
+    let segment_words;
+    let context = if context.literal_words.is_empty() {
+        segment_words = super::listing_reads::literal_words(&segment.text);
+        super::PathContext {
+            literal_words: &segment_words,
+            ..context
+        }
+    } else {
+        context
+    };
     // A native Windows program reads `\[slug\]` as separators, not escapes.
     if cfg!(windows)
         && !super::windows_escaped_paths::escapes_hold(&segment.text, context.cwd, || {
@@ -603,7 +621,7 @@ pub(super) fn exact_safe_segment_with_context(
         }
         "cargo" => super::rust_toolchain::safe_cargo_probe(&segment.arguments, context),
         "rustc" => super::rust_toolchain::safe_version_probe(&segment.arguments, context),
-        "date" => safe_reads::safe_date_arguments(&segment.arguments),
+        "date" => safe_reads::safe_date_arguments(&segment.arguments, context),
         "sleep" => safe_reads::safe_sleep_arguments(&segment.arguments),
         "uptime" => segment.arguments.is_empty(),
         "printenv" => super::safe_scalar::safe_printenv_arguments(&segment.arguments),
@@ -930,3 +948,7 @@ fn committed_key_named_page(model: &CanonicalCommandV1, argument: &str, cwd: Opt
             || std::path::Path::new(argument).is_absolute())
         && super::search_scope_tracked::names::resolves_to_tracked_key_named_document(argument, cwd)
 }
+
+#[cfg(test)]
+#[path = "segment_proof_route_words_tests.rs"]
+mod route_words_tests;

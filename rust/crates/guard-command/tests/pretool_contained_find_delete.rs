@@ -146,14 +146,70 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     assert_ne!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
     std::fs::remove_dir_all(repository.join("lib")).unwrap();
     assert_eq!(verdict(&home, &repository, pytest_cache).1, CONTAINED);
-    // `find` walks into a nested repository and a submodule, whose files the
-    // workspace listing does not show.
+    // `find` walks into a nested repository, whose files the workspace
+    // listing does not show. Its own Git answers for them: an untracked file
+    // in a cache folder it does not ignore is kept work.
+    let nested = repository.join("nested");
     git(&home, &repository, &["init", "--quiet", "nested"]);
+    std::fs::create_dir_all(nested.join("__pycache__")).unwrap();
+    std::fs::write(nested.join("__pycache__/notes.txt"), "keep\n").unwrap();
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     // Even one the workspace ignores.
     std::fs::write(repository.join(".gitignore"), "__pycache__/\nnested/\n").unwrap();
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
-    std::fs::remove_dir_all(repository.join("nested")).unwrap();
+    // Once its own rules ignore the cache, the walk takes nothing it keeps.
+    std::fs::write(nested.join(".gitignore"), "__pycache__/\n").unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // Its configuration must start no program, as the workspace's must not.
+    git(&home, &nested, &["config", "core.fsmonitor", "true"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    git(&home, &nested, &["config", "--unset", "core.fsmonitor"]);
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // A repository inside the nested one is not proved.
+    git(&home, &nested, &["init", "--quiet", "deeper"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(nested.join("deeper")).unwrap();
+    // A repository whose `.git` is a gitfile, as a linked worktree's is, is
+    // proved the same way.
+    let separate = root.join("separate-git-dir");
+    git(
+        &home,
+        &repository,
+        &[
+            "init",
+            "--quiet",
+            "--separate-git-dir",
+            separate.to_str().unwrap(),
+            "linked",
+        ],
+    );
+    assert!(repository.join("linked/.git").is_file());
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::create_dir_all(repository.join("linked/__pycache__")).unwrap();
+    std::fs::write(repository.join("linked/__pycache__/notes.txt"), "keep\n").unwrap();
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("linked")).unwrap();
+    // A repository inside a cache-named folder the workspace ignores is
+    // removed with that folder, so its own clean listing proves nothing.
+    let cached = repository.join("pkg/__pycache__/project");
+    std::fs::create_dir_all(&cached).unwrap();
+    git(&home, &cached, &["init", "--quiet"]);
+    std::fs::write(cached.join("app.py"), "VALUE = 1\n").unwrap();
+    git(&home, &cached, &["add", "app.py"]);
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(&cached).unwrap();
+    assert_eq!(verdict(&home, &repository, clean).1, CONTAINED);
+    // More nested repositories than the proof checks keep the review.
+    for index in 0..5 {
+        git(
+            &home,
+            &repository,
+            &["init", "--quiet", &format!("many/{index}")],
+        );
+    }
+    assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
+    std::fs::remove_dir_all(repository.join("many")).unwrap();
+    std::fs::remove_dir_all(&nested).unwrap();
     // An ignored folder that is no repository is fine.
     std::fs::create_dir_all(repository.join("nested/__pycache__")).unwrap();
     std::fs::write(repository.join("nested/__pycache__/m.pyc"), "x").unwrap();
@@ -211,4 +267,94 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     );
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     assert_ne!(verdict(&home, &repository, cache_root).1, CONTAINED);
+}
+
+/// The contained run asks for a second receipt from the agent's own shell,
+/// whose environment the harness fills for every command. Oh My Pi exports
+/// `GIT_SEQUENCE_EDITOR` and `SSH_ASKPASS` there. Neither changes what `find`
+/// removes, so the cache proof still holds and both receipts agree. A
+/// variable that moves the repository Git reads still keeps the review.
+#[test]
+fn an_agent_shell_git_editor_variable_keeps_the_cache_removal_contained() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("guard find rm shell env {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [
+        &home,
+        &repository.join("src"),
+        &repository.join("pkg/__pycache__"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&home, &repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("src/app.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\n").unwrap();
+    std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    let verdict = |names: &[&str]| {
+        let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+            path: std::env::var("PATH").unwrap(),
+            environment_names: ["HOME", "PATH"]
+                .iter()
+                .chain(names)
+                .map(|name| (*name).to_owned())
+                .collect(),
+            environment_digest: "0".repeat(64),
+            home: Some(home.to_str().unwrap().to_owned()),
+            ..Default::default()
+        };
+        let controls = local_admin_controls(Vec::new());
+        let result = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name": "bash", "tool_input": {
+                "command": "find . -type d -name __pycache__ -exec rm -rf {} +"
+            }}),
+            Some(&controls),
+            None,
+            guard_command::pretool::PathContext {
+                literal_words: &[],
+                guard_home: None,
+                home_dir: home.to_str(),
+                cwd: repository.to_str(),
+                cdpath_unset: false,
+                rustup_override_absent: false,
+                go_toolchain_inert: false,
+                cargo_config_inert: false,
+                cargo_compiler_inert: false,
+                npm_config_inert: false,
+                pip_config_inert: false,
+                python_environment_inert: false,
+                perl_environment_inert: false,
+                shell_home_matches: false,
+                ripgrep_config_absent: false,
+                gem_config_absent: false,
+                http_config_absent: false,
+                openssl_config_absent: false,
+                ffreport_absent: false,
+                psql_environment: Default::default(),
+                creates_nothing: false,
+            },
+            Some(&environment),
+        );
+        (result.minimum_action, result.reason_code)
+    };
+    let contained = ("sandbox-required".to_owned(), CONTAINED.to_owned());
+    assert_eq!(verdict(&[]), contained);
+    assert_eq!(
+        verdict(&[
+            "GIT_EDITOR",
+            "GIT_SEQUENCE_EDITOR",
+            "GIT_TERMINAL_PROMPT",
+            "SSH_ASKPASS"
+        ]),
+        contained
+    );
+    assert_ne!(verdict(&["GIT_DIR"]).1, CONTAINED);
 }

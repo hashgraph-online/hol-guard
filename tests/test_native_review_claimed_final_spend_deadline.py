@@ -1,0 +1,98 @@
+"""The final spend of a claimed Allow once carries the hook's answer-by time.
+
+The claimed allow is only peeked during review and spent after the final
+binding check. That spend can wait on the store's write lock; when it gets
+there after the hook gave up, it must leave the approval for the retry instead
+of using it up on an attempt nobody receives.
+"""
+
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review_module
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.store import GuardStore
+
+_PAYLOAD = {
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {"command": "git status --short"},
+}
+
+
+def _run(tmp_path: Any, monkeypatch: Any, answer: str | None) -> tuple[dict[str, object], dict[str, Any]]:
+    worker = HookWorker(
+        store=GuardStore(tmp_path / "guard-home"),
+        wait_for_native_policy=False,
+        publish_native_policy=False,
+    )
+    sent: dict[str, Any] = {}
+
+    def settle(_store: object, **kwargs: Any) -> str | None:
+        sent.update(kwargs)
+        return answer
+
+    monkeypatch.setattr(
+        worker,
+        "_review_native_edge_with_snapshot",
+        lambda **_k: ({"policy_action": "allow", "approval_reuse_status": "accepted"}, True),
+    )
+    monkeypatch.setattr(review_module, "native_review_settle", settle)
+    monkeypatch.setattr(
+        review_module,
+        "native_hook_facts",
+        lambda *_a, **_k: SimpleNamespace(tool_name="Bash", artifact_id="codex:bash", launch_target="git"),
+    )
+    monkeypatch.setattr(review_module, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native._record_native_pre_activity",
+        lambda _w, _h, _p, response, _r: response,
+    )
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native._record_unavailable_native",
+        lambda _host, _payload, *, reason_code, **_k: {"unavailable": reason_code},
+    )
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_k: response)
+    try:
+        response = review_module._review_native_edge_once(
+            worker,
+            payload=dict(_PAYLOAD),
+            harness="codex",
+            event_name="PreToolUse",
+            default_harness="codex",
+            home_dir=tmp_path / "home",
+            guard_home=tmp_path / "guard-home",
+            workspace=tmp_path / "workspace",
+            deadline=time.monotonic() + 5.0,
+            claimed_saved_allow_hash="sha256:claimed",
+            claimed_approval_request_id="req-1",
+            policy_snapshot={"generation": 1, "command_extensions_bound": True},
+        )
+    finally:
+        worker.close()
+    return response, sent
+
+
+def test_the_final_claimed_spend_sends_the_hooks_answer_by_time(tmp_path, monkeypatch):
+    before = int(time.time() * 1000)
+    response, sent = _run(tmp_path, monkeypatch, "allowed")
+    assert response["policy_action"] == "allow"
+    assert sent["spend"] is True
+    assert sent["claimed_saved_allow_hash"] == "sha256:claimed"
+    assert sent["spend_before_ms"] == pytest.approx(before + 5000, abs=1000)
+
+
+def test_a_late_final_spend_keeps_the_allow_once_for_the_retry(tmp_path, monkeypatch):
+    response, _sent = _run(tmp_path, monkeypatch, "pending")
+    assert "native_review_approval_kept_for_retry" in str(response)
+    assert response.get("policy_action") != "allow"
+
+
+def test_a_final_spend_with_no_allow_left_is_unavailable(tmp_path, monkeypatch):
+    response, _sent = _run(tmp_path, monkeypatch, None)
+    assert response == {"unavailable": "native_saved_approval_unavailable"}

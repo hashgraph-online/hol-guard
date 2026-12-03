@@ -1038,6 +1038,8 @@ export type GuardContextAssistanceConfig = {
 };
 
 export type GuardSettings = {
+  network_alpha_eligible?: boolean;
+  experimental_agent_networks_enabled?: boolean;
   mode: "observe" | "prompt" | "enforce";
   presentation_mode: GuardPresentationMode;
   presentation_mode_explicit: boolean;
