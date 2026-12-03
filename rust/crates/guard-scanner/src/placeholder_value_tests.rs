@@ -100,3 +100,45 @@ fn a_credential_label_mapped_to_a_sentence_is_not_a_credential() {
         assert!(!found(&line, true).is_empty(), "{line}");
     }
 }
+
+#[test]
+fn a_labelled_sentence_keeps_the_match_when_it_is_not_an_explanation() {
+    let value = live_value();
+    for line in [
+        // A value joined after the sentence.
+        format!("  \"Reset your password\": \"Click the link we sent to reset your password.\" + \"{value}\",\n"),
+        // A credential word only inside a longer word.
+        "        \"wifi password\" => \"Seven purple monkeys dance because rain may fall.\",\n".to_string(),
+        // A plain statement that explains nothing.
+        "        \"database password\" => \"Purple elephants dance under the quiet password moon.\",\n".to_string(),
+    ] {
+        assert!(!found(&line, false).is_empty(), "{line}");
+        assert!(!found(&line, true).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn an_arrow_wrapped_onto_the_next_line_keeps_the_match() {
+    let text = format!(
+        "$config = [\n    'password' =>\n        '{}',\n];\n",
+        live_value()
+    );
+    assert!(!found(&text, true).is_empty(), "{text}");
+}
+
+#[test]
+fn many_arms_or_spans_on_one_line_are_judged_once_each() {
+    let arms = "\"password\" => \"password\", ".repeat(64);
+    let spans = "`API_TOKEN=sentinel` ".repeat(64);
+    for line in [arms, spans] {
+        let started = std::time::Instant::now();
+        let _ = found(&line, false);
+        let _ = found(&line, true);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{} took {:?}",
+            &line[..24],
+            started.elapsed()
+        );
+    }
+}

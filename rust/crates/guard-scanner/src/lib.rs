@@ -410,7 +410,7 @@ fn is_sample(
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)
             || case_label::is_case_outcome(matched, rest_of_line)
-            || label_sentence::is_sentence_for_label(matched, preceding)
+            || (!continued && label_sentence::is_sentence_for_label(matched, preceding))
             || label_sentence::is_arrow_value(matched, preceding, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
@@ -500,37 +500,55 @@ fn counted_matches<'t>(
                 return kept;
             }
         }
-        if answers
-            && prose_answer_value::is_prose_answer(
-                matched.as_str(),
-                &text[matched.end()..line_end],
-                &text[..matched.start()],
-                last_value.is_some_and(|start| start >= matched.end()),
-            )
-        {
-            return false;
-        }
-        // The parameter list is read from the lines after this one, which
-        // `is_sample` does not see.
-        if answers
-            && code_shapes::opens_typed_parameter_list(
-                matched.as_str(),
-                &text[matched.end()..line_end],
-                &text[line_end..],
-            )
-        {
-            return false;
-        }
-        !is_sample(
+        candidate_counts(
             classifier,
             matched.as_str(),
             &text[..matched.start()],
-            continuation::continues_after(matched.as_str(), &text[matched.end()..]),
-            &text[matched.end()..line_end],
+            &text[matched.end()..],
+            line_end - matched.end(),
+            last_value.is_some_and(|start| start >= matched.end()),
             suppress_samples,
             documentation_sample_context,
         )
     })
+}
+
+/// Whether one match of `classifier` counts, given the text before it,
+/// `following` (everything after it) and where its line ends in `following`.
+#[allow(clippy::too_many_arguments)]
+fn candidate_counts(
+    classifier: &str,
+    matched: &str,
+    preceding: &str,
+    following: &str,
+    line_len: usize,
+    answered_later: bool,
+    suppress_samples: bool,
+    documentation_sample_context: bool,
+) -> bool {
+    let answers = classifier == "credential-assignment";
+    let rest_of_line = &following[..line_len];
+    if answers
+        && prose_answer_value::is_prose_answer(matched, rest_of_line, preceding, answered_later)
+    {
+        return false;
+    }
+    // The parameter list is read from the lines after this one, which
+    // `is_sample` does not see.
+    if answers
+        && code_shapes::opens_typed_parameter_list(matched, rest_of_line, &following[line_len..])
+    {
+        return false;
+    }
+    !is_sample(
+        classifier,
+        matched,
+        preceding,
+        continuation::continues_after(matched, following),
+        rest_of_line,
+        suppress_samples,
+        documentation_sample_context,
+    )
 }
 
 /// Whether the match still counts once its line is cut where the inline
@@ -551,13 +569,26 @@ fn span_cut(
     let value_from = start + matched.as_str().find([':', '='])? + 1;
     let close = code_span_value::span_close(line, start, value_from)?;
     let kept = &line[..close];
-    if !compiled()[index].find_iter(kept).any(|found| found.start() == start) {
-        return None;
-    }
-    Some(
-        counted_matches(index, kept, suppress_samples, documentation_sample_context)
-            .any(|found| found.start() == start),
-    )
+    // Only this match is judged again on the cut line. Earlier spans on the
+    // same line were judged on their own pass, and judging them again here
+    // would repeat that work once for every later span.
+    let candidate = compiled()[index]
+        .find_iter(kept)
+        .find(|found| found.start() == start)?;
+    let following = &kept[candidate.end()..];
+    let classifier = PATTERNS[index].classifier;
+    let answered_later = classifier == "credential-assignment"
+        && prose_answer_value::last_value_offset(following).is_some();
+    Some(candidate_counts(
+        classifier,
+        candidate.as_str(),
+        &text[..matched.start()],
+        following,
+        following.len(),
+        answered_later,
+        suppress_samples,
+        documentation_sample_context,
+    ))
 }
 
 fn classify_window(

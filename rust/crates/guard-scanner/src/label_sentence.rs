@@ -9,7 +9,11 @@
 /// is not a credential.
 ///
 /// The line is judged again with the arrow's right-hand side as the value, so
-/// a literal on the right of the arrow is still flagged.
+/// a literal on the right of the arrow is still flagged. An arrow with nothing
+/// after it on its line keeps the match, since its value is wrapped onto the
+/// next line. Every other `=>` on the line is blanked before the line is
+/// judged again, so one arm costs one scan of its line however many arms
+/// share it.
 pub(crate) fn is_arrow_value(
     matched: &str,
     preceding: &str,
@@ -22,14 +26,22 @@ pub(crate) fn is_arrow_value(
     if !matched[index..].starts_with('=') || matched[index + 1..].trim() != ">" {
         return false;
     }
+    if rest_of_line.trim().is_empty() {
+        return false;
+    }
     let line_start = preceding.rfind(['\n', '\r']).map_or(0, |found| found + 1);
     let line = format!(
         "{}{} {}",
-        &preceding[line_start..],
+        without_arrows(&preceding[line_start..]),
         &matched[..=index],
-        rest_of_line
+        without_arrows(rest_of_line)
     );
     !flagged(&line)
+}
+
+/// `text` with each `=>` replaced by two spaces, keeping quotes and offsets.
+fn without_arrows(text: &str) -> String {
+    text.replace("=>", "  ")
 }
 
 /// Whether `matched` closes a quoted multi-word label and its value is a
@@ -62,20 +74,34 @@ pub(crate) fn is_sentence_for_label(matched: &str, preceding: &str) -> bool {
 }
 
 /// A sentence of six or more plain words that starts with a capital, ends
-/// with `.`, `!` or `?`, and names a kind of credential. A passphrase with
-/// digits or symbols does not qualify.
+/// with `.`, `!` or `?`, names a kind of credential as a whole word, and
+/// explains or instructs (`because`, `may`, `please`, `you`, `we`). A
+/// passphrase with digits or symbols does not qualify, nor does a plain
+/// sentence that only states something.
 fn is_credential_sentence(text: &str) -> bool {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let lowered = text.to_ascii_lowercase();
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| {
+            word.trim_end_matches([',', ';', ':', '.', '!', '?'])
+                .to_ascii_lowercase()
+        })
+        .collect();
     words.len() >= 6
         && text.starts_with(|first: char| first.is_ascii_uppercase())
         && text.ends_with(['.', '!', '?'])
         && words.iter().all(|word| {
-            word.trim_end_matches([',', ';', ':', '.', '!', '?'])
-                .chars()
+            word.chars()
                 .all(|letter| letter.is_ascii_alphabetic() || matches!(letter, '-' | '.' | '\''))
         })
-        && ["credential", "key", "password", "secret", "token"]
+        && words.iter().any(|word| {
+            let singular = word.strip_suffix('s').unwrap_or(word);
+            CREDENTIAL_KINDS.contains(&singular)
+        })
+        && words
             .iter()
-            .any(|kind| lowered.contains(kind))
+            .any(|word| EXPLAINING_WORDS.contains(&word.as_str()))
 }
+
+const CREDENTIAL_KINDS: [&str; 5] = ["credential", "key", "password", "secret", "token"];
+
+const EXPLAINING_WORDS: [&str; 7] = ["because", "may", "might", "please", "we", "you", "your"];

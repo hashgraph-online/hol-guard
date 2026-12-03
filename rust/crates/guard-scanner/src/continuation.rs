@@ -57,7 +57,11 @@ pub(crate) fn continues_as_expression(rest: &str) -> bool {
 /// read instead: `"TOKEN=mock-").unwrap()` ends the value, while
 /// `"TOKEN=mock-"$REAL` still continues it.
 pub(crate) fn continues_after(matched: &str, rest: &str) -> bool {
-    let Some(quote) = matched.chars().next().filter(|first| matches!(first, '"' | '\'')) else {
+    let Some(quote) = matched
+        .chars()
+        .next()
+        .filter(|first| matches!(first, '"' | '\''))
+    else {
         return continues_as_expression(rest);
     };
     match rest.strip_prefix(quote) {
