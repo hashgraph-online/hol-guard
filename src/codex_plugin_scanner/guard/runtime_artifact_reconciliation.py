@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .approvals import _live_hook_verification
 from .cli.install_commands import apply_managed_install
+from .config import resolve_guard_home_for_user_home
 from .cursor_hook_ops import rebind_stale_cursor_hooks
 from .harness_context import HarnessContext
 from .native_harness_install_ops import prepare_install
@@ -54,13 +55,31 @@ def _runtime_context(
     home_dir: Path | None = None,
     workspace_dir: Path | None = None,
 ) -> HarnessContext:
+    current_home = Path.home().resolve()
+    resolved_home = home_dir.resolve() if home_dir is not None else current_home
+    guard_home = store.guard_home.resolve()
     return HarnessContext(
-        home_dir=(home_dir or Path.home()).resolve(),
+        home_dir=resolved_home,
         workspace_dir=workspace_dir.resolve() if workspace_dir is not None else None,
-        guard_home=store.guard_home.resolve(),
-        home_override_explicit=home_dir is not None,
+        guard_home=guard_home,
+        # The user's own home with its default Guard home is not an override.
+        # Marking it explicit pins `--home` into the hooks, which `doctor` and
+        # `repair` (run without `--home`) read as a changed fallback and rewrite,
+        # and the next daemon start pins it again.
+        home_override_explicit=not _is_default_home(resolved_home, guard_home, current_home=current_home),
         workspace_override_explicit=workspace_dir is not None,
     )
+
+
+def _is_default_home(home_dir: Path, guard_home: Path, *, current_home: Path) -> bool:
+    """Whether ``home_dir`` and ``guard_home`` are what a plain `hol-guard` command resolves."""
+
+    if home_dir != current_home:
+        return False
+    try:
+        return resolve_guard_home_for_user_home(current_home).resolve() == guard_home
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def _package_shim_reconciliation_status(context: HarnessContext) -> dict[str, object]:
