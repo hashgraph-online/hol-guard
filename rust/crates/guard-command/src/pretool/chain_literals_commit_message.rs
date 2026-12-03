@@ -15,6 +15,11 @@
 //! character in the projected command can be read as syntax and the command
 //! judged runs the same program with the same options. Every other use of a
 //! heredoc value keeps the refusal.
+//!
+//! `gh` reads the text flags of the commands that post to a pull request,
+//! issue or release the same way: `gh pr create --body "$(cat <<'EOF' ...)"`
+//! is how agents open a pull request, and the body is Markdown full of
+//! backticks, brackets and asterisks. `gh_text` names those flags.
 
 use crate::shell_structure::ShellCommandSubstitution;
 
@@ -75,8 +80,21 @@ pub(super) fn message_slot(
         return false;
     }
     let segment: String = chars[begins..opens].iter().collect();
+    // An escaped blank joins the words on either side into one, so the
+    // words split here would not be the words the shell passes.
+    if segment.contains("\\ ") || segment.contains("\\\t") {
+        return false;
+    }
+    // A line continuation joins the lines into one command.
+    let segment = segment.replace("\\\n", " ");
     let words: Vec<&str> = segment.split_whitespace().collect();
-    let [git, commit, flags @ ..] = words.as_slice() else {
+    commit_message_flag(&words) || gh_text::text_flag(&words)
+}
+
+/// `git commit [flags] -m` or `--message`, every flag before it known to
+/// take no value.
+fn commit_message_flag(words: &[&str]) -> bool {
+    let [git, commit, flags @ ..] = words else {
         return false;
     };
     let [before @ .., last] = flags else {
@@ -87,6 +105,9 @@ pub(super) fn message_slot(
         && (*last == "-m" || *last == "--message")
         && before.iter().all(|flag| valueless_flag(flag))
 }
+
+#[path = "chain_literals_gh_text.rs"]
+mod gh_text;
 
 /// `git commit` options that never take the next word as their value.
 const VALUELESS_LONG: [&str; 16] = [

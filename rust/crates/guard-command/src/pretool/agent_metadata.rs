@@ -14,6 +14,10 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
                     | "AskUserQuestion"
                     | "ReadNotifications"
                     | "ListAgents"
+                    | "TaskCreate"
+                    | "TaskUpdate"
+                    | "TaskList"
+                    | "TaskGet"
             )
         )
     {
@@ -175,6 +179,9 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
             && input
                 .get("timeout")
                 .is_none_or(|value| value.as_u64().is_some_and(|n| n <= 600000));
+    }
+    if let Some(bounded) = task_tools::bounded_task_tool(input, tool_name) {
+        return bounded;
     }
     if tool_name == Some("ReadNotifications") {
         // Claude Code's notification inbox for the session: it takes no
@@ -486,3 +493,6 @@ mod skill_context;
 #[cfg(test)]
 #[path = "qoder_tools_tests.rs"]
 mod qoder_tests;
+
+#[path = "agent_task_tools.rs"]
+mod task_tools;

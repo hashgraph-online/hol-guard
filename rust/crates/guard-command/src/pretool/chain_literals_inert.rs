@@ -687,3 +687,7 @@ pub(crate) mod temp_cd;
 #[cfg(test)]
 #[path = "chain_literals_inert_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "chain_literals_gh_text_tests.rs"]
+mod gh_text_tests;
