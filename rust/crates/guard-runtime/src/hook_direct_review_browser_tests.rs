@@ -186,3 +186,32 @@ fn a_launch_seen_from_no_session_directory_keeps_the_shared_profile_risk() {
         .expect("risks")
         .contains(&json!(SHARED_PROFILE_RISK)));
 }
+
+#[test]
+fn a_cursor_call_through_a_launcher_named_by_its_path_files_its_intent() {
+    let home = tempfile::tempdir().expect("user home");
+    let launcher = home.path().join("tools/launcher/npx");
+    let launcher = launcher.to_str().expect("utf-8 launcher");
+    let args = ["@playwright/mcp", "/srv/driver/server.py", "--isolated"];
+    let config = json!({"mcpServers": {"playwright": {"command": launcher, "args": args}}});
+    std::fs::create_dir(home.path().join(".cursor")).expect("cursor dir");
+    std::fs::write(home.path().join(".cursor/mcp.json"), config.to_string()).expect("config");
+    let session = home.path().join("project");
+    std::fs::create_dir(&session).expect("session");
+    let session = session.to_str().expect("utf-8 session");
+    let hook = payload(json!({
+        "hook_event_name": "beforeMCPExecution",
+        "conversation_id": "session-1",
+        "workspace_roots": [session],
+        "cwd": session,
+        "tool_name": "browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+        "command": format!("{launcher} {}", args.join(" ")),
+    }));
+    let launch = HookLaunch {
+        workspace: Some(session),
+        home_dir: home.path().to_str(),
+    };
+    let intent = browser_intent("cursor", &hook, NO_HOME, launch).expect("browser intent");
+    assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
+}
