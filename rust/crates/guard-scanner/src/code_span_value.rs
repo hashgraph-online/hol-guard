@@ -68,15 +68,14 @@ pub(crate) fn continues_past(text: &str, close: usize) -> bool {
     // Blanks before an escaped break end the cut line as they would a real
     // one, so the break is read from where it starts.
     let spaced = after.trim_start_matches([' ', '\t']);
-    let after = if ESCAPED_BREAKS
-        .iter()
-        .any(|escape| spaced.starts_with(escape))
-    {
-        spaced
-    } else {
-        after
-    };
-    crate::continuation::continues_as_expression(after)
+    let at_break = spaced.is_empty()
+        || spaced.starts_with(['\n', '\r'])
+        || ESCAPED_BREAKS
+            .iter()
+            .any(|escape| spaced.starts_with(escape));
+    // Text later on the cut line (a table pipe, a quoted word in prose) is
+    // not part of the value; only an operator that opens the next line is.
+    at_break && crate::continuation::continues_as_expression(spaced)
 }
 
 fn floor_boundary(text: &str, mut at: usize) -> usize {
@@ -131,7 +130,7 @@ pub(crate) fn span_close(line: &str, start: usize, value_from: usize) -> Option<
         }
         // An operator after the span, as in `` `KEY=mock-` + "value" ``, joins
         // more onto the value, so the line is read whole.
-        if crate::continuation::continues_as_expression(&line[index..]) {
+        if continues_on_line(&line[index..]) {
             return None;
         }
         return match line[index..].chars().next() {
@@ -141,4 +140,15 @@ pub(crate) fn span_close(line: &str, start: usize, value_from: usize) -> Option<
         };
     }
     None
+}
+
+/// Whether the text after a closed span on the same line carries the value
+/// on. A spaced table pipe, quote or `$` starts the next cell or a word of
+/// prose, never more of the value; an operator such as `+` or `.` still does.
+fn continues_on_line(rest: &str) -> bool {
+    let spaced = rest.trim_start_matches([' ', '\t']);
+    if spaced.len() < rest.len() && spaced.starts_with(['|', '"', '\'', '$']) {
+        return false;
+    }
+    crate::continuation::continues_as_expression(rest)
 }

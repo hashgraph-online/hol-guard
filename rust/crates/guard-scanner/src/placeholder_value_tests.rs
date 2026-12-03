@@ -262,3 +262,32 @@ fn a_value_joined_past_the_line_of_its_span_keeps_the_match() {
         assert!(!found(&text, false).is_empty(), "{}", &text[..20]);
     }
 }
+
+#[test]
+fn a_table_cell_after_a_code_span_keeps_the_cut() {
+    // A table pipe or a quoted word later on the line is not part of the
+    // value; only an operator that opens the next line continues it.
+    for row in [
+        "| `TOKEN=${{ secrets.TOKEN }}` | Publish workflow |",
+        "| `TOKEN: ${{ secrets.TOKEN }}` | 'publish' job | \"release\" lane |",
+        "`TOKEN=${{ secrets.TOKEN }}` | Publish workflow |",
+        "Set `TOKEN=${{ secrets.TOKEN }}` \"in\" the publish workflow",
+    ] {
+        let line = format!("{row}\n");
+        assert!(found(&line, false).is_empty(), "{row}");
+        let text = plan_as_json(row);
+        assert!(found(&text, false).is_empty(), "{row}");
+        assert!(found(&text, true).is_empty(), "{row}");
+    }
+}
+
+#[test]
+fn a_live_value_joined_after_a_code_span_keeps_the_match() {
+    let live = live_value();
+    for row in [
+        format!("Set `TOKEN={live}` | Publish workflow |"),
+        format!("| `TOKEN={live}` | 'publish' job |"),
+    ] {
+        assert!(!found(&format!("{row}\n"), false).is_empty(), "{row}");
+    }
+}
