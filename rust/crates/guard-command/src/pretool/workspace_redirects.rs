@@ -20,7 +20,9 @@ use super::redirect_projection::{
     boundary, heredoc_records_commit_message, heredoc_segment, remove_quoted_heredoc, skip_bodies,
     trailing_word,
 };
-use crate::native_command_controls::{python_stdin, CompiledNativeCommandControls};
+use crate::native_command_controls::{
+    python_stdin, without_local_pythonpath, CompiledNativeCommandControls,
+};
 use crate::pretool::workspace_contained::Shape;
 use crate::CommandModelRequestV1;
 
@@ -135,7 +137,9 @@ fn project_scan(raw: &str) -> Option<(String, Vec<usize>, bool, bool)> {
                 // own projection reads both; Python runs it, so its body is
                 // checked once it is read.
                 let segment = heredoc_segment(&out)?.trim();
-                let program = python_stdin(segment);
+                // A local `PYTHONPATH` only widens the import path inside
+                // the workspace, as the `-c` spelling with it already runs.
+                let program = python_stdin(without_local_pythonpath(segment));
                 wide |= program && !segment.ends_with(" -");
                 if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
                     return None;
