@@ -382,10 +382,7 @@ def run_extension_builder_command(args: argparse.Namespace, *, output_stream: Te
     except KeyboardInterrupt:
         return 130
     if args.json:
-        # codeql[py/clear-text-logging-sensitive-data] Extension-builder replies are
-        # bounded native DTOs. The provider and browser validators strip values before
-        # this explicitly requested JSON projection.
-        print(canonical_json(result), end="", file=output)  # codeql[py/clear-text-logging-sensitive-data]
+        print(canonical_json(result), end="", file=output)
     else:
         _emit(result, args.extension_builder_command, output)
     if args.extension_builder_command == "diff" and result.get("changed"):
