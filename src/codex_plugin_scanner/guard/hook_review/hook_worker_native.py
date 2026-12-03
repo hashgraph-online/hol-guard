@@ -306,8 +306,7 @@ class HookWorkerNativeMixin:
             and not defer_accepted_recording
             and callable(submit)
             and edge.get("receipt_recorded") is not True
-            and edge.get("event_name") == "PreToolUse"
-            and not final_pre_tool_handoff_supported(self)
+            and (edge.get("event_name") != "PreToolUse" or not final_pre_tool_handoff_supported(self))
         ):
             # Ordered in front of this hook's activity row, which links to the
             # receipt by its decision id. An edge that queued it says so.
