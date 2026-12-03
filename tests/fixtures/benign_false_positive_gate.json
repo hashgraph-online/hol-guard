@@ -42482,7 +42482,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "gh pr create --draft --title \"fix(nav): tidy the header layout\" --body \"$(cat <<'EOF'\n## Summary\n\n- Tidy the `Header` layout on narrow screens.\n- **No** API change; see [layout notes](docs/layout.md).\n\n## Checks\n\n- [x] `bun run build` passes\nEOF\n)\""
+        "command": "gh pr create --draft --head fix/header-layout --title \"fix(nav): tidy the header layout\" --body \"$(cat <<'EOF'\n## Summary\n\n- Tidy the `Header` layout on narrow screens.\n- **No** API change; see [layout notes](docs/layout.md).\n\n## Checks\n\n- [x] `bun run build` passes\nEOF\n)\""
       },
       "cwd": "worktree",
       "expect": "allow"
