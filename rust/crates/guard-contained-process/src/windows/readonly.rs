@@ -222,6 +222,14 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     }
     let mut snapshot_remaining = MAX_ACTIVATION_ENTRIES;
     build_activation_contexts(&snapshot, 0, &mut snapshot_remaining);
+    if run.staged_environment.is_some() {
+        let mut environment_remaining = MAX_ACTIVATION_ENTRIES;
+        build_activation_contexts(
+            &staging.path().join(STAGED_ENVIRONMENT),
+            0,
+            &mut environment_remaining,
+        );
+    }
     if run.build.is_none() {
         grant_snapshot(&container, &snapshot)?;
     }
