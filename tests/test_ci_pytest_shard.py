@@ -299,7 +299,7 @@ def test_native_contract_preflight_is_required_without_delaying_artifact_fanout(
     # Native contracts still block the required result, but do not withhold
     # already-verified compiler/runtime artifacts from the coverage fan-out.
     gates = document["jobs"]["native-gates"]
-    assert gates["needs"] == "native-command-evaluators"
+    assert set(gates["needs"]) == {"plan", "native-command-evaluators"}
     checks = [
         step for step in gates["steps"] if step.get("name") == "Check native contract groups after artifact fan-out"
     ]
