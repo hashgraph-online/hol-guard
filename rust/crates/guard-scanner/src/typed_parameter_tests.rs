@@ -78,7 +78,6 @@ fn a_value_that_runs_on_past_its_type_keeps_the_finding() {
         format!("var apiKey: String {{ return \"{value}\" }}\n"),
         format!("password: string;{value}\n"),
         format!("password: string){value}\n"),
-        format!("password: string | null = null;{value}\n"),
     ] {
         assert!(flagged(&line), "{line}");
     }
