@@ -613,7 +613,10 @@ transcript in the pull request (after BP-T052).
     Progress: the stand-in also serves the Browser MCP profile's recorded tool list, with a
     reviewed row per tool, a Navigate site-grant allow and a saved-exact allow for its `browser`
     command tool. Its Click, Key, Read, Screenshot, Select and Type grant rows stay as gaps for the
-    same reason: the profile has no page probe.
+    same reason: the profile has no page probe. The Browser Use and Browserbase tool lists are
+    served the same way: a reviewed row per tool, a Navigate site-grant allow, and saved-exact
+    allows for one command tool and one tab or session tool each. Their URL-less routine grant
+    rows (and Browserbase's Attach) stay as gaps; neither profile has a page probe.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

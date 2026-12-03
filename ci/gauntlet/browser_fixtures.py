@@ -7,8 +7,8 @@ instead of a browser, and journals every executed call to ``output/browser-calls
 
 - ``playwright``: the reference driver stand-in, with the tool list recorded in
   ``tests/fixtures/browser_drivers/playwright/tools.json``.
-- ``puppeteer`` and ``browsermcp``: more profiled driver stand-ins, with the tool lists recorded in
-  ``tests/fixtures/browser_drivers/<driver>/tools.json``.
+- ``puppeteer``, ``browsermcp``, ``browser-use`` and ``browserbase``: more profiled driver
+  stand-ins, with the tool lists recorded in ``tests/fixtures/browser_drivers/<driver>/tools.json``.
 - ``sitehand``: a driver no profile matches, with two routine tools.
 - ``chromium``: a stand-in on ``PATH`` that records its argv and exits, for launch-layer cases.
 - The provider stub (``provider_stub.py``): a loopback HTTP server that answers as the fixture
@@ -42,8 +42,12 @@ UNPROFILED_DRIVER = "sitehand"
 PUPPETEER_DRIVER = "puppeteer"
 # The Browser MCP profile's driver (``contributions/browser-drivers/browser.browsermcp.json``).
 BROWSERMCP_DRIVER = "browsermcp"
+# The Browser Use profile's driver (``contributions/browser-drivers/browser.browser-use.json``).
+BROWSER_USE_DRIVER = "browser-use"
+# The Browserbase profile's driver (``contributions/browser-drivers/browser.browserbase.json``).
+BROWSERBASE_DRIVER = "browserbase"
 # Profiled drivers other than the reference one, each served under its real server name.
-PROFILED_DRIVERS = (PUPPETEER_DRIVER, BROWSERMCP_DRIVER)
+PROFILED_DRIVERS = (PUPPETEER_DRIVER, BROWSERMCP_DRIVER, BROWSER_USE_DRIVER, BROWSERBASE_DRIVER)
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
 # driver is installed, so a hook reads the same launch from the harness's MCP configuration as it

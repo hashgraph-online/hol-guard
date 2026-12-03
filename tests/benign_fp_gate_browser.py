@@ -2,8 +2,8 @@
 
 The gate replays browser calls through the same native stdio relay as its other MCP rows, against
 the Gauntlet's browser driver stand-in (``ci/gauntlet/browser_driver_server.py``): the reference
-driver and the other profiled drivers (Puppeteer, Browser MCP) under their real server names with
-their recorded tool lists, and a driver no profile matches.
+driver and the other profiled drivers (Puppeteer, Browser MCP, Browser Use, Browserbase) under their
+real server names with their recorded tool lists, and a driver no profile matches.
 Nothing opens a browser or a socket.
 
 Browser rows add two optional fields, each a closed list (PRD 8.2):
@@ -33,6 +33,8 @@ from ci.gauntlet.approval_rows import await_rows
 from ci.gauntlet.browser_cases import BROWSER_FIXTURES
 from ci.gauntlet.browser_driver_server import PAGES, START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
+    BROWSER_USE_DRIVER,
+    BROWSERBASE_DRIVER,
     BROWSERMCP_DRIVER,
     PAGE_NAMES,
     PROFILED_DRIVERS,
@@ -141,6 +143,8 @@ NAVIGATE_TOOLS = {
     REFERENCE_DRIVER: "browser_navigate",
     PUPPETEER_DRIVER: "puppeteer_navigate",
     BROWSERMCP_DRIVER: "browser_navigate",
+    BROWSER_USE_DRIVER: "browser_navigate",
+    BROWSERBASE_DRIVER: "navigate",
 }
 
 
