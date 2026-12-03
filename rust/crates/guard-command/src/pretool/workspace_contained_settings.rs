@@ -45,6 +45,15 @@ pub(in crate::pretool) fn carry_settings(
     if !contained || projected.action.sensitive_target || !sandbox_host {
         return false;
     }
+    // A `PYTHONPATH` adds directories the program imports from, which the
+    // command without its settings never read. A module found there that
+    // needs what the sandbox withholds, or reads what it leaves open, keeps
+    // the review of the command as sent.
+    if crate::pretool::script_content::fed::text_needs_withheld(command, context)
+        || crate::pretool::script_content::text_names_system_file(command, context)
+    {
+        return false;
+    }
     let home = context.home_dir.map(Path::new);
     // After a `cd` into a sibling repository the sandbox starts at that
     // repository's root, as it does for the command without its settings.

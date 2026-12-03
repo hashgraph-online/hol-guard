@@ -61,12 +61,16 @@ pub(crate) fn python_stdin(command: &str) -> bool {
 /// absolute or home path, a climb out with `..`, an expansion or a quote
 /// keeps the setting in place.
 pub(crate) fn without_local_pythonpath(command: &str) -> &str {
-    let Some((value, program)) = command
+    local_pythonpath(command).map_or(command, |(_, program)| program)
+}
+
+/// The directories of one leading local `PYTHONPATH=` setting, as
+/// `without_local_pythonpath` accepts it, and the command after it. The
+/// checks that read what a program imports search these directories too.
+pub(crate) fn local_pythonpath(command: &str) -> Option<(Vec<&str>, &str)> {
+    let (value, program) = command
         .strip_prefix("PYTHONPATH=")
-        .and_then(|rest| rest.split_once(' '))
-    else {
-        return command;
-    };
+        .and_then(|rest| rest.split_once(' '))?;
     let local = |entry: &str| {
         !entry.is_empty()
             && !entry.starts_with(['/', '-'])
@@ -75,11 +79,11 @@ pub(crate) fn without_local_pythonpath(command: &str) -> &str {
                 .all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c))
             && entry.split('/').all(|part| part != "..")
     };
-    if value.split(':').all(local) {
-        program.trim_start()
-    } else {
-        command
-    }
+    let entries: Vec<&str> = value.split(':').collect();
+    entries
+        .iter()
+        .all(|entry| local(entry))
+        .then(|| (entries, program.trim_start()))
 }
 
 /// `command` with each bare `timeout DURATION` before Python removed. The

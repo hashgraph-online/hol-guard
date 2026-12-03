@@ -825,7 +825,20 @@ fn assess_programs(
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
-        let Some((sources, complete)) = read_graph(language, entry) else {
+        // A local `PYTHONPATH` before the interpreter adds directories the
+        // program imports from, so the modules found there are read too.
+        let paths: Vec<PathBuf> = match (language, imports_from()) {
+            (Language::Python, Some(cwd)) => {
+                crate::native_command_controls::local_pythonpath(segment.text.trim())
+                    .map(|(entries, _)| entries)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|entry| std::fs::canonicalize(cwd.join(entry)).ok())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let Some((sources, complete)) = read_graph_within(language, entry, &paths) else {
             continue;
         };
         let mut found = Findings::default();
@@ -1041,6 +1054,16 @@ enum Entry {
 /// Packages and the standard library are not read. The flag says whether
 /// every local import found was read.
 fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
+    read_graph_within(language, entry, &[])
+}
+
+/// `read_graph`, resolving a Python absolute import from each of `paths`
+/// (the program's `PYTHONPATH`) as well as from the launch directory.
+fn read_graph_within(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+) -> Option<(Vec<String>, bool)> {
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1059,6 +1082,22 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
         }
     };
     let mut queue = VecDeque::new();
+    // Python runs `sitecustomize` and `usercustomize` from any directory on
+    // its path at startup, before the program, so a `PYTHONPATH` entry's
+    // copies are read as imports of the program.
+    if language == Language::Python {
+        for path in paths {
+            for name in ["sitecustomize", "usercustomize"] {
+                for file in python_module_files(path, name) {
+                    if let Ok(file) = std::fs::canonicalize(file) {
+                        if seen.insert(file.clone()) {
+                            queue.push_back(file);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut sources = Vec::new();
     let mut total = 0usize;
     let mut complete = true;
@@ -1069,10 +1108,14 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
             let (imports, imports_complete) = match language {
                 Language::Node => node_imports(&source, directory),
                 // Statements after a `;` import too.
-                Language::Python => (
-                    python_imports(&code_lines(language, &source), root, directory),
-                    true,
-                ),
+                Language::Python => {
+                    let code = code_lines(language, &source);
+                    let mut imports = python_imports(&code, root, directory);
+                    for path in paths {
+                        imports.extend(python_imports(&code, path, directory));
+                    }
+                    (imports, true)
+                }
             };
             // A relative import that does not resolve is code this scan never
             // read. Leaving `complete` set would still grant that program the

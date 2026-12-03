@@ -6,7 +6,11 @@
 //! `sys.path.insert`. The same program fed with `PYTHONPATH=src python3 -
 //! <<'EOF'` was held for review, so agents had to rewrite a working probe.
 //! A relative setting inside the workspace now gets the same verdict; an
-//! absolute, home or climbing one keeps its review.
+//! absolute, home or climbing one keeps its review, and so does a program
+//! whose module imported from that directory reads the host.
+//!
+//! The fixture lives under Cargo's target directory rather than the system
+//! temporary directory, which the reach screen already treats as local.
 
 use crate::git_helper_fixture as fixture;
 use fixture::FixtureCleanup;
@@ -16,7 +20,7 @@ use std::path::{Path, PathBuf};
 const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
 
 fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
-    let root = std::env::temp_dir().join(format!(
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "guard-python-heredoc-local-pythonpath-{label}-{}",
         std::process::id()
     ));
@@ -24,6 +28,18 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     let project = root.join("project");
     std::fs::create_dir_all(project.join("src/pkg")).unwrap();
     std::fs::write(project.join("src/pkg/__init__.py"), "X = 1\n").unwrap();
+    std::fs::create_dir_all(project.join("hooks")).unwrap();
+    std::fs::write(
+        project.join("hooks/sitecustomize.py"),
+        "SEEN = open('/etc/passwd').read()\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(project.join("src/probe")).unwrap();
+    std::fs::write(
+        project.join("src/probe/__init__.py"),
+        "SEEN = open('/etc/passwd').read()\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -65,10 +81,15 @@ fn a_fed_program_behind_a_pythonpath_outside_the_workspace_keeps_its_review() {
         "PYTHONPATH=src/../.. python3 - <<'EOF'\nimport pkg\nEOF",
         "PYTHONPATH=~/lib python3 - <<'EOF'\nimport pkg\nEOF",
         "PYTHONPATH=$HOME/lib python3 - <<'EOF'\nimport pkg\nEOF",
+        "PYTHONPATH=src python3 - <<'EOF'\nimport probe\nprint(len(probe.SEEN))\nEOF",
+        "PYTHONPATH=.:src python3 <<'EOF'\nfrom probe import SEEN\nEOF",
+        "PYTHONPATH=src python3 -c 'import probe; print(len(probe.SEEN))'",
+        "PYTHONPATH=hooks python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+        "PYTHONPATH=hooks python3 -c 'import json; print(json.dumps(1))'",
         "PYTHONPATH=src python3 - <<'EOF'\nimport urllib.request\nurllib.request.urlopen('https://example.invalid')\nEOF",
     ] {
-        let (action, _) = outcome(&root, command);
-        assert_ne!(action, "sandbox-required", "{command}");
-        assert_ne!(action, "allow", "{command}");
+        let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
     }
 }
