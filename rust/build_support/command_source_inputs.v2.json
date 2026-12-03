@@ -884,6 +884,7 @@
       "src/pretool/windows_host_steps.rs",
       "src/pretool/windows_pytest_base.rs",
       "src/pretool/windows_workspace.rs",
+      "src/pretool/windows_workspace_remove.rs",
       "src/pretool/workspace_contained.rs",
       "src/pretool/workspace_contained_cd.rs",
       "src/pretool/workspace_contained_cd_tests.rs",
