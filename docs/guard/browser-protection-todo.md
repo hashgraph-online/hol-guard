@@ -703,6 +703,11 @@ transcript in the pull request (after BP-T052).
       on the filed intent.
   - Site selectors are tried before the exact, category and server ones. The covered-request sweep
     resolves nothing for a grant filed under a retired driver identity.
+  - Landed: a relayed browser call's filed and decided intent carries `session_ref_digest`, a
+    domain-separated digest of the relay's random agent-session id (`noise_session`, BP-T127), so
+    a `session-site` grant covers only calls in the session it was granted in. The protocol relay
+    sends its session too. A hook call and a silent relay record carry no session and are offered
+    no `session-site` grant.
   - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
     (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
     the relay's card offers. Before, the hook route filed no driver identity or target origin and
@@ -717,7 +722,7 @@ transcript in the pull request (after BP-T052).
       saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
       itself and honors only the approval gate's allow for one of them.
   - Still open:
-    - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
+    - The filed intent does not carry `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
