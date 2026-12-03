@@ -9,7 +9,7 @@ export function CigarGuide({ onSelect, walkthroughs }: Props) {
   return <div className="cigar-guide">
     <section className="cigar-card" aria-labelledby="cigar-explained-heading">
       <h2 id="cigar-explained-heading">CIGAR in one minute</h2>
-      <p>When CIGAR is on, each prompt you send in Claude Code, Codex, Pi or Oh My Pi gets the few parts of your project that match it. Ask about the header color and your AI gets the header and its styles. Ask something that matches nothing, like &ldquo;build a to-do app&rdquo; in an empty folder, and nothing is added.</p>
+      <p>When CIGAR is on, each prompt you send in Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder or Cline gets the few parts of your project that match it. Ask about the header color and your AI gets the header and its styles. Ask something that matches nothing, like &ldquo;build a to-do app&rdquo; in an empty folder, and nothing is added.</p>
       <p>CIGAR works out the project from the folder your AI app is open in, so there is nothing to set up for each app. Secrets, keys, hidden files, build folders and anything your .gitignore leaves out are always skipped. To stop it, use the button at the top of this page.</p>
       <p className="cigar-caption">CIGAR stands for {CIGAR_FULL_NAME}.</p>
     </section>

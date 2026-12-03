@@ -112,6 +112,7 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
             | "taskerror"
             | "sessionshutdown"
             | "permissiondenied"
+            | "postcompaction"
     ) {
         false
     } else {
