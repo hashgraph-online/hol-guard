@@ -84,7 +84,7 @@ pub(crate) fn qoder_waited(
     // Claim it before the allow crosses back; a claim that loses, or a store
     // the bridge cannot write, keeps the daemon's deny envelope so the call
     // runs at most once and the saved approval still answers the retry.
-    if !spend_live_resume(guard_home, &request_id) {
+    if !spend_live_resume(guard_home, &request_id, deadline) {
         return None;
     }
     let text = serde_json::to_string(&Value::Object(answer)).ok()?;
@@ -97,17 +97,23 @@ pub(crate) fn qoder_waited(
 /// The bridge's claim of the retry authority the resumed allow spends, under
 /// the same shared storage gate the resident's settle holds. `false` when the
 /// approval was already spent, or the gate or store could not be used: the
-/// caller keeps the deny rather than resume on an unclaimed approval.
-fn spend_live_resume(guard_home: &Path, request_id: &str) -> bool {
+/// caller keeps the deny rather than resume on an unclaimed approval. The
+/// claim carries the hook deadline as `spend_before_ms`, so a store call that
+/// outlasts it leaves the approval for the retry instead of spending it on an
+/// answer the harness has stopped waiting for.
+fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> bool {
     let Ok(_gate) = crate::hook_direct_saved_consume::storage_gate(guard_home) else {
         return false;
     };
     let Ok(now) = crate::lifecycle::utc_now_isoformat() else {
         return false;
     };
+    let left = i64::try_from(remaining(deadline).as_millis()).unwrap_or(i64::MAX);
+    let answer_by = crate::guard_store_native_review_consume::unix_millis().saturating_add(left);
     let mut args = Map::new();
     args.insert("request_id".to_owned(), json!(request_id));
     args.insert("now".to_owned(), json!(now));
+    args.insert("spend_before_ms".to_owned(), json!(answer_by));
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "qoder-hook-live-resume".to_owned(),

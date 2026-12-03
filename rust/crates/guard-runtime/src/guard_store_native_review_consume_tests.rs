@@ -546,3 +546,60 @@ fn the_live_resume_op_spends_once_and_refuses_the_second_claim() {
     );
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// A live-resume claim that reaches the store after the caller's answer-by
+/// time leaves the Allow once unspent, so the identical retry still gets it.
+#[test]
+fn a_live_resume_past_its_answer_by_time_keeps_the_allow() {
+    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+    let scenario = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scenario| scenario["name"] == "once_allow_then_replay")
+        .unwrap();
+    let args = &scenario["calls"][0]["args"];
+    let now = args["now"].as_str().unwrap();
+    let allow = scenario["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["resolution_action"] == "allow" && row["status"] == "resolved")
+        .unwrap();
+    let home = temp_home("live-resume-late");
+    let db = home.join("guard.db");
+    seed(&db, &vectors);
+    insert_rows(
+        &Connection::open(&db).unwrap(),
+        "approval_requests",
+        &scenario["rows"],
+    );
+    let mut claim = serde_json::json!({
+        "request_id": allow["request_id"].as_str().unwrap(),
+        "now": now,
+        "spend_before_ms": 1,
+    });
+    let reply = call(&home, &claim, "spend_native_review_live_resume");
+    assert_eq!(reply["status"], "ok", "{reply}");
+    assert_eq!(reply["payload"], false, "a late claim keeps the deny");
+    assert_eq!(
+        dump(
+            &Connection::open(&db).unwrap(),
+            "guard_continuation_effects",
+            "effect_key"
+        ),
+        serde_json::json!([])
+    );
+    claim["spend_before_ms"] = Value::from(i64::MAX);
+    assert_eq!(
+        call(&home, &claim, "spend_native_review_live_resume")["payload"],
+        true,
+        "the approval is still there for a claim in time"
+    );
+    assert_eq!(
+        consume(&home, args)["payload"],
+        false,
+        "the identical retry is refused"
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}

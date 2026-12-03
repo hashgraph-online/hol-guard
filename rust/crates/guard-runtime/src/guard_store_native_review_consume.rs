@@ -181,7 +181,7 @@ pub(crate) fn past_spend_deadline(args: &Args) -> StoreResult<bool> {
     Ok(args.raw("spend_before_ms").is_some() && unix_millis() >= args.int("spend_before_ms")?)
 }
 
-fn unix_millis() -> i64 {
+pub(crate) fn unix_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {
@@ -203,8 +203,14 @@ pub(crate) fn settled(connection: &Connection, args: &Args, spend: bool) -> Stor
 /// `spend_native_review_live_resume` — the store op a bridge wait runs to
 /// claim the Allow once it is about to resume on, so the live hook and an
 /// identical retry cannot both spend it. `false` when an earlier use already
-/// spent it: the resumed call must keep the deny the daemon gave it.
+/// spent it, or when the caller's `spend_before_ms` answer-by time has passed:
+/// the resumed call keeps the deny the daemon gave it, leaving the approval
+/// for the retry instead of spending it on an answer the harness has stopped
+/// waiting for.
 pub(crate) fn live_resume(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    if past_spend_deadline(args)? {
+        return Ok(json!(false));
+    }
     Ok(json!(spend_for_live_resume(
         connection,
         args.str("request_id")?,
