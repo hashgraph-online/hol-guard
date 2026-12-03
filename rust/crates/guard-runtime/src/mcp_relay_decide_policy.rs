@@ -11,8 +11,12 @@ use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-/// Saved lookups one decision may name before it is left to the proxy.
-const MAX_POLICY_ROUNDS: usize = 8;
+/// Saved lookups one decision may name before it is left to the proxy. Each round answers one
+/// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
+/// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
+/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
+/// them, so it only stops a pass that never settles.
+const MAX_POLICY_ROUNDS: usize = 32;
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
 /// Run the tool policy, answering each saved lookup it names from the store:
@@ -86,6 +90,10 @@ pub(super) fn empty_store_answer(need: &Value) -> Result<Value, &'static str> {
         _ => Err(POLICY_NEED),
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_relay_decide_policy_rounds_tests.rs"]
+mod rounds_tests;
 
 #[cfg(test)]
 mod tests {
