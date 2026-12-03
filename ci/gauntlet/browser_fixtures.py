@@ -7,8 +7,8 @@ instead of a browser, and journals every executed call to ``output/browser-calls
 
 - ``playwright``: the reference driver stand-in, with the tool list recorded in
   ``tests/fixtures/browser_drivers/playwright/tools.json``.
-- ``puppeteer``: a second profiled driver stand-in, with the tool list recorded in
-  ``tests/fixtures/browser_drivers/puppeteer/tools.json``.
+- ``puppeteer`` and ``browsermcp``: more profiled driver stand-ins, with the tool lists recorded in
+  ``tests/fixtures/browser_drivers/<driver>/tools.json``.
 - ``sitehand``: a driver no profile matches, with two routine tools.
 - ``chromium``: a stand-in on ``PATH`` that records its argv and exits, for launch-layer cases.
 - The provider stub (``provider_stub.py``): a loopback HTTP server that answers as the fixture
@@ -40,6 +40,10 @@ UNPROFILED_DRIVER = "sitehand"
 # A second shipped profile's driver (``contributions/browser-drivers/browser.puppeteer-mcp.json``),
 # served under its real server name with its recorded tool list so the gate pins that profile too.
 PUPPETEER_DRIVER = "puppeteer"
+# The Browser MCP profile's driver (``contributions/browser-drivers/browser.browsermcp.json``).
+BROWSERMCP_DRIVER = "browsermcp"
+# Profiled drivers other than the reference one, each served under its real server name.
+PROFILED_DRIVERS = (PUPPETEER_DRIVER, BROWSERMCP_DRIVER)
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
 # driver is installed, so a hook reads the same launch from the harness's MCP configuration as it
@@ -164,10 +168,8 @@ def install_server(home: Path) -> tuple[Path, Path, Path]:
         root / f"{UNPROFILED_DRIVER}.tools.json", json.dumps({"tools": list(UNPROFILED_TOOLS)}, indent=2)
     )
     _write(root / f"{RELAY_DRIVER}.tools.json", json.dumps({"tools": list(RELAY_TOOLS)}, indent=2))
-    _write(
-        root / f"{PUPPETEER_DRIVER}.tools.json",
-        json.dumps({"tools": recorded_tools(PUPPETEER_DRIVER)}, indent=2),
-    )
+    for driver in PROFILED_DRIVERS:
+        _write(root / f"{driver}.tools.json", json.dumps({"tools": recorded_tools(driver)}, indent=2))
     if os.name == "posix":
         _write(root / "launcher" / LAUNCHER, LAUNCHER_SCRIPT, executable=True)
     return server, reference, unprofiled
