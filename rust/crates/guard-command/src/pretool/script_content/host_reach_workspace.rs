@@ -1,18 +1,19 @@
-//! The workspace's own absolute spelling, read as the relative path it names.
+//! A `sys.path` entry that names the workspace by its absolute path, read as
+//! the relative path it names.
 //!
-//! A program fed to Python in the workspace sandbox may name the checkout by
-//! its absolute path (`sys.path.insert(0, '/work/app/src')`) as readily as by
-//! a relative one (`sys.path.insert(0, 'src')`). Both name the same files, and
-//! the sandbox's roots are the workspace either way, so the absolute spelling
-//! is read as `.` before the reach screen runs. The rest of the screen still
-//! applies to what follows: `<workspace>/../x` climbs out and
-//! `<workspace>/.git/config` is inside `.git`, so both keep their review.
+//! A program fed to Python in the workspace sandbox adds the checkout's
+//! sources to its import path as `sys.path.insert(0, '/work/app/src')` as
+//! readily as `sys.path.insert(0, 'src')`. Both name the same directory, and
+//! the sandbox's roots are the workspace either way, so the absolute entry is
+//! read as the relative one before the reach screen runs.
 //!
-//! Only a spelling that stands as a whole path counts. It must start the
-//! path, so `/other/work/app` is not read as the workspace, and end at a path
-//! boundary, so `/work/app-old` and `/work/appx` are not either. A spelling
-//! made of escapes, or built at run time, is left as written and keeps the
-//! review its absolute form gets.
+//! Only a whole statement counts: `sys.path.insert(0, '<path>')` or
+//! `sys.path.append('<path>')` alone on its line, whose single string literal
+//! is the workspace or a plain path below it. Any other use of the absolute
+//! spelling, a path that only starts like the workspace
+//! (`/work/app-old`, `/work/app:old`), a `..` part, a concatenation or a
+//! call on the literal is left as written and keeps the review its absolute
+//! form gets.
 
 use std::borrow::Cow;
 
@@ -41,47 +42,67 @@ fn plain_absolute(spelling: &str) -> bool {
         && !spelling.split('/').any(|part| part == ".." || part == ".")
 }
 
-/// `source` with each whole-path occurrence of a workspace spelling read as
-/// `.`, so `'<workspace>/src'` reads as `'./src'`.
+/// `source` with each `sys.path` statement whose entry names the workspace
+/// by its absolute path rewritten to the relative entry.
 pub(super) fn localize<'a>(source: &'a str, spellings: &[String]) -> Cow<'a, str> {
-    let mut text = Cow::Borrowed(source);
-    for spelling in spellings {
-        if !text.contains(spelling.as_str()) {
-            continue;
-        }
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text.as_ref();
-        while let Some(at) = rest.find(spelling.as_str()) {
-            let before = rest[..at].chars().next_back();
-            let after = rest[at + spelling.len()..].chars().next();
-            out.push_str(&rest[..at]);
-            if starts_path(before) && ends_path(after) {
-                out.push('.');
-            } else {
-                out.push_str(spelling);
-            }
-            rest = &rest[at + spelling.len()..];
-        }
-        out.push_str(rest);
-        text = Cow::Owned(out);
+    if !spellings
+        .iter()
+        .any(|spelling| source.contains(spelling.as_str()))
+    {
+        return Cow::Borrowed(source);
     }
-    text
+    let mut changed = false;
+    let lines: Vec<String> = source
+        .split('\n')
+        .map(|line| match local_entry(line, spellings) {
+            Some(local) => {
+                changed = true;
+                local
+            }
+            None => line.to_owned(),
+        })
+        .collect();
+    if changed {
+        Cow::Owned(lines.join("\n"))
+    } else {
+        Cow::Borrowed(source)
+    }
 }
 
-/// Whether the character before a spelling leaves it the start of a path:
-/// nothing, a quote, a space, or punctuation that ends a token.
-fn starts_path(before: Option<char>) -> bool {
-    before.is_none_or(|c| {
-        c.is_whitespace() || matches!(c, '\'' | '"' | '(' | '[' | ',' | '=' | ':' | ';')
-    })
-}
-
-/// Whether the character after a spelling ends its last component: nothing,
-/// a separator, a quote, a space, or punctuation no path name continues with.
-fn ends_path(after: Option<char>) -> bool {
-    after.is_none_or(|c| {
-        c.is_whitespace() || matches!(c, '/' | '\'' | '"' | ')' | ']' | ',' | ':' | ';')
-    })
+/// `line` with its `sys.path` entry made relative, when the whole line is
+/// one `sys.path.insert(0, ...)` or `sys.path.append(...)` naming the
+/// workspace or a plain directory below it.
+fn local_entry(line: &str, spellings: &[String]) -> Option<String> {
+    let statement = line.trim_start();
+    let indent = &line[..line.len() - statement.len()];
+    let statement = statement.trim_end();
+    let (call, argument) = if let Some(rest) = statement.strip_prefix("sys.path.insert(") {
+        let rest = rest.trim_start().strip_prefix('0')?.trim_start();
+        ("sys.path.insert(0, ", rest.strip_prefix(',')?.trim_start())
+    } else {
+        (
+            "sys.path.append(",
+            statement.strip_prefix("sys.path.append(")?.trim_start(),
+        )
+    };
+    let literal = argument.strip_suffix(')')?.trim_end();
+    let quote = literal.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let path = literal.strip_prefix(quote)?.strip_suffix(quote)?;
+    let relative = spellings.iter().find_map(|spelling| {
+        let below = path.strip_prefix(spelling.as_str())?;
+        if below.is_empty() {
+            return Some(".".to_owned());
+        }
+        let below = below.strip_prefix('/')?;
+        (below
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+            && below
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.')))
+        .then(|| below.to_owned())
+    })?;
+    Some(format!("{indent}{call}{quote}{relative}{quote})"))
 }
 
 #[cfg(test)]
@@ -89,30 +110,46 @@ mod tests {
     use super::localize;
 
     #[test]
-    fn the_workspace_spelling_reads_as_the_relative_path_it_names() {
+    fn a_sys_path_entry_naming_the_workspace_reads_as_the_relative_entry() {
         let spellings = vec!["/work/app".to_owned()];
         for (source, local) in [
-            ("p = '/work/app/src'", "p = './src'"),
-            ("p = \"/work/app\"", "p = \".\""),
-            ("open('/work/app/a.txt')", "open('./a.txt')"),
-            ("p = '/work/app/../x'", "p = './../x'"),
-            ("p = '/work/app/.git/config'", "p = './.git/config'"),
+            (
+                "import sys\nsys.path.insert(0, '/work/app/src')\nimport pkg",
+                "import sys\nsys.path.insert(0, 'src')\nimport pkg",
+            ),
+            (
+                "sys.path.insert(0,\"/work/app\")",
+                "sys.path.insert(0, \".\")",
+            ),
+            (
+                "    sys.path.append('/work/app/lib/py')",
+                "    sys.path.append('lib/py')",
+            ),
         ] {
             assert_eq!(localize(source, &spellings), local, "{source:?}");
         }
     }
 
     #[test]
-    fn a_spelling_that_is_not_the_whole_path_stays_as_written() {
+    fn any_other_use_of_the_spelling_stays_as_written() {
         let spellings = vec!["/work/app".to_owned()];
         for source in [
-            "p = '/work/app-old/src'",
-            "p = '/work/appx'",
-            "p = '/work/app.bak'",
-            "p = '/other/work/app/src'",
-            "p = 'x/work/app/src'",
-            "p = f'{base}/work/app/src'",
-            "p = '~/work/app'",
+            "p = '/work/app/src'",
+            "open('/work/app/a.txt')",
+            "sys.path.insert(0, '/work/app/../x')",
+            "sys.path.insert(0, '/work/app/./src')",
+            "sys.path.insert(0, '/work/app-old/src')",
+            "sys.path.insert(0, '/work/app:old')",
+            "sys.path.insert(0, '/work/appx')",
+            "sys.path.insert(0, '/other/work/app/src')",
+            "sys.path.insert(0, '/work/app' + '-old')",
+            "sys.path.insert(0, '/work/app' '-old')",
+            "sys.path.insert(0, os.path.dirname('/work/app'))",
+            "sys.path.insert(0, '/work/app/src') ; import os",
+            "sys.path.insert(1, '/work/app/src')",
+            "sys.path.insert(0, '/work/app/src/')",
+            "sys.path.insert(0, f'/work/app/{x}')",
+            "sys.path.insert(0, '/work/app/src\")",
         ] {
             assert_eq!(localize(source, &spellings), source, "{source:?}");
         }

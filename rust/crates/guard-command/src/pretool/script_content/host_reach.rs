@@ -19,8 +19,9 @@
 //!   cannot read, unless it imports a constant name (`constant_import`);
 //! - a string that names a path outside the workspace, on its own or as a
 //!   word of a command line: an absolute path other than the shared temporary
-//!   directory, the standard streams and the admitted workspace's own
-//!   (`host_reach_workspace`), the root directory, a relative path
+//!   directory and the standard streams (a `sys.path` entry naming the
+//!   admitted workspace reads as relative, see `host_reach_workspace`), the
+//!   root directory, a relative path
 //!   that climbs above where it starts, or a home-directory path;
 //! - a string that names a path inside a `.git` directory, wherever it is;
 //! - a command line, as one string or as an argument list, with a command

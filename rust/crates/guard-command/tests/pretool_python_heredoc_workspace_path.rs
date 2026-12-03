@@ -1,13 +1,16 @@
-//! A Python program fed on standard input that names the workspace by its
-//! absolute path.
+//! A Python program fed on standard input that adds the workspace to its
+//! import path by the workspace's absolute path.
 //!
 //! `sys.path.insert(0, 'src')` already runs in the workspace sandbox. Agents
 //! as often write the checkout's absolute path instead
-//! (`sys.path.insert(0, '/work/app/src')`), which names the same files, and
-//! that spelling was held for review as a path outside the workspace. The
-//! sandbox's roots are the workspace either way, so the two spellings now get
-//! the same verdict. A path that only starts like the workspace, climbs out
-//! of it or reaches into its `.git` directory keeps its review.
+//! (`sys.path.insert(0, '/work/app/src')`), which names the same directory,
+//! and that spelling was held for review as a path outside the workspace.
+//! The two spellings now get the same verdict. A path that only starts like
+//! the workspace, climbs out of it, is built from pieces or is read from
+//! another way keeps its review.
+//!
+//! The fixture lives under Cargo's target directory rather than the system
+//! temporary directory, which the reach screen already treats as local.
 
 use crate::git_helper_fixture as fixture;
 use fixture::FixtureCleanup;
@@ -17,7 +20,7 @@ use std::path::{Path, PathBuf};
 const CONTAINED: (&str, &str) = ("sandbox-required", "native_workspace_containment_required");
 
 fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
-    let root = std::env::temp_dir().join(format!(
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "guard-python-heredoc-workspace-path-{label}-{}",
         std::process::id()
     ));
@@ -55,9 +58,8 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
             "python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}/src')\nimport pkg\nprint(pkg.X)\nEOF"
         ),
         format!(
-            "python3 - << 'EOF'\nimport json\nprint(open('{workspace}/src/pkg/__init__.py').read())\nEOF"
+            "python3 - << 'EOF'\nimport sys\nsys.path.append(\"{workspace}/src\")\nimport pkg\nprint(pkg.X)\nEOF"
         ),
-        format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}'))\nEOF"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -65,19 +67,23 @@ fn a_probe_naming_the_workspace_by_its_absolute_path_runs_in_the_workspace_sandb
 }
 
 #[test]
-fn a_probe_naming_a_path_that_only_starts_like_the_workspace_keeps_its_review() {
+fn a_probe_using_the_workspace_spelling_any_other_way_keeps_its_review() {
     let (root, _cleanup) = checkout("review");
     let workspace = root.join("project");
     let workspace = workspace.to_str().unwrap();
     for command in [
         format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}/..'))\nEOF"),
-        format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}/../..'))\nEOF"),
         format!(
             "python3 << 'EOF'\nimport json\nprint(open('{workspace}/.git/config').read())\nEOF"
         ),
-        format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}-old/src'))\nEOF"),
-        format!("python3 << 'EOF'\nimport os\nprint(os.listdir('{workspace}x'))\nEOF"),
-        format!("python3 << 'EOF'\nimport os\nprint(os.listdir('/other{workspace}'))\nEOF"),
+        format!(
+            "python3 << 'EOF'\nimport os\nprint(os.listdir(os.path.dirname('{workspace}')))\nEOF"
+        ),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}/..')\nEOF"),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}-old/src')\nEOF"),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}:old')\nEOF"),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}' + '-old')\nEOF"),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '/other{workspace}')\nEOF"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!(action, "review", "{command}: {reason}");
