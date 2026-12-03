@@ -150,6 +150,18 @@ def test_the_screens_case_commits_a_full_size_capture(tmp_path: Path) -> None:
     ]
 
 
+def test_the_token_archive_case_commits_a_gzip_stream(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-folder-with-committed-token-archive"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    archive = fixture.workspace / "parser/testdata/intermediate_tokens.json.gz"
+    # The search skips the file because a NUL comes within its first bytes.
+    assert 0 in archive.read_bytes()[:8]
+    # Larger than the tracked-file check reads, as the real archive is.
+    assert archive.stat().st_size > 256 * 1024
+    tracked = _run("git ls-files parser", fixture.workspace, fixture.home).stdout.split()
+    assert sorted(tracked) == ["parser/src/lexer.rs", "parser/testdata/intermediate_tokens.json.gz"]
+
+
 def test_the_backfill_shapes_stay_out_of_other_cases(tmp_path: Path) -> None:
     fixture = create_fixture(tmp_path / "fixture", realistic=True, scenario_id="omp-native-todo-plan")
     assert not (fixture.workspace / "docs/screens").exists()
