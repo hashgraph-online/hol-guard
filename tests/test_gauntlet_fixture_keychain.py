@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import plistlib
 import subprocess
 from pathlib import Path
 
@@ -15,10 +16,14 @@ def _record(monkeypatch: pytest.MonkeyPatch, platform: str) -> list[tuple[tuple[
 
     def run(argv, *, env, **_kwargs):
         calls.append((tuple(argv), env["HOME"]))
+        if argv[1] == "create-keychain":
+            Path(argv[-1]).write_bytes(b"empty keychain")
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(fixture_keychain.sys, "platform", platform)
     monkeypatch.setattr(fixture_keychain.subprocess, "run", run)
+    # Each test builds its own first keychain, as a fresh process does.
+    monkeypatch.setattr(fixture_keychain, "_template", None)
     return calls
 
 
@@ -29,22 +34,43 @@ def test_a_macos_fixture_home_gets_its_own_unlocked_default_keychain(
     home = tmp_path / "home"
     keychain = fixture_keychain.stage_fixture_keychain(home)
     assert keychain == home / fixture_keychain.KEYCHAIN_DIRECTORY / fixture_keychain.KEYCHAIN_NAME
+    assert keychain.read_bytes() == b"empty keychain"
     # A harness links the operator's Library/Keychains in later; the fixture keychain stays clear of it.
     assert not (home / "Library" / "Keychains").exists()
-    assert [argv[1] for argv, _ in calls] == [
-        "create-keychain",
-        "list-keychains",
-        "default-keychain",
-        "unlock-keychain",
-        "set-keychain-settings",
-    ]
-    # Every step runs against the fixture home, never the operator's own keychains.
-    assert {called_home for _, called_home in calls} == {str(home)}
+    assert [argv[1] for argv, _ in calls] == ["create-keychain", "set-keychain-settings", "unlock-keychain"]
     assert all(argv[0] == fixture_keychain.SECURITY for argv, _ in calls)
-    searched = calls[1][0]
-    assert searched[-2:] == (str(keychain), str(home / "Library" / "Keychains" / "login.keychain-db"))
-    assert all(argv[-1] == str(keychain) for argv, _ in calls if argv[1] != "list-keychains")
-    assert (home / "Library" / "Preferences").is_dir()
+    # The first keychain is built in a directory of its own, and the home's copy is unlocked from the
+    # home: no step runs against the operator's own keychains.
+    built_in = {called_home for argv, called_home in calls if argv[1] != "unlock-keychain"}
+    assert len(built_in) == 1 and built_in.isdisjoint({str(home), str(Path.home())})
+    assert calls[0][0][-1] == calls[1][0][-1] and Path(calls[0][0][-1]).parent == Path(built_in.pop())
+    assert calls[2] == (
+        (fixture_keychain.SECURITY, "unlock-keychain", "-p", fixture_keychain.KEYCHAIN_PASSWORD, str(keychain)),
+        str(home),
+    )
+    with (home / "Library" / "Preferences" / fixture_keychain.PREFERENCES).open("rb") as handle:
+        preferences = plistlib.load(handle)
+    resolved = home.resolve()
+    fixture = str(resolved / fixture_keychain.KEYCHAIN_DIRECTORY / fixture_keychain.KEYCHAIN_NAME)
+    assert [entry["DbName"] for entry in preferences["DefaultKeychain"]] == [fixture]
+    # The home's login keychain stays in the search list, after the fixture keychain.
+    assert [entry["DbName"] for entry in preferences["DLDBSearchList"]] == [
+        fixture,
+        str(resolved / "Library" / "Keychains" / "login.keychain-db"),
+    ]
+
+
+def test_a_run_of_many_homes_starts_security_once_per_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # Each start is a round trip to the keychain service the whole machine shares.
+    calls = _record(monkeypatch, "darwin")
+    homes = [tmp_path / f"home-{index}" for index in range(6)]
+    keychains = [fixture_keychain.stage_fixture_keychain(home) for home in homes]
+    assert len({str(keychain) for keychain in keychains}) == len(homes)
+    steps = [argv[1] for argv, _ in calls]
+    assert steps.count("create-keychain") == 1 and steps.count("set-keychain-settings") == 1
+    assert steps.count("unlock-keychain") == len(homes)
+    assert len(calls) == len(homes) + 2
+    assert [called_home for argv, called_home in calls if argv[1] == "unlock-keychain"] == [str(home) for home in homes]
 
 
 def test_other_platforms_need_no_keychain(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -55,10 +81,13 @@ def test_other_platforms_need_no_keychain(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 def test_a_failed_step_stops_the_case(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def run(argv, **_kwargs):
+        if argv[1] == "create-keychain":
+            Path(argv[-1]).write_bytes(b"empty keychain")
         return subprocess.CompletedProcess(argv, 1 if argv[1] == "unlock-keychain" else 0)
 
     monkeypatch.setattr(fixture_keychain.sys, "platform", "darwin")
     monkeypatch.setattr(fixture_keychain.subprocess, "run", run)
+    monkeypatch.setattr(fixture_keychain, "_template", None)
     with pytest.raises(RuntimeError, match="unlock-keychain"):
         fixture_keychain.stage_fixture_keychain(tmp_path)
 
@@ -91,6 +120,23 @@ def test_a_real_fixture_keychain_is_the_homes_default_and_stores_a_key(tmp_path:
     assert stored.returncode == 0, stored.stderr
     found = security("find-generic-password", "-s", "guard-fixture", "-a", "fixture", "-w", str(keychain))
     assert found.returncode == 0 and found.stdout.strip() == "fixture-value"
+    # The copy keeps the no-timeout setting, and the login keychain is still searched after it.
+    assert "no-timeout" in security("show-keychain-info", str(keychain)).stderr
+    searched = security("list-keychains", "-d", "user").stdout.split()
+    assert len(searched) == 2 and "Library/Keychains/login.keychain" in searched[1]
+    # A second home's keychain is a file of its own: the first home's key is not in it.
+    other = tmp_path / "other"
+    second = fixture_keychain.stage_fixture_keychain(other)
+    assert second is not None and second != keychain
+    missing = subprocess.run(
+        (fixture_keychain.SECURITY, "find-generic-password", "-s", "guard-fixture", str(second)),
+        env={"HOME": str(other), "PATH": "/usr/bin:/bin"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=fixture_keychain.TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert missing.returncode != 0
     # Staging again reuses the keychain.
     assert fixture_keychain.stage_fixture_keychain(home) == keychain
 
