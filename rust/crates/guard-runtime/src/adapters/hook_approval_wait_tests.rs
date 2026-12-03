@@ -126,7 +126,10 @@ fn qoder_names_requests_like_grok() {
 
     let singles = json!({ "guardApprovalRequestId": "req-guard" });
     let answer = plan("qoder", "PreToolUse", "require-reapproval", 4, singles);
-    assert_eq!(answer, json!({ "request_ids": ["req-guard"], "seconds": 4 }));
+    assert_eq!(
+        answer,
+        json!({ "request_ids": ["req-guard"], "seconds": 4 })
+    );
 }
 
 #[test]
