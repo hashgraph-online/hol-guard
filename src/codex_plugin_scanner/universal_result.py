@@ -64,9 +64,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     for integration in result.integrations:
         status = integration.status.strip().lower()
         failed_analyzers = tuple(
-            item.strip()
-            for item in integration.metadata.get("analyzer_gaps", "").split(",")
-            if item.strip()
+            item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
         )
         not_applicable = integration.metadata.get("applicability") == "not_applicable"
         if (status in complete_statuses and not failed_analyzers) or not_applicable:
@@ -79,11 +77,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             "error": "analyzer_failed",
             "skipped": "analyzer_skipped",
         }.get(status, "analyzer_incomplete")
-        analyzers = tuple(
-            item.strip()
-            for item in integration.metadata.get("analyzers", "").split(",")
-            if item.strip()
-        )
+        analyzers = tuple(item.strip() for item in integration.metadata.get("analyzers", "").split(",") if item.strip())
         if failed_analyzers:
             for analyzer in failed_analyzers:
                 gaps.append(
