@@ -28,7 +28,7 @@ fn a_walk_passes_a_secret_manifest_its_pattern_cannot_match() {
     assert_eq!(blocker("export"), None);
     // Words in the manifest, in any letter case, and a pattern the clearance
     // cannot read keep the manifest in the way.
-    for pattern in ["secret", "Mode", "export|cHJv", "export.*"] {
+    for pattern in ["secret", "Mode", "export|cHJv", "(?i)export"] {
         assert_eq!(blocker(pattern), Some(PathBuf::from(manifest)), "{pattern}");
     }
     // A store directory or a secret extension is never cleared by content.
@@ -76,7 +76,7 @@ fn claude_searches_pass_a_secret_manifest_they_cannot_print() {
     };
     assert!(grep("export"));
     assert!(glob("**/*.ts"));
-    for pattern in ["secret", "Mode", "export|cHJv", "export.*"] {
+    for pattern in ["secret", "Mode", "export|cHJv", "(?i)export"] {
         assert!(!grep(pattern), "{pattern}");
     }
     // Untracked, the manifest is held for its name, as before.
@@ -119,7 +119,7 @@ fn a_walk_passes_a_committed_credential_named_file_its_pattern_cannot_match() {
     write_index(&project.join(".git"), &["src/one.ts", vectors]);
     assert_eq!(blocker("export"), None);
     assert_eq!(blocker("handler|continues_past"), None);
-    for pattern in ["api_key", "Kq7v", "cases|zzz", "export.*"] {
+    for pattern in ["api_key", "Kq7v", "cases|zzz", "(?i)export"] {
         assert_eq!(blocker(pattern), Some(PathBuf::from(vectors)), "{pattern}");
     }
     // Key material and a store directory are never read for clearance, even
