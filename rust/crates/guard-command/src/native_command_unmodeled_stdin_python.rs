@@ -85,8 +85,14 @@ pub(crate) fn local_pythonpath<'a>(
             && entry.split('/').all(|part| part != "..")
     };
     let local = |entry: &str| {
+        // A relative entry resolves against the working directory, and a link
+        // there can still lead out of it (`escape -> ../outside`), so it is
+        // checked once links are resolved, like an absolute one.
         plain(entry)
-            && (!entry.starts_with('/') || workspace.is_some_and(|root| below(entry, root)))
+            && match workspace {
+                Some(root) => below(&root.join(entry), root),
+                None => !entry.starts_with('/'),
+            }
     };
     // The setting's own inherited value (`src:$PYTHONPATH`) is what the
     // program runs with when the setting is left out, so it adds nothing to
@@ -129,11 +135,11 @@ pub(crate) fn literal_inherited_pythonpath(command: &str) -> Option<String> {
     inherited.then(|| format!("PYTHONPATH={} {program}", entries.join(":")))
 }
 
-/// Whether the absolute directory `entry` is `workspace` or below it, both
-/// as written and, when it exists, once links are resolved.
-fn below(entry: &str, workspace: &Path) -> bool {
+/// Whether the directory `entry` (absolute, or joined to `workspace`) is
+/// `workspace` or below it, both as written and, when it exists, once links
+/// are resolved.
+fn below(entry: &Path, workspace: &Path) -> bool {
     let canonical_root = std::fs::canonicalize(workspace).ok();
-    let entry = Path::new(entry);
     let written = entry.starts_with(workspace)
         || canonical_root
             .as_deref()

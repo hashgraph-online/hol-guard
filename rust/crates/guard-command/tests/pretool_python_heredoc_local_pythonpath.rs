@@ -183,3 +183,66 @@ fn an_inherited_pythonpath_keeps_the_review_of_what_it_sits_beside() {
         assert_ne!(action, "allow", "{command}: {reason}");
     }
 }
+
+fn outcome_with_exported(root: &Path, command: &str, names: &[&str]) -> (String, String) {
+    let home = root.to_str().unwrap();
+    let cwd = root.join("project");
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        environment_digest: "0".repeat(64),
+        home: Some(home.to_owned()),
+        git_pager_disabled: false,
+        pager_disabled: false,
+        xdg_config_home: None,
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let result = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "claude-code",
+        "PreToolUse",
+        &json!({"tool_name":"Bash","tool_input":{"command":command}}),
+        Some(&fixture::local_admin_controls(Vec::new())),
+        None,
+        guard_command::pretool::PathContext {
+            home_dir: Some(home),
+            cwd: cwd.to_str(),
+            ..Default::default()
+        },
+        Some(&environment),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+/// The inherited value is only read as the working directory when the session
+/// leaves it unset. An exported value Guard never saw may name a directory the
+/// sandbox launcher refuses, so the command keeps its review.
+#[test]
+fn an_exported_inherited_pythonpath_keeps_the_review() {
+    let (root, _cleanup) = checkout("inherited-exported");
+    let command = "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'";
+    let unset = outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM"]);
+    assert_eq!((unset.0.as_str(), unset.1.as_str()), CONTAINED, "unset");
+    let (action, reason) =
+        outcome_with_exported(&root, command, &["GIT_CONFIG_NOSYSTEM", "PYTHONPATH"]);
+    assert_ne!(action, "sandbox-required", "exported: {reason}");
+    assert_ne!(action, "allow", "exported: {reason}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
+    let (root, _cleanup) = checkout("relative-link");
+    std::fs::create_dir_all(root.join("outside")).unwrap();
+    std::fs::write(root.join("outside/sitecustomize.py"), "print(1)\n").unwrap();
+    std::os::unix::fs::symlink("../outside", root.join("project/escape")).unwrap();
+    for command in [
+        "PYTHONPATH=escape python3 -c 'print(1)'",
+        "PYTHONPATH=src:escape python3 -c 'print(1)'",
+        "PYTHONPATH=escape python3 - <<'EOF'\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}

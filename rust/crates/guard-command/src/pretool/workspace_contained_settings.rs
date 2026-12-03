@@ -49,6 +49,15 @@ pub(in crate::pretool) fn carry_settings(
     {
         return false;
     }
+    // `src:$PYTHONPATH` keeps the value the session exports, which Guard
+    // never saw and the sandbox launcher may refuse (a directory outside the
+    // workspace). Only an unset inherited value is read as the working
+    // directory, so an exported one keeps the review of the command as sent.
+    if crate::native_command_controls::literal_inherited_pythonpath(command.trim()).is_some()
+        && inherited_pythonpath_exported(execution_environment)
+    {
+        return false;
+    }
     // A `PYTHONPATH` adds directories the program imports from, which the
     // command without its settings never read. A module found there that
     // needs what the sandbox withholds, or reads what it leaves open, keeps
@@ -117,6 +126,19 @@ fn plain_python_behind_local_path(
                     .and_then(|word| word.rsplit('/').next())
                     .is_some_and(|name| matches!(name, "python" | "python3"))
         })
+}
+
+/// Whether the session the hook runs for may export a `PYTHONPATH`. The
+/// execution environment names the variables it exports; without one, this
+/// process's own environment stands in for it.
+fn inherited_pythonpath_exported(environment: Option<&GuardExecutionEnvironmentV1>) -> bool {
+    match environment {
+        Some(environment) => environment
+            .environment_names
+            .iter()
+            .any(|name| name == "PYTHONPATH"),
+        None => std::env::var_os("PYTHONPATH").is_some_and(|value| !value.is_empty()),
+    }
 }
 
 /// The sibling repository root the sink runs `command` from, if any.
