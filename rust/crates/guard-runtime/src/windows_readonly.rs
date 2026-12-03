@@ -314,8 +314,11 @@ struct NodeBuild {
     outputs: Vec<PathBuf>,
 }
 
+fn invalid() -> RestrictedPytestError {
+    error(INVALID, "Invalid protected evaluation launch.")
+}
+
 fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
-    let invalid = || error(INVALID, "Invalid protected evaluation launch.");
     let (options, command) = arguments
         .iter()
         .position(|argument| argument == "--")
