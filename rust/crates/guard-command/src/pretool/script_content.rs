@@ -829,7 +829,8 @@ fn assess_programs(
             continue;
         };
         let mut found = Findings::default();
-        let graph = host_reach::Graph::of(&sources);
+        let workspace = super::workspace_contained::admitted_workspace(context);
+        let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
         for source in &sources {
             let code = code_lines(language, source);
             found.network |= match language {
