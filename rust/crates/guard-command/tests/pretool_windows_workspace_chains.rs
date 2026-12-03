@@ -200,7 +200,8 @@ fn a_linked_bin_shim_is_contained_like_a_written_one() {
     touch(&package);
     touch(&work.join("src/main.ts"));
     std::fs::remove_file(bin.join("vite")).unwrap();
-    std::os::windows::fs::symlink_file(Path::new("../vite/bin/vite"), bin.join("vite")).unwrap();
+    // Windows resolves a link target only when it is spelled with backslashes.
+    std::os::windows::fs::symlink_file(Path::new(r"..\vite\bin\vite"), bin.join("vite")).unwrap();
     for command in [
         "cd dashboard && ./node_modules/.bin/vite build 2>&1 | tail -15 && cd ..",
         "{ cd dashboard && ./node_modules/.bin/vite build; } && echo done",
@@ -212,7 +213,7 @@ fn a_linked_bin_shim_is_contained_like_a_written_one() {
     // A link in `.bin` that leaves `node_modules` names some other program.
     touch(&work.join("scripts/vite"));
     std::fs::remove_file(bin.join("vite")).unwrap();
-    std::os::windows::fs::symlink_file(Path::new("../../../scripts/vite"), bin.join("vite"))
+    std::os::windows::fs::symlink_file(Path::new(r"..\..\..\scripts\vite"), bin.join("vite"))
         .unwrap();
     let verdict = weighed(
         &home,
