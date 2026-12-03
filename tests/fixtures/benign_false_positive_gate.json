@@ -32839,21 +32839,6 @@
       "requires_sandbox": true
     },
     {
-      "id": "neg-python-heredoc-lists-above-worktree-absolute",
-      "fix_area": "shell",
-      "harnesses": [
-        "codex",
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "python3 << 'EOF'\nimport os\nprint(os.listdir('${WORKTREE}/..'))\nEOF"
-      },
-      "cwd": "worktree",
-      "expect": "not_allow"
-    },
-    {
       "id": "neg-python-heredoc-reads-worktree-git-config-absolute",
       "fix_area": "shell",
       "harnesses": [

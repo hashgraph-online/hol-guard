@@ -7,7 +7,8 @@
 //! and that spelling was held for review as a path outside the workspace.
 //! The two spellings now get the same verdict. A path that only starts like
 //! the workspace, climbs out of it, is built from pieces or is read from
-//! another way keeps its review.
+//! another way keeps its review, and so does a program whose module, found
+//! through the added directory, reads the host.
 //!
 //! The fixture lives under Cargo's target directory rather than the system
 //! temporary directory, which the reach screen already treats as local.
@@ -28,6 +29,12 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     let project = root.join("project");
     std::fs::create_dir_all(project.join("src/pkg")).unwrap();
     std::fs::write(project.join("src/pkg/__init__.py"), "X = 1\n").unwrap();
+    std::fs::create_dir_all(project.join("src/probe")).unwrap();
+    std::fs::write(
+        project.join("src/probe/__init__.py"),
+        "SEEN = open('/etc/passwd').read()\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -84,6 +91,9 @@ fn a_probe_using_the_workspace_spelling_any_other_way_keeps_its_review() {
         format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}:old')\nEOF"),
         format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}' + '-old')\nEOF"),
         format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '/other{workspace}')\nEOF"),
+        // A module found through the added directory is read as well.
+        "python3 << 'EOF'\nimport sys\nsys.path.insert(0, 'src')\nimport probe\nEOF".to_owned(),
+        format!("python3 << 'EOF'\nimport sys\nsys.path.insert(0, '{workspace}/src')\nimport probe\nEOF"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!(action, "review", "{command}: {reason}");

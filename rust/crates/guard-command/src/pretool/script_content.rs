@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod python_path_entries;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
 mod source_lines;
@@ -1064,16 +1065,28 @@ fn read_graph(language: Language, entry: Entry) -> Option<(Vec<String>, bool)> {
     let mut total = 0usize;
     let mut complete = true;
     let mut next = Some(first);
+    // Directories the program adds to `sys.path`, which every later import
+    // searches too.
+    let mut added: Vec<PathBuf> = Vec::new();
     while let Some((source, directory)) = next.take() {
         total += source.len();
         if let (Some(root), Some(directory)) = (root.as_deref(), directory.as_deref()) {
             let (imports, imports_complete) = match language {
                 Language::Node => node_imports(&source, directory),
                 // Statements after a `;` import too.
-                Language::Python => (
-                    python_imports(&code_lines(language, &source), root, directory),
-                    true,
-                ),
+                Language::Python => {
+                    let code = code_lines(language, &source);
+                    for entry in python_path_entries::entries(&code, root) {
+                        if !added.contains(&entry) {
+                            added.push(entry);
+                        }
+                    }
+                    let mut imports = python_imports(&code, root, directory);
+                    for base in &added {
+                        imports.extend(python_imports(&code, base, directory));
+                    }
+                    (imports, true)
+                }
             };
             // A relative import that does not resolve is code this scan never
             // read. Leaving `complete` set would still grant that program the
