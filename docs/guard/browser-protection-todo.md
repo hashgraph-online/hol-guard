@@ -707,6 +707,11 @@ transcript in the pull request (after BP-T052).
       on the filed intent.
   - Site selectors are tried before the exact, category and server ones. The covered-request sweep
     resolves nothing for a grant filed under a retired driver identity.
+  - Landed: a relayed browser call's filed and decided intent carries `session_ref_digest`, a
+    domain-separated digest of the relay's random agent-session id (`noise_session`, BP-T127), so
+    a `session-site` grant covers only calls in the session it was granted in. The protocol relay
+    sends its session too. A hook call and a silent relay record carry no session and are offered
+    no `session-site` grant.
   - Landed: a browser call reviewed through a harness hook files its intent scoped the same way
     (`hook_direct_review_browser.rs`, both hook review builders), so its card offers the site grant
     the relay's card offers. Before, the hook route filed no driver identity or target origin and
@@ -721,7 +726,7 @@ transcript in the pull request (after BP-T052).
       saved-approval step (`hook_render_site_grant.rs`) derives the site selectors from the hook
       itself and honors only the approval gate's allow for one of them.
   - Still open:
-    - The filed intent does not carry `session_ref_digest` (BP-T040) or `site_group` yet.
+    - The filed intent does not carry `site_group` yet.
   - R-SELF and deny memory come first in the order (BP-T064).
 - [x] **BP-T066** Burst coalescing: pending browser rows from one session on one origin within the
   review window render as one card with a count and a step list; resolving with a grant resolves
@@ -815,10 +820,15 @@ transcript in the pull request (after BP-T052).
   providers. Simple, Advanced, Developer densities. Playwright spec at the contract widths.
   Installed drivers come from the new read-only `GET /v1/browser/drivers`. Remembered allows are
   forgotten from the page; a new site allow is made from the approval card or the CLI.
-- [ ] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
+- [x] **BP-T075** CLI `hol-guard browser status`, `sites list|allow|block|forget`,
   `grants list|revoke`. `status`, `sites list|block|forget` and `grants list|revoke` ship as the
   native runtime's `browser-state` command (`browser_state_cli.rs`) over the BP-T073 routes; Python
-  only forwards the arguments. `sites allow` waits on its daemon route.
+  only forwards the arguments.
+  - Landed: `sites allow SITE` files nothing and calls no route. It answers
+    `site_allow_needs_approval_card` and says to allow the site on its approval card. A route proof
+    is a challenge the caller reads back, which the agent Guard reviews could answer itself, so an
+    allow from the command line would be self-approval. The daemon keeps no allow route, as the
+    BP-T073 routes already promise.
 - [x] **BP-T076** Approval-invariant regression additions: every browser review offers both choices
   under every grant target; `session-site` never suppresses them; R-SELF is a block and not a review.
   Extend `ci/gauntlet/approval_retry.json` (BP-T183) and `dashboard/e2e/approval-scope-ui.spec.ts`.
