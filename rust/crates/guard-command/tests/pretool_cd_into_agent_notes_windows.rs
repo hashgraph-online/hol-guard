@@ -128,7 +128,11 @@ fn a_linked_notes_folder_stays_under_review_on_windows() {
     std::fs::remove_dir_all(&plans).unwrap();
     junction(&plans, &outside);
     assert_ne!(
-        action(&home, &home, "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"),
+        action(
+            &home,
+            &home,
+            "cd ~/.codex/plans && sed -n 1,5p plan-todo.md"
+        ),
         "allow"
     );
 
