@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
 _POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
 _PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
+_FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
 _REQUEST_SCHEMA: Final = "guard-hook-evidence-writer-request.v1"
 _RESULT_SCHEMA: Final = "guard-hook-evidence-writer-result.v1"
 # The writer queues bounded records; the resident's own submission bound plus
@@ -123,6 +124,8 @@ class ResidentEvidenceClient:
     it, and no verdict is recalculated here.
     """
 
+    supports_final_pre_tool_activity = True
+
     def __init__(self, *, store: GuardStore) -> None:
         self._store = store
         self._guard_home = Path(store.guard_home)
@@ -176,7 +179,11 @@ class ResidentEvidenceClient:
         )
         runtime = native_runtime_status()
         identity = runtime.identity
-        activity_kind = {_PRE_TOOL_FEATURE: "pre_tool", _POST_TOOL_FEATURE: "post_tool"}.get(required_feature)
+        activity_kind = {
+            _PRE_TOOL_FEATURE: "pre_tool",
+            _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
+            _POST_TOOL_FEATURE: "post_tool",
+        }.get(required_feature)
         if (
             response is None
             and activity_kind is not None
@@ -299,6 +306,34 @@ class ResidentEvidenceClient:
                 "settled": settled,
             },
             required_feature=_PRE_TOOL_FEATURE,
+        )
+
+    def submit_final_pre_tool_activity(
+        self,
+        *,
+        harness: str,
+        payload: Mapping[str, object],
+        response: Mapping[str, object],
+        settled: bool,
+        receipt: Mapping[str, object] | None = None,
+        receipt_id: object = None,
+    ) -> bool:
+        """Queue a final PreToolUse response and its receipt in Rust order."""
+        return self._queued(
+            {
+                "action": "submit_final_pre_tool_activity",
+                "harness": harness,
+                "payload": dict(payload),
+                "response": {
+                    key: response[key]
+                    for key in ("policy_action", "prompted", "approval_reuse_status")
+                    if key in response
+                },
+                "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
+                "receipt_id": receipt_id,
+                "settled": settled,
+            },
+            required_feature=_FINAL_PRE_TOOL_FEATURE,
         )
 
     def submit_composio_discovery(

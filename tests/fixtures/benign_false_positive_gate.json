@@ -11223,6 +11223,68 @@
       "expect": "allow"
     },
     {
+      "id": "glob-names-past-env-across-org-repos",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-names-of-one-repo-with-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "service-api"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-names-of-hidden-config-folders",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "*/.storybook/*"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-names-of-the-home-folder-from-org",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-missing-credential-store-folder",
       "fix_area": "negative",
       "harnesses": [
@@ -29618,6 +29680,23 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-commit-quoted-trailer-with-credential-word",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add -A && git commit -m \"fix: preserve URL passwords when the username is empty\n\nCo-Authored-By: Dev <noreply@example.com>\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "session-git-commit-heredoc-message",
       "fix_area": "git",
       "harnesses": [
@@ -40332,6 +40411,38 @@
       "expect": "allow"
     },
     {
+      "id": "gauntlet-pytest-test-shells-out-write",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf 'import subprocess\\n\\n\\ndef test_filter():\\n    out = subprocess.run(\"printf a | sed s/a/b/\", shell=True, capture_output=True, text=True)\\n    assert out.stdout == \"b\"\\n' > test_shell_filter.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-pytest-test-shells-out-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "source .venv/bin/activate && python3 -m pytest -q test_shell_filter.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "gauntlet-venv-activate-interpreter-isolated-pytest",
       "fix_area": "shell",
       "harnesses": [
@@ -43352,6 +43463,102 @@
         "command": "cat ${HOME}/.claude/.credentials.json"
       },
       "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-repo-past-committed-credential-named-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-repo-for-function-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "def reset",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-vectors-folder-for-absent-word",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "ApiKeyForm",
+        "path": "${HOME}/Code/scanner-kit/testdata"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-repo-for-key-name-in-committed-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "aws_access_key_id",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-vectors-folder-for-any-character",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/Code/scanner-kit/testdata"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-from-repo-into-cloud-credentials",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws"
+      },
+      "cwd": "credential_named_sources",
       "expect": "not_allow"
     },
     {
