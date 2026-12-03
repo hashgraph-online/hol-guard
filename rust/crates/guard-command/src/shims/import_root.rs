@@ -5,33 +5,19 @@
 //! comparison normalizes that line away, so this check flags those shims as
 //! stale and lets repair rewrite them for the running version.
 
-use std::collections::BTreeSet;
-
-use super::frozen::sidecar_path;
+use super::frozen::{path_aliases, sidecar_path};
 use super::generate::needs_shell_wrapper;
 use super::values::{parse_py_str_list, py_splitlines};
 use super::{ShimFacts, ShimResult};
 
-/// The string assigned on the first `guard_cli_cwd = '...'` line (or the
-/// legacy `guard_cwd = '...'`).
+/// The string assigned on the first `guard_cli_cwd = '...'` line.
 fn guard_cli_cwd(content: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(content).ok()?;
     py_splitlines(text).into_iter().find_map(|line| {
-        let literal = line
-            .strip_prefix("guard_cli_cwd = ")
-            .or_else(|| line.strip_prefix("guard_cwd = "))?;
+        let literal = line.strip_prefix("guard_cli_cwd = ")?;
         let mut values = parse_py_str_list(&format!("[{literal}]"))?;
         (values.len() == 1).then(|| values.remove(0))
     })
-}
-
-fn aliases(facts: &ShimFacts, path: &str) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    names.insert(facts.norm(path));
-    if let Ok(resolved) = facts.resolve(path) {
-        names.insert(resolved);
-    }
-    names
 }
 
 /// `false` only when a frozen shim's source names a Guard import root other
@@ -60,7 +46,7 @@ pub(crate) fn import_root_is_current(
     let Some(cwd) = guard_cli_cwd(&source) else {
         return Ok(true);
     };
-    Ok(!aliases(facts, &cwd).is_disjoint(&aliases(facts, &facts.import_root)))
+    Ok(!path_aliases(facts, &cwd).is_disjoint(&path_aliases(facts, &facts.import_root)))
 }
 
 #[cfg(all(test, unix))]
@@ -99,14 +85,10 @@ mod tests {
     }
 
     #[test]
-    fn reads_current_and_legacy_cwd_lines() {
+    fn reads_the_guard_cli_cwd_line() {
         assert_eq!(
             guard_cli_cwd(b"x = 1\nguard_cli_cwd = '/a/b'\n").as_deref(),
             Some("/a/b")
-        );
-        assert_eq!(
-            guard_cli_cwd(b"guard_cwd = \"/c\"\n").as_deref(),
-            Some("/c")
         );
         assert_eq!(guard_cli_cwd(b"guard_cli_cwd = Path('/a')\n"), None);
     }

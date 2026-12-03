@@ -20,7 +20,7 @@ or workspace, also falls through to the gated install unchanged.
 from __future__ import annotations
 
 import argparse
-import json
+import sqlite3
 from collections.abc import Mapping
 from typing import TextIO
 
@@ -28,8 +28,14 @@ from ..harness_context import HarnessContext
 from ..runtime_artifact_reconciliation import reconcile_runtime_artifacts
 from ..store import GuardStore
 from .install_targets import _resolve_targets
+from .managed_install_payload import managed_install_payload
+from .render import emit_guard_payload
 
 _EXPLICIT_LOCATION_ARGS = ("home", "guard_home", "workspace")
+# A store or runtime that cannot answer (for example a missing native runtime)
+# leaves the install to the gated path, which knows how to restore the runtime.
+# A schema-lock ``TimeoutError`` is an ``OSError`` and takes the same route.
+_UNAVAILABLE = (OSError, RuntimeError, ValueError, TypeError, sqlite3.Error)
 
 
 def _requested_harnesses(args: argparse.Namespace) -> list[str] | None:
@@ -63,35 +69,43 @@ def rebind_active_installs(
     context: HarnessContext,
     output_stream: TextIO,
 ) -> int | None:
-    """Return an exit code when the install was satisfied by the ungated rebind, else ``None``."""
+    """Return an exit code when the install was satisfied by the ungated rebind, else ``None``.
+
+    This is glue over the Python reconcile pass, which has no native equivalent
+    yet; it moves to Rust with ``reconcile_runtime_artifacts``.
+    """
 
     requested = _requested_harnesses(args)
     if requested is None:
         return None
-    store = GuardStore(context.guard_home)
     try:
+        store = GuardStore(context.guard_home, prime_policy_integrity=False)
         targets = _resolve_targets("install", requested, False, context, store)
-    except ValueError:
+        active = _active_installs(store)
+        if not targets or any(target not in active for target in targets):
+            return None
+        result = reconcile_runtime_artifacts(store, home_dir=context.home_dir)
+        if not result.healthy:
+            return None
+        refreshed = _active_installs(store)
+        if any(target not in refreshed for target in targets):
+            return None
+        managed_installs = [managed_install_payload(dict(refreshed[target])) for target in targets]
+    except _UNAVAILABLE:
         return None
-    active = _active_installs(store)
-    if not targets or any(target not in active for target in targets):
-        return None
-    result = reconcile_runtime_artifacts(store, home_dir=context.home_dir)
-    if not result.healthy:
-        return None
-    refreshed = _active_installs(store)
-    if any(target not in refreshed for target in targets):
-        return None
-    payload = {
+    payload: dict[str, object] = {
         "command": "install",
         "status": "current",
-        "managed_installs": [refreshed[target] for target in targets],
+        "managed_installs": managed_installs,
+        "auto_detected": False,
         "rebound": [target for target in targets if target in result.repaired_harnesses],
         "refreshed_launchers": list(result.refreshed_launchers),
         "repaired_package_managers": list(result.repaired_package_managers),
     }
+    if len(managed_installs) == 1:
+        payload["managed_install"] = managed_installs[0]
     if bool(getattr(args, "json", False)):
-        print(json.dumps(payload, indent=2, default=str), file=output_stream)
+        emit_guard_payload("install", payload, True, output_stream)
     else:
         print(f"Guard hooks are current for {', '.join(targets)}.", file=output_stream)
     return 0

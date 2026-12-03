@@ -53,13 +53,14 @@ def _wire(
             errors=errors,
         )
 
-    monkeypatch.setattr(install_rebind, "GuardStore", lambda _home: store)
+    monkeypatch.setattr(install_rebind, "GuardStore", lambda _home, **_kwargs: store)
     monkeypatch.setattr(
         install_rebind,
         "_resolve_targets",
         lambda _command, requested, _all, _context, _store: list(requested),
     )
     monkeypatch.setattr(install_rebind, "reconcile_runtime_artifacts", reconcile)
+    monkeypatch.setattr(install_rebind, "managed_install_payload", lambda row: {**row, "summarized": True})
     return calls
 
 
@@ -87,6 +88,54 @@ def test_active_installs_are_rebound_without_the_gate(monkeypatch: pytest.Monkey
     assert payload["status"] == "current"
     assert payload["rebound"] == ["codex"]
     assert payload["repaired_package_managers"] == ["npm"]
+    assert "managed_install" not in payload
+
+
+def test_single_target_reply_keeps_the_install_shape_and_redacts_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    workspace = str(Path.home() / "private-checkout")
+    _wire(monkeypatch, [{"harness": "codex", "active": True, "workspace": workspace}])
+    output = io.StringIO()
+
+    exit_code = install_rebind.rebind_active_installs(
+        _parse(["install", "codex", "--json"]),
+        context=_context(tmp_path),
+        output_stream=output,
+    )
+
+    assert exit_code == 0
+    payload = cast(dict[str, object], json.loads(output.getvalue()))
+    managed = cast(dict[str, object], payload["managed_install"])
+    assert managed["harness"] == "codex"
+    assert managed["summarized"] is True
+    assert payload["auto_detected"] is False
+    assert workspace not in output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("native list_managed_installs returned no answer"), TimeoutError("schema lock busy")],
+)
+def test_an_unavailable_store_falls_through_to_the_gated_install(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    error: Exception,
+) -> None:
+    # The gated path restores a missing native runtime; the rebind must not stop first.
+    def unavailable(_home: object, **_kwargs: object) -> object:
+        raise error
+
+    monkeypatch.setattr(install_rebind, "GuardStore", unavailable)
+
+    exit_code = install_rebind.rebind_active_installs(
+        _parse(["install", "codex", "--json"]),
+        context=_context(tmp_path),
+        output_stream=io.StringIO(),
+    )
+
+    assert exit_code is None
 
 
 def test_a_reconcile_error_on_another_artifact_keeps_the_gate(

@@ -58,7 +58,7 @@ pub(crate) fn wrapper_interpreter(facts: &ShimFacts, wrapper: &[u8]) -> Option<S
     None
 }
 
-fn path_aliases(facts: &ShimFacts, path: &str) -> BTreeSet<String> {
+pub(super) fn path_aliases(facts: &ShimFacts, path: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     names.insert(facts.norm(path));
     if let Ok(resolved) = facts.resolve(path) {
