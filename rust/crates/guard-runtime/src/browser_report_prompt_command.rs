@@ -24,7 +24,7 @@ use guard_command::browser_driver_compile::{
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
-use crate::approval_browser_card::{envelope_text, tool_input};
+use crate::approval_browser_card::{envelope_text, launched_server, tool_input};
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 
 pub(crate) const COMMAND: &str = "browser-report-prompt";
@@ -197,11 +197,10 @@ fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value
     let Some(harness_tool_name) = envelope_text(envelope, "tool_name").or(mcp_tool) else {
         return not_browser();
     };
-    let call = BrowserToolCallIdentity::named(
-        harness_tool_name,
-        envelope_text(envelope, "mcp_server"),
-        mcp_tool,
-    );
+    let launched = launched_server(envelope, &stored.harness);
+    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
+    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
+    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
     let Some(matched) = match_browser_driver(drivers, &call) else {
         return not_browser();
     };
