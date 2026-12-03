@@ -44,8 +44,9 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     }
     let after_scheme = &url[scheme_end + 3..];
     // A second link nested in this one (`?next=https://real.host/cb?token=`)
-    // carries the parameter to its own host, not the reserved one.
-    if after_scheme.contains("//") {
+    // carries the parameter to its own host, not the reserved one, however
+    // its separator is spelled.
+    if carries_second_link(after_scheme) {
         return false;
     }
     let authority = &after_scheme[..after_scheme
@@ -162,6 +163,9 @@ mod tests {
             format!("see https://app.example.test/?token=abc&next=https%3A%5C%5Capi.example-corp.com%5Ccb?token={hex} now\n"),
             format!("see https://api.example-corp.com\\.example.test/cb?token={hex} now\n"),
             format!("see https://api.example-corp.com%2F.example.test/cb?token={hex} now\n"),
+            format!("see https://app.example.test/go?u=https:/api.example-corp.com/cb?token={hex}"),
+            format!("see https://app.example.test/go?u=https:\\api.example-corp.com/cb?token={hex}"),
+            format!("see https://app.example.test/go?u=https:%2F%2Fapi.example-corp.com/cb?token={hex}"),
         ] {
             assert!(flagged(&text), "{text}");
         }
