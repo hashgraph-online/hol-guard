@@ -108,8 +108,10 @@ fn spend_live_resume(guard_home: &Path, request_id: &str, deadline: Instant) -> 
     let Ok(now) = crate::lifecycle::utc_now_isoformat() else {
         return false;
     };
-    let left = i64::try_from(remaining(deadline).as_millis()).unwrap_or(i64::MAX);
-    let answer_by = crate::guard_store_native_review_consume::unix_millis().saturating_add(left);
+    let now_ms = crate::guard_store_native_review_consume::unix_millis();
+    let left_ms = remaining(deadline).as_millis();
+    let left = i64::try_from(left_ms).unwrap_or(i64::MAX);
+    let answer_by = now_ms.saturating_add(left);
     let mut args = Map::new();
     args.insert("request_id".to_owned(), json!(request_id));
     args.insert("now".to_owned(), json!(now));
