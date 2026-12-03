@@ -82,11 +82,11 @@ fn claude_searches_pass_a_secret_manifest_they_cannot_print() {
     // Untracked, the manifest is held for its name, as before.
     write_index(&project.join(".git"), &["src/one.ts"]);
     assert!(!grep("export"));
-    assert!(!glob("**/*.ts"));
-    // Committed again, an `.env` beside it still holds the listing.
+    // A glob inside the project prints names only, so neither holds it.
+    assert!(glob("**/*.ts"));
     write_index(&project.join(".git"), &["src/one.ts", manifest]);
     write(&project.join(".env"), "MODE=prod\n");
-    assert!(!glob("**/*.ts"));
+    assert!(glob("**/*.ts"));
     assert!(!grep("mode"));
 }
 
