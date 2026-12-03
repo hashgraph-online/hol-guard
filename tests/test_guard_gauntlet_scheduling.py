@@ -273,3 +273,58 @@ def test_host_slots_fall_back_to_their_own_count_when_capacity_is_invalid(tmp_pa
         lease.release()
     (slots_dir / "capacity").unlink()
     assert slots.try_acquire() is not None
+
+
+def test_load_gate_waits_on_low_memory_without_a_budget() -> None:
+    now = [0.0]
+    low = [True]
+    lines: list[str] = []
+    gate = parallel.LoadGate(
+        4.0,
+        max_wait=10.0,
+        clock=lambda: now[0],
+        load=lambda: (1.0, 0.0, 0.0),
+        notify=lines.append,
+        memory=lambda: low[0],
+    )
+    assert gate() is False
+    now[0] = 3600.0
+    # Unlike host load, low memory never runs out of wait budget.
+    assert gate() is False
+    low[0] = False
+    assert gate() is True
+    assert lines == [
+        "gauntlet: host memory is low; waiting for running cases to free it",
+        "gauntlet: host memory recovered; resuming",
+    ]
+
+
+def test_load_gate_blocks_on_low_memory_after_the_load_budget_is_spent() -> None:
+    now = [0.0]
+    low = [False]
+    gate = parallel.LoadGate(
+        4.0,
+        max_wait=1.0,
+        clock=lambda: now[0],
+        load=lambda: (9.0, 0.0, 0.0),
+        notify=lambda _: None,
+        memory=lambda: low[0],
+    )
+    assert gate() is False
+    now[0] = 2.0
+    assert gate() is True  # load budget spent
+    low[0] = True
+    assert gate() is False
+
+
+def test_host_memory_low_reads_linux_meminfo(monkeypatch, tmp_path) -> None:
+    meminfo = tmp_path / "meminfo"
+    real_path = parallel.Path
+    monkeypatch.setattr(parallel.sys, "platform", "linux")
+    monkeypatch.setattr(parallel, "Path", lambda value: meminfo if value == "/proc/meminfo" else real_path(value))
+    meminfo.write_text("MemTotal:       1000 kB\nMemFree: 10 kB\nMemAvailable:    100 kB\n")
+    assert parallel.host_memory_low() is True
+    meminfo.write_text("MemTotal:       1000 kB\nMemFree: 10 kB\nMemAvailable:    400 kB\n")
+    assert parallel.host_memory_low() is False
+    meminfo.unlink()
+    assert parallel.host_memory_low() is False

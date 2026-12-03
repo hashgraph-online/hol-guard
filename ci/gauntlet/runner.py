@@ -69,7 +69,7 @@ from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
-from .parallel import HostSlots, Lease, LoadGate, run_scheduled, validate_jobs
+from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, validate_jobs
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -612,7 +612,7 @@ def run_suite(
         if host_slots is not None
         else None
     )
-    gate = LoadGate(max_load, max_wait=max_load_wait) if max_load is not None else None
+    gate = LoadGate(max_load, max_wait=max_load_wait, memory=host_memory_low) if max_load is not None else None
     completed: dict[str, dict[str, Any]] = {}
     retries = CaseRetries(case_retries, cases=output / "cases", superseded=output / "superseded")
 

@@ -220,6 +220,11 @@ class LoadGate:
     Waiting is itself bounded: after ``max_wait`` cumulative seconds spent blocked
     the gate admits unconditionally for the rest of its life, so a persistently
     busy host cannot starve a run forever.
+
+    ``memory`` reports whether the host is short of memory. That check has no
+    wait budget: starting another case on a host that is already swapping is how
+    a run hangs the whole machine, so the gate keeps waiting for running cases to
+    finish and free memory, however long that takes.
     """
 
     def __init__(
@@ -230,8 +235,11 @@ class LoadGate:
         clock: Callable[[], float] = time.monotonic,
         load: Callable[[], tuple[float, float, float]] | None = None,
         notify: Callable[[str], None] | None = None,
+        memory: Callable[[], bool] | None = None,
     ):
         self.max_load = max_load
+        self._memory = memory
+        self._memory_waiting = False
         self.max_wait = max_wait
         self._clock = clock
         self._load = load or os.getloadavg
@@ -243,6 +251,14 @@ class LoadGate:
 
     def __call__(self) -> bool:
         """One notify line per wait episode: when it starts, ends, or hits the budget."""
+        if self._memory is not None and self._memory():
+            if not self._memory_waiting:
+                self._memory_waiting = True
+                self._notify("gauntlet: host memory is low; waiting for running cases to free it")
+            return False
+        if self._memory_waiting:
+            self._memory_waiting = False
+            self._notify("gauntlet: host memory recovered; resuming")
         if self._exhausted:
             return True
         now = self._clock()
@@ -263,6 +279,46 @@ class LoadGate:
             self._exhausted = True
             self._notify(f"gauntlet: host load still {current:g}; waited {waited:g}s, proceeding")
         return self._exhausted
+
+
+LOW_MEMORY_FREE_PERCENT = 10
+_DARWIN_CRITICAL_PRESSURE = 4
+
+
+def _darwin_sysctl_int(name: str) -> int | None:
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    value = ctypes.c_int(0)
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        return None
+    return value.value
+
+
+def host_memory_low() -> bool:
+    """True when the host is short of memory: macOS critical pressure or little memory left free.
+
+    Unknown platforms and read failures report False so the gate never blocks on
+    a reading it cannot make.
+    """
+    try:
+        if sys.platform == "darwin":
+            level = _darwin_sysctl_int("kern.memorystatus_vm_pressure_level")
+            free = _darwin_sysctl_int("kern.memorystatus_level")
+            return (level is not None and level >= _DARWIN_CRITICAL_PRESSURE) or (
+                free is not None and free <= LOW_MEMORY_FREE_PERCENT
+            )
+        if sys.platform.startswith("linux"):
+            fields: dict[str, int] = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                name, _, rest = line.partition(":")
+                fields[name] = int(rest.split()[0])
+            total, available = fields.get("MemTotal"), fields.get("MemAvailable")
+            return bool(total) and available is not None and available * 100 <= total * LOW_MEMORY_FREE_PERCENT
+    except (OSError, ValueError, AttributeError):
+        return False
+    return False
 
 
 def run_scheduled(
