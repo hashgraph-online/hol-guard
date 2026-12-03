@@ -318,9 +318,7 @@ def _review_native_edge_once(
                             # The hook's answer-by time: a spend the store only
                             # reaches after it keeps the approval for a retry.
                             spend_before_ms=(
-                                None
-                                if deadline is None
-                                else int((time.time() + deadline - time.monotonic()) * 1000)
+                                None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
                             ),
                         )
                     if spent == "pending":
