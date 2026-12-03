@@ -769,7 +769,10 @@ fn evaluate_envelope(
                     &reviewed.command,
                     context,
                     execution_environment,
-                    super::workspace_contained::host_eligible(harness, event, payload),
+                    // Windows has its own sandbox route, which reads the
+                    // command into steps instead of running a shell.
+                    super::workspace_contained::host_eligible(harness, event, payload)
+                        || super::workspace_contained::windows_eligible(harness, event),
                 )
             {
                 return projected;

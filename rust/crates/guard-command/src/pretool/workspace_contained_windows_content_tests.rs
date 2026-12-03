@@ -94,3 +94,56 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
         assert!(!admitted(command), "{command}");
     }
 }
+
+/// The whole hook path, settings carry included: a heredoc behind a
+/// workspace `PYTHONPATH` takes the Windows workspace route, as it does in the
+/// macOS sandbox, while a `PYTHONPATH` outside the workspace keeps its review.
+#[cfg(windows)]
+#[test]
+fn a_heredoc_behind_a_workspace_pythonpath_runs_in_the_windows_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let home = std::path::PathBuf::from(home.to_str().unwrap().trim_start_matches(r"\\?\"));
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    let (home, cwd) = (home.to_str().unwrap(), app.to_str().unwrap());
+    let controls = crate::pretool::workspace_contained_tests::controls();
+    let env = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: vec!["PATH".into(), "HOME".into(), "USERPROFILE".into()],
+        environment_digest: "0".repeat(64),
+        home: Some(home.to_owned()),
+        git_pager_disabled: true,
+        pager_disabled: true,
+        xdg_config_home: Some(format!("{home}\\.config")),
+        git_config_no_system: true,
+        library_search_paths: Default::default(),
+        node_options_inert: false,
+        cargo_home_default: false,
+        git_config_environment_inert: false,
+    };
+    let context = crate::pretool::PathContext {
+        home_dir: Some(home),
+        cwd: Some(cwd),
+        ..Default::default()
+    };
+    let decide = |command: &str| {
+        crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            context,
+            Some(&env),
+        )
+    };
+    let contained =
+        decide("PYTHONPATH=src python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF");
+    assert_eq!(contained.reason_code, super::REASON);
+    assert_eq!(contained.minimum_action, "sandbox-required");
+    let outside = decide("PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF");
+    assert_ne!(outside.minimum_action, "sandbox-required");
+    assert_ne!(outside.minimum_action, "allow");
+}
