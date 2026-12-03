@@ -276,6 +276,15 @@ fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
         "{}",
         host.text
     );
+    // The text names the folder as a command would; the plan keeps the
+    // canonical folder the sink checks against the chain's root.
+    assert!(!host.text.contains("//?/"), "{}", host.text);
+    assert!(
+        host.cwd.starts_with(&chain.root),
+        "{:?} {:?}",
+        host.cwd,
+        chain.root
+    );
     assert!(matches!(chain.steps[2].action, Action::Run(_)));
 }
 

@@ -933,7 +933,7 @@ fn list(tokens: &[Token], current: &Path, root: &Path) -> Option<PathBuf> {
     (directory.is_dir() && within(&directory, root)).then_some(directory)
 }
 
-/// The directory a host step runs in, as the user would write it: a
+/// The directory a host step's judged text names, as the user would write it: a
 /// canonical drive path loses its `\\?\` prefix, which the hook would
 /// otherwise judge as a device path rather than the workspace.
 fn host_directory(current: &Path) -> PathBuf {
@@ -960,8 +960,8 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
     if !words.iter().all(|word| plain(word)) {
         return None;
     }
-    let cwd = host_directory(current);
-    let directory = cwd.to_string_lossy().replace('\\', "/");
+    let cwd = python_resolved(current, current.to_path_buf());
+    let directory = host_directory(current).to_string_lossy().replace('\\', "/");
     if directory.contains('\'') {
         return None;
     }
@@ -991,8 +991,8 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
-    let cwd = host_directory(current);
-    let directory = cwd.to_string_lossy().replace('\\', "/");
+    let cwd = python_resolved(current, current.to_path_buf());
+    let directory = host_directory(current).to_string_lossy().replace('\\', "/");
     if directory.contains('\'') {
         return None;
     }
