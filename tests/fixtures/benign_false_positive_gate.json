@@ -84765,6 +84765,62 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-playwright-evaluate-site-grant",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => document.title"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-evaluate-saved-exact",
+      "server": "playwright",
+      "tool": "browser_evaluate",
+      "arguments": {
+        "function": "() => document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-playwright-tabs-list-saved-exact",
+      "server": "playwright",
+      "tool": "browser_tabs",
+      "arguments": {
+        "action": "list"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-resize-saved-exact",
+      "server": "playwright",
+      "tool": "browser_resize",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-file-upload-saved-exact",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": []
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-click-link",
       "server": "playwright",
       "tool": "browser_click",

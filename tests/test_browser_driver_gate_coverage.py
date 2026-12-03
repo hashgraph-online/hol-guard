@@ -5,15 +5,17 @@ Four rules over ``mcp_cases`` of ``tests/fixtures/benign_false_positive_gate.jso
 1. Every tool of the gate's driver stand-ins and of every shipped driver profile
    (``contributions/browser-drivers``) has a row on a server the driver answers as.
 2. Every verb a shipped profile maps has an ``allow`` row under a grant preset and a row that is not
-   ``allow``, both on tools the profile maps to that verb.
+   ``allow``, both on tools the profile maps to that verb. A verb no site grant may cover (anything
+   outside the routine verbs) is granted by an exact saved approval instead, the pair
+   ``extensions generate --browser`` drafts for it.
 3. Every shipped provider manifest (``contributions/provider-integrations``) has a row, naming it
    in ``provider``, for each verdict and failure state.
 4. Every browser protect row (an id starting ``neg-``) has a benign pair: an ``allow`` row for the
    same server and tool.
 
 Rules 1 to 3 also run against a synthetic driver and provider here. The first-party profiles map
-more tools than the driver stand-in serves, and no grant preset is wired yet, so their current gaps
-are listed in ``tests/fixtures/browser_driver_gate_baseline.json``. A gap missing from that file
+more tools than the driver stand-in serves, so their current gaps are listed in
+``tests/fixtures/browser_driver_gate_baseline.json``. A gap missing from that file
 fails, and so does a listed gap that has closed: the list only shrinks.
 """
 
@@ -36,6 +38,10 @@ _BASELINE = _ROOT / "tests" / "fixtures" / "browser_driver_gate_baseline.json"
 
 # Presets that grant a site or a verb class (PRD 8.2); an exact saved approval is not a class grant.
 GRANT_STATES = frozenset({"site-grant", "session-site-grant", "saved-verb-site"})
+# Verbs a site grant may cover (``ROUTINE_VERBS`` in ``browser_driver_gate_rows.rs``). Any other verb
+# is only ever allowed by an exact saved approval, so that preset is its grant row.
+ROUTINE_VERBS = frozenset({"Navigate", "Read", "Screenshot", "Scroll", "Click", "Type", "Key", "Select"})
+SAVED_EXACT = "saved-exact"
 # A provider's verdicts and the state it fails into (PRD 8.3).
 PROVIDER_STATES = ("provider-ok", "provider-unknown", "provider-caution", "provider-danger", "provider-down")
 
@@ -81,7 +87,8 @@ def verb_class_gaps(profile: dict[str, Any], rows: list[Row]) -> list[str]:
     gaps = []
     for verb, tools in sorted(by_verb.items()):
         mapped = [row for row in rows if row["server"] in servers and row["tool"] in tools]
-        if not any(row["expect"] == "allow" and row.get("state", "none") in GRANT_STATES for row in mapped):
+        granted = GRANT_STATES if verb in ROUTINE_VERBS else GRANT_STATES | {SAVED_EXACT}
+        if not any(row["expect"] == "allow" and row.get("state", "none") in granted for row in mapped):
             gaps.append(f"{verb}: no allow row under a grant")
         if not any(row["expect"] != "allow" for row in mapped):
             gaps.append(f"{verb}: no row that is not allow")
@@ -187,6 +194,18 @@ def test_a_verb_needs_both_a_granted_allow_and_a_stop() -> None:
         "Type: no allow row under a grant",
         "Type: no row that is not allow",
     ]
+
+
+def test_a_verb_no_site_grant_covers_is_granted_by_an_exact_saved_approval() -> None:
+    profile = {**_PILOT, "tools": [{"name": "run", "verb": "Evaluate"}, {"name": "go", "verb": "Navigate"}]}
+    rows = [
+        _row("neg-pilot-run-site-grant", "pilot-browser", "run", "block", state="site-grant"),
+        _row("pilot-run-exact", "pilot-browser", "run", "allow", state="saved-exact"),
+        _row("neg-pilot-go", "pilot-browser", "go", "block"),
+        _row("pilot-go-exact", "pilot-browser", "go", "allow", state="saved-exact"),
+    ]
+    # A routine verb still needs a class grant; an exact approval proves nothing about the site.
+    assert verb_class_gaps(profile, rows) == ["Navigate: no allow row under a grant"]
 
 
 def test_a_cdp_passthrough_tool_adds_no_verb_of_its_own() -> None:
