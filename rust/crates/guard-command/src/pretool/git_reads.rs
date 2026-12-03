@@ -403,11 +403,13 @@ pub(super) fn safe_git_arguments(
                 })
             });
     }
-    if matches!(subcommand, "name-rev" | "show-branch" | "check-ref-format") {
-        // None of the three starts a pager of its own, runs a configured
-        // driver or opens a working-tree file, but an explicit `pager.<verb>`
-        // key can still name a program, so the configuration probe clears
-        // that first.
+    if matches!(
+        subcommand,
+        "name-rev" | "show-branch" | "check-ref-format" | "verify-commit" | "verify-tag"
+    ) {
+        // None starts a pager of its own or opens a working-tree file; the
+        // configuration probe clears explicit `pager.<verb>` and verification
+        // program settings first.
         return allow_helper_context;
     }
     if matches!(subcommand, "var" | "patch-id" | "stripspace") {

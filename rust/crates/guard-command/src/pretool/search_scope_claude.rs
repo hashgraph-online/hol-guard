@@ -7,8 +7,11 @@ use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_direc
 use serde_json::Value;
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
-/// directory whose whole reachable tree holds no sensitive file. The pattern
-/// must stay inside that directory: relative, no `..`, no alternation or escapes.
+/// directory whose whole reachable tree holds no sensitive file, or under a
+/// directory inside the workspace, where a name is no more than `find .` or
+/// Oh My Pi's `glob` would print. Reading a sensitive file it names stays
+/// gated. The pattern must stay inside that directory: relative, no `..`, no
+/// alternation or escapes.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -51,7 +54,44 @@ pub(super) fn bounded_glob_scope_proven(
         Some(Value::String(path)) if !path.is_empty() => path.as_str(),
         Some(_) => return false,
     };
+    if let Some(prefix) = literal_directory_prefix(pattern) {
+        let narrowed = if target == "." {
+            prefix.to_owned()
+        } else {
+            format!("{}/{prefix}", target.trim_end_matches('/'))
+        };
+        if unfiltered_directory_scope_proven(&narrowed, home_dir, cwd) {
+            return true;
+        }
+    }
     unfiltered_directory_scope_proven(target, home_dir, cwd)
+        || super::omp_glob_scope_proven(target, home_dir, cwd, false)
+}
+
+/// Leading literal non-hidden directory segments of a relative glob pattern
+/// (leaving at least one trailing pattern segment), e.g. `src/ui` from
+/// `src/ui/**/*.tsx`. Hidden segments (starting with `.`) stay un-narrowed.
+fn literal_directory_prefix(pattern: &str) -> Option<&str> {
+    let mut end = 0usize;
+    let mut parts = pattern.split('/').peekable();
+    while let Some(part) = parts.next() {
+        // Leave at least one trailing segment for the file/glob itself.
+        if parts.peek().is_none() {
+            break;
+        }
+        if part.is_empty()
+            || part.starts_with('.')
+            || part.contains(['*', '?', '[', ']', '{', '}', '\\'])
+        {
+            break;
+        }
+        end = if end == 0 {
+            part.len()
+        } else {
+            end + 1 + part.len()
+        };
+    }
+    (end > 0).then(|| &pattern[..end])
 }
 
 pub(in crate::pretool) fn claude_glob_scope_proven(
@@ -81,7 +121,7 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         return false;
     };
     let Some(root) = verified_directory_root(target, home_dir, cwd) else {
-        return false;
+        return super::absent_search_root(target, home_dir, cwd);
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
@@ -100,3 +140,7 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
         )
         .is_ok()
 }
+
+#[cfg(test)]
+#[path = "qoder_git_and_glob_tests.rs"]
+mod qoder_git_and_glob_tests;
