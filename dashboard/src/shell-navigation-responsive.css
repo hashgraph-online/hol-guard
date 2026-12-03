@@ -74,9 +74,18 @@
     color: #64748b;
   }
 
-  .guard-shell-sidebar__collapse:hover,
-  .guard-shell-sidebar__expand:hover,
-  .guard-shell-sidebar__drawer-trigger:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__collapse:hover,
+    .guard-shell-sidebar__expand:hover,
+    .guard-shell-sidebar__drawer-trigger:hover {
+      border-color: rgb(45 117 219 / 0.3);
+      color: #1e3a8a;
+    }
+  }
+
+  .guard-shell-sidebar__collapse:active,
+  .guard-shell-sidebar__expand:active,
+  .guard-shell-sidebar__drawer-trigger:active {
     border-color: rgb(45 117 219 / 0.3);
     color: #1e3a8a;
   }
@@ -102,7 +111,15 @@
     color: rgb(255 255 255 / 0.72);
   }
 
-  .guard-shell-sidebar__collapse:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__collapse:hover {
+      border-color: rgb(255 255 255 / 0.34);
+      background: rgb(255 255 255 / 0.18);
+      color: white;
+    }
+  }
+
+  .guard-shell-sidebar__collapse:active {
     border-color: rgb(255 255 255 / 0.34);
     background: rgb(255 255 255 / 0.18);
     color: white;
@@ -182,7 +199,14 @@
     transform: translateY(-50%);
   }
 
-  .guard-shell-navigation-link--sidebar:hover {
+  @media (hover: hover) {
+    .guard-shell-navigation-link--sidebar:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+  }
+
+  .guard-shell-navigation-link--sidebar:active {
     background: #e2e8f0;
     color: #0f172a;
   }
@@ -190,6 +214,12 @@
   .guard-shell-navigation-link--sidebar[data-active="true"] {
     background: rgb(45 117 219 / 0.09);
     color: #1d4ed8;
+  }
+
+  /* Equal specificity to :active, so the selected rule above would otherwise win
+   * and the current section would show no press feedback. */
+  .guard-shell-navigation-link--sidebar[data-active="true"]:active {
+    background: rgb(45 117 219 / 0.16);
   }
 
   .guard-shell-navigation-link--sidebar[data-active="true"]::before {
@@ -242,7 +272,14 @@
     margin-top: 0.35rem;
   }
 
-  .guard-shell-sidebar__quick-actions > a:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__quick-actions > a:hover {
+      border-color: rgb(45 117 219 / 0.28);
+      color: #0f172a;
+    }
+  }
+
+  .guard-shell-sidebar__quick-actions > a:active {
     border-color: rgb(45 117 219 / 0.28);
     color: #0f172a;
   }

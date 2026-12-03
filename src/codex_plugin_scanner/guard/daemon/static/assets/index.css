@@ -8111,8 +8111,8 @@
       height: 100%;
     }
 
-    .sm\:max-h-\[92dvh\] {
-      max-height: 92dvh;
+    .sm\:max-h-\[min\(92dvh\,100\%\)\] {
+      max-height: min(92dvh, 100%);
     }
 
     .sm\:min-h-0 {
@@ -8466,6 +8466,18 @@
       padding-top: calc(var(--spacing) * 7);
     }
 
+    .sm\:pt-\[max\(1rem\,env\(safe-area-inset-top\)\)\] {
+      padding-top: max(1rem, env(safe-area-inset-top));
+    }
+
+    .sm\:pr-\[max\(1rem\,env\(safe-area-inset-right\)\)\] {
+      padding-right: max(1rem, env(safe-area-inset-right));
+    }
+
+    .sm\:pb-\[max\(1rem\,env\(safe-area-inset-bottom\)\)\] {
+      padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+
     .sm\:pl-0 {
       padding-left: 0;
     }
@@ -8476,6 +8488,10 @@
 
     .sm\:pl-14 {
       padding-left: calc(var(--spacing) * 14);
+    }
+
+    .sm\:pl-\[max\(1rem\,env\(safe-area-inset-left\)\)\] {
+      padding-left: max(1rem, env(safe-area-inset-left));
     }
 
     .sm\:text-center {
@@ -11228,9 +11244,18 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     color: #64748b;
   }
 
-  .guard-shell-sidebar__collapse:hover,
-  .guard-shell-sidebar__expand:hover,
-  .guard-shell-sidebar__drawer-trigger:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__collapse:hover,
+    .guard-shell-sidebar__expand:hover,
+    .guard-shell-sidebar__drawer-trigger:hover {
+      border-color: rgb(45 117 219 / 0.3);
+      color: #1e3a8a;
+    }
+  }
+
+  .guard-shell-sidebar__collapse:active,
+  .guard-shell-sidebar__expand:active,
+  .guard-shell-sidebar__drawer-trigger:active {
     border-color: rgb(45 117 219 / 0.3);
     color: #1e3a8a;
   }
@@ -11256,7 +11281,15 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     color: rgb(255 255 255 / 0.72);
   }
 
-  .guard-shell-sidebar__collapse:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__collapse:hover {
+      border-color: rgb(255 255 255 / 0.34);
+      background: rgb(255 255 255 / 0.18);
+      color: white;
+    }
+  }
+
+  .guard-shell-sidebar__collapse:active {
     border-color: rgb(255 255 255 / 0.34);
     background: rgb(255 255 255 / 0.18);
     color: white;
@@ -11336,7 +11369,14 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     transform: translateY(-50%);
   }
 
-  .guard-shell-navigation-link--sidebar:hover {
+  @media (hover: hover) {
+    .guard-shell-navigation-link--sidebar:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+  }
+
+  .guard-shell-navigation-link--sidebar:active {
     background: #e2e8f0;
     color: #0f172a;
   }
@@ -11344,6 +11384,12 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   .guard-shell-navigation-link--sidebar[data-active="true"] {
     background: rgb(45 117 219 / 0.09);
     color: #1d4ed8;
+  }
+
+  /* Equal specificity to :active, so the selected rule above would otherwise win
+   * and the current section would show no press feedback. */
+  .guard-shell-navigation-link--sidebar[data-active="true"]:active {
+    background: rgb(45 117 219 / 0.16);
   }
 
   .guard-shell-navigation-link--sidebar[data-active="true"]::before {
@@ -11396,7 +11442,14 @@ input:focus-visible, button:focus-visible, a:focus-visible {
     margin-top: 0.35rem;
   }
 
-  .guard-shell-sidebar__quick-actions > a:hover {
+  @media (hover: hover) {
+    .guard-shell-sidebar__quick-actions > a:hover {
+      border-color: rgb(45 117 219 / 0.28);
+      color: #0f172a;
+    }
+  }
+
+  .guard-shell-sidebar__quick-actions > a:active {
     border-color: rgb(45 117 219 / 0.28);
     color: #0f172a;
   }

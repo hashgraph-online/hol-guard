@@ -314,12 +314,16 @@ const bottomSelected = '.guard-shell-navigation-link--bottom[data-active="true"]
 const bottomSelectedPressed = '.guard-shell-navigation-link--bottom[data-active="true"]:active {';
 const drawerSelected = '.guard-shell-navigation-link--drawer[data-active="true"] {';
 const drawerSelectedPressed = '.guard-shell-navigation-link--drawer[data-active="true"]:active {';
+const sidebarSelected = '.guard-shell-navigation-link--sidebar[data-active="true"] {';
+const sidebarSelectedPressed = '.guard-shell-navigation-link--sidebar[data-active="true"]:active {';
 
 assert(
   css.includes(bottomSelectedPressed) &&
     css.indexOf(bottomSelectedPressed) > css.indexOf(bottomSelected) &&
     css.includes(drawerSelectedPressed) &&
-    css.indexOf(drawerSelectedPressed) > css.indexOf(drawerSelected),
+    css.indexOf(drawerSelectedPressed) > css.indexOf(drawerSelected) &&
+    css.includes(sidebarSelectedPressed) &&
+    css.indexOf(sidebarSelectedPressed) > css.indexOf(sidebarSelected),
   "Pressing the current section still shows feedback: the selected rule ties :active on specificity and would otherwise win",
 );
 assert(
@@ -329,6 +333,39 @@ assert(
 
 const modalLayerSource = source("./guard-modal-layer.tsx");
 const bulkDrawerSource = source("./queue-bulk-drawer-shell.tsx");
+
+function withoutHoverMedia(styles: string): string {
+  const opener = "@media (hover: hover) {";
+  let kept = "";
+  let index = 0;
+  for (;;) {
+    const start = styles.indexOf(opener, index);
+    if (start === -1) {
+      return kept + styles.slice(index);
+    }
+    kept += styles.slice(index, start);
+    let depth = 1;
+    index = start + opener.length;
+    while (index < styles.length && depth > 0) {
+      if (styles[index] === "{") depth += 1;
+      else if (styles[index] === "}") depth -= 1;
+      index += 1;
+    }
+  }
+}
+
+const landscapeSource = source("./shell-navigation-responsive.css");
+
+assert(
+  landscapeSource.includes("@media (hover: hover)") &&
+    !withoutHoverMedia(landscapeSource).includes(":hover"),
+  "A landscape phone uses the sidebar, so its hover rules need the same guard against a highlight that sticks after a tap",
+);
+assert(
+  landscapeSource.includes(".guard-shell-navigation-link--sidebar:active") &&
+    landscapeSource.includes(".guard-shell-sidebar__quick-actions > a:active"),
+  "The landscape sidebar and its quick actions answer a press without relying on hover",
+);
 
 assert(
   modalLayerSource.includes("pb-[max(1rem,env(safe-area-inset-bottom))]") &&
@@ -345,8 +382,15 @@ assert(
   "The bulk decision sheet reserves both insets, so its first line clears the status bar",
 );
 assert(
-  bulkDrawerSource.includes("max-h-full") && bulkDrawerSource.includes("sm:max-h-[92dvh]"),
-  "The sheet is capped to the space between the insets on touch layouts and keeps the desktop cap",
+  bulkDrawerSource.includes("max-h-full") &&
+    bulkDrawerSource.includes("sm:max-h-[min(92dvh,100%)]"),
+  "The sheet is capped to the space between the insets on touch layouts and keeps the desktop cap inside it",
+);
+assert(
+  !bulkDrawerSource.includes("sm:p-4") &&
+    bulkDrawerSource.includes("sm:pt-[max(1rem,env(safe-area-inset-top))]") &&
+    bulkDrawerSource.includes("sm:pb-[max(1rem,env(safe-area-inset-bottom))]"),
+  "The centered sheet keeps its safe-area padding: a plain sm:p-4 shorthand would replace every inset with 1rem",
 );
 
 function assertSplitStylesheet(path: string, expected: string[], prelude = ""): void {
