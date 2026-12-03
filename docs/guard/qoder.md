@@ -90,6 +90,12 @@ the identical retry under the
 [approval invariant](./approval-invariant.md) until the user removes it or
 the command's hash changes.
 
+The resumed call spends the Allow once it used. The live resume and an
+identical retry are two uses of one approval: whichever comes first runs the
+call and the other is refused, so one Allow once never runs the call twice. A
+claim that only reaches the store after the hook deadline leaves the approval
+unspent for the retry instead.
+
 ## Known blind spots
 
 Guard manages Qoder hooks in the user and project settings files; hooks
