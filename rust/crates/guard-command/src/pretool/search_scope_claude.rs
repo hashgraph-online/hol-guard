@@ -2,16 +2,18 @@
 
 use super::super::search_pattern_clearance::PatternClearance;
 use super::super::search_scope_filter::SearchFilter;
-use super::super::search_scope_walk::{walk_scope_cleared, Ignores};
+use super::super::search_scope_walk::{
+    walk_listing_scope, walk_scope, walk_scope_cleared, Ignores,
+};
 use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_directory_root};
 use serde_json::Value;
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
-/// directory whose whole reachable tree holds no sensitive file, or under a
-/// directory inside the workspace, where a name is no more than `find .` or
-/// Oh My Pi's `glob` would print. Reading a sensitive file it names stays
-/// gated. The pattern must stay inside that directory: relative, no `..`, no
-/// alternation or escapes.
+/// directory where no sensitive file the pattern can select is reachable,
+/// or under a directory inside the workspace, where a name is no more than
+/// `find .` or Oh My Pi's `glob` would print. Reading a sensitive file it
+/// names stays gated. The pattern must stay inside that directory: relative,
+/// no `..`, no alternation or escapes.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -64,8 +66,61 @@ pub(super) fn bounded_glob_scope_proven(
             return true;
         }
     }
-    unfiltered_directory_scope_proven(target, home_dir, cwd)
+    selected_names_proven(pattern, target, home_dir, cwd)
+        || unfiltered_directory_scope_proven(target, home_dir, cwd)
         || super::omp_glob_scope_proven(target, home_dir, cwd, false)
+}
+
+/// True when no sensitive file below `target` is one `pattern` selects. The
+/// tool prints names only, and only the names its pattern matches, so a
+/// credential file elsewhere in the tree is never shown. A pattern the
+/// filter cannot model leaves the whole-tree walk to decide.
+fn selected_names_proven(
+    pattern: &str,
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    let Some(filter) = SearchFilter::from_glob_tool(pattern) else {
+        return false;
+    };
+    match super::unfiltered_directory_root(target, home_dir, cwd) {
+        // The listing walk holds selected sensitive names; the names walk
+        // refuses a directory link that would list entries outside the root.
+        Some(root) => {
+            walk_listing_scope(&root, &filter, home_dir).is_ok()
+                && walk_scope(&root, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+        }
+        None => super::absent_search_root(target, home_dir, cwd),
+    }
+}
+
+/// An Oh My Pi `glob` selector below its fixed `directory` lists only the
+/// names the rest of the selector matches, so it is proven the same way as
+/// a `Glob` pattern under that directory.
+pub(in crate::pretool) fn glob_selector_names_proven(
+    selector: &str,
+    directory: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    // The folder ends only at a path boundary: `.` names the working
+    // directory, so `.env*` keeps its leading dot.
+    let rest = if directory == "." {
+        selector.strip_prefix("./").unwrap_or(selector)
+    } else {
+        let Some(rest) = selector.strip_prefix(directory) else {
+            return false;
+        };
+        if !(directory.ends_with('/') || rest.is_empty() || rest.starts_with('/')) {
+            return false;
+        }
+        rest
+    };
+    let rest = rest.trim_start_matches('/');
+    !directory.is_empty()
+        && !rest.is_empty()
+        && selected_names_proven(rest, directory, home_dir, cwd)
 }
 
 /// Leading literal non-hidden directory segments of a relative glob pattern
@@ -156,3 +211,7 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
 #[cfg(test)]
 #[path = "qoder_git_and_glob_tests.rs"]
 mod qoder_git_and_glob_tests;
+
+#[cfg(test)]
+#[path = "search_scope_claude_dot_tests.rs"]
+mod dot_tests;

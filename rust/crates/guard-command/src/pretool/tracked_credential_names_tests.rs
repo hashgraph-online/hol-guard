@@ -320,6 +320,10 @@ mod secret_manifest_walk;
 mod program_folder_walk;
 
 #[cfg(test)]
+#[path = "glob_pattern_scope_tests.rs"]
+mod glob_pattern_scope;
+
+#[cfg(test)]
 #[path = "tracked_binary_head_walk_tests.rs"]
 mod binary_head_walk;
 
