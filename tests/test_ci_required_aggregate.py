@@ -172,14 +172,14 @@ def test_ci_contract_plan_allows_coverage_to_skip(gate: dict) -> None:
     needs = _results(False)
     needs["coverage"]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "success"
-    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_CONTRACT_ONLY="true")
 
 
 def test_ci_contract_plan_requires_contract_tests(gate: dict) -> None:
     needs = _results(False)
     needs["coverage"]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "failure"
-    assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false")
+    assert not _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_CONTRACT_ONLY="true")
 
 
 def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
@@ -201,7 +201,14 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
     ):
         needs[provider]["result"] = "skipped"
     needs["ci-contract-tests"]["result"] = "success"
-    assert _passes(gate, needs, False, PLAN_PLATFORM_REQUIRED="false", PLAN_SHARD_COUNT="")
+    assert _passes(
+        gate,
+        needs,
+        False,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="true",
+        PLAN_SHARD_COUNT="",
+    )
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch"])
