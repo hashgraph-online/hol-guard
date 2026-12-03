@@ -159,14 +159,20 @@ mod tests {
     fn any_other_word_or_a_digit_keeps_the_finding() {
         let generated = ["Kq7v", "R2mX", "9pL4", "wT8z"].concat();
         let generated = format!("  apiKey: '{generated}',\n");
+        let joined = format!("  token: '{}',\n", ["missing", "hunter2"].join("-"));
+        let key = ["Kq7v", "R2mX", "9pL4", "wT8z"].concat();
+        let joined_after = format!("  const password = 'required' + '{key}';\n");
+        let joined_below = format!("  const password = 'required' +\n    '{key}';\n");
         for text in [
             generated.as_str(),
             "  const errorToken = 'AUTH_REQUIRED_7f3a';\n",
-            "  token: 'missing-hunter2',\n",
+            joined.as_str(),
             "  secret: 'required correct horse battery staple',\n",
             "  password: 'invalid invalid invalid invalid invalid invalid invalid',\n",
             "  token: 'auth-token',\n",
             "  TOKEN=missing\n",
+            joined_after.as_str(),
+            joined_below.as_str(),
         ] {
             assert!(flagged(text), "{text}");
         }

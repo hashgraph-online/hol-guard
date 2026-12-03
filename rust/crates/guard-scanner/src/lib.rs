@@ -424,7 +424,7 @@ fn is_sample(
             || code_value::is_block_header(matched, preceding)
             || type_alias::is_type_alias(matched, preceding, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
-            || status_value::is_status_value(matched)
+            || (!continued && status_value::is_status_value(matched))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)

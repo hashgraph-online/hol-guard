@@ -10,7 +10,8 @@
 //! or names `localhost`, which can be a real local service.
 
 /// Whether `matched` is a parameter of a URL to a reserved example host that
-/// ends `preceding`, with a value that does not look generated.
+/// ends `preceding`, where neither its value nor any later parameter looks
+/// generated.
 pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     if !preceding.ends_with(['?', '&'])
         || !matched.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
@@ -53,9 +54,11 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
     if !is_reserved_example_host(host) {
         return false;
     }
+    // The match runs on past `&` and `#` to the end of the link, so every
+    // later parameter and the fragment are judged too.
     let value = super::assignment_value(matched).unwrap_or_default();
-    let value = &value[..value.find(['&', '#']).unwrap_or(value.len())];
     !value.is_empty()
+        && !value.starts_with(['&', '#'])
         && !super::has_long_alphanumeric_run(value)
         && !super::has_mixed_case_key_run(value)
 }
@@ -117,6 +120,8 @@ mod tests {
             format!("see https://app.example.test/review?token={generated} now\n"),
             format!("see https://app.example.test/review?token={long_run} now\n"),
             "token=abc123 https://app.example.test/review?\n".to_string(),
+            format!("see https://app.example.test/?token=abc123&api_key={generated} now\n"),
+            format!("see https://app.example.test/?token=abc123#{generated} now\n"),
         ] {
             assert!(flagged(&text), "{text}");
         }
