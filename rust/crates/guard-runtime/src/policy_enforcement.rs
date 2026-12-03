@@ -487,6 +487,7 @@ mod post;
 mod prompt;
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
+pub(crate) use browser::hook_launch_args;
 pub(crate) use post::apply_post_tool_policy_for_hook;
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy_with_delivery;

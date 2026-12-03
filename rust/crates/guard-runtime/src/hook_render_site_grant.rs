@@ -14,6 +14,7 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
+use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
     blocks, covers, granted, site_selectors, SiteSelectors,
 };
@@ -27,7 +28,13 @@ pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> Sit
     ) else {
         return SiteSelectors::default();
     };
-    site_selectors(harness, payload, guard_home, review)
+    // The edge reports the session's workspace; the launch lookup falls back to this process's
+    // own home, which is the harness's.
+    let launch = HookLaunch {
+        workspace: inputs.get("workspace").and_then(Value::as_str),
+        home_dir: None,
+    };
+    site_selectors(harness, payload, guard_home, launch, review)
 }
 
 /// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the

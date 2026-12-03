@@ -143,6 +143,16 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
             .collect::<Option<Vec<_>>>()?,
         Some(_) => return None,
     };
+    // Guard's own installer wraps a server in its relay; the relay launches the command and
+    // arguments it names, so the hook reads that launch.
+    let (command, args, relayed_env) = match relayed_launch(command, &args) {
+        Relayed::Not => (command.to_owned(), args, Vec::new()),
+        Relayed::Launch(relay) => (relay.command, relay.args, relay.server_env_keys),
+        Relayed::Unreadable => return None,
+    };
+    if command.contains('$') || relayed_env.iter().any(|name| attach_env(name)) {
+        return None;
+    }
     if args.iter().any(|arg| arg.contains('$') || config_arg(arg)) {
         return None;
     }
@@ -171,7 +181,44 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
         }
         Some(_) => return None,
     }
-    server_launch(command, &args)
+    server_launch(&command, &args)
+}
+
+/// Whether an entry's launch is Guard's own relay, and the launch it wraps.
+enum Relayed {
+    /// Not a relay launch: the entry's own command runs.
+    Not,
+    /// Guard's relay, which launches this server.
+    Launch(crate::mcp_relay_args::RelayArgs),
+    /// This runtime's `mcp-relay` with arguments it would refuse.
+    Unreadable,
+}
+
+/// [`Relayed::Launch`] only when `command` is this runtime's own executable and its first
+/// argument is the `mcp-relay` subcommand. Any other path, including another copy of the
+/// runtime, is a wrapper the hook cannot see into and stays [`Relayed::Not`], so the package
+/// check keeps its review.
+fn relayed_launch(command: &str, args: &[String]) -> Relayed {
+    if args.first().map(String::as_str) != Some("mcp-relay") || !own_executable(command) {
+        return Relayed::Not;
+    }
+    match crate::mcp_relay_args::parse(&args[1..]) {
+        Ok(relay) => Relayed::Launch(relay),
+        Err(_) => Relayed::Unreadable,
+    }
+}
+
+/// Whether `command` resolves to the executable this process runs from.
+fn own_executable(command: &str) -> bool {
+    let command = Path::new(command);
+    if !command.is_absolute() {
+        return false;
+    }
+    let own = std::env::current_exe().and_then(std::fs::canonicalize);
+    matches!(
+        (own, std::fs::canonicalize(command)),
+        (Ok(own), Ok(named)) if own == named
+    )
 }
 
 /// A `--config` argument, alone or as `--config=<path>`.
