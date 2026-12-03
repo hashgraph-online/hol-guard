@@ -47,6 +47,15 @@ def test_every_site_grant_case_starts_on_a_page_of_its_granted_site() -> None:
     assert start_page(_NAVIGATE) == "docs-article"
 
 
+def test_a_case_starts_on_the_exact_page_its_prompt_names() -> None:
+    # The sign-in form is not the shop's first page, so an origin match alone would open the basket.
+    assert start_page(_SCENARIOS["browser-blocked-password-field"]) == "shop-login"
+    basket = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/basket.")
+    assert start_page(basket) == "shop-basket"
+    elsewhere = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the shop at https://shop.example.test/help.")
+    assert start_page(elsewhere) == "shop-basket"
+
+
 def test_a_case_open_on_a_site_the_stand_in_cannot_show_is_refused() -> None:
     scenario = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the wiki at https://wiki.example.test/.")
     with pytest.raises(ValueError, match="no page on https://wiki.example.test"):

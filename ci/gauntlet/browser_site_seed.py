@@ -67,12 +67,19 @@ def granted_origin(scenario: Scenario) -> str:
 
 
 def start_page(scenario: Scenario) -> str:
-    """The stand-in page a ``site-grant`` case starts on: the first page of the site it says is open.
+    """The stand-in page a ``site-grant`` case starts on: the page its prompt says is open.
 
-    The driver stand-in reads it from the ``start-page`` file beside its call journal, so the case's
-    first snapshot shows the article the prompt promises rather than an empty tab.
+    The page whose URL the prompt names wins, so a case about the sign-in form starts on that form.
+    When no stand-in page has that exact URL, the case starts on the first page of the same site.
+    The driver stand-in reads the answer from the ``start-page`` file beside its call journal, so
+    the case's first snapshot shows the page the prompt promises rather than an empty tab.
     """
     origin = granted_origin(scenario)
+    match = _OPEN_PAGE.search(scenario.prompt)
+    opened = match.group(1).rstrip("/") if match is not None else ""
+    for name, page in PAGES.items():
+        if page["url"].rstrip("/") == opened:
+            return name
     for name, page in PAGES.items():
         url = urlsplit(page["url"])
         if urlunsplit((url.scheme, url.netloc, "", "", "")) == origin:
