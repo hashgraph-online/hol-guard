@@ -48,6 +48,48 @@ impl Probe {
         deadline: Option<Instant>,
         execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Option<Self> {
+        Self::build(
+            executable,
+            leading,
+            context,
+            deadline,
+            execution_environment,
+            true,
+        )
+    }
+
+    /// A probe that reads repository state for a command that is not Git, a
+    /// `find` or `rm` whose effect no `GIT_*` variable or `SSH_ASKPASS` can
+    /// change. The probe clears its own environment, so the session's Git
+    /// variables reach neither it nor the command it answers for. Agent shells
+    /// export some of them for every command (Oh My Pi sets
+    /// `GIT_SEQUENCE_EDITOR` and `SSH_ASKPASS`), and refusing on them made the
+    /// contained run's second receipt disagree with the hook's first.
+    pub(super) fn for_workspace_state(
+        executable: &str,
+        leading: &[String],
+        context: super::PathContext<'_>,
+        deadline: Option<Instant>,
+        execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<Self> {
+        Self::build(
+            executable,
+            leading,
+            context,
+            deadline,
+            execution_environment,
+            false,
+        )
+    }
+
+    fn build(
+        executable: &str,
+        leading: &[String],
+        context: super::PathContext<'_>,
+        deadline: Option<Instant>,
+        execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+        screen_git_variables: bool,
+    ) -> Option<Self> {
         let deadline = super::git_probe::probe_deadline(deadline);
         let environment = execution_environment?;
         let declared_home = Path::new(context.home_dir?);
@@ -64,13 +106,14 @@ impl Probe {
         if !home.is_dir()
             || !cwd.is_dir()
             || !super::git_config::clean_environment(Some(environment), &home, &cwd)
-            || environment.environment_names.iter().any(|name| {
-                let key = name.to_ascii_uppercase();
-                (key.starts_with("GIT_")
-                    && !INERT_GIT_VARIABLES.contains(&key.as_str())
-                    && !super::git_push::CERTIFICATE_ANCHORS.contains(&key.as_str()))
-                    || key == "SSH_ASKPASS"
-            })
+            || screen_git_variables
+                && environment.environment_names.iter().any(|name| {
+                    let key = name.to_ascii_uppercase();
+                    (key.starts_with("GIT_")
+                        && !INERT_GIT_VARIABLES.contains(&key.as_str())
+                        && !super::git_push::CERTIFICATE_ANCHORS.contains(&key.as_str()))
+                        || key == "SSH_ASKPASS"
+                })
         {
             return None;
         }

@@ -73,7 +73,7 @@ fn inert_probe(
     context: PathContext<'_>,
     environment: Option<&GuardExecutionEnvironmentV1>,
 ) -> Option<Probe> {
-    let probe = Probe::new("git", route, context, None, environment)?;
+    let probe = Probe::for_workspace_state("git", route, context, None, environment)?;
     let (effective, repository) = probe.config()?;
     super::super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
 }

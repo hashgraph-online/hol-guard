@@ -268,3 +268,93 @@ fn a_recursive_cache_removal_that_could_take_kept_files_is_reviewed() {
     assert_ne!(verdict(&home, &repository, clean).1, CONTAINED);
     assert_ne!(verdict(&home, &repository, cache_root).1, CONTAINED);
 }
+
+/// The contained run asks for a second receipt from the agent's own shell,
+/// whose environment the harness fills for every command. Oh My Pi exports
+/// `GIT_SEQUENCE_EDITOR` and `SSH_ASKPASS` there. Neither changes what `find`
+/// removes, so the cache proof still holds and both receipts agree. A
+/// variable that moves the repository Git reads still keeps the review.
+#[test]
+fn an_agent_shell_git_editor_variable_keeps_the_cache_removal_contained() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("guard find rm shell env {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    for directory in [
+        &home,
+        &repository.join("src"),
+        &repository.join("pkg/__pycache__"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let home = home.canonicalize().unwrap();
+    let repository = repository.canonicalize().unwrap();
+    git(&home, &repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("src/app.py"), "VALUE = 1\n").unwrap();
+    std::fs::write(repository.join(".gitignore"), "__pycache__/\n").unwrap();
+    std::fs::write(repository.join("pkg/__pycache__/app.cpython-312.pyc"), "x").unwrap();
+    let verdict = |names: &[&str]| {
+        let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+            path: std::env::var("PATH").unwrap(),
+            environment_names: ["HOME", "PATH"]
+                .iter()
+                .chain(names)
+                .map(|name| (*name).to_owned())
+                .collect(),
+            environment_digest: "0".repeat(64),
+            home: Some(home.to_str().unwrap().to_owned()),
+            ..Default::default()
+        };
+        let controls = local_admin_controls(Vec::new());
+        let result = guard_command::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name": "bash", "tool_input": {
+                "command": "find . -type d -name __pycache__ -exec rm -rf {} +"
+            }}),
+            Some(&controls),
+            None,
+            guard_command::pretool::PathContext {
+                literal_words: &[],
+                guard_home: None,
+                home_dir: home.to_str(),
+                cwd: repository.to_str(),
+                cdpath_unset: false,
+                rustup_override_absent: false,
+                go_toolchain_inert: false,
+                cargo_config_inert: false,
+                cargo_compiler_inert: false,
+                npm_config_inert: false,
+                pip_config_inert: false,
+                python_environment_inert: false,
+                perl_environment_inert: false,
+                shell_home_matches: false,
+                ripgrep_config_absent: false,
+                gem_config_absent: false,
+                http_config_absent: false,
+                openssl_config_absent: false,
+                ffreport_absent: false,
+                psql_environment: Default::default(),
+                creates_nothing: false,
+            },
+            Some(&environment),
+        );
+        (result.minimum_action, result.reason_code)
+    };
+    let contained = ("sandbox-required".to_owned(), CONTAINED.to_owned());
+    assert_eq!(verdict(&[]), contained);
+    assert_eq!(
+        verdict(&[
+            "GIT_EDITOR",
+            "GIT_SEQUENCE_EDITOR",
+            "GIT_TERMINAL_PROMPT",
+            "SSH_ASKPASS"
+        ]),
+        contained
+    );
+    assert_ne!(verdict(&["GIT_DIR"]).1, CONTAINED);
+}
