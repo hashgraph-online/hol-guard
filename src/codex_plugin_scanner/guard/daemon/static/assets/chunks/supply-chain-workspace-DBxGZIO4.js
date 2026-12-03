@@ -1,10 +1,10 @@
 import { j as jsxRuntimeExports, r as reactExports, A as ActionButton, a0 as HiMiniCheckCircle, R as HiMiniChevronDown, aN as HiMiniExclamationCircle } from "../guard-dashboard.js";
-import { r as resolveSupplyChainIssues } from "./supply-chain-issues-BHoBXgk8.js";
-import { r as resolveHomeProtectionStatus } from "./home-protection-module-hjz7fgOn.js";
+import { r as resolveSupplyChainIssues } from "./supply-chain-issues-DgPTDlZz.js";
+import { r as resolveHomeProtectionStatus } from "./home-protection-module-BaHQp8r0.js";
 import { b as buildSupplyChainStats } from "./supply-chain-protection-stats-Ca6eo_dR.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
-import { s as supplyChainFixAllIsPending, a as supplyChainFixAllNeedsCloudConnect, b as supplyChainFixAllButtonLabel } from "./supply-chain-hub-workspace-nVio3qhh.js";
-import "./feed-health-workspace-BbFjEhUP.js";
+import { s as supplyChainFixAllIsPending, a as supplyChainFixAllNeedsCloudConnect, b as supplyChainFixAllButtonLabel } from "./supply-chain-hub-workspace-Tsr4lwRW.js";
+import "./feed-health-workspace-DYGHl5qH.js";
 import "./harness-action-errors-DQ0CjIcp.js";
 const PROTECTION_BADGE = {
   protected: "Protected",

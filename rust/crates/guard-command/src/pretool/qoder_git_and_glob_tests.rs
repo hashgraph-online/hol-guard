@@ -271,7 +271,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
         let root_glob = evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",
-            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*.ts"}}),
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "**/*"}}),
             None,
             None,
             f.home.to_str(),
@@ -317,7 +317,7 @@ fn glob_literal_directory_prefix_narrows_away_from_root_secret_without_widening_
     let secret_inside = evaluate_pre_tool_envelope_with_context(
         "qoder",
         "PreToolUse",
-        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*.ts"}}),
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "src/**/*"}}),
         None,
         None,
         f.home.to_str(),
