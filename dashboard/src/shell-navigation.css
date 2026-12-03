@@ -3,6 +3,9 @@
   --guard-shell-sidebar-width: 16rem;
   --guard-shell-mobile-header-height: 4rem;
   --guard-shell-mobile-nav-height: 4.5rem;
+  --guard-shell-mobile-header-block: calc(
+    var(--guard-shell-mobile-header-height) + env(safe-area-inset-top)
+  );
 }
 
 .guard-shell-mobile-header {
@@ -10,13 +13,14 @@
   top: 0;
   z-index: 40;
   display: grid;
-  min-height: var(--guard-shell-mobile-header-height);
+  min-height: var(--guard-shell-mobile-header-block);
   grid-template-columns: 2.75rem auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem;
   border-bottom: 1px solid rgb(255 255 255 / 0.18);
   background: linear-gradient(105deg, #2d75db, #182554);
-  padding: 0.5rem max(0.75rem, env(safe-area-inset-left));
+  padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0.5rem
+    max(0.75rem, env(safe-area-inset-left));
   color: white;
   box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
 }
@@ -38,10 +42,12 @@
   transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
-.guard-shell-mobile-header__button:hover,
-.guard-shell-mobile-header__queue:hover {
-  border-color: rgb(255 255 255 / 0.4);
-  background: rgb(255 255 255 / 0.17);
+@media (hover: hover) {
+  .guard-shell-mobile-header__button:hover,
+  .guard-shell-mobile-header__queue:hover {
+    border-color: rgb(255 255 255 / 0.4);
+    background: rgb(255 255 255 / 0.17);
+  }
 }
 
 .guard-shell-mobile-header__button:active,
@@ -134,11 +140,11 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
   border-top: 1px solid rgb(203 213 225 / 0.9);
-  background: rgb(255 255 255 / 0.96);
+  /* Opaque on purpose: a blurred fixed backdrop re-samples each scroll frame and flashes white in WKWebView. */
+  background: #ffffff;
   padding: 0.375rem max(0.375rem, env(safe-area-inset-right)) env(safe-area-inset-bottom)
     max(0.375rem, env(safe-area-inset-left));
   box-shadow: 0 -10px 28px rgb(15 23 42 / 0.1);
-  backdrop-filter: blur(16px);
 }
 
 .guard-shell-navigation-link {
@@ -215,8 +221,15 @@
   font: inherit;
 }
 
-.guard-shell-navigation-link--bottom:hover {
-  background: #f1f5f9;
+@media (hover: hover) {
+  .guard-shell-navigation-link--bottom:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+}
+
+.guard-shell-navigation-link--bottom:active {
+  background: #e2e8f0;
   color: #0f172a;
 }
 
@@ -251,7 +264,7 @@
 }
 
 .guard-shell-content {
-  min-height: calc(100dvh - var(--guard-shell-mobile-header-height));
+  min-height: calc(100dvh - var(--guard-shell-mobile-header-block));
   padding-bottom: calc(var(--guard-shell-mobile-nav-height) + env(safe-area-inset-bottom));
   transition: padding-left 180ms ease;
 }
@@ -274,7 +287,7 @@
 
 @media (max-width: 47.999rem) {
   .guard-shell-content:has(.guard-shell-workspace[data-view="inbox"]) {
-    height: calc(100dvh - var(--guard-shell-mobile-header-height) - var(--guard-shell-mobile-nav-height) - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--guard-shell-mobile-header-block) - var(--guard-shell-mobile-nav-height) - env(safe-area-inset-bottom));
     min-height: 0;
     overflow-y: auto;
     padding-bottom: 0;
@@ -299,7 +312,6 @@
   inset: 0;
   border: 0;
   background: rgb(15 23 42 / 0.52);
-  backdrop-filter: blur(2px);
   cursor: default;
 }
 
@@ -374,7 +386,13 @@
   color: white;
 }
 
-.guard-navigation-drawer__header button:hover {
+@media (hover: hover) {
+  .guard-navigation-drawer__header button:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+}
+
+.guard-navigation-drawer__header button:active {
   background: rgb(255 255 255 / 0.18);
 }
 
@@ -428,11 +446,19 @@
   padding: 0.65rem 0.75rem;
 }
 
-.guard-shell-navigation-link--drawer:hover {
+@media (hover: hover) {
+  .guard-shell-navigation-link--drawer:hover {
+    border-color: #dbeafe;
+    background: white;
+    color: #0f172a;
+    box-shadow: 0 8px 20px rgb(15 23 42 / 0.05);
+  }
+}
+
+.guard-shell-navigation-link--drawer:active {
   border-color: #dbeafe;
   background: white;
   color: #0f172a;
-  box-shadow: 0 8px 20px rgb(15 23 42 / 0.05);
 }
 
 .guard-shell-navigation-link--drawer[data-active="true"] {
@@ -502,7 +528,14 @@
   text-decoration: none;
 }
 
-.guard-navigation-drawer__quick-actions a:hover {
+@media (hover: hover) {
+  .guard-navigation-drawer__quick-actions a:hover {
+    border-color: rgb(45 117 219 / 0.3);
+    color: #0f172a;
+  }
+}
+
+.guard-navigation-drawer__quick-actions a:active {
   border-color: rgb(45 117 219 / 0.3);
   color: #0f172a;
 }

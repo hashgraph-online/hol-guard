@@ -88,16 +88,22 @@
 
 body {
   margin: 0;
+  /* 100dvh tracks the collapsing chrome of an in-app browser; 100vh is the fallback. */
   min-height: 100vh;
+  min-height: 100dvh;
   background: #ffffff;
   color: hsl(var(--foreground-hsl));
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* WKWebView paints a default tap highlight and a white rubber-band gap otherwise. */
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 #guard-dashboard-root {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .guard-settings-section-title {
@@ -149,6 +155,7 @@ body {
 
 .guard-loading-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px;

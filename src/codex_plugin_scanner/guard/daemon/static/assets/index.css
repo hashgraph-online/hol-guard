@@ -6360,6 +6360,11 @@
     backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
   }
 
+  .backdrop-filter {
+    -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+    backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+  }
+
   .transition {
     transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events;
     transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
@@ -9255,17 +9260,19 @@
 }
 
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   color: hsl(var(--foreground-hsl));
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizelegibility;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
   background: #fff;
   margin: 0;
 }
 
 #guard-dashboard-root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .guard-settings-section-title {
@@ -9310,7 +9317,7 @@ body {
   color: #3f4174;
   background: linear-gradient(#fcfdff 0%, #f7f8fb 100%);
   place-items: center;
-  min-height: 100vh;
+  min-height: 100dvh;
   padding: 24px;
   display: grid;
 }
@@ -10507,6 +10514,9 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   --guard-shell-sidebar-width: 16rem;
   --guard-shell-mobile-header-height: 4rem;
   --guard-shell-mobile-nav-height: 4.5rem;
+  --guard-shell-mobile-header-block: calc(
+    var(--guard-shell-mobile-header-height) + env(safe-area-inset-top)
+  );
 }
 
 .guard-shell-mobile-header {
@@ -10514,13 +10524,14 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   top: 0;
   z-index: 40;
   display: grid;
-  min-height: var(--guard-shell-mobile-header-height);
+  min-height: var(--guard-shell-mobile-header-block);
   grid-template-columns: 2.75rem auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem;
   border-bottom: 1px solid rgb(255 255 255 / 0.18);
   background: linear-gradient(105deg, #2d75db, #182554);
-  padding: 0.5rem max(0.75rem, env(safe-area-inset-left));
+  padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0.5rem
+    max(0.75rem, env(safe-area-inset-left));
   color: white;
   box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
 }
@@ -10542,10 +10553,12 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
-.guard-shell-mobile-header__button:hover,
-.guard-shell-mobile-header__queue:hover {
-  border-color: rgb(255 255 255 / 0.4);
-  background: rgb(255 255 255 / 0.17);
+@media (hover: hover) {
+  .guard-shell-mobile-header__button:hover,
+  .guard-shell-mobile-header__queue:hover {
+    border-color: rgb(255 255 255 / 0.4);
+    background: rgb(255 255 255 / 0.17);
+  }
 }
 
 .guard-shell-mobile-header__button:active,
@@ -10638,11 +10651,11 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
   border-top: 1px solid rgb(203 213 225 / 0.9);
-  background: rgb(255 255 255 / 0.96);
+  /* Opaque on purpose: a blurred fixed backdrop re-samples each scroll frame and flashes white in WKWebView. */
+  background: #ffffff;
   padding: 0.375rem max(0.375rem, env(safe-area-inset-right)) env(safe-area-inset-bottom)
     max(0.375rem, env(safe-area-inset-left));
   box-shadow: 0 -10px 28px rgb(15 23 42 / 0.1);
-  backdrop-filter: blur(16px);
 }
 
 .guard-shell-navigation-link {
@@ -10719,8 +10732,15 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   font: inherit;
 }
 
-.guard-shell-navigation-link--bottom:hover {
-  background: #f1f5f9;
+@media (hover: hover) {
+  .guard-shell-navigation-link--bottom:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+}
+
+.guard-shell-navigation-link--bottom:active {
+  background: #e2e8f0;
   color: #0f172a;
 }
 
@@ -10755,7 +10775,7 @@ input:focus-visible, button:focus-visible, a:focus-visible {
 }
 
 .guard-shell-content {
-  min-height: calc(100dvh - var(--guard-shell-mobile-header-height));
+  min-height: calc(100dvh - var(--guard-shell-mobile-header-block));
   padding-bottom: calc(var(--guard-shell-mobile-nav-height) + env(safe-area-inset-bottom));
   transition: padding-left 180ms ease;
 }
@@ -10778,7 +10798,7 @@ input:focus-visible, button:focus-visible, a:focus-visible {
 
 @media (max-width: 47.999rem) {
   .guard-shell-content:has(.guard-shell-workspace[data-view="inbox"]) {
-    height: calc(100dvh - var(--guard-shell-mobile-header-height) - var(--guard-shell-mobile-nav-height) - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--guard-shell-mobile-header-block) - var(--guard-shell-mobile-nav-height) - env(safe-area-inset-bottom));
     min-height: 0;
     overflow-y: auto;
     padding-bottom: 0;
@@ -10803,7 +10823,6 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   inset: 0;
   border: 0;
   background: rgb(15 23 42 / 0.52);
-  backdrop-filter: blur(2px);
   cursor: default;
 }
 
@@ -10878,7 +10897,13 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   color: white;
 }
 
-.guard-navigation-drawer__header button:hover {
+@media (hover: hover) {
+  .guard-navigation-drawer__header button:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+}
+
+.guard-navigation-drawer__header button:active {
   background: rgb(255 255 255 / 0.18);
 }
 
@@ -10932,11 +10957,19 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   padding: 0.65rem 0.75rem;
 }
 
-.guard-shell-navigation-link--drawer:hover {
+@media (hover: hover) {
+  .guard-shell-navigation-link--drawer:hover {
+    border-color: #dbeafe;
+    background: white;
+    color: #0f172a;
+    box-shadow: 0 8px 20px rgb(15 23 42 / 0.05);
+  }
+}
+
+.guard-shell-navigation-link--drawer:active {
   border-color: #dbeafe;
   background: white;
   color: #0f172a;
-  box-shadow: 0 8px 20px rgb(15 23 42 / 0.05);
 }
 
 .guard-shell-navigation-link--drawer[data-active="true"] {
@@ -11006,7 +11039,14 @@ input:focus-visible, button:focus-visible, a:focus-visible {
   text-decoration: none;
 }
 
-.guard-navigation-drawer__quick-actions a:hover {
+@media (hover: hover) {
+  .guard-navigation-drawer__quick-actions a:hover {
+    border-color: rgb(45 117 219 / 0.3);
+    color: #0f172a;
+  }
+}
+
+.guard-navigation-drawer__quick-actions a:active {
   border-color: rgb(45 117 219 / 0.3);
   color: #0f172a;
 }

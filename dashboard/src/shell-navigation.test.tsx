@@ -217,4 +217,46 @@ assert(
   "Workspace CSS no longer swaps the desktop sidebar for a select-based header",
 );
 
+const stylesSource = source("./styles.css");
+const documentSource = source("../index.html");
+
+assert(
+  documentSource.includes("viewport-fit=cover"),
+  "The viewport opts into cover so env(safe-area-inset-*) resolves on notched phones",
+);
+assert(
+  documentSource.includes('name="color-scheme" content="light"'),
+  "The document declares its scheme up front so a dark in-app browser cannot flash a mismatched canvas",
+);
+assert(
+  documentSource.includes('name="theme-color" content="#2d75db"'),
+  "The webview chrome tint matches the mobile header instead of leaving a pale seam",
+);
+assert(
+  stylesSource.includes("-webkit-tap-highlight-color: transparent"),
+  "Taps do not paint the WKWebView default highlight over the navigation",
+);
+assert(
+  stylesSource.includes("overscroll-behavior-y: none"),
+  "Root overscroll cannot rubber-band a white gap into view",
+);
+assert(
+  stylesSource.includes("min-height: 100dvh"),
+  "Document height follows the dynamic viewport so collapsing webview chrome leaves no white band",
+);
+assert(
+  !css.includes("backdrop-filter"),
+  "Fixed shell surfaces stay opaque: a blurred backdrop re-samples every scroll frame and flashes white in WKWebView",
+);
+assert(
+  css.includes("min-height: calc(100dvh - var(--guard-shell-mobile-header-block))") &&
+    css.includes("padding: max(0.5rem, env(safe-area-inset-top))"),
+  "The sticky mobile header reserves the top safe area and the content height accounts for it",
+);
+assert(
+  css.includes("@media (hover: hover)") &&
+    css.includes(".guard-shell-navigation-link--bottom:active"),
+  "Touch navigation uses active feedback instead of a hover state that sticks after a tap",
+);
+
 console.log("shell-navigation.test.tsx: all assertions passed");
