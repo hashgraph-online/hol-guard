@@ -315,7 +315,16 @@ def _review_native_edge_once(
                             spend=True,
                             claimed_saved_allow_hash=claimed_saved_allow_hash,
                             claimed_approval_request_id=claimed_approval_request_id,
+                            # The hook's answer-by time: a spend the store only
+                            # reaches after it keeps the approval for a retry.
+                            spend_before_ms=(
+                                None if deadline is None else int((time.time() + deadline - time.monotonic()) * 1000)
+                            ),
                         )
+                    if spent == "pending":
+                        from .hook_native_review_approval import kept_for_retry
+
+                        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
                     if spent != "allowed":
                         return worker._apply_structured_unavailable_overlay(
                             _record_unavailable_native(

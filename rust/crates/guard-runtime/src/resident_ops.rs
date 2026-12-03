@@ -171,6 +171,16 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookPolicyFenceWindow(request) => {
                 crate::hook_policy_fence_window_op::evaluate(&request)
             }
+            ResidentOperationV1::AgentNetworkHook(effect) => {
+                let review = guard_hook_core::review_agent_network_effect(&effect);
+                let effect_digest = crate::agent_network_local::effect_digest(&effect);
+                crate::resident_protocol::encode_response(&serde_json::json!({
+                    "schema_version": guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1,
+                    "effect": effect,
+                    "effect_digest": effect_digest,
+                    "review": review,
+                }))
+            }
             ResidentOperationV1::HookWorkspaceOverlayReadiness(request) => {
                 crate::policy_store::policy_store_direct_lane::subdirectory::evaluate_workspace_overlay_readiness(&request)
             }

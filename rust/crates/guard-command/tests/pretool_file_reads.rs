@@ -242,8 +242,9 @@ fn devin_reads_allow_only_bounded_existing_files() {
     );
     assert_eq!(grep_file.minimum_action, "allow");
 
-    // Directory scopes cannot prove which descendant files a recursive
-    // search will touch, so they remain under review.
+    // Clean directory scopes with no reachable sensitive files allow under
+    // Devin's bounded search-scope proof, while directories reaching secrets
+    // remain under review.
     let grep_dir = devin(
         json!({
             "tool_name": "grep",
@@ -252,7 +253,7 @@ fn devin_reads_allow_only_bounded_existing_files() {
         &home,
     );
     assert_eq!(grep_dir.action.action_type, PreToolActionTypeV1::FileRead);
-    assert_ne!(grep_dir.minimum_action, "allow");
+    assert_eq!(grep_dir.minimum_action, "allow");
 
     let glob_dir = devin(
         json!({

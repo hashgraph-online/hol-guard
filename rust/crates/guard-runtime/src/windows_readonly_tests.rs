@@ -338,6 +338,59 @@ fn installed_python_plans_and_runs_in_the_snapshot() {
     assert_eq!(launch(&arguments).unwrap(), 0);
 }
 
+/// A Windows virtual environment's `python.exe` is a launcher, and the child
+/// it starts is refused inside the container (`Unable to create process`,
+/// exit 101). The run starts the base install the environment names and hands
+/// it the environment's own interpreter, relative to the run's directory, the
+/// way the launcher would.
+#[test]
+fn a_pytest_run_starts_the_base_install_its_environment_names() {
+    let Some(python) = installed_python() else {
+        eprintln!("skipped: no Python installed under Program Files");
+        return;
+    };
+    let (_directory, workspace) = workspace();
+    let environment = workspace.join(".venv");
+    std::fs::create_dir_all(environment.join("Scripts")).unwrap();
+    std::fs::write(
+        environment.join("pyvenv.cfg"),
+        format!("home = {}\n", python.parent().unwrap().display()),
+    )
+    .unwrap();
+    std::fs::write(environment.join("Scripts").join("python.exe"), b"").unwrap();
+    let nested = workspace.join("tests");
+    std::fs::create_dir(&nested).unwrap();
+    let arguments: Vec<String> = [
+        COMMAND,
+        "--profile",
+        crate::windows_pytest::PROFILE,
+        "--workspace",
+        &workspace.to_string_lossy(),
+        "--cwd",
+        &nested.to_string_lossy(),
+        "--timeout-seconds",
+        "5",
+        "--",
+        ".venv/Scripts/python.exe",
+        "-m",
+        "pytest",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    let launch = parse(&arguments).unwrap();
+    assert_eq!(launch.executable, trusted_executable(&python).unwrap());
+    assert_eq!(
+        launch.environment_interpreter.as_deref(),
+        Some(Path::new(r"..\.venv\Scripts\python.exe"))
+    );
+    assert_eq!(launch.environment.as_deref(), Some(Path::new(".venv")));
+    assert_eq!(
+        launch.arguments,
+        vec![OsString::from("-m"), OsString::from("pytest")]
+    );
+}
+
 fn bun_launch(profile: &str, workspace: &Path, bun: &Path) -> Vec<String> {
     [
         COMMAND,
@@ -411,5 +464,30 @@ fn a_bun_from_the_workspace_or_another_profile_is_refused() {
             parse(&bun_launch(profile, &workspace, &bun)).is_err(),
             "{profile}"
         );
+    }
+}
+
+/// An outside environment is copied with only what an environment holds at
+/// its root, and without the caches the workspace copy also leaves out.
+#[test]
+fn an_outside_environment_keeps_only_its_own_root_entries() {
+    let patterns = Vec::new();
+    let withhold = outside_environment_withheld(&patterns);
+    for kept in [
+        "pyvenv.cfg",
+        r"Lib\site-packages\pkg\mod.py",
+        r"Scripts\python.exe",
+        r"lib\x",
+    ] {
+        assert!(!withhold(Path::new(kept)), "{kept}");
+    }
+    for left_out in [
+        "private_notes.txt",
+        r"Projects\notes.md",
+        r"Lib\site-packages\pkg\__pycache__\mod.cpython-312.pyc",
+        r"Lib\site-packages\.git\config",
+        r"share\node_modules\x.js",
+    ] {
+        assert!(withhold(Path::new(left_out)), "{left_out}");
     }
 }

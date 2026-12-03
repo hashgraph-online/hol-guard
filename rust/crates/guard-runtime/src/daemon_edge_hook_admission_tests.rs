@@ -74,7 +74,7 @@ fn omp_tool_hooks_may_use_their_whole_hinted_budget() {
     // The Oh My Pi extension hints 7.35 s for a tool hook; other routes stop at 3 s.
     assert!((expires_at(100.0, Some(7.35), false, false, true) - 106.7).abs() < 1e-9);
     assert!((expires_at(100.0, Some(7.35), false, false, false) - 103.0).abs() < 1e-9);
-    assert!((expires_at(100.0, Some(30.0), false, false, true) - 107.75).abs() < 1e-9);
+    assert!((expires_at(100.0, Some(30.0), false, false, true) - 119.75).abs() < 1e-9);
     assert!((expires_at(100.0, None, true, false, true) - 102.75).abs() < 1e-9);
 }
 
@@ -93,6 +93,11 @@ fn claude_code_tool_hooks_wait_as_long_as_their_bridge_does() {
     assert!((expires - 104.85).abs() < 1e-9);
     // Even a late answer has to reach the bridge before its 5.5 s wait ends.
     assert!(expires + LATE_ANSWER_GRACE.as_secs_f64() <= 105.25 + 1e-9);
+    // A tool hook's bridge now waits up to 17.5 s, and the review may use it
+    // rather than stopping at 8 s and denying the call for lack of time.
+    let tool = expires_at(100.0, Some(17.4), false, false, claude);
+    assert!((tool - 116.75).abs() < 1e-9);
+    assert!(tool + LATE_ANSWER_GRACE.as_secs_f64() <= 117.4 + 1e-9);
     assert!((expires_at(100.0, None, true, false, claude) - 102.75).abs() < 1e-9);
 }
 

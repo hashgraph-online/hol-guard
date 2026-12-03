@@ -51,7 +51,7 @@ const EVENT_ALIASES: [(&str, &str); 10] = [
     ("notification", "Notification"),
     ("stop", "Stop"),
 ];
-const LIFECYCLE_COMPACT_EVENTS: [&str; 13] = [
+const LIFECYCLE_COMPACT_EVENTS: [&str; 14] = [
     "sessionstart",
     "sessionend",
     "subagentstart",
@@ -62,6 +62,7 @@ const LIFECYCLE_COMPACT_EVENTS: [&str; 13] = [
     "taskerror",
     "sessionshutdown",
     "permissiondenied",
+    "postcompaction",
     "userpromptsubmit",
     "userpromptsubmitted",
     "subagentend",
@@ -173,13 +174,12 @@ pub(crate) fn is_guard_action(value: &str) -> bool {
 /// `hook_event_pauses_when_unavailable`.
 pub(crate) fn event_pauses_when_unavailable(event_name: &str) -> bool {
     let compact = compact_stripped(event_name);
-    if compact == "userpromptsubmit" || compact == "userpromptsubmitted" {
+    if matches!(compact.as_str(), "userpromptsubmit" | "userpromptsubmitted") {
         return true;
     }
-    if LIFECYCLE_COMPACT_EVENTS.contains(&compact.as_str()) {
-        return false;
-    }
-    !(compact == "posttooluse" || compact == "posttool" || compact.starts_with("after"))
+    !LIFECYCLE_COMPACT_EVENTS.contains(&compact.as_str())
+        && !matches!(compact.as_str(), "posttooluse" | "posttool")
+        && !compact.starts_with("after")
 }
 
 pub(crate) fn is_permission_event(event_name: &str) -> bool {

@@ -108,6 +108,7 @@ pub(super) struct RequestInput<'a> {
     pub(super) payload: &'a Map<String, Value>,
     pub(super) workspace: &'a str,
     pub(super) home_dir: &'a str,
+    pub(super) guard_home: &'a str,
     pub(super) environment: &'a BTreeMap<String, String>,
     pub(super) host_cwd: Option<&'a str>,
     pub(super) request_id: &'a str,
@@ -365,7 +366,7 @@ pub(super) fn finish(
         "last_seen_at": null,
         "scanner_evidence": [],
         "browser_intent": matches!(input.exact, ExactKeys::Token(_))
-            .then(|| browser::browser_intent(input.harness, input.payload))
+            .then(|| browser::browser_intent(input.harness, input.payload, input.guard_home))
             .flatten(),
         "raw_command_text": command,
         "guard_version": crate::PACKAGE_VERSION,
