@@ -57,7 +57,10 @@ pub(super) fn answer(
     // A site grant answers the edge's browser review the exact-action check
     // leaves standing (BP-T065).
     let site = match check {
-        Check::Action { .. } => site_grant::selectors(harness, inputs, home),
+        Check::Action { .. } => {
+            let bound = store.and_then(PolicySnapshotStore::direct_lane_home_dir);
+            site_grant::selectors(harness, inputs, home, bound.as_deref())
+        }
         Check::Command(_) => Default::default(),
     };
     let Some(evidence) = inputs.get("evidence") else {

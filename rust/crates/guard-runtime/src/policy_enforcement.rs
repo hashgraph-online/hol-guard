@@ -485,6 +485,7 @@ mod eval_output;
 mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
+pub(crate) use browser::hook_launch_args;
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
 pub(crate) use post::apply_post_tool_policy_for_hook;

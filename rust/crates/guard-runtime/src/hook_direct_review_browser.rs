@@ -7,9 +7,11 @@
 //! keeps the saved decision bound to the exact call, while a row without one
 //! would let the intent pick the browser match key of a relay approval.
 
+use guard_command::browser_first_party_drivers::first_party_profile_mode;
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_command::mcp_decision::build_mcp_server_identity;
 use guard_command::mcp_tool_risk::evaluate_tool_risk;
+use guard_contracts::BrowserProfileModeV1;
 use serde_json::{Map, Value};
 use std::path::Path;
 
@@ -17,6 +19,8 @@ use std::path::Path;
 const HOOK_SERVER_PREFIX: &str = "hook-mcp:";
 /// The risk that keeps a call to a browser that may be the user's own to `session-site` grants.
 const SHARED_PROFILE_RISK: &str = "browser_shared_profile";
+/// The hook event a payload that names none is read as.
+const DEFAULT_EVENT: &str = "PreToolUse";
 /// Domain prefix of a hook call's session reference digest.
 const HOOK_SESSION_DOMAIN: &str = "hol-guard.browser-hook-session-ref.v1:";
 
@@ -27,14 +31,21 @@ const HOOK_SESSION_DOMAIN: &str = "hol-guard.browser-hook-session-ref.v1:";
 /// the driver's identity under `guard_home` and the call's target origin, so
 /// the card's site grant can bind a hook-routed review to its driver and site.
 ///
-/// A hook names no launch command, so Guard cannot tell whether the server
-/// drives a fresh browser or attaches to the user's own. Unless the intent
-/// names its profile, the call carries the shared-profile risk, so only a
-/// `session-site` grant may cover it, bound to the harness session.
+/// A hook names no launch command, so the profile comes from the launch the
+/// harness's own MCP configuration declares for the server, read as the
+/// routine lift reads it (`policy_enforcement::hook_launch_args`), with the
+/// session directory and user home in `launch`. A launch of the matched
+/// driver's package is read as the relay reads its launch: its flags name the
+/// profile, and only a shared or remote-debugging one carries the
+/// shared-profile risk. When the hook finds no such launch, Guard cannot tell
+/// whether the server drives a fresh browser or attaches to the user's own, so
+/// the call carries the shared-profile risk and only a `session-site` grant
+/// may cover it, bound to the harness session.
 pub(crate) fn browser_intent(
     harness: &str,
     payload: &Map<String, Value>,
     guard_home: &str,
+    launch: HookLaunch<'_>,
 ) -> Option<Value> {
     let call = hook_browser_mcp_call(harness, &Value::Object(payload.clone()))?;
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
@@ -53,11 +64,17 @@ pub(crate) fn browser_intent(
     );
     let mut categories = categories;
     if let Value::Object(fields) = &mut intent {
-        let unknown_profile = !matches!(
+        let launched = launch_profile(harness, payload, launch);
+        if let Some(mode) = launched.filter(|mode| *mode != BrowserProfileModeV1::Unknown) {
+            if let Ok(Value::String(mode)) = serde_json::to_value(mode) {
+                fields.insert("profile_mode".to_owned(), Value::String(mode));
+            }
+        }
+        let unshared_launch = matches!(
             fields.get("profile_mode").and_then(Value::as_str),
             Some("isolated" | "dedicated")
-        );
-        if unknown_profile && !categories.iter().any(|risk| risk == SHARED_PROFILE_RISK) {
+        ) || launched == Some(BrowserProfileModeV1::Unknown);
+        if !unshared_launch && !categories.iter().any(|risk| risk == SHARED_PROFILE_RISK) {
             categories.push(SHARED_PROFILE_RISK.to_owned());
         }
         match session_ref_digest(harness, payload) {
@@ -70,6 +87,36 @@ pub(crate) fn browser_intent(
         );
     }
     Some(intent)
+}
+
+/// Where the hook looks for the launch of the server a browser call names: the session
+/// directory and the user home the hook reports. Either may be unknown; the lookup then keeps
+/// the call to the shared-profile risk.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct HookLaunch<'a> {
+    pub(crate) workspace: Option<&'a str>,
+    pub(crate) home_dir: Option<&'a str>,
+}
+
+/// The browser profile the declared launch's arguments name, as the relay reads them; `None`
+/// when the hook finds no launch it can tie to the matched driver profile.
+fn launch_profile(
+    harness: &str,
+    payload: &Map<String, Value>,
+    launch: HookLaunch<'_>,
+) -> Option<BrowserProfileModeV1> {
+    let event = payload
+        .get("hook_event_name")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_EVENT);
+    let args = crate::policy_enforcement::hook_launch_args(
+        &Value::Object(payload.clone()),
+        harness,
+        event,
+        launch.workspace.filter(|cwd| !cwd.is_empty()),
+        launch.home_dir.filter(|home| !home.is_empty()),
+    )?;
+    Some(first_party_profile_mode(args.iter().map(String::as_str)))
 }
 
 /// The digest of the harness session a hook call runs in, which a `session-site` grant names.

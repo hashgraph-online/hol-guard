@@ -14,20 +14,35 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
+use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
     blocks, covers, granted, site_selectors, SiteSelectors,
 };
 use crate::local_store_read::open_read_only_cached;
 
 /// The site selectors the hook in `inputs` may be answered under, most specific first.
-pub(super) fn selectors(harness: &str, inputs: &Object, guard_home: &str) -> SiteSelectors {
+/// `home_dir` is the harness home the direct lane was bound to, the same home the direct path
+/// reads the launch from.
+pub(super) fn selectors(
+    harness: &str,
+    inputs: &Object,
+    guard_home: &str,
+    home_dir: Option<&str>,
+) -> SiteSelectors {
     let (Some(payload), Some(review)) = (
         inputs.get("payload").and_then(Value::as_object),
         inputs.get("review").and_then(Value::as_object),
     ) else {
         return SiteSelectors::default();
     };
-    site_selectors(harness, payload, guard_home, review)
+    // The edge reports the session's workspace. The launch is read from the harness home the
+    // lane was bound to, not this process's own `HOME`, which may differ; with no bound lane the
+    // lookup falls back to this process's home.
+    let launch = HookLaunch {
+        workspace: inputs.get("workspace").and_then(Value::as_str),
+        home_dir,
+    };
+    site_selectors(harness, payload, guard_home, launch, review)
 }
 
 /// Whether a grant is saved under any of `selectors`. An unreadable store reads as none, so the
