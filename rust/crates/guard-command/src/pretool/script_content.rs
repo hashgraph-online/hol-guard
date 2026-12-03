@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
 mod source_lines;
@@ -827,18 +828,14 @@ fn assess_programs(
         let fed_python = fed_text && language == Language::Python;
         // A local `PYTHONPATH` before the interpreter adds directories the
         // program imports from, so the modules found there are read too.
-        let paths: Vec<PathBuf> = match (language, imports_from()) {
+        let paths = match (language, imports_from()) {
             (Language::Python, Some(cwd)) => {
-                crate::native_command_controls::local_pythonpath(segment.text.trim())
-                    .map(|(entries, _)| entries)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|entry| std::fs::canonicalize(cwd.join(entry)).ok())
-                    .collect()
+                python_search_paths::search_paths(segment.text.trim(), &cwd)
             }
-            _ => Vec::new(),
+            _ => python_search_paths::SearchPaths::default(),
         };
-        let Some((sources, complete)) = read_graph_within(language, entry, &paths) else {
+        let Some((sources, complete)) = read_graph_within(language, entry, &paths.directories)
+        else {
             continue;
         };
         let mut found = Findings::default();
@@ -852,8 +849,11 @@ fn assess_programs(
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
             found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
         }
-        // A local module the graph left unread could reach the host too.
-        found.host_reach |= fed_python && !complete;
+        // A local module the graph left unread could reach the host too, and
+        // so could one in an archive on the program's `PYTHONPATH`, inline
+        // or fed.
+        found.host_reach |= (fed_python && !complete) || paths.unread;
+        let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
             found.loopback = loopback::program_ports(&sources, context.home_dir);
         }
@@ -1082,21 +1082,8 @@ fn read_graph_within(
         }
     };
     let mut queue = VecDeque::new();
-    // Python runs `sitecustomize` and `usercustomize` from any directory on
-    // its path at startup, before the program, so a `PYTHONPATH` entry's
-    // copies are read as imports of the program.
     if language == Language::Python {
-        for path in paths {
-            for name in ["sitecustomize", "usercustomize"] {
-                for file in python_module_files(path, name) {
-                    if let Ok(file) = std::fs::canonicalize(file) {
-                        if seen.insert(file.clone()) {
-                            queue.push_back(file);
-                        }
-                    }
-                }
-            }
-        }
+        python_search_paths::queue_startup_modules(paths, &mut seen, &mut queue);
     }
     let mut sources = Vec::new();
     let mut total = 0usize;

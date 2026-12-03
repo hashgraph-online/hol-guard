@@ -40,6 +40,7 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         "SEEN = open('/etc/passwd').read()\n",
     )
     .unwrap();
+    std::fs::write(project.join("vendor.zip"), b"PK\x05\x06").unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -66,6 +67,7 @@ fn a_fed_program_behind_a_workspace_pythonpath_runs_in_the_workspace_sandbox() {
         "PYTHONPATH=src python3 - << 'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
         "PYTHONPATH=src python3 << 'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
         "PYTHONPATH=.:src python3 - <<'PY'\nimport json\nprint(json.dumps(1))\nPY",
+        "PYTHONPATH=hooks python3 -I - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -86,6 +88,8 @@ fn a_fed_program_behind_a_pythonpath_outside_the_workspace_keeps_its_review() {
         "PYTHONPATH=src python3 -c 'import probe; print(len(probe.SEEN))'",
         "PYTHONPATH=hooks python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
         "PYTHONPATH=hooks python3 -c 'import json; print(json.dumps(1))'",
+        "PYTHONPATH=vendor.zip python3 -c 'import probe'",
+        "PYTHONPATH=src:vendor.zip python3 - <<'EOF'\nimport probe\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport urllib.request\nurllib.request.urlopen('https://example.invalid')\nEOF",
     ] {
         let (action, reason) = outcome(&root, command);

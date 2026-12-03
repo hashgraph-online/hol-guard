@@ -49,7 +49,7 @@ pub(in crate::pretool) fn carry_settings(
     // command without its settings never read. A module found there that
     // needs what the sandbox withholds, or reads what it leaves open, keeps
     // the review of the command as sent.
-    if crate::pretool::script_content::fed::text_needs_withheld(command, context)
+    if crate::pretool::script_content::fed::text_needs_withheld_past_loopback(command, context)
         || crate::pretool::script_content::text_names_system_file(command, context)
     {
         return false;
