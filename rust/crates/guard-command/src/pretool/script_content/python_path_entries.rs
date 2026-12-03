@@ -43,7 +43,7 @@ mod tests {
         let absolute = format!("sys.path.append(\"{}\")", lib.display());
         assert_eq!(
             entries("sys.path.insert(0, 'src')", root.path()),
-            [src.clone()]
+            std::slice::from_ref(&src)
         );
         assert_eq!(entries(&absolute, root.path()), [lib]);
         assert_eq!(
