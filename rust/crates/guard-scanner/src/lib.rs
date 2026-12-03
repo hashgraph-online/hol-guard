@@ -591,7 +591,9 @@ fn candidate_counts(
 /// `line` is the byte range of the match's line. The cut reads the whole line
 /// for each match, so a line longer than `code_span_value::MAX_CUT_LINE` is
 /// not cut at all: its matches keep the judgment of the full line, and one
-/// long crafted line cannot make the scan quadratic.
+/// long crafted line cannot make the scan quadratic. A long line that is a
+/// document written as one JSON string is cut on the document's own line,
+/// between the escaped breaks around the match.
 fn span_cut(
     index: usize,
     text: &str,
@@ -601,14 +603,19 @@ fn span_cut(
     suppress_samples: bool,
     documentation_sample_context: bool,
 ) -> Option<bool> {
-    if line.len() > code_span_value::MAX_CUT_LINE {
-        return None;
-    }
+    let line = if line.len() > code_span_value::MAX_CUT_LINE {
+        code_span_value::escaped_line(text, line, matched.range())?
+    } else {
+        line
+    };
     let line_start = line.start;
     let line = &text[line];
     let start = matched.start() - line_start;
     let value_from = start + matched.as_str().find([':', '='])? + 1;
     let close = code_span_value::span_close(line, start, value_from)?;
+    if code_span_value::continues_past(text, line_start + close) {
+        return None;
+    }
     let kept = &line[..close];
     // Only this match is judged again on the cut line. Earlier spans on the
     // same line were judged on their own pass, and judging them again here
