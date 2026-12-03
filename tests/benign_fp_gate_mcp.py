@@ -15,6 +15,7 @@ text result so a call that got past Guard shows up in the response.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -413,6 +414,21 @@ _RECEIPT_KEYS = (
 )
 
 
+def _token_fields(token: object) -> dict[str, str] | None:
+    """Short prefixes of an approval context token's digests, so a failure names the one that changed."""
+    prefix = "guard-approval-context:v1:"
+    if not isinstance(token, str) or not token.startswith(prefix):
+        return None
+    encoded = token[len(prefix) :]
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return {key: str(value)[:6] for key, value in payload.items() if key != "version"}
+
+
 def drain_report(worker: HookWorker) -> dict[str, object]:
     """What the evidence drain did, named in a failing case's message."""
     publisher = worker.policy_snapshot_publisher
@@ -429,7 +445,7 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
         "receipts": [
             {
                 **{key: receipt.get(key) for key in _RECEIPT_KEYS},
-                "artifact_hash": str(receipt.get("artifact_hash") or "")[:12],
+                "artifact_hash": _token_fields(receipt.get("artifact_hash")),
             }
             for receipt in worker.store.list_receipts(limit=5)
         ],
