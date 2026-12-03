@@ -306,7 +306,7 @@ class HookWorkerNativeMixin:
             and not defer_accepted_recording
             and callable(submit)
             and edge.get("receipt_recorded") is not True
-            and event_name == "PreToolUse"
+            and edge.get("event_name") == "PreToolUse"
             and not final_pre_tool_handoff_supported(self)
         ):
             # Ordered in front of this hook's activity row, which links to the
