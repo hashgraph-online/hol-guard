@@ -69,6 +69,8 @@ def test_native_receipt_link_records_the_edge_receipt() -> None:
 class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
+    supports_final_pre_tool_activity = False
+
     def __init__(self) -> None:
         self.receipts: list[object] = []
 
@@ -76,8 +78,11 @@ class _ReceiptWriter:
         self.receipts.append(receipt)
         return True
 
-    def __getattr__(self, _name: str) -> object:
-        return lambda *_args, **_kwargs: True
+    def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_post_tool_activity(self, **_kwargs: object) -> bool:
+        return True
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])

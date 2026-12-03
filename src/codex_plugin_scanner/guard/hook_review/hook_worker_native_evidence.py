@@ -30,9 +30,11 @@ def submit_receipt_before_unavailable(
     receipt: Mapping[str, object] | None,
     edge: Mapping[str, object],
     submit: object,
+    deferred: bool = False,
 ) -> None:
     if (
-        receipt is None
+        deferred
+        or receipt is None
         or edge.get("event_name") != "PreToolUse"
         or edge.get("receipt_recorded") is True
         or not final_pre_tool_handoff_supported(host)

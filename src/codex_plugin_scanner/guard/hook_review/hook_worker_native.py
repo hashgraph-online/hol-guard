@@ -383,7 +383,7 @@ class HookWorkerNativeMixin:
             custom_block = edge.get("local_cli_rule")
             if edge.get("local_cli_rule_blocked") is True:
                 if not isinstance(custom_block, dict):
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
                     return _containment_outage(
                         self,
                         payload,
@@ -416,7 +416,7 @@ class HookWorkerNativeMixin:
                 edge_hint = edge.get("exact_command_block")
                 facts = native_hook_facts(payload, guard_home, deadline=deadline) if edge_hint is not False else None
                 if facts is None and edge_hint is not False:
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
                     return (
                         _record_unavailable_native(
                             self,
@@ -431,7 +431,7 @@ class HookWorkerNativeMixin:
                         False,
                     )
                 if edge_hint is True and (facts is None or facts.command is None):
-                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
                     return (
                         _record_unavailable_native(
                             self,
@@ -471,7 +471,7 @@ class HookWorkerNativeMixin:
             rewrite = edge.get("containment_rewrite") if containment == "sink" else None
             if containment == "sink" and workspace is not None and rewrite not in _EDGE_CONTAINMENT_REWRITES:
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)
-                submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
+                submit_receipt_before_unavailable(self, accepted_receipt, edge, submit, defer_accepted_recording)
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
             return (
                 rendered
