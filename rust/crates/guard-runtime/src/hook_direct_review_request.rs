@@ -366,7 +366,13 @@ pub(super) fn finish(
         "last_seen_at": null,
         "scanner_evidence": [],
         "browser_intent": matches!(input.exact, ExactKeys::Token(_))
-            .then(|| browser::browser_intent(input.harness, input.payload, input.guard_home))
+            .then(|| {
+                let launch = browser::HookLaunch {
+                    workspace: Some(input.workspace),
+                    home_dir: Some(input.home_dir),
+                };
+                browser::browser_intent(input.harness, input.payload, input.guard_home, launch)
+            })
             .flatten(),
         "raw_command_text": command,
         "guard_version": crate::PACKAGE_VERSION,

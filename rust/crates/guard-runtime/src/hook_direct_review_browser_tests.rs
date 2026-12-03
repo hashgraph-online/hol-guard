@@ -3,6 +3,11 @@ use serde_json::json;
 
 /// A Guard home with no store: the intent files no driver identity.
 const NO_HOME: &str = "/nonexistent-guard-home";
+/// No session directory and no user home: the hook reads no launch.
+const NO_LAUNCH: HookLaunch<'static> = HookLaunch {
+    workspace: None,
+    home_dir: None,
+};
 
 fn payload(value: Value) -> Map<String, Value> {
     match value {
@@ -18,7 +23,7 @@ fn a_reviewed_browser_call_files_its_intent_and_categories() {
         "tool_name": "mcp__playwright__browser_type",
         "tool_input": {"element": "Search the docs", "ref": "e2", "text": "install"},
     }));
-    let intent = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
+    let intent = browser_intent("claude-code", &hook, NO_HOME, NO_LAUNCH).expect("browser intent");
     // A hook names no launch command, so the browser may be the user's own.
     assert_eq!(
         intent["risk_categories"],
@@ -38,7 +43,8 @@ fn a_reviewed_navigation_files_its_driver_and_site_as_the_relay_does() {
         "tool_input": {"url": "https://docs.example.test/guide/getting-started"},
     }));
     let guard_home = home.path().to_str().expect("utf-8 home");
-    let intent = browser_intent("claude-code", &hook, guard_home).expect("browser intent");
+    let intent =
+        browser_intent("claude-code", &hook, guard_home, NO_LAUNCH).expect("browser intent");
     assert_eq!(intent["target_origin"], json!("https://docs.example.test"));
     let hash = intent["driver_identity_hash"]
         .as_str()
@@ -65,7 +71,8 @@ fn a_reviewed_navigation_files_its_driver_and_site_as_the_relay_does() {
         .as_array()
         .expect("risk categories");
     assert!(risks.contains(&json!("browser_navigation")), "{risks:?}");
-    let storeless = browser_intent("claude-code", &hook, NO_HOME).expect("browser intent");
+    let storeless =
+        browser_intent("claude-code", &hook, NO_HOME, NO_LAUNCH).expect("browser intent");
     assert_eq!(
         storeless["target_origin"],
         json!("https://docs.example.test")
@@ -80,11 +87,102 @@ fn other_calls_file_no_intent() {
         "tool_name": "mcp__notes__read_page",
         "tool_input": {},
     }));
-    assert_eq!(browser_intent("claude-code", &notes, NO_HOME), None);
+    assert_eq!(
+        browser_intent("claude-code", &notes, NO_HOME, NO_LAUNCH),
+        None
+    );
     let shell = payload(json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {"command": "ls"},
     }));
-    assert_eq!(browser_intent("claude-code", &shell, NO_HOME), None);
+    assert_eq!(
+        browser_intent("claude-code", &shell, NO_HOME, NO_LAUNCH),
+        None
+    );
+}
+
+/// The risks and profile a Claude Code navigation files when the user's state file declares the
+/// `playwright` server as `entry`, seen from a session folder inside that home.
+fn launched_intent(entry: Value) -> (Vec<String>, Value) {
+    let home = tempfile::tempdir().expect("user home");
+    let state = json!({"mcpServers": {"playwright": entry}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let session = home.path().join("project");
+    std::fs::create_dir(&session).expect("session");
+    let hook = payload(json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "session-1",
+        "cwd": session.to_str().expect("utf-8 session"),
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+    }));
+    let launch = HookLaunch {
+        workspace: None,
+        home_dir: home.path().to_str(),
+    };
+    let intent = browser_intent("claude-code", &hook, NO_HOME, launch).expect("browser intent");
+    let risks = intent["risk_categories"]
+        .as_array()
+        .expect("risk categories")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    (risks, intent["profile_mode"].clone())
+}
+
+#[test]
+fn a_declared_launch_names_the_profile_as_the_relay_reads_it() {
+    let shared = |risks: &[String]| risks.iter().any(|risk| risk == SHARED_PROFILE_RISK);
+    // A plain launch of the driver's package names no profile flag: the relay files no
+    // shared-profile risk for it, so neither does the hook.
+    let (risks, mode) =
+        launched_intent(json!({"command": "npx", "args": ["@playwright/mcp@latest"]}));
+    assert!(!shared(&risks), "{risks:?}");
+    assert_eq!(mode, json!("unknown"));
+    let (risks, mode) =
+        launched_intent(json!({"command": "npx", "args": ["-y", "@playwright/mcp", "--isolated"]}));
+    assert!(!shared(&risks), "{risks:?}");
+    assert_eq!(mode, json!("isolated"));
+    // The driver's own shared and remote-debugging flags keep the risk.
+    for flag in ["--shared", "--remote-debugging-port=9222"] {
+        let (risks, _) =
+            launched_intent(json!({"command": "npx", "args": ["@playwright/mcp", flag]}));
+        assert!(shared(&risks), "{flag}: {risks:?}");
+    }
+    // A launch the hook cannot see into, or one that attaches through its environment, keeps
+    // it too.
+    for entry in [
+        json!({"command": "/opt/tools/run-browser", "args": []}),
+        json!({"command": "npx", "args": ["@playwright/mcp"], "env": {"CDP_ENDPOINT": "x"}}),
+        json!({"command": "npx", "args": ["@playwright/mcp", "--config", "c.json"]}),
+        json!({"url": "https://mcp.example.test/sse"}),
+    ] {
+        let (risks, mode) = launched_intent(entry.clone());
+        assert!(shared(&risks), "{entry}: {risks:?}");
+        assert_eq!(mode, json!("unknown"), "{entry}");
+    }
+}
+
+#[test]
+fn a_launch_seen_from_no_session_directory_keeps_the_shared_profile_risk() {
+    let home = tempfile::tempdir().expect("user home");
+    let state =
+        json!({"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp"]}}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let hook = payload(json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__playwright__browser_navigate",
+        "tool_input": {"url": "https://docs.example.test/guide"},
+    }));
+    let launch = HookLaunch {
+        workspace: None,
+        home_dir: home.path().to_str(),
+    };
+    let intent = browser_intent("claude-code", &hook, NO_HOME, launch).expect("browser intent");
+    assert!(intent["risk_categories"]
+        .as_array()
+        .expect("risks")
+        .contains(&json!(SHARED_PROFILE_RISK)));
 }
