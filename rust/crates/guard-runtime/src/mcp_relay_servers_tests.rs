@@ -81,6 +81,79 @@ fn a_catalog_never_hands_its_server_to_the_proxy() {
 }
 
 #[test]
+fn a_catalog_write_failure_is_reported_and_does_not_cover_a_changed_schema() {
+    let home = tempfile::tempdir().expect("home");
+    let server = server("playwright");
+    let old_tools = vec![json!({
+        "name": "browser_navigate",
+        "inputSchema": {"type": "object"}
+    })];
+    assert_eq!(
+        crate::browser_grant_scope::record_catalog(
+            home.path(),
+            &server.server_name,
+            &server.identity_hash,
+            &old_tools,
+        ),
+        Some(1)
+    );
+
+    let changed_schema = json!({"type": "string"});
+    let changed_identity = guard_command::mcp_decision::build_mcp_tool_identity(
+        &server.identity_hash,
+        "browser_navigate",
+        Some(&changed_schema),
+        None,
+    );
+    let intent = json!({
+        "mcp_server_name": server.server_name,
+        "mcp_server_identity_hash": server.identity_hash,
+        "mcp_tool_name": "browser_navigate",
+        "mcp_schema_hash": changed_identity.schema_hash,
+    });
+    let need = crate::browser_grant_scope::need("initial", intent.as_object().unwrap()).unwrap();
+    let request = McpRelayServerReportRequestV1 {
+        guard_home: "synthetic-guard-home".to_owned(),
+        server: server.clone(),
+        tools: vec![json!({
+            "name": "browser_navigate",
+            "inputSchema": changed_schema
+        })],
+    };
+
+    let database = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+    let writer = rusqlite::Connection::open(&database).expect("writer");
+    writer
+        .busy_timeout(std::time::Duration::from_millis(250))
+        .expect("writer timeout");
+    writer
+        .execute_batch("begin immediate")
+        .expect("hold catalog write lock");
+
+    let servers = RelayServers::default();
+    let result: Value =
+        serde_json::from_slice(&report(&request, &servers, home.path()).unwrap()).unwrap();
+    assert_eq!(result, json!({"schema": REPORT_SCHEMA, "recorded": false}));
+    assert_eq!(servers.relayable(&server), Err(SERVER_UNKNOWN));
+    let snapshot = rusqlite::Connection::open(&database).expect("read catalog snapshot");
+    assert_eq!(
+        crate::browser_grant_scope::answer(Some(&snapshot), None, &need),
+        Some(json!({"driver_identity_hash": null}))
+    );
+
+    writer.execute_batch("rollback").expect("release catalog lock");
+    let result: Value =
+        serde_json::from_slice(&report(&request, &servers, home.path()).unwrap()).unwrap();
+    assert_eq!(result, json!({"schema": REPORT_SCHEMA, "recorded": true}));
+    assert_eq!(servers.relayable(&server), Ok(()));
+    let snapshot = rusqlite::Connection::open(&database).expect("read completed catalog");
+    assert_ne!(
+        crate::browser_grant_scope::answer(Some(&snapshot), None, &need),
+        Some(json!({"driver_identity_hash": null}))
+    );
+}
+
+#[test]
 fn the_relay_never_sends_a_call_to_an_empty_name() {
     assert!(!sendable_name(""));
     assert!(sendable_name("read_file"));

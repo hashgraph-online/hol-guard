@@ -30,7 +30,7 @@ use guard_command::browser_first_party_drivers::{
 };
 use guard_command::mcp_arguments::mcp_safe_arguments;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPolicySubjectV1};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::browser_driver_ledger::{
@@ -199,43 +199,39 @@ pub(crate) fn driver_identity_hash(guard_home: &Path, intent: &Value) -> Option<
 /// of a tool nothing filed yet would otherwise find no driver identity and no
 /// site grant. A changed schema ends the driver's grants here as a call would.
 /// A catalog the ledger already holds writes nothing, so a session start does
-/// not contend with its first calls. Answers how many tools are covered.
+/// not contend with its first calls. Returns the number of covered tools, or
+/// `None` when the complete catalog could not be recorded.
 pub(crate) fn record_catalog(
     guard_home: &Path,
     server_name: &str,
     server_identity_hash: &str,
     tools: &[Value],
-) -> usize {
+) -> Option<usize> {
     let needs: Vec<Map<String, Value>> = tools
         .iter()
         .filter_map(Value::as_object)
         .filter_map(|definition| catalog_need(definition, server_name, server_identity_hash))
         .collect();
     if needs.is_empty() {
-        return 0;
+        return Some(0);
     }
-    let Some(store) = open(guard_home) else {
-        return 0;
-    };
+    let store = open(guard_home)?;
     let pending: Vec<&Map<String, Value>> = needs
         .iter()
         .filter(|need| covering(&store, need).is_none())
         .collect();
     let mut recorded = needs.len() - pending.len();
     if pending.is_empty() {
-        return recorded;
+        return Some(recorded);
     }
-    let Ok(transaction) = store.unchecked_transaction() else {
-        return recorded;
-    };
-    let written = pending
-        .into_iter()
-        .filter(|need| observe(&transaction, need).is_some())
-        .count();
-    if transaction.commit().is_ok() {
-        recorded += written;
+    let transaction =
+        Transaction::new_unchecked(&store, TransactionBehavior::Immediate).ok()?;
+    for need in pending {
+        observe(&transaction, need)?;
+        recorded += 1;
     }
-    recorded
+    transaction.commit().ok()?;
+    Some(recorded)
 }
 
 /// The `browser_driver_scope` need one catalog definition records, or `None`
