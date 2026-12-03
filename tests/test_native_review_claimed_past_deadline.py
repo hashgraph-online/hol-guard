@@ -72,7 +72,12 @@ def test_a_late_claim_still_reports_keep_blocked(tmp_path: Path) -> None:
 
 
 def _claim_behind_a_held_write_lock(store: GuardStore, tmp_path: Path) -> str | None:
-    """Claim in time while another writer holds the store past the deadline."""
+    """Claim in time while another writer holds the store past the deadline.
+
+    A late claim first starts the resident, so the timed claim reaches the store
+    well before its deadline and the wait happens on the write lock itself.
+    """
+    assert _claim(store, tmp_path, _PAST_MS) == "pending"
     holder = sqlite3.connect(store.path, isolation_level=None, check_same_thread=False)
     holder.execute("BEGIN IMMEDIATE")
     deadline_ms = int(time.time() * 1000) + 400

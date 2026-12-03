@@ -153,9 +153,13 @@ def pause_native_pre_tool_for_approval(
     peek = remaining is not None and remaining <= 0 and claim_saved_approval and claimed_saved_allow_hash is None
     # A spend that the store only reaches after the deadline is a peek too. A
     # claimed retry always carries the time, past or not: the resident's
-    # claimed settle makes the same check before it claims.
+    # claimed settle makes the same check before it claims. The wall clock is
+    # read before a fresh monotonic sample, so a pause after `remaining` was
+    # taken can only move the answer-by time earlier, never past the deadline.
     spend_before_ms = (
-        None if remaining is None or peek or not claim_saved_approval else int((time.time() + remaining) * 1000)
+        None
+        if deadline is None or peek or not claim_saved_approval
+        else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
     reuse = native_review_settle(
         store,
