@@ -285,7 +285,9 @@ def _review_native_edge_once(
                 deadline=deadline,
             )
         deferred_receipt = deferred_receipts[0] if deferred_receipts else None
-        if deferred_receipt is not None and not final_pre_tool_handoff_supported(worker):
+        if deferred_receipt is not None and (
+            event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
+        ):
             submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
             if callable(submit):
                 with suppress(Exception):
