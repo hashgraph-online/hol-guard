@@ -138,11 +138,57 @@ fn qoder_searches_keep_review_where_claude_searches_do() {
         let decision = qoder("Grep", input.clone(), &home, &project);
         assert_ne!(decision.0, "allow", "{input}");
     }
-    // A secret file in reach holds the listing, as it does for Claude Code.
+}
+
+/// Claude Code, Qoder and Devin glob tools return names, never contents.
+#[test]
+fn a_glob_inside_the_project_lists_names_past_a_secret_file() {
+    let (home, project) = fixture();
+    // The project holds a `.env` and a key. A listing returns their names, as
+    // `find .` and Oh My Pi's `glob` do, and reading either stays gated.
     write(&project.join(".env"), "MODE=prod\n");
-    for harness in ["qoder", "claude-code"] {
-        let payload = qoder_payload("Glob", json!({"pattern": "**/*"}), &project);
-        assert_ne!(evaluate(harness, &payload, &home, &project).0, "allow");
+    write(&project.join("deploy/id_ed25519"), "not a real key\n");
+    write(&home.join(".ssh/id_ed25519"), "not a real key\n");
+    let folder = project.to_string_lossy().into_owned();
+    let tools = [
+        ("qoder", "Glob"),
+        ("claude-code", "Glob"),
+        ("devin", "glob"),
+    ];
+    for (harness, tool) in tools {
+        for input in [
+            json!({"pattern": "**/*"}),
+            json!({"pattern": "**/*.tsx", "path": folder}),
+            json!({"pattern": "scripts/**/*identity*"}),
+            json!({"pattern": "**/*.env*", "path": "src"}),
+        ] {
+            let payload = qoder_payload(tool, input.clone(), &project);
+            assert_eq!(
+                evaluate(harness, &payload, &home, &project),
+                ("allow".into(), SEARCH_SCOPE.into()),
+                "{harness} {input}"
+            );
+        }
+        // Outside the project the walk still may not reach a secret.
+        for input in [
+            json!({"pattern": "**/*", "path": home.join(".ssh").to_string_lossy()}),
+            json!({"pattern": "**/*", "path": home.to_string_lossy()}),
+            json!({"pattern": "../**/*"}),
+        ] {
+            let payload = qoder_payload(tool, input.clone(), &project);
+            let decision = evaluate(harness, &payload, &home, &project);
+            assert_ne!(decision.0, "allow", "{harness} {input}");
+        }
+    }
+    // A link out of the project would list the folder it points at.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(home.join(".ssh"), project.join("keys")).unwrap();
+        for (harness, tool) in tools {
+            let payload = qoder_payload(tool, json!({"pattern": "**/*"}), &project);
+            let decision = evaluate(harness, &payload, &home, &project);
+            assert_ne!(decision.0, "allow", "{harness}");
+        }
     }
 }
 
