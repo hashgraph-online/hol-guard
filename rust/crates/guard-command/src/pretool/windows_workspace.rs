@@ -136,18 +136,33 @@ pub struct Chain {
 /// repository instead. A chain always starts at its root, as the sink does, and
 /// every directory and entry it names must lie inside it.
 pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, false)
+    split_in(command, workspace, home, false, true)
 }
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
 /// hook admits such a step only after judging its [`Host::text`] on its own.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, true)
+    split_in(command, workspace, home, true, true)
 }
 
 /// `command` without its Git steps, written as a command the hook can judge
 /// as the sandboxed part of the list, or `None` for any other shape.
 pub fn without_hosts(command: &str) -> Option<String> {
+    if let Some((head, link, heredoc)) = heredoc_after_list(command) {
+        let kept = sandboxed_part(head)?;
+        return Some(if kept.is_empty() {
+            heredoc.to_owned()
+        } else {
+            let joiner = if link == Link::Then { " ; " } else { " && " };
+            format!("{kept}{joiner}{heredoc}")
+        });
+    }
+    sandboxed_part(command).filter(|kept| !kept.is_empty())
+}
+
+/// The commands of `command` other than its Git steps, rendered as shell
+/// text; empty when every command is a Git step.
+fn sandboxed_part(command: &str) -> Option<String> {
     let (tokens, exact) = lex(command).ok()?;
     if !exact || tokens.is_empty() {
         return None;
@@ -162,7 +177,28 @@ pub fn without_hosts(command: &str) -> Option<String> {
         }
         kept.push_str(&render(tokens));
     }
-    (!kept.is_empty()).then_some(kept)
+    Some(kept)
+}
+
+/// `<list> ; python3 - <<'TAG' ... TAG` (or `&&`): a command list on the
+/// first line, then one Python program fed on a heredoc that ends the
+/// command. Answers the list, how the program is joined to it, and the
+/// heredoc command. The heredoc's own words in front of `<<` are plain, so
+/// the last `;` or `&&` before them is the one that joins it to the list; a
+/// separator inside a quote leaves a list the lexer refuses.
+fn heredoc_after_list(command: &str) -> Option<(&str, Link, &str)> {
+    let first_line = command.split('\n').next()?;
+    let before = &first_line[..first_line.find("<<")?];
+    let (at, link, width) = match (before.rfind(';'), before.rfind("&&")) {
+        (Some(semi), Some(and)) if and > semi => (and, Link::And, 2),
+        (Some(semi), _) => (semi, Link::Then, 1),
+        (None, Some(and)) => (and, Link::And, 2),
+        (None, None) => return None,
+    };
+    let head = command[..at].trim_end();
+    let heredoc = command[at + width..].trim_start();
+    (!head.is_empty() && crate::python_heredoc_eval::python_heredoc_argv(heredoc).is_some())
+        .then_some((head, link, heredoc))
 }
 
 /// The tokens as shell text. A word the lexer read exactly and that holds
@@ -195,9 +231,18 @@ fn is_git(tokens: &[Token]) -> bool {
     tokens.first().is_some_and(|token| bare(word(token), "git"))
 }
 
-fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
+fn split_in(
+    command: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+    need_run: bool,
+) -> Option<Chain> {
     if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
         return python_heredoc(argv, workspace, home);
+    }
+    if let Some((head, link, heredoc)) = heredoc_after_list(command) {
+        return list_then_python(head, link, heredoc, workspace, home, hosts);
     }
     let (tokens, exact) = lex(command).ok()?;
     if !exact || tokens.is_empty() || !braces_unquoted(command, &tokens) {
@@ -230,7 +275,40 @@ fn split_in(command: &str, workspace: &Path, home: Option<&str>, hosts: bool) ->
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&items, &root, home, hosts))
+        .find_map(|root| rooted(&items, &root, home, hosts, need_run))
+}
+
+/// A command list followed by a Python heredoc, as one chain. The Python step
+/// runs from the workspace root, so the list before it must be read from that
+/// root and must not change directory; it need not run a program itself.
+fn list_then_python(
+    head: &str,
+    link: Link,
+    heredoc: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+) -> Option<Chain> {
+    let python = python_heredoc(
+        crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
+        workspace,
+        home,
+    )?;
+    let listed = split_in(head, workspace, home, hosts, false)?;
+    if listed.root != python.root
+        || listed
+            .steps
+            .iter()
+            .any(|step| matches!(step.action, Action::Enter { .. }))
+    {
+        return None;
+    }
+    let mut steps = listed.steps;
+    steps.extend(python.steps.into_iter().map(|step| Step { link, ..step }));
+    Some(Chain {
+        root: python.root,
+        steps,
+    })
 }
 
 /// Settings a heredoc run may carry in front of the interpreter: the
@@ -587,7 +665,13 @@ fn admissible(root: &Path, home: Option<&str>) -> bool {
 /// The directory a step runs in and the one `cd -` returns to.
 type Directories = (PathBuf, Option<PathBuf>);
 
-fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> Option<Chain> {
+fn rooted(
+    items: &[Item<'_>],
+    root: &Path,
+    home: Option<&str>,
+    hosts: bool,
+    need_run: bool,
+) -> Option<Chain> {
     if !admissible(root, home) {
         return None;
     }
@@ -654,7 +738,7 @@ fn rooted(items: &[Item<'_>], root: &Path, home: Option<&str>, hosts: bool) -> O
         .into_iter()
         .map(|end| end.unwrap_or(steps.len()))
         .collect();
-    (runs > 0 && directories_follow_the_plan(&steps, &scope_ends)).then(|| Chain {
+    ((runs > 0 || !need_run) && directories_follow_the_plan(&steps, &scope_ends)).then(|| Chain {
         root: python_resolved(root, root.to_path_buf()),
         steps,
     })

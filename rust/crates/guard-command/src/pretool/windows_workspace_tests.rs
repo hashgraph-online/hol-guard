@@ -517,3 +517,71 @@ fn a_timeout_and_unbuffered_python_heredoc_bounds_the_run() {
     let isolated = chain(&fixture, "python3 -I -u - <<'PY'\nprint(1)\nPY").expect("isolated");
     assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
 }
+
+#[test]
+fn git_readers_then_a_python_heredoc_are_one_chain_with_host_steps() {
+    let f = fixture();
+    for (command, link, hosts) in [
+        (
+            "git remote -v; python3 - <<'PY'\nimport textwrap\nprint(textwrap.wrap('a-b', width=3))\nPY",
+            super::Link::Then,
+            1,
+        ),
+        (
+            "git diff --check && git diff && python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+            super::Link::And,
+            2,
+        ),
+    ] {
+        // The hook's reading leaves Git steps to the planner.
+        assert!(chain(&f, command).is_none(), "{command}");
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        assert_eq!(read.steps.len(), hosts + 1, "{command}");
+        assert!(read.steps[..hosts]
+            .iter()
+            .all(|step| matches!(step.action, Action::Host(_))));
+        let last = read.steps.last().unwrap();
+        assert_eq!(last.link, link, "{command}");
+        assert_eq!(python(last).0, "python3");
+        // The sandboxed part is the heredoc alone, judged as a heredoc.
+        assert_eq!(
+            super::without_hosts(command).as_deref(),
+            Some(&command[command.find("python3").unwrap()..])
+        );
+    }
+}
+
+#[test]
+fn an_echo_then_a_python_heredoc_is_read_by_the_hook() {
+    let f = fixture();
+    let command = "echo start && python3 - <<'PY'\nprint(1)\nPY";
+    let read = chain(&f, command).unwrap();
+    assert_eq!(read.steps.len(), 2);
+    assert!(matches!(read.steps[0].action, Action::Print { .. }));
+    assert_eq!(read.steps[1].link, super::Link::And);
+    assert_eq!(
+        super::without_hosts(command).as_deref(),
+        Some("echo start && python3 - <<'PY'\nprint(1)\nPY")
+    );
+}
+
+#[test]
+fn a_list_that_moves_or_quotes_its_separator_before_a_heredoc_is_not_read() {
+    let f = fixture();
+    fs::create_dir_all(f.app.join("src")).unwrap();
+    for command in [
+        // The Python step runs from the root; a `cd` before it would move it.
+        "cd src && python3 - <<'PY'\nprint(1)\nPY",
+        // The separator sits inside a quote the list never closes.
+        "echo 'a; python3 - <<'PY'\nprint(1)\nPY",
+        // A heredoc that does not end the command.
+        "git status; python3 - <<'PY'\nprint(1)\nPY\nnode a.js",
+        // Something the planner cannot run before the heredoc.
+        "curl https://example.com; python3 - <<'PY'\nprint(1)\nPY",
+    ] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
