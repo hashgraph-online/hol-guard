@@ -7,8 +7,11 @@ use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_direc
 use serde_json::Value;
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
-/// directory whose whole reachable tree holds no sensitive file. The pattern
-/// must stay inside that directory: relative, no `..`, no alternation or escapes.
+/// directory whose whole reachable tree holds no sensitive file, or under a
+/// directory inside the workspace, where a name is no more than `find .` or
+/// Oh My Pi's `glob` would print. Reading a sensitive file it names stays
+/// gated. The pattern must stay inside that directory: relative, no `..`, no
+/// alternation or escapes.
 pub(super) fn bounded_glob_scope_proven(
     payload: &Value,
     expected_tool: &str,
@@ -62,6 +65,7 @@ pub(super) fn bounded_glob_scope_proven(
         }
     }
     unfiltered_directory_scope_proven(target, home_dir, cwd)
+        || super::omp_glob_scope_proven(target, home_dir, cwd, false)
 }
 
 /// Leading literal non-hidden directory segments of a relative glob pattern
@@ -121,10 +125,22 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
     };
     // Claude prints only matching lines and the names of matching files, so
     // a sensitive file a plain pattern provably cannot match adds nothing.
+    // Its ripgrep stops at a file's first NUL byte unless `multiline` makes
+    // it read the whole file.
+    let multiline = input
+        .get("multiline")
+        .is_some_and(|value| value != &Value::Bool(false));
     let clearance = input
         .get("pattern")
         .and_then(Value::as_str)
-        .and_then(PatternClearance::new);
+        .and_then(PatternClearance::new)
+        .map(|clearance| {
+            if multiline {
+                clearance
+            } else {
+                clearance.stopping_at_binary()
+            }
+        });
     !crate::pretool::read_paths::inside_agent_state_tree(&root, home_dir)
         && walk_scope_cleared(
             &root,

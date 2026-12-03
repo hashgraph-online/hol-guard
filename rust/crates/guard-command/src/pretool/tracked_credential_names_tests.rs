@@ -319,6 +319,10 @@ mod secret_manifest_walk;
 #[path = "tracked_program_folder_walk_tests.rs"]
 mod program_folder_walk;
 
+#[cfg(test)]
+#[path = "tracked_binary_head_walk_tests.rs"]
+mod binary_head_walk;
+
 #[cfg(unix)]
 const ORDINARY: &str = "contributions/extensions/command.kubectl-get.json";
 #[cfg(unix)]

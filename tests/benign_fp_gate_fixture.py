@@ -208,6 +208,8 @@ class BenignFixture:
             "credential_named_sources": self.home / "Code" / "scanner-kit",
             # A checkout whose code sits in folders named for a vault feature.
             "program_folders": self.home / "Code" / "vault-tools",
+            # A checkout that commits gzip test data named for lexer tokens.
+            "binary_data_sources": self.home / "Code" / "parser-lab",
             # A checkout whose Cargo configuration hands `rustc` a codegen backend.
             "cargo_codegen_backend": self.home / "Code" / "codegen-lab",
             "feature_app": feature_app_path(self.home),
