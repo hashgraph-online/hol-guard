@@ -25,7 +25,9 @@ pub(in crate::pretool) fn python_alone(projected: &str) -> bool {
         Some((head, tail)) => (head, Some(tail.trim())),
         None => (projected, None),
     };
-    crate::native_command_controls::python_stdin(head.trim())
+    // A `PYTHONPATH` naming workspace directories only widens the import path.
+    let head = crate::native_command_controls::without_local_pythonpath(head.trim());
+    crate::native_command_controls::python_stdin(head)
         && tail.is_none_or(|tail| {
             tail.strip_prefix("tee ").is_some_and(|files| {
                 !files.trim().is_empty()
