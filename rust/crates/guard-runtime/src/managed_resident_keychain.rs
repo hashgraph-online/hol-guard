@@ -15,23 +15,27 @@
 //! treats as fail-closed, and the transition is released. Foreground commands
 //! run in their own processes and keep the usual prompts.
 
-/// Turn Keychain user interaction off for the rest of this process.
+/// Turn Keychain user interaction off for the rest of this process. Returns
+/// whether interaction is now off.
 #[cfg(target_os = "macos")]
-pub(super) fn disable_keychain_interaction_for_process() -> Result<(), String> {
+pub(super) fn disable_keychain_interaction_for_process() -> bool {
     use security_framework::os::macos::keychain::SecKeychain;
 
     // The returned guard turns interaction back on when dropped. The resident
     // keeps it off until it exits, so the guard is never dropped.
-    let interaction_off = SecKeychain::disable_user_interaction()
-        .map_err(|_| "native_resident_keychain_interaction_unchanged".to_owned())?;
-    std::mem::forget(interaction_off);
-    Ok(())
+    match SecKeychain::disable_user_interaction() {
+        Ok(interaction_off) => {
+            std::mem::forget(interaction_off);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Other platforms have no secret-store dialog that can hold a read.
 #[cfg(not(target_os = "macos"))]
-pub(super) fn disable_keychain_interaction_for_process() -> Result<(), String> {
-    Ok(())
+pub(super) fn disable_keychain_interaction_for_process() -> bool {
+    true
 }
 
 #[cfg(all(test, target_os = "macos"))]

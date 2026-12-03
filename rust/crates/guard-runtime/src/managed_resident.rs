@@ -232,8 +232,9 @@ pub(crate) fn serve_managed(
         return Err("native_resident_runtime_identity_mismatch".to_owned());
     }
     // Before any secure-state read: a Keychain dialog nobody answers must not
-    // hold the approval-authority transition. Failing to switch it off leaves
-    // the platform default, as before.
+    // hold the approval-authority transition. If the switch fails, the resident
+    // starts with the platform default, as it did before: refusing to start
+    // would refuse every hook, while the default only stalls one on a dialog.
     let _ = keychain::disable_keychain_interaction_for_process();
     let owner_start_marker = process_start_marker(owner_process_id)?;
     let scope = state_scope(state_base, expected_digest)?;
