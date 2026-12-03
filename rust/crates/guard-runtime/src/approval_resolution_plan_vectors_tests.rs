@@ -351,3 +351,37 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
         assert!(evaluate(&changed).unwrap()["package_decision"].is_null());
     }
 }
+
+/// A call with no URL of its own is looked up with no origin, so the exact
+/// allow saved from its review binds none, even when the filed intent took
+/// its origin from the page the relay last reported.
+#[test]
+fn a_page_origin_is_left_out_of_the_saved_browser_exact_key() {
+    let approval = |intent: Value| -> guard_contracts::ApprovalResolutionPlanApprovalV1 {
+        serde_json::from_value(serde_json::json!({
+            "artifact_id": "codex:project:mcp-tool:playwright:browser_tabs",
+            "artifact_type": "tool_call",
+            "browser_intent": intent,
+        }))
+        .expect("approval")
+    };
+    let base = serde_json::json!({
+        "intent": "browser.inspect",
+        "operation": "tabs.list",
+        "mcp_server_identity_hash": "server",
+        "mcp_tool_identity_hash": "tool",
+        "mcp_schema_hash": "schema",
+        "sensitive_surface_flags": [],
+    });
+    let mut paged = base.clone();
+    paged["target_origin"] = Value::from("https://docs.example.test");
+    paged["origin_source"] = Value::from("page");
+    let mut named = paged.clone();
+    named["origin_source"] = Value::Null;
+
+    let unscoped = super::browser_key(&approval(base), "artifact").expect("key");
+    let from_page = super::browser_key(&approval(paged), "artifact").expect("key");
+    let from_call = super::browser_key(&approval(named), "artifact").expect("key");
+    assert_eq!(from_page, unscoped);
+    assert_ne!(from_call, unscoped);
+}

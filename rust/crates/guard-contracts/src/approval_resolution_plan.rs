@@ -58,6 +58,11 @@ pub struct ApprovalResolutionPlanBrowserIntentV1 {
     pub operation: Option<String>,
     #[serde(default)]
     pub target_origin: Option<String>,
+    /// `page` when the relay filled `target_origin` from the page it last
+    /// reported, for a call with no URL of its own. A saved exact allow binds
+    /// no such origin, because the call's own lookup carries none.
+    #[serde(default)]
+    pub origin_source: Option<String>,
     #[serde(default)]
     pub target_path_prefix: Option<String>,
     #[serde(default)]
