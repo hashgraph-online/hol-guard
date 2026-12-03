@@ -539,6 +539,10 @@ fn the_live_resume_op_spends_once_and_refuses_the_second_claim() {
         false,
         "a second claim is refused"
     );
-    assert_eq!(consume(&home, args)["payload"], false, "the identical retry is refused");
+    assert_eq!(
+        consume(&home, args)["payload"],
+        false,
+        "the identical retry is refused"
+    );
     std::fs::remove_dir_all(home).unwrap();
 }
