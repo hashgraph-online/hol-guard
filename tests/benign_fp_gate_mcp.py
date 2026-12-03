@@ -15,7 +15,6 @@ text result so a call that got past Guard shows up in the response.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import subprocess
@@ -35,7 +34,6 @@ from codex_plugin_scanner.guard.cli.commands_mcp_relay_launch import RELAY_COMMA
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.mcp_tool_calls import RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import provision_native_verifier_key_for_store
-from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
@@ -365,129 +363,6 @@ def _republish(worker: HookWorker) -> None:
         time.sleep(0.05)
 
 
-@contextmanager
-def evidence_drained(worker: HookWorker) -> Iterator[None]:
-    """Bind the gate's lane with its evidence drain, as a daemon host binds it.
-
-    The relay decides only on a lane whose evidence a drain records. The gate's
-    worker has no activity writer, so the lane it publishes names no drain and
-    the relay defers every call; a daemon host always runs one. Run the cases
-    with the resident's writer and its drain, then put the worker back.
-    """
-    publisher = worker.policy_snapshot_publisher
-    started = worker.activity_writer is None
-    if started:
-        # A daemon host records where its approval center listens; the relay
-        # links a setup block's inbox row there and defers without it.
-        now = utc_now()
-        worker.store.upsert_runtime_state(
-            session_id=_GATE_DAEMON_SESSION,
-            daemon_host="127.0.0.1",
-            daemon_port=4781,
-            started_at=now,
-            last_heartbeat_at=now,
-        )
-        worker.activity_writer = ResidentEvidenceClient(store=worker.store)
-        worker._start_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-        publisher.request_publish()
-    deadline = time.monotonic() + _DRAIN_SECONDS
-    while not getattr(publisher, "_direct_lane_evidence_bound", False) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    try:
-        yield
-    finally:
-        if started:
-            worker._stop_direct_evidence_drain()  # pyright: ignore[reportPrivateUsage]
-            worker.activity_writer = None
-            worker.store.clear_runtime_state(session_id=_GATE_DAEMON_SESSION)
-            publisher.request_publish()
-
-
-_RECEIPT_KEYS = (
-    "artifact_name",
-    "policy_decision",
-    "approval_source",
-    "harness",
-    "capabilities_summary",
-    "diff_summary",
-    "provenance_summary",
-)
-
-
-def _token_fields(token: object) -> dict[str, str] | None:
-    """Short prefixes of an approval context token's digests, so a failure names the one that changed."""
-    prefix = "guard-approval-context:v1:"
-    if not isinstance(token, str) or not token.startswith(prefix):
-        return None
-    encoded = token[len(prefix) :]
-    try:
-        payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-    except ValueError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    return {key: str(value)[:6] for key, value in payload.items() if key != "version"}
-
-
-def drain_report(worker: HookWorker) -> dict[str, object]:
-    """What the evidence drain did, named in a failing case's message."""
-    publisher = worker.policy_snapshot_publisher
-    drain = getattr(worker, "_direct_evidence_drain", None)
-    transport = getattr(publisher, "direct_evidence_transport", None)
-    return {
-        "drain": None
-        if drain is None
-        else {name: getattr(drain, name, None) for name in ("pages", "records", "failures", "last_failure")},
-        "transport": callable(transport) and transport() is not None,
-        "bound": getattr(publisher, "_direct_lane_evidence_bound", None),
-        # Which receipts the drain wrote, so a missing review row names its step.
-        # The hash prefix and summaries show whether a saved row's hash still matched the call.
-        "receipts": [
-            {
-                **{key: receipt.get(key) for key in _RECEIPT_KEYS},
-                "artifact_hash": _token_fields(receipt.get("artifact_hash")),
-            }
-            for receipt in worker.store.list_receipts(limit=5)
-        ],
-        # Which saved rows and filed browser intents a saved-exact row's lookup could have matched.
-        "saved": _saved_rows(worker.store),
-        "filed": _filed_intents(worker.store),
-    }
-
-
-_INTENT_KEYS = ("intent", "operation", "target_origin", "origin_source", "target_path_prefix", "profile_mode")
-_HASH_KEYS = ("mcp_server_identity_hash", "mcp_tool_identity_hash", "mcp_schema_hash")
-
-
-def _saved_rows(store: GuardStore) -> list[dict[str, object]]:
-    return [
-        {
-            "artifact_id": str(row.get("artifact_id") or "")[:48],
-            **{key: row.get(key) for key in ("harness", "scope", "action", "source")},
-            "workspace": row.get("workspace") is not None,
-        }
-        for row in store.list_policy_decisions()[-6:]
-    ]
-
-
-def _filed_intents(store: GuardStore) -> list[dict[str, object]]:
-    filed: list[dict[str, object]] = []
-    for row in store.list_approval_requests(status=None, limit=6):
-        intent = row.get("browser_intent")
-        if not isinstance(intent, dict):
-            continue
-        filed.append(
-            {
-                "artifact_id": row.get("artifact_id"),
-                "status": row.get("status"),
-                **{key: intent.get(key) for key in _INTENT_KEYS},
-                **{key: str(intent.get(key) or "")[:8] for key in _HASH_KEYS},
-                "flags": intent.get("sensitive_surface_flags"),
-            }
-        )
-    return filed
-
-
 def replay(
     case: McpCase, fixture: BenignFixture, store: GuardStore
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
@@ -520,22 +395,29 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
     """One decided answer to the case's call.
 
     The first session reports the server's catalog; a call refused while the resident still records
-    it is sent again in a later session.
+    it is sent again in a later session. That holds for a row's lead call too: a lead navigation
+    refused while the resident warms never reaches the driver, so the row's own call would find no
+    page and be decided on a session the row did not describe.
     """
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
         messages = _messages(case)
         responses, defers = _session(command, fixture, messages)
-        last = int(messages[-1]["id"])
-        if last not in responses:
+        calls = [int(message["id"]) for message in messages if message.get("method") == "tools/call"]
+        if calls[-1] not in responses:
             raise RuntimeError("the MCP relay did not answer tools/call")
-        response = responses[last]
-        if not _warming(response) or time.monotonic() > deadline:
+        response = responses[calls[-1]]
+        warming = any(_warming(responses.get(call, {})) for call in calls)
+        if not warming or time.monotonic() > deadline:
             break
         time.sleep(0.25)
-    if _warming(response):
+    if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
+    lead_errors = [responses[call]["error"] for call in calls[:-1] if "error" in responses.get(call, {})]
+    if lead_errors:
+        # A refused lead call leaves the row's call on a page it never opened; name it.
+        return {**response, "lead_error": lead_errors}
     return response
 
 
@@ -547,6 +429,8 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
         return str(response["unwired_state"])
     if "relay_defer" in response:
         return f"the relay never decided the call: {response['relay_defer']}"
+    if "lead_error" in response:
+        return f"the row's lead call was refused: {response['lead_error']}"
     if case.expect == "allow":
         if "result" not in response or rows:
             return f"an allowed server was held: {response}"
