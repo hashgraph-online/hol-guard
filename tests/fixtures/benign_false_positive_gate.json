@@ -50273,12 +50273,12 @@
       "tool": "read",
       "event": "PostToolUse",
       "tool_input": {
-        "path": "${WORKTREE}/src/sandbox/readonly_tests.rs"
+        "path": "${WORKTREE}/src/sandbox/live_env_tests.rs"
       },
       "tool_response": {
         "type": "text",
         "file": {
-          "filePath": "src/sandbox/readonly_tests.rs",
+          "filePath": "src/sandbox/live_env_tests.rs",
           "content": "use std::fs;\n\n#[test]\nfn a_read_only_sandbox_keeps_the_env_file_unchanged() {\n    let workspace = std::env::temp_dir().join(\"readonly-sandbox\");\n    fs::create_dir_all(&workspace).unwrap();\n    fs::write(workspace.join(\".env\"), \"TOKEN=Kq7vR2mX9pL4wT8zQ1sB6nYd\").unwrap();\n    assert!(workspace.join(\".env\").exists());\n}\n",
           "numLines": 9,
           "startLine": 1,

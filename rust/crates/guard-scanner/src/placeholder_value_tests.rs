@@ -30,7 +30,10 @@ fn a_placeholder_named_withheld_or_sentinel_is_not_a_credential() {
         format!("TOKEN=withheld-{}\n", live_value()),
         format!("API_KEY=sentinel{}\n", live_value()),
         format!("    let line = \"TOKEN=withheld-\"{};\n", live_value()),
-        format!("    let line = \"TOKEN=withheld-\" + \"{}\";\n", live_value()),
+        format!(
+            "    let line = \"TOKEN=withheld-\" + \"{}\";\n",
+            live_value()
+        ),
     ] {
         assert!(!found(&line, false).is_empty(), "{line}");
     }
@@ -67,7 +70,10 @@ fn a_prose_answer_in_a_code_span_is_not_a_credential() {
         assert!(found(line, false).is_empty(), "{line}");
         assert!(found(line, true).is_empty(), "{line}");
     }
-    let line = format!("/// A reply such as `Token: {}.` answers it.\n", live_value());
+    let line = format!(
+        "/// A reply such as `Token: {}.` answers it.\n",
+        live_value()
+    );
     assert!(!found(&line, false).is_empty(), "{line}");
 }
 
@@ -88,7 +94,8 @@ fn a_credential_label_mapped_to_a_sentence_is_not_a_credential() {
         format!("        \"password\" => \"{value}\",\n"),
         format!("        password => {value},\n"),
         format!("        :api_token => '{value}',\n"),
-        "        \"database password\" => \"Correct9 horse battery staple held tight.\",\n".to_string(),
+        "        \"database password\" => \"Correct9 horse battery staple held tight.\",\n"
+            .to_string(),
     ] {
         assert!(!found(&line, true).is_empty(), "{line}");
     }

@@ -4,6 +4,14 @@
 //! uses `*_test.go`, Python `test_*.py` and `conftest.py`, and JavaScript
 //! `*.test.ts` or `*.spec.js`. Their fixtures hold the same stand-in values
 //! as files under `tests/`, so a read of one is treated the same way.
+//!
+//! Only source-code extensions count: `prod_test.env` or `keys.test.json` is a
+//! data file whatever its name says, and keeps the stricter scan.
+
+const SOURCE_EXTENSIONS: [&str; 17] = [
+    "c", "cc", "cjs", "cpp", "cs", "go", "java", "js", "jsx", "kt", "mjs", "php", "py", "rb", "rs",
+    "ts", "tsx",
+];
 
 /// Whether the last part of `normalized` (lowercase, `/`-separated) names a
 /// test source.
@@ -12,7 +20,7 @@ pub(crate) fn is_test_source_name(normalized: &str) -> bool {
     let Some((stem, extension)) = name.rsplit_once('.') else {
         return false;
     };
-    if stem.is_empty() || extension.is_empty() {
+    if stem.is_empty() || !SOURCE_EXTENSIONS.contains(&extension) {
         return false;
     }
     matches!(name, "conftest.py" | "test.rs" | "tests.rs")
@@ -53,6 +61,10 @@ mod tests {
             "web/src/attest.go",
             "config/test",
             ".env",
+            "config/prod_test.env",
+            "config/keys.test.json",
+            "deploy/settings_tests.yaml",
+            "app/test_credentials.txt",
         ] {
             assert!(!is_test_source_name(path), "{path}");
         }
