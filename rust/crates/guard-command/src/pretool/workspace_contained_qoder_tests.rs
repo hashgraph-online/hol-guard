@@ -24,6 +24,14 @@ fn qoder_gets_the_contained_route_claude_code_gets() {
     ] {
         let claude = reason("claude-code", command, &ws, true);
         let qoder = reason("qoder", command, &ws, true);
+        if cfg!(windows) && claude != qoder {
+            // Windows writes its contained sink command only for the shells it
+            // knows how to quote for, and Qoder's is not one of them, so a
+            // command Claude Code runs contained there stays a review.
+            assert!(contained(&claude), "{command}: {claude}");
+            assert!(!contained(&qoder), "{command}: {qoder}");
+            continue;
+        }
         assert_eq!(qoder, claude, "{command}");
         if host() && contained(&claude) {
             assert!(contained(&qoder), "{command}: {qoder}");
