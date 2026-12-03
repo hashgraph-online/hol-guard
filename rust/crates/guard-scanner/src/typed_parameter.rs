@@ -157,8 +157,22 @@ fn closes(tail: &str, closers: &[char]) -> bool {
 
 /// Keywords that open the next parameter or field of a declaration.
 const MODIFIERS: [&str; 16] = [
-    "private", "public", "protected", "readonly", "internal", "override", "static", "final",
-    "val", "var", "let", "const", "mut", "ref", "in", "out",
+    "private",
+    "public",
+    "protected",
+    "readonly",
+    "internal",
+    "override",
+    "static",
+    "final",
+    "val",
+    "var",
+    "let",
+    "const",
+    "mut",
+    "ref",
+    "in",
+    "out",
 ];
 
 /// What the rest of a declaration line may start with once a type has been

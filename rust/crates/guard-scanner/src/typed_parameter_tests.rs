@@ -88,7 +88,6 @@ fn a_value_that_runs_on_past_its_type_keeps_the_finding() {
     }
 }
 
-
 /// The value pattern stops at a space, so `scan_text` never reaches these
 /// lines through this check; the check itself still has to refuse them.
 #[test]
