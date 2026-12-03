@@ -5,13 +5,16 @@ approval factors to point each protected harness at the new Core. The lifecycle
 gate then refuses it, so every update ended in a "repair needed" banner and
 Desktop kept every old Core version on disk.
 
-Rebinding the hooks of an already active managed install is not a new
-protection decision: the daemon runs the same repair on every tick without an
-approval (``runtime_artifact_reconciliation``). This module runs that repair
-first. When every requested harness is an active managed install and none of
-them still fails after it, the command reports success without asking for
-approval. Anything else, such as a harness that was never installed or an
-explicit home or workspace, falls through to the gated install unchanged.
+Rebinding the artifacts of an already active managed install is not a new
+protection decision: the daemon runs the same reconcile pass on every tick
+without an approval (``reconcile_runtime_artifacts``: harness launchers, hooks,
+Cursor hook scripts and package shims). This module runs that pass first. When
+every requested harness is an active managed install and the whole pass
+finished without a failure or error, the command reports success without
+asking for approval. Desktop prunes old Core versions after that success, so
+any artifact the pass could not bring onto this Core keeps the gated path.
+Anything else, such as a harness that was never installed or an explicit home
+or workspace, also falls through to the gated install unchanged.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from collections.abc import Mapping
 from typing import TextIO
 
 from ..harness_context import HarnessContext
-from ..runtime_artifact_reconciliation import repair_failing_managed_harness_hooks
+from ..runtime_artifact_reconciliation import reconcile_runtime_artifacts
 from ..store import GuardStore
 from .install_targets import _resolve_targets
 
@@ -73,8 +76,8 @@ def rebind_active_installs(
     active = _active_installs(store)
     if not targets or any(target not in active for target in targets):
         return None
-    repaired, failed = repair_failing_managed_harness_hooks(store, home_dir=context.home_dir)
-    if any(target in failed for target in targets):
+    result = reconcile_runtime_artifacts(store, home_dir=context.home_dir)
+    if not result.healthy:
         return None
     refreshed = _active_installs(store)
     if any(target not in refreshed for target in targets):
@@ -83,7 +86,9 @@ def rebind_active_installs(
         "command": "install",
         "status": "current",
         "managed_installs": [refreshed[target] for target in targets],
-        "rebound": [target for target in targets if target in repaired],
+        "rebound": [target for target in targets if target in result.repaired_harnesses],
+        "refreshed_launchers": list(result.refreshed_launchers),
+        "repaired_package_managers": list(result.repaired_package_managers),
     }
     if bool(getattr(args, "json", False)):
         print(json.dumps(payload, indent=2, default=str), file=output_stream)

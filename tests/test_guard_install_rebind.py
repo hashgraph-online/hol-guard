@@ -15,6 +15,7 @@ from codex_plugin_scanner.guard.cli import commands_router, install_rebind
 from codex_plugin_scanner.guard.cli.commands_parser import add_guard_root_parser
 from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.runtime_artifact_reconciliation import RuntimeArtifactReconciliation
 
 
 class _Store:
@@ -37,13 +38,20 @@ def _wire(
     *,
     failed: tuple[str, ...] = (),
     repaired: tuple[str, ...] = (),
+    errors: tuple[str, ...] = (),
 ) -> list[str]:
     calls: list[str] = []
     store = _Store(installs)
 
-    def repair(_store: object, *, home_dir: Path | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        calls.append("repair")
-        return repaired, failed
+    def reconcile(_store: object, *, home_dir: Path | None = None) -> RuntimeArtifactReconciliation:
+        calls.append("reconcile")
+        return RuntimeArtifactReconciliation(
+            refreshed_launchers=(),
+            repaired_harnesses=repaired,
+            repaired_package_managers=("npm",),
+            failed_harnesses=failed,
+            errors=errors,
+        )
 
     monkeypatch.setattr(install_rebind, "GuardStore", lambda _home: store)
     monkeypatch.setattr(
@@ -51,7 +59,7 @@ def _wire(
         "_resolve_targets",
         lambda _command, requested, _all, _context, _store: list(requested),
     )
-    monkeypatch.setattr(install_rebind, "repair_failing_managed_harness_hooks", repair)
+    monkeypatch.setattr(install_rebind, "reconcile_runtime_artifacts", reconcile)
     return calls
 
 
@@ -74,10 +82,28 @@ def test_active_installs_are_rebound_without_the_gate(monkeypatch: pytest.Monkey
     )
 
     assert exit_code == 0
-    assert calls == ["repair"]
+    assert calls == ["reconcile"]
     payload = cast(dict[str, object], json.loads(output.getvalue()))
     assert payload["status"] == "current"
     assert payload["rebound"] == ["codex"]
+    assert payload["repaired_package_managers"] == ["npm"]
+
+
+def test_a_reconcile_error_on_another_artifact_keeps_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Desktop prunes old Cores after a success, so a package shim or launcher the
+    # pass could not move onto this Core must keep the gated path.
+    _wire(monkeypatch, [{"harness": "codex", "active": True}], errors=("package:repair_failed",))
+
+    exit_code = install_rebind.rebind_active_installs(
+        _parse(["install", "codex", "--json"]),
+        context=_context(tmp_path),
+        output_stream=io.StringIO(),
+    )
+
+    assert exit_code is None
 
 
 @pytest.mark.parametrize(
