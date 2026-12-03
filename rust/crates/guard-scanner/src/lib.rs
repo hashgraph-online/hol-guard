@@ -19,6 +19,7 @@ mod finding_location;
 mod fixture_token;
 mod format_placeholder;
 mod guard_link;
+mod line_view;
 mod masked_value;
 mod match_spans;
 mod path_segment;
@@ -45,6 +46,7 @@ pub use match_spans::scan_match_spans;
 pub use payment_key::holds_live_payment_key;
 
 use guard_rules::{CONTEXT_CHARS, MAX_MATCHES, MAX_SCAN_BYTES};
+use line_view::{LineTally, LineView};
 use regex::{Regex, RegexBuilder};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -359,15 +361,16 @@ fn is_sample(
     matched: &str,
     preceding: &str,
     continued: bool,
-    rest_of_line: &str,
+    line: &LineView<'_>,
     suppress_samples: bool,
     documentation_sample_context: bool,
 ) -> bool {
+    let rest_of_line = line.rest_of_line();
     // `_authToken=${NPM_TOKEN}` in an `.npmrc` and `NPM_TOKEN: ${{ secrets.NPM_TOKEN }}`
     // in a publish workflow name where the token comes from. Sample wording
     // still proves nothing for this rule, so only a reference passes.
     if classifier == "npm-auth-token" {
-        return reference_value::is_reference(matched, preceding, rest_of_line);
+        return reference_value::is_reference(matched, line);
     }
     if !suppressible(classifier) {
         return false;
@@ -389,20 +392,20 @@ fn is_sample(
         return false;
     }
     if classifier == "credential-assignment"
-        && (field_copy::is_field_copy(matched, rest_of_line)
+        && (field_copy::is_field_copy_on(matched, line)
             || escaped_line_break::is_settings_template(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
             })
-            || string_wrapped_line::is_clean(matched, preceding, rest_of_line, |line| {
-                assignment_flagged(line, suppress_samples, documentation_sample_context)
+            || string_wrapped_line::is_clean(matched, line, |text| {
+                assignment_flagged(text, suppress_samples, documentation_sample_context)
             })
             || guard_link::is_guard_link(matched, preceding)
-            || code_value::is_block_header(matched, preceding)
-            || type_alias::is_type_alias(matched, preceding, rest_of_line)
+            || code_value::is_block_header(matched, line.feed_line_before())
+            || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
-            || format_placeholder::is_format_placeholder(matched, preceding, rest_of_line)
+            || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || path_segment::is_path_segment(matched, rest_of_line, |line| {
                 assignment_flagged(line, suppress_samples, documentation_sample_context)
@@ -410,9 +413,9 @@ fn is_sample(
             || assignment_value(matched).is_some_and(|value| {
                 inert_code_expression_regex().is_match(value)
                     || masked_value::is_masked(value)
-                    || punctuation_value::is_bare_marks(value, preceding, rest_of_line)
+                    || punctuation_value::is_bare_marks(value, line)
             })
-            || reference_value::is_reference(matched, preceding, rest_of_line)
+            || reference_value::is_reference(matched, line)
             || command_value::is_command_substitution(matched, rest_of_line)
             || code_value::is_code_value(matched, rest_of_line)
             || code_expression::is_code_expression(matched, rest_of_line))
@@ -463,7 +466,11 @@ fn counted_matches<'t>(
     let answers = classifier == "credential-assignment";
     let mut line_end = 0;
     let mut last_value = None;
+    // Facts about the line in front of each match, read once per line rather
+    // than once per match.
+    let mut tally = LineTally::default();
     compiled()[index].find_iter(text).filter(move |matched| {
+        tally.advance(text, matched.start());
         // A stand-in such as `sk_live_xxxxxxxx...` is a placeholder; a
         // Stripe key body mixes digits with both letter cases.
         if classifier == "stripe-secret-key" && !payment_key::mixed_key_body(matched.as_str()) {
@@ -503,7 +510,7 @@ fn counted_matches<'t>(
             matched.as_str(),
             &text[..matched.start()],
             continuation::continues_as_expression(&text[matched.end()..]),
-            &text[matched.end()..line_end],
+            &LineView::new(text, matched.start(), matched.end(), line_end, &tally),
             suppress_samples,
             documentation_sample_context,
         )
@@ -649,6 +656,10 @@ pub fn scan_chunks<'a>(
         reason_code,
     }
 }
+
+#[cfg(test)]
+#[path = "long_line_tests.rs"]
+mod long_line_tests;
 
 #[cfg(test)]
 mod tests {
