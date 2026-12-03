@@ -20,6 +20,7 @@ pub(super) struct Command {
 pub(super) enum Action {
     Status,
     SitesList,
+    SitesAllow(String),
     SitesBlock(String),
     SitesForget(String),
     GrantsList,
@@ -37,6 +38,7 @@ asks, then presents the preview's proof.
 commands:
   status                 Show live browser sessions and how many grants are live
   sites list             List saved site blocks and remembered site allows
+  sites allow SITE       Say where a site is allowed: on its approval card, never from here
   sites block SITE       Block a site for every agent until you forget it
   sites forget SITE      Remove a site's block and every remembered allow on it
   grants list            List live browser grants and the time each has left
@@ -102,6 +104,7 @@ fn action(words: &[&str]) -> Result<Action, String> {
     match words {
         ["status"] => Ok(Action::Status),
         ["sites", "list"] => Ok(Action::SitesList),
+        ["sites", "allow", site] => Ok(Action::SitesAllow((*site).to_owned())),
         ["sites", "block", site] => Ok(Action::SitesBlock((*site).to_owned())),
         ["sites", "forget", site] => Ok(Action::SitesForget((*site).to_owned())),
         ["grants", "list"] => Ok(Action::GrantsList),
@@ -109,9 +112,11 @@ fn action(words: &[&str]) -> Result<Action, String> {
             .parse::<i64>()
             .map(Action::GrantsRevoke)
             .map_err(|_| format!("argument decision_id: invalid int value: '{id}'")),
-        ["sites", "block" | "forget"] => Err("the following arguments are required: site".into()),
+        ["sites", "allow" | "block" | "forget"] => {
+            Err("the following arguments are required: site".into())
+        }
         ["grants", "revoke"] => Err("the following arguments are required: decision_id".into()),
-        ["sites"] => Err("the following arguments are required: {list,block,forget}".into()),
+        ["sites"] => Err("the following arguments are required: {list,allow,block,forget}".into()),
         ["grants"] => Err("the following arguments are required: {list,revoke}".into()),
         [] => Err("the following arguments are required: {status,sites,grants}".into()),
         _ => Err(format!("unrecognized arguments: {}", words.join(" "))),

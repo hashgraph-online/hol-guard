@@ -125,6 +125,10 @@ hol-guard browser sites block https://shop.example.test
 hol-guard browser sites forget example.test
 ```
 
+There is no command that allows a site. `hol-guard browser sites allow SITE` only says where to do
+it: on the site's approval card, the next time Guard asks. A command the agent could run for itself
+must never be able to allow what Guard asks you about.
+
 ```bash
 hol-guard browser grants list
 ```
