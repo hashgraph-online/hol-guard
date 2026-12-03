@@ -42488,6 +42488,40 @@
       "expect": "allow"
     },
     {
+      "id": "gh-pr-create-short-draft-flag-inline-body",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create -d --base main --head fix/header-layout --title \"fix(nav): tidy the header layout\" --body \"Tidy the header on narrow screens.\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gh-pr-create-draft-without-maintainer-edit",
+      "fix_area": "gh",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh pr create --draft --no-maintainer-edit --head fix/header-layout --title \"fix(nav): tidy the header layout\" --body \"Tidy the header on narrow screens.\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "gh-pr-comment-heredoc-markdown-body",
       "fix_area": "gh",
       "harnesses": [
