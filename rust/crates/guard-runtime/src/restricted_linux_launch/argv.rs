@@ -13,6 +13,7 @@ pub(super) fn compose(
     mounts: Vec<PathBuf>,
     writes: Vec<PathBuf>,
     images: BTreeSet<PathBuf>,
+    aliases: Vec<PathBuf>,
     snapshot: &Path,
     digest: &str,
     directory: &str,
@@ -71,6 +72,14 @@ pub(super) fn compose(
     let mut images: Vec<_> = images.into_iter().collect();
     images.sort_by_key(|path| (path.components().count(), path.clone()));
     for path in images {
+        let source = path
+            .canonicalize()
+            .map_err(|_| "Linux approved image could not be resolved.")?;
+        bind("--ro-bind", &source, &path);
+    }
+    // An approved program's spelled path, such as `/bin/sh`, gets the same
+    // image so a command that names it by that path finds it.
+    for path in aliases {
         let source = path
             .canonicalize()
             .map_err(|_| "Linux approved image could not be resolved.")?;

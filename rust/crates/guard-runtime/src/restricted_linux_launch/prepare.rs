@@ -227,6 +227,12 @@ pub(super) fn argv_with_system(
         .collect();
     // In process and typed: the system index can hold hundreds of thousands
     // of paths, and a JSON round trip of it would spend the launch deadline.
+    let spelled = spelled_aliases(
+        &input.allowed_executables,
+        &input.workspace,
+        &write_roots,
+        &mounts,
+    )?;
     let mut records = guard_command::restricted_pytest::mapping_evidence(
         images.clone(),
         indexed.keys().cloned().collect(),
@@ -258,6 +264,11 @@ pub(super) fn argv_with_system(
                 );
             } else if source == image {
                 aliases.insert(destination.clone());
+            }
+        }
+        for (alias, target) in &spelled {
+            if *target == image {
+                aliases.insert(alias.clone());
             }
         }
         record["targets"] = json!(aliases);
@@ -298,10 +309,45 @@ pub(super) fn argv_with_system(
         mounts,
         write_roots,
         images,
+        spelled.into_keys().collect(),
         &snapshot,
         &digest,
         DIRECTORY,
     )?;
     super::index_snapshot::check(deadline)?;
     Ok(result)
+}
+
+/// Each approved program's spelled path, such as `/bin/sh`, mapped to the
+/// file it resolves to, when nothing else makes that path visible inside the
+/// sandbox. The sandbox binds an approved program at its resolved path, so a
+/// test that starts `/bin/sh` would otherwise find no such file even though
+/// the plan approved it. The spelled path gets the same sealed image; no new
+/// program becomes reachable.
+pub(super) fn spelled_aliases(
+    allowed: &[PathBuf],
+    workspace: &Path,
+    write_roots: &[PathBuf],
+    mounts: &[PathBuf],
+) -> Result<BTreeMap<PathBuf, PathBuf>> {
+    use std::path::Component;
+    let mut spelled = BTreeMap::new();
+    for path in allowed {
+        let plain = path.is_absolute()
+            && path
+                .components()
+                .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+        if !plain
+            || path.starts_with(workspace)
+            || write_roots.iter().any(|root| path.starts_with(root))
+            || mounts.iter().any(|mount| path.starts_with(mount))
+        {
+            continue;
+        }
+        let image = canonical(path)?;
+        if image != *path {
+            spelled.insert(path.clone(), image);
+        }
+    }
+    Ok(spelled)
 }

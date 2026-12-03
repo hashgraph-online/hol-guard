@@ -61,17 +61,27 @@ pub(super) fn text_tools(workspace: &Path, directories: &[&str]) -> Vec<PathBuf>
     tools
 }
 
+/// Where a resolved text tool may live: the trusted program roots, plus
+/// `/usr/lib`, where some distributions keep a multi-call core utilities
+/// binary that `/usr/bin/cat` and its siblings link to.
+const TOOL_ROOTS: &[&str] = &["/usr/lib"];
+
+/// Most links a tool's path may pass through, which covers Debian's
+/// `/usr/bin/awk` -> `/etc/alternatives/awk` -> `/usr/bin/mawk`.
+const MAX_LINKS: usize = 8;
+
 /// The file `spelled` resolves to, when it is a tool the run may start.
 fn trusted_tool(spelled: &Path, workspace: &Path) -> Option<PathBuf> {
     if spelled.symlink_metadata().is_err()
         || super::developer_shim::forwarded_tool(spelled).is_some()
-        || !executable_symlink_chain_is_approved(spelled, workspace, None, spelled)
+        || !sealed_links(spelled)
     {
         return None;
     }
     let resolved = spelled.canonicalize().ok()?;
     if path_is_within_lexically(&resolved, workspace)
-        || !path_is_within_any(&resolved, &TRUSTED_EXECUTABLE_ROOTS)
+        || !(path_is_within_any(&resolved, &TRUSTED_EXECUTABLE_ROOTS)
+            || TOOL_ROOTS.iter().any(|root| resolved.starts_with(root)))
         || !sealed_program(&resolved)
     {
         return None;
@@ -79,8 +89,58 @@ fn trusted_tool(spelled: &Path, workspace: &Path) -> Option<PathBuf> {
     Some(resolved)
 }
 
+/// Whether every link from `spelled` to its file is owned by root and sits
+/// in a directory only root can change, so nobody else can point the tool's
+/// name at another program. The chain may pass through a directory such as
+/// `/etc/alternatives`, which is outside the program roots but just as
+/// sealed.
+#[cfg(unix)]
+fn sealed_links(spelled: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mut current = spelled.to_path_buf();
+    for _ in 0..=MAX_LINKS {
+        let Ok(metadata) = current.symlink_metadata() else {
+            return false;
+        };
+        if !metadata.file_type().is_symlink() {
+            return true;
+        }
+        let Some(parent) = current.parent() else {
+            return false;
+        };
+        let Ok(target) = std::fs::read_link(&current) else {
+            return false;
+        };
+        if metadata.uid() != 0 || !sealed_directory(parent) {
+            return false;
+        }
+        current = parent.join(target);
+    }
+    false
+}
+
+#[cfg(not(unix))]
+fn sealed_links(_spelled: &Path) -> bool {
+    false
+}
+
+/// Whether `directory` and every directory above it are owned by root and
+/// writable by nobody else.
+#[cfg(unix)]
+fn sealed_directory(directory: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(resolved) = directory.canonicalize() else {
+        return false;
+    };
+    resolved.ancestors().all(|ancestor| {
+        ancestor
+            .metadata()
+            .is_ok_and(|metadata| metadata.uid() == 0 && metadata.mode() & 0o022 == 0)
+    })
+}
+
 /// A regular, executable file owned by root that only root can change, with
-/// no set-user or set-group bit.
+/// no set-user or set-group bit, in a directory only root can change.
 #[cfg(unix)]
 fn sealed_program(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -91,6 +151,7 @@ fn sealed_program(path: &Path) -> bool {
         && metadata.uid() == 0
         && metadata.mode() & 0o6022 == 0
         && metadata.mode() & 0o111 != 0
+        && path.parent().is_some_and(sealed_directory)
 }
 
 #[cfg(not(unix))]

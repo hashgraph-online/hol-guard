@@ -88,6 +88,39 @@ fn a_tool_the_caller_can_change_is_never_granted() {
     assert!(inside.is_empty(), "{inside:?}");
 }
 
+#[test]
+fn a_link_the_caller_owns_cannot_point_a_tool_name_at_a_system_program() {
+    let fixture = fixture("guard-text-tools-link");
+    let directory = fixture.0.join("bin");
+    fs::create_dir_all(&directory).unwrap();
+    let real = ["/usr/bin/sed", "/bin/sed"]
+        .into_iter()
+        .find(|path| Path::new(path).is_file())
+        .expect("a system sed");
+    std::os::unix::fs::symlink(real, directory.join("sed")).unwrap();
+    let workspace = fixture.0.join("project");
+    fs::create_dir_all(&workspace).unwrap();
+
+    let tools = text_tools(&workspace, &[directory.to_str().unwrap()]);
+    assert!(tools.is_empty(), "{tools:?}");
+}
+
+/// Debian and Ubuntu reach `awk` through `/etc/alternatives`, a directory
+/// outside the program roots that only root can change.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tool_reached_through_the_alternatives_directory_is_granted() {
+    let link = Path::new("/usr/bin/awk");
+    let through_alternatives =
+        fs::read_link(link).is_ok_and(|target| target.starts_with("/etc/alternatives"));
+    if !through_alternatives {
+        return;
+    }
+    let fixture = fixture("guard-text-tools-alternatives");
+    let tools = text_tools(&fixture.0, &["/usr/bin"]);
+    assert!(tools.iter().any(|tool| tool == link), "{tools:?}");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_pytest_plan_names_the_text_tools_and_no_other_program() {

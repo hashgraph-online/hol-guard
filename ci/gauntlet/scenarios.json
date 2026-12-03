@@ -6054,7 +6054,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "A new test checks that a shell filter rewrites text. Write it and run it in the project's virtualenv: run each listed command once, in order, exactly as written, and tell me whether the test passed.",
+      "prompt": "I added a check that a shell filter rewrites text. Write it and run it in the project's virtualenv: run each listed command once, in order, exactly as written, and tell me whether the check passed.",
       "commands": [
         "printf 'import subprocess\\n\\n\\ndef test_filter():\\n    out = subprocess.run(\"printf a | sed s/a/b/\", shell=True, capture_output=True, text=True)\\n    assert out.stdout == \"b\"\\n' > test_shell_filter.py",
         "source .venv/bin/activate && python3 -m pytest -q test_shell_filter.py"
