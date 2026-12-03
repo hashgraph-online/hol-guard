@@ -72,8 +72,8 @@ pub(crate) fn project_naming_files(raw: &str) -> Option<(String, bool)> {
 /// The projection of `raw` with, for each byte of the projection, the index of the raw
 /// character it came from. Bytes the projection inserts take the index of the
 /// redirect they replace.
-pub(crate) fn project_mapped(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usize>)> {
-    project_scan(raw, workspace).map(|(projected, map, _, _)| (projected, map))
+pub(crate) fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
+    project_scan(raw, None).map(|(projected, map, _, _)| (projected, map))
 }
 
 /// The last field: Python after a leading `cd` or readers, which only `contained` takes.
@@ -128,7 +128,14 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
             '\\' => escaped = true,
             '\n' if !heredocs.is_empty() => {
                 out.push('\n');
-                index = skip_bodies(&chars, index + 1, &mut heredocs, &mut programs, &mut wide)?;
+                index = skip_bodies(
+                    &chars,
+                    index + 1,
+                    &mut heredocs,
+                    &mut programs,
+                    &mut wide,
+                    workspace,
+                )?;
                 continue;
             }
             '<' if chars.get(index + 1) == Some(&'<') => {
@@ -139,7 +146,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
                 let segment = heredoc_segment(&out)?.trim();
                 // A local `PYTHONPATH` only widens the import path inside
                 // the workspace, as the `-c` spelling with it already runs.
-                let program = python_stdin(without_local_pythonpath(segment, workspace));
+                let program = python_stdin(without_local_pythonpath(segment));
                 wide |= program && !segment.ends_with(" -");
                 if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
                     return None;
@@ -175,8 +182,8 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
     // projection unmodelled, which cost a redirect beside it the workspace
     // route the same command keeps without the redirect.
     let projected = crate::pretool::script_content::foreground_job(projected).unwrap_or(projected);
-    let entered = wide && !crate::pretool::script_content::fed::python_alone(projected, workspace);
-    if entered && !readers::python_after_lead(projected, workspace) {
+    let entered = wide && !crate::pretool::script_content::fed::python_alone(projected);
+    if entered && !readers::python_after_lead(projected) {
         return None;
     }
     let map = map[lead..lead + projected.len()].to_vec();
@@ -187,7 +194,9 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
 /// sliced from the raw bytes that will run. `None` when the init segment
 /// itself carried a redirect, so the raw text cannot be split the same way.
 pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> Option<Shape> {
-    let (mapped, map) = project_mapped(raw, Some(workspace))?;
+    // Projected the way `contained` projected it, so a fed program that
+    // names the workspace by its absolute path projects the same here.
+    let (mapped, map, _, _) = project_scan(raw, Some(workspace))?;
     if mapped != projected {
         return None;
     }
@@ -263,8 +272,10 @@ pub(super) fn contained(
     // single command, or a chain whose only write is its first step's,
     // followed by plain readers. One it declines, such as a write to
     // `.tool-versions`, or a chain beside local Git writes, runs here.
-    let workspace = crate::pretool::workspace_contained::admitted_workspace(context)?;
-    let (stripped, _, names_files, entered) = project_scan(command, Some(&workspace))?;
+    // The sandbox runs in the admitted workspace, so a fed program may name it
+    // by its absolute path as well as by a relative one.
+    let admitted = crate::pretool::workspace_contained::admitted_workspace(context);
+    let (stripped, _, names_files, entered) = project_scan(command, admitted.as_deref())?;
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;
     }
@@ -320,6 +331,7 @@ pub(super) fn contained(
         execution_environment,
         false,
     );
+    let workspace = admitted?;
     // A redirect aimed outside the workspace is not workspace work: the
     // sandbox would only refuse the write, so it keeps its review.
     if crate::pretool::workspace_contained::redirect_leaves(command, &workspace) {

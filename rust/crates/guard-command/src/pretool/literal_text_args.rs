@@ -81,7 +81,7 @@ pub(super) fn segment_without_text(model: &CanonicalCommandV1, index: usize) -> 
 pub(super) fn redirected_command_rest(command: &str) -> Option<String> {
     use super::generic::workspace_redirects::{project_mapped, project_naming_files};
     let (projected, names_files) = project_naming_files(command)?;
-    let (_, map) = project_mapped(command, None)?;
+    let (_, map) = project_mapped(command)?;
     let kept: std::collections::HashSet<usize> = map.into_iter().collect();
     let removed: String = command
         .chars()

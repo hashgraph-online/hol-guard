@@ -70,6 +70,7 @@ _SHELL_TOOL = {
     "cursor": "Shell",
     "muse": "bash",
     "grok": "run_terminal_command",
+    "qoder": "Bash",
 }
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
@@ -106,6 +107,13 @@ _FIXED_TOOLS = {
     "web_fetch": "WebFetch",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
+    # Claude Code's and Qoder's task board: display text, task ids and a status.
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "task_get": "TaskGet",
+    # Claude Code's and Qoder's Monitor runs a shell command and streams its output.
+    "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
     "search_tool": "search_tool",
     # Grok's folder listing: a tree of entry names below `target_directory`.
