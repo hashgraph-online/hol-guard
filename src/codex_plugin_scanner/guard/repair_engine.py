@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -322,13 +322,9 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
             if isinstance(installed, list)
             else ()
         )
-        if not managers:
-            return {"step": "package_shims", "managers": []}
-        if dry_run:
-            # A dry run plans only the shims the resident does not report as
-            # intact, so a home whose shims are current reads as healthy
-            # instead of always needing a repair.
-            return {"step": "package_shims", "managers": list(_shims_needing_repair(status, managers))}
+        if not managers or dry_run:
+            # The runtime plans only shims that are not intact and on PATH.
+            return {"step": "package_shims", "managers": list(managers), "manager_states": _states(status)}
         payload = activate_package_shims(context, managers=managers, repair=True)
         return {
             "step": "package_shims",
@@ -439,16 +435,11 @@ def repair_hooks(
     return _step(_hooks_result(context, store, dry_run=dry_run, harness=harness), dry_run=dry_run)
 
 
-def _shims_needing_repair(status: Mapping[str, object], managers: tuple[str, ...]) -> tuple[str, ...]:
-    """The installed managers whose shim the resident does not report as intact."""
-
+def _states(status: dict[str, object]) -> list[object]:
     details = status.get("manager_details")
-    intact = (
-        {str(item.get("manager")) for item in details if isinstance(item, Mapping) and item.get("integrity") == "ok"}
-        if isinstance(details, list)
-        else set()
-    )
-    return tuple(manager for manager in managers if manager not in intact)
+    keys = ("manager", "integrity", "path_active")
+    rows = details if isinstance(details, list) else []
+    return [{key: row.get(key) for key in keys} for row in rows if isinstance(row, dict)]
 
 
 def repair_package_shims(context: HarnessContext, *, dry_run: bool) -> dict[str, object]:

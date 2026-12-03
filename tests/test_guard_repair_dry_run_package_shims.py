@@ -1,4 +1,4 @@
-"""A repair dry run plans only the package shims that are not intact."""
+"""A repair dry run hands the runtime each shim's integrity and PATH state."""
 
 from __future__ import annotations
 
@@ -17,35 +17,33 @@ def _context(tmp_path: Path) -> HarnessContext:
     return HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=guard_home)
 
 
-def _status(**integrity: str) -> dict[str, object]:
-    return {
-        "installed_managers": list(integrity),
-        "manager_details": [{"manager": manager, "integrity": state} for manager, state in integrity.items()],
-    }
-
-
 def _dry_run(tmp_path: Path) -> dict[str, object]:
     return repair_engine._package_shims_result(_context(tmp_path), dry_run=True)  # pyright: ignore[reportPrivateUsage]
 
 
-def test_a_dry_run_over_intact_shims_plans_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shims, "package_shim_dashboard_status", lambda _context: _status(npm="ok", uv="ok"))
-
-    # No managers renders as the step's "ok" outcome, so the report reads healthy.
-    assert _dry_run(tmp_path) == {"step": "package_shims", "managers": []}
-
-
-def test_a_dry_run_plans_only_the_shims_that_are_not_intact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        shims, "package_shim_dashboard_status", lambda _context: _status(npm="ok", uv="stale", pip="missing")
-    )
-
-    assert _dry_run(tmp_path) == {"step": "package_shims", "managers": ["uv", "pip"]}
-
-
-def test_a_dry_run_without_integrity_details_still_plans_every_shim(
+def test_a_dry_run_forwards_each_shims_integrity_and_path_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    status = {
+        "installed_managers": ["npm", "uv"],
+        "manager_details": [
+            {"manager": "npm", "integrity": "ok", "path_active": True, "shim_path": "ignored"},
+            {"manager": "uv", "integrity": "stale", "path_active": False},
+        ],
+    }
+    monkeypatch.setattr(shims, "package_shim_dashboard_status", lambda _context: status)
+
+    assert _dry_run(tmp_path) == {
+        "step": "package_shims",
+        "managers": ["npm", "uv"],
+        "manager_states": [
+            {"manager": "npm", "integrity": "ok", "path_active": True},
+            {"manager": "uv", "integrity": "stale", "path_active": False},
+        ],
+    }
+
+
+def test_a_dry_run_without_details_forwards_no_states(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shims, "package_shim_dashboard_status", lambda _context: {"installed_managers": ["npm"]})
 
-    assert _dry_run(tmp_path) == {"step": "package_shims", "managers": ["npm"]}
+    assert _dry_run(tmp_path) == {"step": "package_shims", "managers": ["npm"], "manager_states": []}
