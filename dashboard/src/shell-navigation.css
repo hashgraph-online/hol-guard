@@ -238,6 +238,12 @@
   color: #1d4ed8;
 }
 
+/* Equal specificity to :active, so the selected rule above would otherwise win
+ * and the current section would show no press feedback. */
+.guard-shell-navigation-link--bottom[data-active="true"]:active {
+  background: rgb(45 117 219 / 0.16);
+}
+
 .guard-shell-navigation-link--bottom[data-active="true"] .guard-shell-navigation-link__icon {
   transform: translateY(-1px);
 }
@@ -271,7 +277,7 @@
 
 .guard-shell-main {
   min-width: 0;
-  padding: 1rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) 1rem max(1rem, env(safe-area-inset-left));
 }
 
 .guard-shell-workspace {
@@ -353,7 +359,7 @@
   gap: 1rem;
   border-bottom: 1px solid rgb(255 255 255 / 0.16);
   background: linear-gradient(105deg, #2d75db, #182554);
-  padding: max(1rem, env(safe-area-inset-top)) 1rem 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem 1rem max(1rem, env(safe-area-inset-left));
   color: white;
 }
 
@@ -414,7 +420,7 @@
   gap: 1.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1rem 1rem max(1.5rem, env(safe-area-inset-bottom));
+  padding: 1rem 1rem max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   scrollbar-gutter: stable;
 }
 
@@ -465,6 +471,10 @@
   border-color: rgb(45 117 219 / 0.24);
   background: rgb(45 117 219 / 0.08);
   color: #1e3a8a;
+}
+
+.guard-shell-navigation-link--drawer[data-active="true"]:active {
+  background: rgb(45 117 219 / 0.16);
 }
 
 .guard-shell-navigation-link--drawer .guard-shell-navigation-link__icon {
@@ -577,17 +587,22 @@
     display: none;
   }
 
+  /* viewport-fit=cover also applies here: a notched phone in landscape is wider
+   * than 48rem, so the persistent rail has to clear the insets itself. */
   .guard-shell-sidebar {
     position: fixed;
     inset-block: 0;
     left: 0;
     z-index: 45;
     display: flex;
-    width: var(--guard-shell-rail-width);
+    width: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left));
     min-width: 0;
     flex-direction: column;
     border-right: 1px solid #e2e8f0;
     background: #f8fafc;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
     transition: width 180ms ease;
   }
 
@@ -913,8 +928,9 @@
 
   .guard-shell-content {
     min-height: 100dvh;
-    padding-bottom: 0;
-    padding-left: var(--guard-shell-rail-width);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left));
   }
 
   .guard-shell-main {
@@ -928,7 +944,7 @@
   }
 
   .guard-shell-sidebar[data-collapsed="false"] {
-    width: var(--guard-shell-sidebar-width);
+    width: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left));
   }
 
   .guard-shell-sidebar[data-collapsed="false"] .guard-shell-sidebar__brand-row {
@@ -990,7 +1006,7 @@
   }
 
   .guard-shell-content[data-sidebar-collapsed="false"] {
-    padding-left: var(--guard-shell-sidebar-width);
+    padding-left: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left));
   }
 
   .guard-shell-main {

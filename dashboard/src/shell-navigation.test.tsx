@@ -259,4 +259,48 @@ assert(
   "Touch navigation uses active feedback instead of a hover state that sticks after a tap",
 );
 
+assert(
+  css.includes("width: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))") &&
+    css.includes("padding-left: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))") &&
+    css.includes("width: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left))") &&
+    css.includes("padding-left: calc(var(--guard-shell-sidebar-width) + env(safe-area-inset-left))"),
+  "A notched phone in landscape is wider than 48rem, so the persistent rail and its content offset both clear the left inset",
+);
+assert(
+  css.includes("padding-right: env(safe-area-inset-right)") &&
+    css.includes("padding-bottom: env(safe-area-inset-bottom)"),
+  "The desktop layout keeps workspace content clear of the right inset and home indicator",
+);
+
+const bottomSelected = '.guard-shell-navigation-link--bottom[data-active="true"] {';
+const bottomSelectedPressed = '.guard-shell-navigation-link--bottom[data-active="true"]:active {';
+const drawerSelected = '.guard-shell-navigation-link--drawer[data-active="true"] {';
+const drawerSelectedPressed = '.guard-shell-navigation-link--drawer[data-active="true"]:active {';
+
+assert(
+  css.includes(bottomSelectedPressed) &&
+    css.indexOf(bottomSelectedPressed) > css.indexOf(bottomSelected) &&
+    css.includes(drawerSelectedPressed) &&
+    css.indexOf(drawerSelectedPressed) > css.indexOf(drawerSelected),
+  "Pressing the current section still shows feedback: the selected rule ties :active on specificity and would otherwise win",
+);
+assert(
+  css.includes("max(1rem, env(safe-area-inset-left))"),
+  "The left-anchored drawer and compact workspace clear the landscape notch",
+);
+
+const modalLayerSource = source("./guard-modal-layer.tsx");
+const bulkDrawerSource = source("./queue-bulk-drawer-shell.tsx");
+
+assert(
+  modalLayerSource.includes("pb-[max(1rem,env(safe-area-inset-bottom))]") &&
+    modalLayerSource.includes("pl-[max(1rem,env(safe-area-inset-left))]"),
+  "Full-screen modal actions stay clear of the home indicator and landscape notch",
+);
+assert(
+  bulkDrawerSource.includes("max-h-[92dvh]") &&
+    bulkDrawerSource.includes("pb-[env(safe-area-inset-bottom)]"),
+  "The bulk decision sheet tracks the dynamic viewport and keeps its footer above the home indicator",
+);
+
 console.log("shell-navigation.test.tsx: all assertions passed");

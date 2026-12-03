@@ -9,7 +9,7 @@ export function BulkDrawerShell(props: {
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 pt-0 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={props.labelledBy}
@@ -22,7 +22,7 @@ export function BulkDrawerShell(props: {
           event.preventDefault();
           props.onSubmit?.(event);
         }}
-        className="guard-fade-in flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl"
+        className="guard-fade-in flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl"
       >
         <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">{props.children}</div>
         {props.footer ? (

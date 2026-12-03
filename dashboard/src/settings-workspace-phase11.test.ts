@@ -117,7 +117,9 @@ function testResponsiveLayoutContract(): void {
   );
   assert(
     shellNavigationCss.includes("@media (min-width: 48rem)")
-      && shellNavigationCss.includes("padding-left: var(--guard-shell-rail-width)")
+      && shellNavigationCss.includes(
+        "padding-left: calc(var(--guard-shell-rail-width) + env(safe-area-inset-left))",
+      )
       && shellNavigationCss.includes("@media (min-width: 80rem)"),
     "Intermediate desktop widths should use a persistent compact rail before the expanded sidebar",
   );
