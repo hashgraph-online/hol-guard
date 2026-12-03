@@ -221,7 +221,8 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
         "cd - && node node_modules/jest/bin/jest.js",
         // A `cd` a failed run would skip, with a step after it that depends on it.
         "node node_modules/jest/bin/jest.js && cd dashboard; ./node_modules/.bin/vite build",
-        "cd dashboard && ./node_modules/.bin/vite build && cd .. && node node_modules/jest/bin/jest.js",
+        "cd dashboard && ./node_modules/.bin/vite build && cd ..; node node_modules/jest/bin/jest.js",
+        "{ node node_modules/jest/bin/jest.js && cd dashboard; ./node_modules/.bin/vite build; }",
         // A filter the sink cannot read.
         "node node_modules/jest/bin/jest.js | xargs echo",
         // An entry outside any install.
@@ -321,4 +322,82 @@ fn the_sandboxed_part_of_a_list_keeps_everything_but_its_git_steps() {
         super::without_hosts("git status && node a.js").as_deref(),
         Some("node a.js")
     );
+}
+
+#[test]
+fn groups_are_read_as_the_steps_they_hold() {
+    let f = fixture();
+    fs::create_dir_all(f.app.join("src/lib")).unwrap();
+    let dashboard = f.app.join("dashboard");
+    let src = f.app.join("src");
+
+    let subshells = chain(
+        &f,
+        "(cd dashboard && ./node_modules/.bin/vite build) && (cd src && ls)",
+    )
+    .expect("two subshells");
+    let links: Vec<Link> = subshells.steps.iter().map(|step| step.link).collect();
+    assert_eq!(links, [Link::First, Link::And, Link::And, Link::And]);
+    assert_eq!(run(&subshells.steps[1]).cwd, dashboard);
+    // The second `cd` starts from the root again: the first subshell put it back.
+    assert!(
+        matches!(&subshells.steps[2].action, Action::Enter { directory, .. } if *directory == src)
+    );
+    assert!(matches!(&subshells.steps[3].action, Action::List { directory } if *directory == src));
+
+    let brace = chain(
+        &f,
+        "{ cd dashboard && ./node_modules/.bin/vite build; } && echo done",
+    )
+    .expect("a brace group");
+    assert_eq!(run(&brace.steps[1]).cwd, dashboard);
+    assert_eq!(brace.steps[2].link, Link::And);
+    assert!(matches!(&brace.steps[2].action, Action::Print { text } if text == "done\n"));
+
+    // A brace group keeps its `cd`; a subshell does not.
+    let kept = chain(&f, "{ cd dashboard; } ; ./node_modules/.bin/vite build").expect("brace cd");
+    assert_eq!(run(&kept.steps[1]).cwd, dashboard);
+    assert!(chain(&f, "(cd dashboard) ; ./node_modules/.bin/vite build").is_none());
+
+    let listed =
+        chain(&f, "node node_modules/jest/bin/jest.js ; ls -1 src").expect("ls of a directory");
+    assert!(matches!(&listed.steps[1].action, Action::List { directory } if *directory == src));
+}
+
+#[test]
+fn a_group_the_flat_list_would_misread_is_not_read() {
+    let f = fixture();
+    for command in [
+        // `a && { b; c; }` leaves `c` out when `a` fails; the flat list would not.
+        "node node_modules/jest/bin/jest.js && { cd dashboard; ./node_modules/.bin/vite build; }",
+        "node node_modules/jest/bin/jest.js && (cd dashboard; ./node_modules/.bin/vite build)",
+        "node node_modules/jest/bin/jest.js && ( (cd dashboard; ./node_modules/.bin/vite build) )",
+        // Unbalanced, empty or misplaced edges.
+        "(cd dashboard && ./node_modules/.bin/vite build",
+        "cd dashboard && ./node_modules/.bin/vite build)",
+        "{ cd dashboard && ./node_modules/.bin/vite build }",
+        "{ cd dashboard && ./node_modules/.bin/vite build; ) ",
+        "() ; node node_modules/jest/bin/jest.js",
+        "(node node_modules/jest/bin/jest.js) node node_modules/jest/bin/jest.js",
+        "((((( node node_modules/jest/bin/jest.js )))))",
+        // An echo or ls the sink cannot answer itself.
+        "node node_modules/jest/bin/jest.js && echo -n done",
+        "node node_modules/jest/bin/jest.js && echo $HOME",
+        "node node_modules/jest/bin/jest.js && echo *",
+        "node node_modules/jest/bin/jest.js && ls -la",
+        "node node_modules/jest/bin/jest.js && ls ..",
+        "node node_modules/jest/bin/jest.js && ls | head -2",
+        // Nothing to run.
+        "(cd dashboard && ls)",
+        // A quoted or escaped brace is a command name, not a group keyword.
+        "\"{\" node node_modules/jest/bin/jest.js; \"}\"",
+        "'{' node node_modules/jest/bin/jest.js; '}'",
+        "{ node node_modules/jest/bin/jest.js; \"}\"",
+        "{ node node_modules/jest/bin/jest.js; \\}",
+        // A subshell that enters a sibling puts the workspace back when it
+        // ends, so the step after it is not the sibling's.
+        "(cd ../other-project && node node_modules/jest/bin/jest.js) ; node node_modules/jest/bin/jest.js",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
 }

@@ -294,6 +294,11 @@ fn windows_names_the_profiles_its_sink_runs() {
             "native_pytest_readonly_containment_required",
             "pytest-readonly-v2",
         ),
+        // A package test re-plans as the runner its script spells.
+        (
+            "native_package_test_readonly_containment_required",
+            "package-test-readonly-v1",
+        ),
     ] {
         let inputs = sink_inputs("windows", "claude-code", reason, profile);
         assert_eq!(sink(&inputs).0.as_deref(), Some(profile), "{inputs}");
@@ -303,13 +308,6 @@ fn windows_names_the_profiles_its_sink_runs() {
         kept(&workspace_inputs("windows", "claude-code")),
         "platform_has_no_sink"
     );
-    let package = sink_inputs(
-        "windows",
-        "claude-code",
-        "native_package_test_readonly_containment_required",
-        "package-test-readonly-v1",
-    );
-    assert_eq!(kept(&package), "platform_has_no_sink");
 }
 
 #[test]

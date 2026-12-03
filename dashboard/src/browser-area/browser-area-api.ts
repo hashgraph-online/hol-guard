@@ -250,6 +250,11 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
   };
 }
 
+/** The installed driver profiles alone, for the Settings Browser tab. */
+export async function fetchBrowserDrivers(): Promise<BrowserDriverRow[]> {
+  return normalizeDrivers(await get("/v1/browser/drivers"));
+}
+
 /** A change Guard previewed: what it will do and the one-use proof that applies exactly that. */
 export type BrowserChangePreview = {
   kind: "revoke" | "forget" | "block";

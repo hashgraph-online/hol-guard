@@ -229,6 +229,8 @@ mod packaged_blob;
 mod parser_brace_command;
 #[path = "../../guard-command/src/parser_executables.rs"]
 mod parser_executables;
+#[path = "../../guard-command/src/parser_find_removal.rs"]
+mod parser_find_removal;
 #[path = "../../guard-command/src/parser_segments.rs"]
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
@@ -251,6 +253,8 @@ pub mod pretool;
 pub mod prompt_analysis;
 #[path = "../../guard-command/src/pytest_argv.rs"]
 pub mod pytest_argv;
+#[path = "../../guard-command/src/python_heredoc_eval.rs"]
+pub mod python_heredoc_eval;
 #[path = "../../guard-command/src/read_only_fanout.rs"]
 mod read_only_fanout;
 #[path = "../../guard-command/src/redacted_command_tokens.rs"]
@@ -450,4 +454,5 @@ pub use command_parse_surface::{
     MAX_COMMAND_BYTES, MAX_COMMAND_SEGMENTS, MAX_COMMAND_TOKENS,
 };
 use parser_executables::*;
+use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;

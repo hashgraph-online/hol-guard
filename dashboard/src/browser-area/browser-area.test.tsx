@@ -12,8 +12,20 @@ import {
   normalizeSessions,
   normalizeSites,
 } from "./browser-area-api";
-import { isBrowserAreaPath, previewQuestion, remainingLabel, siteSections, targetLabel } from "./browser-area-model";
-import { DriversSection, GrantsSection, ProvidersSection, SessionsSection, SitesSection } from "./browser-area-sections";
+import { BrowserHero, DensityControl } from "./browser-area-chrome";
+import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
+import {
+  BROWSER_SETTINGS_HREF,
+  browserHeroSummary,
+  isBrowserAreaPath,
+  previewQuestion,
+  remainingLabel,
+  siteSections,
+  targetLabel,
+} from "./browser-area-model";
+import { SitesSection } from "./browser-area-site-sections";
+import { BrowserDriversView } from "../settings/browser-settings";
+import { ProviderListView } from "../integrations/integrations-workspace";
 
 const DIGEST = "a".repeat(64);
 const sessions = normalizeSessions({
@@ -147,10 +159,6 @@ assert.doesNotMatch(simple, /Debugging ports/);
 assert.doesNotMatch(simple, new RegExp(DIGEST));
 assert.match(developer, /9222/);
 assert.match(developer, new RegExp(DIGEST));
-const advancedDrivers = renderToStaticMarkup(createElement(DriversSection, { drivers, density: "advanced" }));
-assert.match(advancedDrivers, /first-party/);
-assert.doesNotMatch(advancedDrivers, new RegExp(DIGEST));
-
 // Every row offers its action, and every action button meets the touch target.
 const sitesMarkup = renderToStaticMarkup(createElement(SitesSection, { sections, density: "simple", busy: false, onChange: () => undefined }));
 assert.match(sitesMarkup, /aria-label="Forget https:\/\/bank\.example\.test"/);
@@ -194,18 +202,60 @@ const unsuggestedMarkup = renderToStaticMarkup(
 assert.match(unsuggestedMarkup, /Guard asked once on this site/);
 assert.doesNotMatch(unsuggestedMarkup, /data-site-grant-suggestion/);
 
-// Providers: connected ones link to their page; none links to Integrations; a failure says so.
-const connected = renderToStaticMarkup(
-  createElement(ProvidersSection, {
+// Setup moved to Settings > Browser: providers and driver profiles render there, never on this page.
+assert.equal(BROWSER_SETTINGS_HREF, "/settings?section=browser");
+const driverMarkup = renderToStaticMarkup(createElement(BrowserDriversView, { drivers }));
+assert.match(driverMarkup, /Example Driver/);
+assert.match(driverMarkup, /Verified publisher: Example/);
+assert.match(driverMarkup, /first-party/);
+assert.match(driverMarkup, new RegExp(DIGEST), "profile details stay reachable behind the disclosure");
+assert.match(renderToStaticMarkup(createElement(BrowserDriversView, { drivers: [] })), /No driver profile is installed/);
+const providerMarkup = renderToStaticMarkup(
+  createElement(ProviderListView, {
     providers: [
       { id: "provider.exampleshield", name: "ExampleShield", summary: "", verified: false, fixture: false, state: "connected", capabilities: [] },
       { id: "provider.other", name: "Other", summary: "", verified: false, fixture: false, state: "not_connected", capabilities: [] },
     ],
   }),
 );
-assert.match(connected, /href="\/extensions\/provider\.exampleshield"/);
-assert.doesNotMatch(connected, /Other/);
-assert.match(renderToStaticMarkup(createElement(ProvidersSection, { providers: [] })), /href="\/extensions\/integrations"/);
-assert.match(renderToStaticMarkup(createElement(ProvidersSection, { providers: null })), /could not list providers/);
+assert.match(providerMarkup, /href="\/extensions\/provider\.exampleshield"/);
+assert.match(providerMarkup, /Connected/);
+assert.match(providerMarkup, /Not connected/);
+
+// The hero names the exposure first: a shared or unknown profile is in reach, separate profiles are not.
+const exposed = browserHeroSummary({ sites, sessions, grants });
+assert.equal(exposed.tone, "review");
+assert.equal(exposed.badge, "Everyday profile in reach");
+assert.deepEqual(exposed.facts, ["2 live sessions", "1 live grant", "1 site allowed", "1 site blocked"]);
+const apart = browserHeroSummary({ sites: [], sessions: sessions.filter((session) => !session.sharedProfile), grants: [] });
+assert.equal(apart.tone, "clear");
+assert.equal(apart.badge, "Separate profiles");
+// Unknown is possible access, never confirmed access; hidden remembered rows still count in the facts.
+const unknownOnly = browserHeroSummary({
+  sites: [],
+  sessions: [{ ...sessions[1], profileMode: "unknown", sharedProfile: false }],
+  grants: [],
+});
+assert.equal(unknownOnly.badge, "Profile not known");
+assert.match(unknownOnly.detail, /^If it is your everyday profile/);
+assert.match(
+  renderToStaticMarkup(createElement(SessionsSection, { sessions: [{ ...sessions[1], profileMode: "unknown", sharedProfile: false }], density: "simple" })),
+  /text-brand-attention-text/,
+);
+assert.deepEqual(browserHeroSummary({ sites: unnamed, sessions: [], grants: [] }).facts.slice(2), [
+  "0 sites allowed",
+  "0 sites blocked",
+  "3 choices for unopened sites",
+]);
+const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
+assert.equal(idle.badge, "Ready");
+const heroMarkup = renderToStaticMarkup(createElement(BrowserHero, { summary: exposed }));
+assert.match(heroMarkup, /data-testid="browser-area-hero"/);
+assert.match(heroMarkup, /An agent can reach your signed-in sites\./);
+
+// Density is one radio group; the picked level is the checked one.
+const density = renderToStaticMarkup(createElement(DensityControl, { density: "advanced", onSelect: noop }));
+assert.equal(density.match(/type="radio"/g)?.length, 3);
+assert.match(density, /checked="" value="advanced"/);
 
 console.log("browser-area tests passed");

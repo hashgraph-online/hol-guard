@@ -179,6 +179,16 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "arguments": host.words,
                 "text": host.text,
             }),
+            Action::Print { text } => json!({
+                "link": link(step.link),
+                "kind": "print",
+                "text": text,
+            }),
+            Action::List { directory } => json!({
+                "link": link(step.link),
+                "kind": "list",
+                "directory": directory,
+            }),
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",

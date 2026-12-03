@@ -1,7 +1,9 @@
 //! BP-T127: a browser call the hook decides gets the same provider floor as a relayed call.
 
 use super::*;
-use crate::mcp_tool_policy_provider::hook::{count_shown, session_id, with_floor, HookCall};
+use crate::mcp_tool_policy_provider::hook::{
+    count_shown, held_signals, session_id, with_floor, HookCall,
+};
 use guard_contracts::{
     PreToolActionTypeV1, PreToolActionV1, PreToolOperationV1, PreToolResultV1,
     PRE_TOOL_ACTION_V1_SCHEMA,
@@ -256,6 +258,33 @@ fn parallel_calls_in_one_session_keep_their_own_counts() {
         count_shown(session.as_deref(), Some(call), Some(PROVIDER_REVIEW_SOURCE));
     }
     assert_eq!(on_call("toolu_fixture_next"), lifted());
+}
+
+#[test]
+fn a_held_provider_review_names_its_provider_until_it_is_shown() {
+    let connection = connected(V::Caution);
+    let session = session_id(
+        "claude-code",
+        &json!({"session_id": "c0ffee00-0000-4000-8000-0000000000f1"}),
+    );
+    let call = Some("toolu_fixture_signals");
+    assert!(held_signals(session.as_deref(), call).is_empty());
+    let reviewed = hooked_call(
+        &connection,
+        session.as_deref(),
+        call,
+        Some(&ManagedProviderSettings::none()),
+        lifted(),
+    );
+    assert_eq!(reviewed.reason_code, PROVIDER_REVIEW_SOURCE);
+    // The queued row reads the provider that raised the review, as a relayed row names it.
+    let expected = vec![format!("{PROVIDER_REVIEW_SOURCE}:{}", provider().id)];
+    assert_eq!(held_signals(session.as_deref(), call), expected);
+    assert_eq!(held_signals(session.as_deref(), call), expected);
+    // Another call in the session holds nothing, and showing the review releases it.
+    assert!(held_signals(session.as_deref(), Some("toolu_fixture_other")).is_empty());
+    count_shown(session.as_deref(), call, Some(PROVIDER_REVIEW_SOURCE));
+    assert!(held_signals(session.as_deref(), call).is_empty());
 }
 
 #[test]

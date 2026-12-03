@@ -3,6 +3,7 @@
 //! sandboxed command cannot plant code a later, unsandboxed Git would run.
 use super::workspace_git_environment::{global_config_paths, GitVariables};
 use config_entries::{entries, names_data};
+pub(crate) use repository::{repository_config, repository_configs};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -39,35 +40,6 @@ fn read_config(path: &Path, follow: bool) -> Result<Option<String>, ()> {
         return Err(());
     }
     String::from_utf8(bytes).map(Some).map_err(|_| ())
-}
-
-/// `Ok(None)` when `root` has no repository, `Ok(Some(text))` for a plain,
-/// bounded `.git/config`, and `Err` for anything the sandbox cannot reason
-/// about (symlinked `.git`, a gitfile other than a verified linked worktree's,
-/// oversized or binary config, or a `config.worktree`, which Git also reads
-/// and this reader does not). A linked worktree reads its shared repository's
-/// configuration, and the admin entry's `config.worktree` as well.
-pub(crate) fn repository_config(root: &Path) -> Result<Option<String>, ()> {
-    let git = root.join(".git");
-    let directories = match fs::symlink_metadata(&git) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(()),
-        Ok(metadata) if metadata.is_dir() => vec![git],
-        Ok(metadata) if metadata.is_file() => {
-            let (common, admin) = super::worktree_writes::linked_worktree_dirs(root).ok_or(())?;
-            vec![common, admin]
-        }
-        Ok(_) => return Err(()),
-    };
-    for directory in &directories {
-        match fs::symlink_metadata(directory.join("config.worktree")) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            _ => return Err(()),
-        }
-    }
-    Ok(Some(
-        read_config(&directories[0].join("config"), false)?.unwrap_or_default(),
-    ))
 }
 
 /// The URL of every remote the repository whose work tree is `root` names, or
@@ -161,8 +133,24 @@ fn denials_within(
 ) -> Option<Vec<PathBuf>> {
     let mut denials = match root {
         Some(root) => {
-            let config = repository_config(root).ok()?.unwrap_or_default();
-            helper_denials(&config, root, workspace, home)?
+            let mut denials = Vec::new();
+            let configs = repository_configs(root).ok()?.unwrap_or_default();
+            for (index, config) in configs.iter().enumerate() {
+                // An include in a `config.worktree` resolves against a Git
+                // directory this reader does not track; keep the review.
+                let include = |(section, key, _): &(String, String, String)| {
+                    section.starts_with("include") && key == "path"
+                };
+                if index > 0 && entries(config)?.iter().any(include) {
+                    return None;
+                }
+                for path in helper_denials(config, root, workspace, home)? {
+                    if !denials.contains(&path) {
+                        denials.push(path);
+                    }
+                }
+            }
+            denials
         }
         None => Vec::new(),
     };
@@ -492,9 +480,16 @@ fn bare_variable(word: &str) -> bool {
 #[path = "workspace_git_config_entries.rs"]
 mod config_entries;
 
+#[path = "workspace_git_config_repository.rs"]
+mod repository;
+
 #[path = "workspace_git_config_echoed.rs"]
 mod echoed;
 
 #[cfg(test)]
 #[path = "workspace_git_config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_git_config_worktree_tests.rs"]
+mod worktree_tests;

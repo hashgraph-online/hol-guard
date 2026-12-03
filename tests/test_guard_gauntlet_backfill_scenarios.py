@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TOOL_CHECKOUTS
+from ci.gauntlet.backfill_fixtures import TOOL_CHECKOUTS, WORKTREE_CONFIG_CASE
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.fixtures import create_fixture
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
@@ -57,6 +57,7 @@ BACKFILLED_CASES = (
     "omp-native-read-source-files-named-for-credentials",
     "omp-native-uniq-skip-fields-and-groups",
     "omp-native-git-worktree-add-then-read-new-checkout",
+    WORKTREE_CONFIG_CASE,
 )
 
 
@@ -85,6 +86,16 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     for command in scenario.commands:
         completed = _run(command, fixture.workspace, fixture.home)
         assert completed.returncode == 0, (command, completed.stderr)
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
+def test_the_worktree_config_case_keeps_a_per_worktree_settings_file(tmp_path: Path) -> None:
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=WORKTREE_CONFIG_CASE)
+    located = _run("git rev-parse --path-format=absolute --git-path config.worktree", fixture.workspace, fixture.home)
+    assert Path(located.stdout.strip()).is_file()
+    setting = _run("git config --worktree --get core.sparseCheckout", fixture.workspace, fixture.home)
+    assert setting.stdout.strip() == "false"
+    assert (fixture.workspace / "docs" / "notes.md").is_file()
 
 
 def test_the_package_layout_is_only_added_for_its_own_cases(tmp_path: Path) -> None:

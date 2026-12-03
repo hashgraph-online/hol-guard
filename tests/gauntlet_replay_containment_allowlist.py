@@ -358,6 +358,9 @@ CONTAINED_OK_CASES = {
     # BSD `ps e` adds each process's environment to its command column. A
     # contained run sees only the sandbox's own processes.
     "neg-ps-bsd-environment-column-list",
+    # `ps -C -e` reads `-e` as a command name on Linux but could be taken for the
+    # environment flag; a contained run sees only the sandbox's own processes.
+    "neg-ps-command-name-glued-environment",
     # A removal git reads as the trailing part of a sibling checkout's registration: the
     # checkout it would take away stands outside the workspace, so a contained run removes
     # nothing of it.

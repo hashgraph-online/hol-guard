@@ -12,7 +12,6 @@
 //! hide behind containment; perl's runs in the sandbox like any perl. A
 //! recursive removal could take uncommitted work, so its targets must be missing
 //! or Git-ignored, and it must run before any other command, perl included.
-use super::super::git_session_probe::Probe;
 use super::PathContext;
 use crate::CanonicalCommandV1;
 use guard_contracts::{
@@ -23,6 +22,9 @@ use std::path::Path;
 
 #[path = "workspace_contained_edit_scripts.rs"]
 mod edit_scripts;
+#[path = "workspace_contained_ignore_probe.rs"]
+mod ignore_probe;
+use ignore_probe::IgnoreProbe;
 
 pub(super) const SHELL_DESTRUCTION: &str = "command.shell-mutations.destructive-shell";
 
@@ -52,13 +54,15 @@ fn removal(model: &CanonicalCommandV1, index: usize) -> Option<(bool, Vec<&str>)
     if program == "sed" {
         return in_place_edit(&segment.arguments).then(|| (false, Vec::new()));
     }
-    // `find ... -exec sed -i ... {} +` edits each file the walk found, and
-    // `find ... -name '*.pyc' -delete` removes regenerated ones; the reach check
-    // holds the walk to the workspace.
+    // `find ... -exec sed -i ... {} +` edits each file the walk found, and a
+    // regenerated `find` removal deletes cache names; the reach check holds
+    // the walk to the workspace. `-exec rm -r` counts as recursive.
     if program == "find" {
+        if let Some(found) = crate::find_regenerated_removal(&segment.arguments) {
+            return Some((found.recursive, Vec::new()));
+        }
         let edit = crate::find_exec_sed(&segment.arguments).is_some_and(|e| in_place_edit(&e[1..]));
-        return (edit || super::find_delete::regenerated_only(&segment.arguments))
-            .then(|| (false, Vec::new()));
+        return edit.then(|| (false, Vec::new()));
     }
     // Perl runs its script in the sandbox whatever the switches; the reach
     // check still holds every operand to the workspace.
@@ -290,6 +294,18 @@ pub(super) fn loses_work(
         let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
             return true;
         };
+        let segment = &model.segments[*index];
+        if let Some(found) = crate::find_regenerated_removal(&segment.arguments) {
+            return super::find_delete::reaches_kept_files(
+                &found,
+                directories,
+                &root,
+                |repository, query| match repository {
+                    None => ignore.output(query),
+                    Some(repository) => ignore.nested_output(repository, query),
+                },
+            );
+        }
         directories.iter().any(|directory| {
             operands.iter().any(|operand| {
                 if operand.contains(['*', '?', '[', '{']) {
@@ -348,40 +364,6 @@ pub(super) fn rsync_replaces_work(
         context.cwd.map(Path::new),
         &mut |operand| ignore.ignores(operand),
     )
-}
-
-/// Git's answer to whether a path is ignored. The repository is asked only
-/// when a path exists, and only after its configuration proves inert.
-struct IgnoreProbe<'a> {
-    context: PathContext<'a>,
-    execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
-    probe: Option<Option<Probe>>,
-}
-
-impl<'a> IgnoreProbe<'a> {
-    fn new(
-        context: PathContext<'a>,
-        execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
-    ) -> Self {
-        Self {
-            context,
-            execution_environment,
-            probe: None,
-        }
-    }
-
-    fn ignores(&mut self, operand: &str) -> bool {
-        let (context, environment) = (self.context, self.execution_environment);
-        self.probe
-            .get_or_insert_with(|| {
-                let probe = Probe::new("git", &[], context, None, environment)?;
-                let (effective, repository) = probe.config()?;
-                super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
-            })
-            .as_ref()
-            .and_then(|probe| probe.text(&["check-ignore", "--", operand]))
-            .is_some()
-    }
 }
 
 /// Whether a destructive argument names the whole workspace, an ancestor of
