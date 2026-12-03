@@ -7,7 +7,8 @@
 //! a real service, so the value has nowhere to be used. A value with the shape
 //! of a generated key keeps its finding, since that may be a real one pasted
 //! into a sample link, and so does a link that carries an account (`user@`)
-//! or names `localhost`, which can be a real local service.
+//! or names `localhost`, which can be a real local service, and so does a
+//! parameter behind a second link nested in the first one.
 
 /// Whether `matched` is a parameter of a URL to a reserved example host that
 /// ends `preceding`, where neither its value nor any later parameter looks
@@ -19,14 +20,16 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
         return false;
     }
     let url_start = preceding
-        .rfind(|c: char| {
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| {
             c.is_whitespace()
                 || matches!(
                     c,
                     '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}'
                 )
         })
-        .map_or(0, |index| index + 1);
+        .map_or(0, |(index, c)| index + c.len_utf8());
     let url = &preceding[url_start..];
     let Some(scheme_end) = url.find("://") else {
         return false;
@@ -40,6 +43,11 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
         return false;
     }
     let after_scheme = &url[scheme_end + 3..];
+    // A second link nested in this one (`?next=https://real.host/cb?token=`)
+    // carries the parameter to its own host, not the reserved one.
+    if after_scheme.contains("//") {
+        return false;
+    }
     let authority = &after_scheme[..after_scheme
         .find(['/', '?', '#'])
         .unwrap_or(after_scheme.len())];
@@ -102,6 +110,9 @@ mod tests {
             "<a href=\"https://docs.example/login?auth_token=sample\">sign in</a>\n",
             "redirect: https://sso.example.invalid/callback?state=1&token=abc\n",
             "- [link](https://example.net/reset?token=reset-1)\n",
+            "x\u{a0}https://app.example.test/r?token=abc123 now\n",
+            "x\u{2003}https://app.example.test/r?token=abc123 now\n",
+            "x\u{3000}https://app.example.test/r?token=abc123 now\n",
         ] {
             assert!(!flagged(text), "{text}");
         }
@@ -111,6 +122,7 @@ mod tests {
     fn a_real_host_an_account_or_a_generated_value_keeps_the_finding() {
         let generated = ["Kq7", "vX2m", "9LpR", "w4Tz", "Nb8e"].concat();
         let long_run = "a1".repeat(12);
+        let hex = ["9f3c", "0a7e", "41b2", "d86c"].concat();
         for text in [
             "see https://dashboard.example-corp.com/review?token=abc123 now\n".to_string(),
             "see https://example.com.evil.io/review?token=abc123 now\n".to_string(),
@@ -122,6 +134,9 @@ mod tests {
             "token=abc123 https://app.example.test/review?\n".to_string(),
             format!("see https://app.example.test/?token=abc123&api_key={generated} now\n"),
             format!("see https://app.example.test/?token=abc123#{generated} now\n"),
+            format!("see https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex} now\n"),
+            format!("see https://app.example.test/go?u=//api.example-corp.com/cb?token={hex} now\n"),
+            format!("see\u{a0}https://app.example.test/go?u=https://api.example-corp.com/cb?token={hex}\n"),
         ] {
             assert!(flagged(&text), "{text}");
         }
