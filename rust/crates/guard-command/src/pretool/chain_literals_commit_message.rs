@@ -88,21 +88,74 @@ pub(super) fn message_slot(
     // A line continuation is removed, so the words on either side of it join
     // unless a blank already stands between them.
     let segment = segment.replace("\\\n", "");
-    let words: Vec<&str> = segment.split_whitespace().collect();
-    commit_message_flag(&words) || gh_text::text_flag(&words)
+    let raw_words: Vec<&str> = segment.split_whitespace().collect();
+    if gh_text::text_flag(&raw_words) {
+        return true;
+    }
+    let owned = split_shell_words(&segment);
+    let words: Vec<&str> = owned.iter().map(String::as_str).collect();
+    commit_message_flag(&words)
 }
 
-/// `git commit [flags] -m` or `--message`, every flag before it known to
-/// take no value.
+/// Split shell words while keeping single- and double-quoted strings intact
+/// (e.g. `-c user.name="Sample Dev"` stays one word `user.name=Sample Dev`).
+fn split_shell_words(segment: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut in_word = false;
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for ch in segment.chars() {
+        if escaped {
+            current.push(ch);
+            in_word = true;
+            escaped = false;
+        } else if ch == '\\' && !single {
+            escaped = true;
+            in_word = true;
+        } else if ch == '\'' && !double {
+            single = !single;
+            in_word = true;
+        } else if ch == '"' && !single {
+            double = !double;
+            in_word = true;
+        } else if ch.is_whitespace() && !single && !double {
+            if in_word {
+                words.push(std::mem::take(&mut current));
+                in_word = false;
+            }
+        } else {
+            current.push(ch);
+            in_word = true;
+        }
+    }
+    if in_word {
+        words.push(current);
+    }
+    words
+}
+
+/// `git [-C <dir> | -c <identity>]* commit [flags] -m` or `--message`, every
+/// flag before `-m` known to take no value.
 fn commit_message_flag(words: &[&str]) -> bool {
-    let [git, commit, flags @ ..] = words else {
+    let Some((&"git", mut rest)) = words.split_first() else {
+        return false;
+    };
+    while let [flag, value, tail @ ..] = rest {
+        if (*flag == "-C" && !value.is_empty() && !value.starts_with('-'))
+            || (*flag == "-c" && crate::pretool::git_local_writes::forms::names_the_author(value))
+        {
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    let [commit, flags @ ..] = rest else {
         return false;
     };
     let [before @ .., last] = flags else {
         return false;
     };
-    *git == "git"
-        && *commit == "commit"
+    *commit == "commit"
         && (*last == "-m" || *last == "--message")
         && before.iter().all(|flag| valueless_flag(flag))
 }

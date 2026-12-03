@@ -131,10 +131,17 @@ fn flattened(rest: &str) -> Option<BrowserMcpArtifactV1> {
 }
 
 /// The package a launch command runs: `npx -y @scope/name@latest` runs
-/// `@scope/name`. Any other command names no package.
+/// `@scope/name`. The launcher may be named by its path, as Cursor reports a
+/// configured absolute command, and read by its file name the way the launch
+/// reader (`server_launch`) reads it. Any other command names no package.
 fn launched_package(command: &str) -> Option<String> {
     let mut words = command.split_whitespace();
-    if !LAUNCHERS.contains(&words.next()?) {
+    let program = words.next()?.rsplit(['/', '\\']).next()?;
+    let program = program
+        .strip_suffix(".cmd")
+        .or_else(|| program.strip_suffix(".exe"))
+        .unwrap_or(program);
+    if !LAUNCHERS.contains(&program) {
         return None;
     }
     let spec = words.find(|word| !word.starts_with('-'))?;

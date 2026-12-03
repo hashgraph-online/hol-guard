@@ -21,6 +21,8 @@ PROJECT_CONFIG_FOLDER_CASE = "omp-native-grep-recursive-project-config-folder"
 # Printed code kept one line per string: a rendered template and a notebook.
 STRING_LINES_CASE = "omp-native-prints-code-kept-as-string-lines"
 CREDENTIAL_NAMED_SOURCE_CASE = "omp-native-read-source-files-named-for-credentials"
+# A grep over a folder that commits scanner vectors in a credential-named file.
+COMMITTED_VECTORS_SEARCH_CASE = "omp-native-grep-folder-with-committed-scanner-vectors"
 # Printed source whose placeholder values, code-span settings and labelled
 # sentences only look like credentials.
 PLACEHOLDER_TEXT_CASE = "omp-native-prints-source-with-placeholder-and-label-text"
@@ -225,6 +227,19 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/scanner/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
             "src/scanner/url_secrets.rs": b"pub fn strip(url: &str) -> &str {\n    url\n}\n",
             "src/billing/password_reset.py": b"def reset(user):\n    return user\n",
+        }
+    if scenario_id == COMMITTED_VECTORS_SEARCH_CASE:
+        # The vectors hold a key-shaped sample; the searched text is not in them.
+        return {
+            "scanner/src/api-key-form.tsx": b"export const ApiKeyForm = () => null;\n",
+            "scanner/src/literal_secrets.rs": b"pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
+            "scanner/testdata/secrets_vectors.json": (
+                b'{"cases": [{"name": "cloud key", "aws_access_key_id": "'
+                + b"AKIA"
+                + b"ZT4MW9QH"
+                + b"B6KXN3RV"
+                + b'"}]}\n'
+            ),
         }
     if scenario_id == PLACEHOLDER_TEXT_CASE:
         return {

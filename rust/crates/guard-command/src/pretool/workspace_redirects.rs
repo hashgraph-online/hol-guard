@@ -146,7 +146,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
                 let segment = heredoc_segment(&out)?.trim();
                 // A local `PYTHONPATH` only widens the import path inside
                 // the workspace, as the `-c` spelling with it already runs.
-                let program = python_stdin(without_local_pythonpath(segment));
+                let program = python_stdin(without_local_pythonpath(segment, workspace));
                 wide |= program && !segment.ends_with(" -");
                 if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
                     return None;
@@ -182,8 +182,8 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
     // projection unmodelled, which cost a redirect beside it the workspace
     // route the same command keeps without the redirect.
     let projected = crate::pretool::script_content::foreground_job(projected).unwrap_or(projected);
-    let entered = wide && !crate::pretool::script_content::fed::python_alone(projected);
-    if entered && !readers::python_after_lead(projected) {
+    let entered = wide && !crate::pretool::script_content::fed::python_alone(projected, workspace);
+    if entered && !readers::python_after_lead(projected, workspace) {
         return None;
     }
     let map = map[lead..lead + projected.len()].to_vec();

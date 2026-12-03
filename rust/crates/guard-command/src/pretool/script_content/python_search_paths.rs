@@ -26,7 +26,9 @@ pub(super) struct SearchPaths {
 /// it. An entry that does not exist adds nothing Python can import.
 pub(super) fn search_paths(segment: &str, cwd: &Path) -> SearchPaths {
     let mut found = SearchPaths::default();
-    let Some((entries, program)) = crate::native_command_controls::local_pythonpath(segment) else {
+    let Some((entries, program)) =
+        crate::native_command_controls::local_pythonpath(segment, Some(cwd))
+    else {
         return found;
     };
     if ignores_environment(program) {

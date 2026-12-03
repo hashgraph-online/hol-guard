@@ -48,7 +48,17 @@ impl std::ops::Deref for SiteSelectors {
 /// The site selectors that may answer `result`. Empty for any call a site grant cannot answer.
 /// It opens the store to record the driver, so it runs before the read snapshot the lookup takes.
 pub(super) fn selectors(context: &Context<'_>, result: &Object) -> SiteSelectors {
-    site_selectors(context.harness, context.payload, context.guard_home, result)
+    let launch = super::review_request::browser::HookLaunch {
+        workspace: Some(context.workspace),
+        home_dir: Some(context.home_dir),
+    };
+    site_selectors(
+        context.harness,
+        context.payload,
+        context.guard_home,
+        launch,
+        result,
+    )
 }
 
 /// Whether `lookup` found the approval gate's block saved for exactly `selector`.
@@ -61,6 +71,7 @@ pub(crate) fn site_selectors(
     harness: &str,
     payload: &Map<String, Value>,
     guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
     result: &Object,
 ) -> SiteSelectors {
     let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
@@ -71,7 +82,8 @@ pub(crate) fn site_selectors(
     if !reviewed || provider_held(harness, payload) {
         return SiteSelectors::default();
     }
-    let Some(intent) = super::review_request::browser::browser_intent(harness, payload, guard_home)
+    let Some(intent) =
+        super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
     else {
         return SiteSelectors::default();
     };

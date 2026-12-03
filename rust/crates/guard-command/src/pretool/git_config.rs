@@ -236,6 +236,8 @@ fn raw_paging(
             | "stripspace"
             | "check-mailmap"
             | "interpret-trailers"
+            | "verify-commit"
+            | "verify-tag"
     ) {
         return Raw::NotModelled;
     }
@@ -574,9 +576,10 @@ fn probe(
     // configured verification program, so it is cleared only below, once the
     // program is shown to be one the user chose.
     let verifies = super::git_history_reads::verifies_signatures(rendering);
-    let mut signature_requested = options
-        .clone()
-        .any(|value| value.as_str() == "--show-signature" || (verifies && value.contains("%G")));
+    let mut signature_requested = matches!(rendering, "verify-commit" | "verify-tag")
+        || options.clone().any(|value| {
+            value.as_str() == "--show-signature" || (verifies && value.contains("%G"))
+        });
     if options.clone().any(|value| {
         value.starts_with("--remerge-diff")
             || value == "--diff-merges=remerge"
@@ -658,7 +661,7 @@ fn probe(
         | "count-objects" | "check-attr" | "fsck" | "sparse-checkout" | "submodule"
         | "rev-parse" | "ls-files" | "diff-index" | "diff-files" | "name-rev" | "show-branch"
         | "check-ref-format" | "symbolic-ref" | "var" | "patch-id" | "stripspace"
-        | "check-mailmap" | "interpret-trailers" => false,
+        | "check-mailmap" | "interpret-trailers" | "verify-commit" | "verify-tag" => false,
         "config" => super::git_config_reads::pages_by_default(&remaining[1..]),
         _ => true,
     };
