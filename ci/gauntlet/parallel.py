@@ -221,10 +221,13 @@ class LoadGate:
     the gate admits unconditionally for the rest of its life, so a persistently
     busy host cannot starve a run forever.
 
-    ``memory`` reports whether the host is short of memory. That check has no
-    wait budget: starting another case on a host that is already swapping is how
-    a run hangs the whole machine, so the gate keeps waiting for running cases to
-    finish and free memory, however long that takes.
+    ``memory`` reports whether the host is short of memory. While this run has
+    cases in flight (``running`` > 0) that wait has no budget: starting another
+    case on a host that is already swapping is how a run hangs the whole machine,
+    and the running cases will finish and free memory. With nothing in flight
+    the memory belongs to other software, so the wait is bounded by
+    ``max_memory_wait`` cumulative seconds; after that the gate admits one case
+    at a time, because the next call sees it running.
     """
 
     def __init__(
@@ -236,10 +239,14 @@ class LoadGate:
         load: Callable[[], tuple[float, float, float]] | None = None,
         notify: Callable[[str], None] | None = None,
         memory: Callable[[], bool] | None = None,
+        max_memory_wait: float = 900.0,
     ):
         self.max_load = max_load
         self._memory = memory
         self._memory_waiting = False
+        self._max_memory_wait = max_memory_wait
+        self._idle_memory_since: float | None = None
+        self._idle_memory_spent = 0.0
         self.max_wait = max_wait
         self._clock = clock
         self._load = load or os.getloadavg
@@ -249,19 +256,16 @@ class LoadGate:
         self._spent = 0.0
         self._exhausted = False
 
-    def __call__(self) -> bool:
-        """One notify line per wait episode: when it starts, ends, or hits the budget."""
-        if self._memory is not None and self._memory():
-            if not self._memory_waiting:
-                self._memory_waiting = True
-                self._notify("gauntlet: host memory is low; waiting for running cases to free it")
+    def __call__(self, running: int = 0) -> bool:
+        """One notify line per wait episode: when it starts, ends, or hits the budget.
+
+        ``running`` is how many of this run's cases are in flight.
+        """
+        now = self._clock()
+        if self._memory_low(running, now):
             return False
-        if self._memory_waiting:
-            self._memory_waiting = False
-            self._notify("gauntlet: host memory recovered; resuming")
         if self._exhausted:
             return True
-        now = self._clock()
         current = self._load()[0]
         if current <= self.max_load:
             if self._waiting:
@@ -279,6 +283,30 @@ class LoadGate:
             self._exhausted = True
             self._notify(f"gauntlet: host load still {current:g}; waited {waited:g}s, proceeding")
         return self._exhausted
+
+    def _memory_low(self, running: int, now: float) -> bool:
+        """True while a new case must wait for host memory."""
+        low = self._memory is not None and self._memory()
+        if self._idle_memory_since is not None and (not low or running):
+            self._idle_memory_spent += now - self._idle_memory_since
+            self._idle_memory_since = None
+        if low and not running:
+            if self._idle_memory_since is None:
+                self._idle_memory_since = now
+            if self._idle_memory_spent + now - self._idle_memory_since >= self._max_memory_wait:
+                if self._memory_waiting:
+                    self._memory_waiting = False
+                    self._notify("gauntlet: host memory still low with nothing running; starting one case")
+                return False
+        if low:
+            if not self._memory_waiting:
+                self._memory_waiting = True
+                self._notify("gauntlet: host memory is low; waiting for memory to free")
+            return True
+        if self._memory_waiting:
+            self._memory_waiting = False
+            self._notify("gauntlet: host memory recovered; resuming")
+        return False
 
 
 LOW_MEMORY_FREE_PERCENT = 10
@@ -332,7 +360,7 @@ def run_scheduled(
     retry: Callable[[int, Any], bool] | None = None,
     cancel_retry: Callable[[int, Any], None] | None = None,
     worker_died: Callable[[int, BaseException], Any] | None = None,
-    admit: Callable[[], bool] | None = None,
+    admit: Callable[[int], bool] | None = None,
     slots: HostSlots | None = None,
     poll_interval: float = 0.2,
     grace: float = CANCEL_GRACE_SECONDS,
@@ -342,7 +370,8 @@ def run_scheduled(
     """Run every item with at most ``jobs`` concurrent workers; results follow input order.
 
     ``order`` is the spawn order as item indices and must be a permutation of them.
-    When ``admit`` is given a worker starts only while it returns true, and when
+    When ``admit`` is given a worker starts only while it returns true (it is passed
+    the number of workers already running), and when
     ``slots`` is given a worker starts only while a host slot is held, without
     ever blocking the scheduling loop; in that case ``spawn`` is called as
     ``spawn(item, lease)`` so the worker process inherits the lease fd and the
@@ -377,7 +406,7 @@ def run_scheduled(
             stop = False
             while pending or running:
                 while pending and len(running) < jobs:
-                    if admit is not None and not admit():
+                    if admit is not None and not admit(len(running)):
                         break
                     lease = slots.try_acquire() if slots is not None else None
                     if slots is not None and lease is None:

@@ -275,27 +275,52 @@ def test_host_slots_fall_back_to_their_own_count_when_capacity_is_invalid(tmp_pa
     assert slots.try_acquire() is not None
 
 
-def test_load_gate_waits_on_low_memory_without_a_budget() -> None:
+def test_load_gate_waits_on_low_memory_without_a_budget_while_cases_run() -> None:
     now = [0.0]
     low = [True]
     lines: list[str] = []
     gate = parallel.LoadGate(
         4.0,
         max_wait=10.0,
+        max_memory_wait=10.0,
         clock=lambda: now[0],
         load=lambda: (1.0, 0.0, 0.0),
         notify=lines.append,
         memory=lambda: low[0],
     )
-    assert gate() is False
+    assert gate(1) is False
     now[0] = 3600.0
-    # Unlike host load, low memory never runs out of wait budget.
-    assert gate() is False
+    # With cases in flight, low memory never runs out of wait budget.
+    assert gate(1) is False
     low[0] = False
-    assert gate() is True
+    assert gate(1) is True
     assert lines == [
-        "gauntlet: host memory is low; waiting for running cases to free it",
+        "gauntlet: host memory is low; waiting for memory to free",
         "gauntlet: host memory recovered; resuming",
+    ]
+
+
+def test_load_gate_bounds_the_memory_wait_when_nothing_runs() -> None:
+    now = [0.0]
+    lines: list[str] = []
+    gate = parallel.LoadGate(
+        4.0,
+        max_memory_wait=60.0,
+        clock=lambda: now[0],
+        load=lambda: (1.0, 0.0, 0.0),
+        notify=lines.append,
+        memory=lambda: True,
+    )
+    assert gate(0) is False
+    now[0] = 59.0
+    assert gate(0) is False
+    now[0] = 60.0
+    assert gate(0) is True  # memory is held by other software: start one case
+    assert gate(1) is False  # and hold the next until something frees memory
+    assert lines == [
+        "gauntlet: host memory is low; waiting for memory to free",
+        "gauntlet: host memory still low with nothing running; starting one case",
+        "gauntlet: host memory is low; waiting for memory to free",
     ]
 
 
@@ -310,11 +335,50 @@ def test_load_gate_blocks_on_low_memory_after_the_load_budget_is_spent() -> None
         notify=lambda _: None,
         memory=lambda: low[0],
     )
-    assert gate() is False
+    assert gate(1) is False
     now[0] = 2.0
-    assert gate() is True  # load budget spent
+    assert gate(1) is True  # load budget spent
     low[0] = True
-    assert gate() is False
+    assert gate(1) is False
+
+
+def test_run_scheduled_tells_the_gate_how_many_cases_run() -> None:
+    seen: list[int] = []
+
+    def admit(running: int) -> bool:
+        seen.append(running)
+        return True
+
+    parallel.run_scheduled(["a", "b"], jobs=2, spawn=lambda n: FakeWorker(n, [], 1), admit=admit, sleep=_no_sleep)
+    assert seen[:2] == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("level", "free", "low"),
+    [
+        (4, 60, True),  # critical pressure with plenty free
+        (2, 10, True),  # at the free-memory boundary
+        (2, 11, False),
+        (1, 50, False),
+        (None, None, False),  # readings unavailable
+        (4, None, True),
+        (None, 5, True),
+    ],
+)
+def test_host_memory_low_reads_macos_kernel_state(monkeypatch, level, free, low) -> None:
+    readings = {"kern.memorystatus_vm_pressure_level": level, "kern.memorystatus_level": free}
+    monkeypatch.setattr(parallel.sys, "platform", "darwin")
+    monkeypatch.setattr(parallel, "_darwin_sysctl_int", readings.get)
+    assert parallel.host_memory_low() is low
+
+
+def test_host_memory_low_reports_false_when_the_macos_read_raises(monkeypatch) -> None:
+    def broken(_name: str) -> int:
+        raise OSError("sysctl unavailable")
+
+    monkeypatch.setattr(parallel.sys, "platform", "darwin")
+    monkeypatch.setattr(parallel, "_darwin_sysctl_int", broken)
+    assert parallel.host_memory_low() is False
 
 
 def test_host_memory_low_reads_linux_meminfo(monkeypatch, tmp_path) -> None:

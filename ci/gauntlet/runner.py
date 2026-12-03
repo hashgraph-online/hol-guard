@@ -657,7 +657,12 @@ def run_suite(
             while True:
                 while gate is not None and not gate():
                     time.sleep(1)
-                with slot_pool.acquire() if slot_pool is not None else contextlib.nullcontext():
+                lease = slot_pool.acquire() if slot_pool is not None else None
+                if lease is not None and gate is not None and not gate():
+                    # The host changed while this run waited for a slot; give it back and wait again.
+                    lease.release()
+                    continue
+                with lease if lease is not None else contextlib.nullcontext():
                     case = run_case(
                         scenario,
                         root=root,
