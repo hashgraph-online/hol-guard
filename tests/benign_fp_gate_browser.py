@@ -159,6 +159,18 @@ def _site_grant_seed(case: Any) -> Any:
     return replace(case, tool=REFERENCE_NAVIGATE_TOOL, arguments={"url": seed_url})
 
 
+def lead_case(case: Any) -> Any | None:
+    """The call a ``site-grant`` row without a URL makes first in its own session, or None.
+
+    The relay learns the page from its driver's answers, and probes it before a site grant covers a
+    call that names no URL (BP-T062). A fresh session has no answer yet, so the row first makes its
+    granted seed navigation in the same session, as an agent opens a page before it acts on it.
+    """
+    if case.state != SITE_GRANT or _row_url(case) or _relayed(case):
+        return None
+    return _site_grant_seed(case)
+
+
 def seed_case(case: Any) -> Any:
     """The call a seeded row makes first: the same call, or for ``site-grant`` the seed navigation."""
     if case.state != SITE_GRANT:

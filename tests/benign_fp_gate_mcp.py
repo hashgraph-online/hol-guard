@@ -44,6 +44,7 @@ from tests.benign_fp_gate_browser import (
     BROWSER_SERVERS,
     PENDING_SAME_CALL,
     browser_server_command,
+    lead_case,
     row_counts,
     seed_call,
     start_page,
@@ -232,7 +233,8 @@ def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
 
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
-    call = {"name": case.tool, "arguments": case.arguments}
+    """The session's messages; the case's call is the last, after the call a row leads with."""
+    calls = [lead for lead in (lead_case(case),) if lead is not None] + [case]
     return [
         {
             "jsonrpc": "2.0",
@@ -246,7 +248,15 @@ def _messages(case: McpCase) -> list[dict[str, Any]]:
         },
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": call},
+        *(
+            {
+                "jsonrpc": "2.0",
+                "id": 3 + index,
+                "method": "tools/call",
+                "params": {"name": c.tool, "arguments": c.arguments},
+            }
+            for index, c in enumerate(calls)
+        ),
     ]
 
 
@@ -447,10 +457,12 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
     """
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
-        responses, defers = _session(command, fixture, _messages(case))
-        if 3 not in responses:
+        messages = _messages(case)
+        responses, defers = _session(command, fixture, messages)
+        last = int(messages[-1]["id"])
+        if last not in responses:
             raise RuntimeError("the MCP relay did not answer tools/call")
-        response = responses[3]
+        response = responses[last]
         if not _warming(response) or time.monotonic() > deadline:
             break
         time.sleep(0.25)
