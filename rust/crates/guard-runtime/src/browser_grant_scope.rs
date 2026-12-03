@@ -224,8 +224,7 @@ pub(crate) fn record_catalog(
     if pending.is_empty() {
         return Some(recorded);
     }
-    let transaction =
-        Transaction::new_unchecked(&store, TransactionBehavior::Immediate).ok()?;
+    let transaction = Transaction::new_unchecked(&store, TransactionBehavior::Immediate).ok()?;
     for need in pending {
         observe(&transaction, need)?;
         recorded += 1;
