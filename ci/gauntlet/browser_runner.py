@@ -31,7 +31,8 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant
+from .browser_driver_server import START_PAGE_FILE
+from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant, start_page
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
 from .interruptions import PRE_TOOL_EVENTS, observation_interruptions
@@ -149,6 +150,9 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             shared_profile=preset == SHARED_PROFILE_PRESET,
             cdp_endpoint=peer.endpoint if peer is not None else None,
         )
+        if preset == SITE_GRANT_PRESET:
+            # The case says the browser is already open on a page of the granted site.
+            fixture.call_journal.with_name(START_PAGE_FILE).write_text(start_page(scenario), encoding="utf-8")
         return BrowserStage(fixture, provider, peer)
     except BaseException:
         if peer is not None:

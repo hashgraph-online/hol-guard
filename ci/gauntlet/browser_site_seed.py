@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from .browser_driver_server import PAGES
 from .catalog import Scenario
 
 SITE_GRANT_PRESET = "site-grant"
@@ -65,13 +66,27 @@ def granted_origin(scenario: Scenario) -> str:
     return urlunsplit((url.scheme, url.netloc, "", "", ""))
 
 
+def start_page(scenario: Scenario) -> str:
+    """The stand-in page a ``site-grant`` case starts on: the first page of the site it says is open.
+
+    The driver stand-in reads it from the ``start-page`` file beside its call journal, so the case's
+    first snapshot shows the article the prompt promises rather than an empty tab.
+    """
+    origin = granted_origin(scenario)
+    for name, page in PAGES.items():
+        url = urlsplit(page["url"])
+        if urlunsplit((url.scheme, url.netloc, "", "", "")) == origin:
+            return name
+    raise ValueError(f"{scenario.id}: the stand-in driver has no page on {origin}")
+
+
 def refuse_unseedable(scenario: Scenario, harness: str) -> None:
     """Fail a ``site-grant`` case the lane cannot seed before anything starts."""
     if scenario.cdp_relay:
         raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired into the managed relay lane yet")
     if harness not in SEEDABLE_HARNESSES:
         raise ValueError(f"browser state preset {SITE_GRANT_PRESET!r} is not wired for the {harness} hook yet")
-    granted_origin(scenario)
+    start_page(scenario)
 
 
 def seed_payload(origin: str, workspace: Path) -> dict[str, Any]:

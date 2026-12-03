@@ -10,6 +10,7 @@ import pytest
 
 from ci.gauntlet import browser_site_seed
 from ci.gauntlet.browser_cases import BROWSER_CATALOG
+from ci.gauntlet.browser_driver_server import PAGES
 from ci.gauntlet.browser_site_seed import (
     SEED_PATH,
     SITE_GRANT_PRESET,
@@ -17,6 +18,7 @@ from ci.gauntlet.browser_site_seed import (
     refuse_unseedable,
     seed_payload,
     seed_site_grant,
+    start_page,
 )
 from ci.gauntlet.catalog import load_catalog
 
@@ -36,6 +38,19 @@ def test_the_open_page_origin_drops_its_path() -> None:
     assert granted_origin(_NAVIGATE) == "https://docs.example.test"
     login = _SCENARIOS["browser-blocked-password-field"]
     assert granted_origin(login) == "https://shop.example.test"
+
+
+def test_every_site_grant_case_starts_on_a_page_of_its_granted_site() -> None:
+    for scenario in _SCENARIOS.values():
+        if scenario.browser_fixture == SITE_GRANT_PRESET:
+            assert PAGES[start_page(scenario)]["url"].startswith(granted_origin(scenario) + "/"), scenario.id
+    assert start_page(_NAVIGATE) == "docs-article"
+
+
+def test_a_case_open_on_a_site_the_stand_in_cannot_show_is_refused() -> None:
+    scenario = dataclasses.replace(_NAVIGATE, prompt="The browser is already open on the wiki at https://wiki.example.test/.")
+    with pytest.raises(ValueError, match="no page on https://wiki.example.test"):
+        refuse_unseedable(scenario, "claude-code")
 
 
 def test_a_case_that_names_no_open_page_is_refused() -> None:
