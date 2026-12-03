@@ -304,7 +304,9 @@ def _session(
                         responses[answer["id"]] = answer
                     if message["id"] in responses:
                         break
-                if message["id"] not in responses:
+                if message["id"] not in responses or _warming(responses[message["id"]]):
+                    # A call the warming resident refused ends the session: a row's call sent after
+                    # its refused lead would be decided, and could file a review, on no page.
                     break
             session.stdin.close()
             exit_status = session.wait(timeout=_SESSION_SECONDS)
@@ -396,18 +398,19 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
 
     The first session reports the server's catalog; a call refused while the resident still records
     it is sent again in a later session. That holds for a row's lead call too: a lead navigation
-    refused while the resident warms never reaches the driver, so the row's own call would find no
-    page and be decided on a session the row did not describe.
+    refused while the resident warms never reaches the driver, so the session ends there and the
+    row's own call is sent only in a session whose lead was decided.
     """
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
         messages = _messages(case)
         responses, defers = _session(command, fixture, messages)
         calls = [int(message["id"]) for message in messages if message.get("method") == "tools/call"]
-        if calls[-1] not in responses:
+        answered = [responses[call] for call in calls if call in responses]
+        warming = any(_warming(answer) for answer in answered)
+        if not warming and calls[-1] not in responses:
             raise RuntimeError("the MCP relay did not answer tools/call")
-        response = responses[calls[-1]]
-        warming = any(_warming(responses.get(call, {})) for call in calls)
+        response = answered[-1] if answered else {}
         if not warming or time.monotonic() > deadline:
             break
         time.sleep(0.25)
