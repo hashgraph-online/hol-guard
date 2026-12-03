@@ -2,7 +2,13 @@
 //! secrets command-line tool's test vectors in `testdata/secrets_cli/`.
 
 use super::{fixture, write, write_index};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn under_process_home(project: &Path) -> bool {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .is_some_and(|home| project.starts_with(home))
+}
 
 /// A folder named for a credential feature and ending on a program word holds
 /// that program's code, so a clean committed file inside it is searched like
@@ -31,7 +37,13 @@ fn a_walk_passes_committed_files_in_a_credential_tool_s_folder() {
     );
     write(&project.join(program[2]), "export const list = () => [];\n");
     write_index(&project.join(".git"), &program);
-    assert_eq!(blocker("export"), None);
+    // The exception holds only for a repository below the home directory the
+    // process runs with; elsewhere the folders still read as stores.
+    if under_process_home(&project) {
+        assert_eq!(blocker("export"), None);
+    } else {
+        assert!(blocker("export").is_some());
+    }
     for stored in [
         "secrets/app.json",
         "deploy/prod-secrets/app.json",
@@ -44,4 +56,34 @@ fn a_walk_passes_committed_files_in_a_credential_tool_s_folder() {
         assert_eq!(blocker("export"), Some(PathBuf::from(stored)), "{stored}");
         std::fs::remove_file(project.join(stored)).unwrap();
     }
+}
+
+/// Shell `rg -g` skips reading a committed file plain `rg` would reach, but
+/// not one in a program folder: that file is still read, and a
+/// credential-shaped value in it holds the search.
+#[test]
+fn an_rg_glob_reads_committed_files_in_a_credential_tool_s_folder() {
+    let (home, project) = fixture();
+    let vectors = "crates/runtime/testdata/secrets_cli/credentials.json";
+    let rg = || {
+        crate::pretool::search_scope::rg_glob_scope_proven(
+            &[project.to_str().unwrap()],
+            &["*.json"],
+            home.to_str(),
+            project.to_str(),
+        )
+    };
+    write(&project.join("src/one.ts"), "export const one = 1;\n");
+    write(
+        &project.join(vectors),
+        "{\"cases\": [{\"name\": \"list\"}]}\n",
+    );
+    write_index(&project.join(".git"), &["src/one.ts", vectors]);
+    assert_eq!(rg(), under_process_home(&project));
+    let key = concat!("AKIA", "ZT4MW9QH", "B6KXN3RV");
+    write(
+        &project.join(vectors),
+        &format!("{{\"cases\": [{{\"aws_access_key_id\": \"{key}\"}}]}}\n"),
+    );
+    assert!(!rg());
 }

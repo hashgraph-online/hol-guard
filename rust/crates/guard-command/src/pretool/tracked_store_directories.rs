@@ -89,6 +89,18 @@ fn program_folders_only(repository: &Path, parent: &Path, home: Option<&Path>) -
         })
 }
 
+/// Whether a folder above `path` is a program folder named for credentials.
+/// A committed file there is read for credential-shaped values: shortcuts
+/// that pass any committed file by its tracking alone do not apply.
+pub(super) fn in_program_folder(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .filter_map(|directory| directory.file_name()?.to_str())
+        .any(|name| {
+            guard_secure_fs::credential_directory_path(Path::new(name)) && program_folder(name)
+        })
+}
+
 /// A folder whose name is two or more words, not hidden, ending on a program
 /// word: `secrets_cli`, `credentials-sdk`.
 fn program_folder(name: &str) -> bool {
