@@ -133,7 +133,7 @@ export function SecurityBoundaryFigure({
               </div>
               <p className="mt-1.5 text-xs leading-5 text-brand-dark/75">
                 {storeLive
-                  ? "Connected and write-verified. No plaintext fallback."
+                  ? "Reachable on this machine; writes verify on read-back. No plaintext fallback."
                   : backendAvailable === false
                     ? "Unavailable — import fails closed until unlocked."
                     : "OS-protected credential store. Fails closed if unavailable."}

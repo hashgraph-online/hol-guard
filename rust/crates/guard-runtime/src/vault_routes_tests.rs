@@ -11,6 +11,7 @@ struct MemoryBackend {
     available: bool,
     store: Mutex<HashMap<String, String>>,
     fail_delete_verify: bool,
+    fail_exists_error: Option<&'static str>,
 }
 
 impl MemoryBackend {
@@ -19,6 +20,7 @@ impl MemoryBackend {
             available,
             store: Mutex::new(HashMap::new()),
             fail_delete_verify: false,
+            fail_exists_error: None,
         }
     }
 }
@@ -39,6 +41,9 @@ impl VaultSecretBackend for MemoryBackend {
     fn exists(&self, account: &str) -> Result<bool, String> {
         if !self.available {
             return Err("native_secret_store_unavailable".to_owned());
+        }
+        if let Some(error) = self.fail_exists_error {
+            return Err(error.to_owned());
         }
         Ok(self.store.lock().unwrap().contains_key(account))
     }
@@ -247,4 +252,54 @@ fn delete_verifies_native_absence_and_rejects_hosted_origin_routes() {
     assert!(!crate::daemon_route_paths::hosted_dashboard_api_path(
         PATH_REFERENCES
     ));
+
+    // Security boundary: agent-relayed approval-link sessions cannot read or
+    // modify Vault references, while standard dashboard sessions can.
+    let bound_claims = guard_contracts::DaemonSessionClaimsV1 {
+        surface: Some("approval-center".to_owned()),
+        request_id: Some("req-1".to_owned()),
+        ..Default::default()
+    };
+    let bound_verdict = crate::daemon_route_session::session_authorize(
+        &crate::daemon_route_session::SessionRequest {
+            method: "GET",
+            path: PATH_REFERENCES,
+            claims: &bound_claims,
+            payload: None,
+            header_nonce: None,
+            request_origin: Some("http://127.0.0.1:5474"),
+        },
+    );
+    assert!(matches!(
+        bound_verdict,
+        guard_contracts::DaemonRoutePayloadV1::SessionAuthorize { allowed: false, .. }
+    ));
+
+    let dashboard_claims = guard_contracts::DaemonSessionClaimsV1 {
+        surface: Some("dashboard".to_owned()),
+        ..Default::default()
+    };
+    let dashboard_verdict = crate::daemon_route_session::session_authorize(
+        &crate::daemon_route_session::SessionRequest {
+            method: "GET",
+            path: PATH_REFERENCES,
+            claims: &dashboard_claims,
+            payload: None,
+            header_nonce: None,
+            request_origin: Some("http://127.0.0.1:5474"),
+        },
+    );
+    assert!(matches!(
+        dashboard_verdict,
+        guard_contracts::DaemonRoutePayloadV1::SessionAuthorize { allowed: true, .. }
+    ));
+
+    // Existence-check errors fail closed instead of silently overwriting.
+    let mut err_backend = MemoryBackend::new(true);
+    err_backend.fail_exists_error = Some("native_secret_store_integrity_failed");
+    let (status, answer) = serve(dir.path(), &err_backend, "POST", PATH_IMPORT_ENV, &payload);
+    assert_eq!(status, 200);
+    assert_eq!(answer["failed_count"], 1);
+    assert_eq!(answer["imported_count"], 0);
+    assert_eq!(err_backend.store.lock().unwrap().len(), 0);
 }

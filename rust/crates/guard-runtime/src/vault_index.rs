@@ -44,15 +44,11 @@ impl VaultSecretBackend for PlatformVaultBackend {
     }
 
     fn available(&self) -> bool {
-        cfg!(any(
-            target_os = "macos",
-            target_os = "linux",
-            target_os = "windows"
-        ))
+        secret_store_platform::has_record("hol-guard.vault.probe").is_ok()
     }
 
     fn exists(&self, account: &str) -> Result<bool, String> {
-        secret_store_platform::read(account).map(|found| found.is_some())
+        secret_store_platform::has_record(account)
     }
 
     fn write(&self, account: &str, value: &str) -> Result<(), String> {

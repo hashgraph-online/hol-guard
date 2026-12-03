@@ -169,6 +169,30 @@ export function EnvSelectStep({
   );
 }
 
+type RowBadgeInfo = {
+  label: string;
+  tone: "default" | "success" | "warning" | "destructive";
+};
+
+function rowBadge(
+  row: ParsedEnvRow,
+  existsInVault: boolean,
+  overwrite: boolean,
+): RowBadgeInfo {
+  if (row.status === "valid") {
+    if (!existsInVault) return { label: "Ready", tone: "success" };
+    if (overwrite) return { label: "Will overwrite", tone: "warning" };
+    return { label: "Already in Vault", tone: "default" };
+  }
+  if (row.status === "empty") {
+    return { label: "Empty · skipped", tone: "default" };
+  }
+  if (row.status === "duplicate") {
+    return { label: "Duplicate · superseded", tone: "default" };
+  }
+  return { label: "Needs attention", tone: "destructive" };
+}
+
 export function EnvPreviewRow({
   row,
   scope,
@@ -189,18 +213,7 @@ export function EnvPreviewRow({
   onToggle: () => void;
 }) {
   const selectable = row.status === "valid";
-  const badge =
-    row.status === "valid"
-      ? existsInVault
-        ? overwrite
-          ? { label: "Will overwrite", tone: "warning" as const }
-          : { label: "Already in Vault", tone: "default" as const }
-        : { label: "Ready", tone: "success" as const }
-      : row.status === "empty"
-        ? { label: "Empty · skipped", tone: "default" as const }
-        : row.status === "duplicate"
-          ? { label: "Duplicate · superseded", tone: "default" as const }
-          : { label: "Needs attention", tone: "destructive" as const };
+  const badge = rowBadge(row, existsInVault, overwrite);
 
   return (
     <div className="flex items-start gap-3 px-3.5 py-3 text-xs">

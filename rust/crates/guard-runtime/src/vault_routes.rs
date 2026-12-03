@@ -207,6 +207,7 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
             .references
             .iter()
             .any(|item| item.reference_digest == digest);
+        let field = parsed.field.as_deref().unwrap_or("value");
         let native_exists = match backend.exists(&digest) {
             Ok(exists) => exists,
             Err(error) if error == "native_secret_store_unavailable" => {
@@ -224,16 +225,27 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
                         "skipped_count": skipped,
                         "failed_count": failed,
                         "results": results,
+                        "references": store.references,
                     }),
                 );
             }
-            Err(_) => false,
+            Err(error) => {
+                // Fail closed when existence cannot be proven: never overwrite
+                // an unreadable or ambiguous store item silently.
+                failed += 1;
+                results.push(json!({
+                    "name": parsed.name,
+                    "field": field,
+                    "reference": parsed.to_string(),
+                    "reference_digest": digest,
+                    "status": "error",
+                    "error_code": error,
+                }));
+                continue;
+            }
         };
-        let field = parsed.field.as_deref().unwrap_or("value");
-        let already_present = indexed_before || native_exists;
-        if already_present && !request.overwrite {
+        if native_exists && !request.overwrite {
             if !indexed_before
-                && native_exists
                 && upsert_record(&mut store, &parsed, &digest, "env-import", &now).is_ok()
             {
                 dirty = true;
@@ -252,7 +264,7 @@ fn import_env(guard_home: &Path, backend: &dyn VaultSecretBackend, body: &[u8]) 
             Ok(()) => match upsert_record(&mut store, &parsed, &digest, "env-import", &now) {
                 Ok(_) => {
                     dirty = true;
-                    let status = if already_present {
+                    let status = if native_exists {
                         overwritten += 1;
                         "overwritten"
                     } else {
@@ -404,6 +416,7 @@ fn delete_reference(
         Err(error) => return (400, json!({"ok": false, "error": error})),
     };
     let digest = parsed.canonical_digest();
+    let _guard = index_lock();
     if let Err(error) = backend.delete(&digest) {
         let status = if error == "native_secret_store_unavailable" {
             503
@@ -422,7 +435,6 @@ fn delete_reference(
         }
         Err(error) => return (503, json!({"ok": false, "error": error})),
     }
-    let _guard = index_lock();
     let mut store = match load_index(guard_home) {
         Ok(store) => store,
         Err(error) => return (500, json!({"ok": false, "error": error})),

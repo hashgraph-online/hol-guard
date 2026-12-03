@@ -1,4 +1,4 @@
-import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, B as Badge, a0 as HiMiniCheckCircle, aB as HiMiniXMark, w as HiMiniLockClosed, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, H as HiMiniPlus, $ as HiMiniDocumentText, W as WorkspacePageHeader, A as ActionButton, bJ as HiMiniArrowTopRightOnSquare, aD as HiMiniCloud } from "../guard-dashboard.js";
+import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, B as Badge, w as HiMiniLockClosed, aB as HiMiniXMark, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, H as HiMiniPlus, $ as HiMiniDocumentText, W as WorkspacePageHeader, A as ActionButton, bJ as HiMiniArrowTopRightOnSquare, aD as HiMiniCloud } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -23,7 +23,7 @@ function buildNativeReference(scope, name, field = "value") {
 function hasControlChars(value) {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if (code <= 31 || code === 127) {
+    if (code <= 31 || code >= 127 && code <= 159) {
       return true;
     }
   }
@@ -124,8 +124,10 @@ function parseDotEnvContent(fileName, content) {
       continue;
     }
     if (rows.length >= MAX_ENV_ROWS) {
-      truncated = true;
-      break;
+      values.clear();
+      throw new Error(
+        `This file has more than ${MAX_ENV_ROWS} KEY=VALUE entries. Split it into smaller .env files before importing so no keys are omitted.`
+      );
     }
     const rawKey = withoutExport.slice(0, eqIndex).trim();
     let rawRight = withoutExport.slice(eqIndex + 1);
@@ -156,8 +158,22 @@ function parseDotEnvContent(fileName, content) {
     const id = `env-row-${startLine}-${rows.length}`;
     const valueByteLength = utf8ByteLength(parsed.value);
     const normalizedName = rawKey;
+    const validKey = isValidVaultSegment(normalizedName, false);
+    if (validKey) {
+      const previousIndex = lastValidRowIndexByName.get(normalizedName);
+      if (previousIndex !== void 0) {
+        const previous = rows[previousIndex];
+        values.delete(previous.id);
+        rows[previousIndex] = {
+          ...previous,
+          status: "duplicate",
+          reason: `Superseded by a later definition of ${normalizedName} on line ${startLine}.`
+        };
+        lastValidRowIndexByName.delete(normalizedName);
+      }
+    }
     let row;
-    if (!isValidVaultSegment(normalizedName, false)) {
+    if (!validKey) {
       row = {
         id,
         line: startLine,
@@ -198,16 +214,6 @@ function parseDotEnvContent(fileName, content) {
         reason: `Exceeds the ${Math.round(MAX_SECRET_VALUE_BYTES / 1024)} KB per-secret limit.`
       };
     } else {
-      const previousIndex = lastValidRowIndexByName.get(normalizedName);
-      if (previousIndex !== void 0) {
-        const previous = rows[previousIndex];
-        values.delete(previous.id);
-        rows[previousIndex] = {
-          ...previous,
-          status: "duplicate",
-          reason: `Superseded by a later definition of ${normalizedName} on line ${startLine}.`
-        };
-      }
       lastValidRowIndexByName.set(normalizedName, rows.length);
       values.set(id, parsed.value);
       row = {
@@ -259,14 +265,16 @@ function buildReferenceTemplate(scope, entries) {
 const MAX_CHUNK_JSON_BYTES = 44 * 1024;
 const MAX_CHUNK_ENTRIES = 25;
 class VaultApiError extends Error {
-  constructor(code, message, status) {
+  constructor(code, message, status, partialResult) {
     super(message);
     this.code = code;
     this.status = status;
+    this.partialResult = partialResult;
     this.name = "VaultApiError";
   }
   code;
   status;
+  partialResult;
 }
 function isLoopbackHost(hostname) {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
@@ -381,24 +389,47 @@ async function importVaultEnvEntries(options) {
   const results = [];
   let completed = 0;
   for (const chunk of chunks) {
-    const answer = await vaultRequest(
-      "/v1/vault/import-env",
-      {
-        scope: options.scope,
-        overwrite: options.overwrite,
-        entries: chunk
-      },
-      options.signal
-    );
-    backend = answer.backend;
-    importedCount += answer.imported_count;
-    overwrittenCount += answer.overwritten_count;
-    skippedCount += answer.skipped_count;
-    failedCount += answer.failed_count;
-    results.push(...answer.results);
-    references = answer.references;
-    completed += chunk.length;
-    options.onProgress?.(completed, options.entries.length);
+    try {
+      const answer = await vaultRequest(
+        "/v1/vault/import-env",
+        {
+          scope: options.scope,
+          overwrite: options.overwrite,
+          entries: chunk
+        },
+        options.signal
+      );
+      backend = answer.backend;
+      importedCount += answer.imported_count;
+      overwrittenCount += answer.overwritten_count;
+      skippedCount += answer.skipped_count;
+      failedCount += answer.failed_count;
+      results.push(...answer.results);
+      references = answer.references;
+      completed += chunk.length;
+      options.onProgress?.(completed, options.entries.length);
+    } catch (error) {
+      const committed = importedCount + overwrittenCount;
+      if (error instanceof VaultApiError && committed > 0) {
+        throw new VaultApiError(
+          error.code,
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${error.message}`,
+          error.status,
+          {
+            ok: true,
+            backend,
+            scope: options.scope,
+            imported_count: importedCount,
+            overwritten_count: overwrittenCount,
+            skipped_count: skippedCount,
+            failed_count: failedCount + chunk.length,
+            results,
+            references
+          }
+        );
+      }
+      throw error;
+    }
   }
   return {
     ok: true,
@@ -602,6 +633,20 @@ function EnvSelectStep({
     ] })
   ] });
 }
+function rowBadge(row, existsInVault, overwrite) {
+  if (row.status === "valid") {
+    if (!existsInVault) return { label: "Ready", tone: "success" };
+    if (overwrite) return { label: "Will overwrite", tone: "warning" };
+    return { label: "Already in Vault", tone: "default" };
+  }
+  if (row.status === "empty") {
+    return { label: "Empty · skipped", tone: "default" };
+  }
+  if (row.status === "duplicate") {
+    return { label: "Duplicate · superseded", tone: "default" };
+  }
+  return { label: "Needs attention", tone: "destructive" };
+}
 function EnvPreviewRow({
   row,
   scope,
@@ -613,7 +658,7 @@ function EnvPreviewRow({
   onToggle
 }) {
   const selectable = row.status === "valid";
-  const badge = row.status === "valid" ? existsInVault ? overwrite ? { label: "Will overwrite", tone: "warning" } : { label: "Already in Vault", tone: "default" } : { label: "Ready", tone: "success" } : row.status === "empty" ? { label: "Empty · skipped", tone: "default" } : row.status === "duplicate" ? { label: "Duplicate · superseded", tone: "default" } : { label: "Needs attention", tone: "destructive" };
+  const badge = rowBadge(row, existsInVault, overwrite);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3 px-3.5 py-3 text-xs", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "input",
@@ -758,6 +803,250 @@ function EnvDoneStep({
     ) })
   ] });
 }
+function EnvReviewStep({
+  summary,
+  storeName,
+  scope,
+  normalizedScope,
+  scopeValid,
+  overwrite,
+  validRows,
+  selectedRows,
+  selectedIds,
+  existingSet,
+  existingCollisionCount,
+  importing,
+  progress,
+  importError,
+  onChangeScope,
+  onChangeOverwrite,
+  onToggleRow,
+  onSelectAll,
+  onClearSelection,
+  onPickDifferentFile,
+  onCancel,
+  onImport
+}) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-1 px-4 py-3 text-xs text-brand-dark/75", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          HiMiniLockClosed,
+          {
+            className: "h-4 w-4 text-brand-blue",
+            "aria-hidden": "true"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono text-brand-dark", children: summary.fileName }),
+          " ",
+          "(",
+          formatBytes(summary.fileByteLength),
+          ") ·",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono text-brand-dark", children: summary.validCount }),
+          " ",
+          "ready to import"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: importing,
+          onClick: onPickDifferentFile,
+          className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-blue hover:bg-white disabled:opacity-40",
+          children: "Pick a different file"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "text-sm font-semibold text-brand-dark", children: [
+        "Scope (project label)",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            value: scope,
+            disabled: importing,
+            onChange: (event) => onChangeScope(event.target.value),
+            placeholder: "my-project",
+            className: "mt-1.5 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal text-brand-dark outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1 block text-xs font-normal text-brand-dark/65", children: [
+          "Groups references as",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("code", { className: "font-mono", children: [
+            "guard-secret://native/",
+            normalizedScope,
+            "/…"
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-start pt-1 sm:pt-7", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-brand-dark/80", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "checkbox",
+            checked: overwrite,
+            disabled: importing,
+            onChange: (event) => onChangeOverwrite(event.target.checked),
+            className: "mt-0.5 h-4 w-4 rounded border-brand-dark/30 text-brand-blue focus:ring-brand-blue"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block text-sm font-semibold text-brand-dark", children: "Overwrite existing keys" }),
+          "Off by default so keys already in ",
+          storeName,
+          " are safely skipped unless you opt in."
+        ] })
+      ] }) })
+    ] }),
+    !scopeValid ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-red-700", role: "alert", children: "Scope must use letters, numbers, periods, underscores, or hyphens and be 63 bytes or fewer." }) : null,
+    existingCollisionCount > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-attention/30 bg-brand-attention-bg px-4 py-3 text-xs leading-5 text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: "font-semibold", children: [
+        existingCollisionCount,
+        " selected key",
+        existingCollisionCount === 1 ? "" : "s",
+        " already exist in",
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: normalizedScope }),
+        "."
+      ] }),
+      " ",
+      overwrite ? "Overwrite is on — those keychain entries will be replaced." : "Overwrite is off — those entries will be skipped safely."
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 pb-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-semibold text-brand-dark/75", children: [
+          selectedRows.length,
+          " of ",
+          validRows.length,
+          " valid key",
+          validRows.length === 1 ? "" : "s",
+          " selected · values hidden"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              disabled: importing || validRows.length === 0,
+              onClick: onSelectAll,
+              className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-blue hover:bg-surface-1 disabled:opacity-40",
+              children: "Select all"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              disabled: importing || selectedIds.size === 0,
+              onClick: onClearSelection,
+              className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-dark/65 hover:bg-surface-1 disabled:opacity-40",
+              children: "Clear selection"
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-h-72 divide-y divide-brand-dark/10 overflow-y-auto rounded-xl border border-brand-dark/10", children: summary.rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        EnvPreviewRow,
+        {
+          row,
+          scope: normalizedScope,
+          scopeValid,
+          checked: selectedIds.has(row.id),
+          existsInVault: scopeValid && row.status === "valid" && existingSet.has(
+            buildNativeReference(normalizedScope, row.normalizedName)
+          ),
+          overwrite,
+          disabled: importing,
+          onToggle: () => onToggleRow(row.id)
+        },
+        row.id
+      )) })
+    ] }),
+    importing ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        role: "status",
+        "aria-live": "polite",
+        className: "space-y-2 rounded-xl bg-surface-1 p-4",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-xs font-semibold text-brand-dark", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              "Sealing into ",
+              storeName,
+              "…"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono tabular-nums", children: [
+              progress.done,
+              "/",
+              progress.total
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-1.5 w-full overflow-hidden rounded-full bg-brand-dark/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "div",
+            {
+              className: "h-full origin-left bg-brand-blue transition-transform duration-200 motion-reduce:transition-none",
+              style: {
+                transform: `scaleX(${progress.total ? Math.max(0.08, progress.done / progress.total) : 0.1})`
+              }
+            }
+          ) })
+        ]
+      }
+    ) : null,
+    importError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        role: "alert",
+        className: "flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            HiMiniExclamationTriangle,
+            {
+              className: "mt-0.5 h-5 w-5 shrink-0 text-red-700",
+              "aria-hidden": "true"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: importError })
+        ]
+      }
+    ) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col-reverse gap-3 border-t border-brand-dark/10 pt-5 sm:flex-row sm:items-center sm:justify-between", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-brand-dark/65", children: "Values remain hidden and clear immediately when done." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-end gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            disabled: importing,
+            onClick: onCancel,
+            className: "min-h-11 rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1 disabled:opacity-40",
+            children: "Cancel & clear memory"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            type: "button",
+            disabled: importing || !scopeValid || selectedRows.length === 0,
+            onClick: onImport,
+            className: "inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-4 w-4", "aria-hidden": "true" }),
+              "Seal ",
+              selectedRows.length,
+              " secret",
+              selectedRows.length === 1 ? "" : "s"
+            ]
+          }
+        )
+      ] })
+    ] })
+  ] });
+}
 function EnvImportDialog({
   open,
   backend,
@@ -779,9 +1068,13 @@ function EnvImportDialog({
   });
   const [result, setResult] = reactExports.useState(null);
   const valuesRef = reactExports.useRef(null);
+  const readEpochRef = reactExports.useRef(0);
+  const openRef = reactExports.useRef(open);
+  openRef.current = open;
   const dialogRef = reactExports.useRef(null);
   const doneButtonRef = reactExports.useRef(null);
   const wipeSecretMemory = () => {
+    readEpochRef.current += 1;
     if (valuesRef.current) {
       valuesRef.current.clear();
       valuesRef.current = null;
@@ -872,10 +1165,19 @@ function EnvImportDialog({
     setParseError(null);
     setImportError(null);
     wipeSecretMemory();
+    const epoch = readEpochRef.current;
     try {
       const content = await file.text();
+      if (!openRef.current || epoch !== readEpochRef.current) {
+        return;
+      }
       const parsed = parseDotEnvContent(file.name, content);
+      if (!openRef.current || epoch !== readEpochRef.current) {
+        parsed.values.clear();
+        return;
+      }
       if (parsed.summary.rows.length === 0) {
+        parsed.values.clear();
         setParseError(
           "No KEY=VALUE entries were found in this file. Choose a standard .env file."
         );
@@ -891,6 +1193,7 @@ function EnvImportDialog({
       setStep("review");
     } catch (error) {
       wipeSecretMemory();
+      if (!openRef.current) return;
       setParseError(
         error instanceof Error ? error.message : "Guard could not read this file. Select a UTF-8 .env file and try again."
       );
@@ -931,6 +1234,9 @@ function EnvImportDialog({
       onImported(answer.references);
       setStep("done");
     } catch (error) {
+      if (error instanceof VaultApiError && error.partialResult) {
+        onImported(error.partialResult.references);
+      }
       setImportError(
         error instanceof VaultApiError ? error.message : "Guard could not seal these entries into your OS keychain. Check that the local daemon is running and try again."
       );
@@ -940,10 +1246,10 @@ function EnvImportDialog({
   };
   const templateText = reactExports.useMemo(() => {
     if (!result) return "";
-    const importedEntries = result.results.filter(
-      (item) => item.status === "imported" || item.status === "overwritten"
+    const mappedEntries = result.results.filter(
+      (item) => item.status === "imported" || item.status === "overwritten" || item.status === "skipped_existing"
     ).map((item) => ({ name: item.name, field: item.field }));
-    return buildReferenceTemplate(result.scope, importedEntries);
+    return buildReferenceTemplate(result.scope, mappedEntries);
   }, [result]);
   if (!open) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1029,232 +1335,37 @@ function EnvImportDialog({
                 parseError,
                 onSelectFile: (file) => void handleFile(file)
               }
-            ) : step === "review" && summary ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-1 px-4 py-3 text-xs text-brand-dark/75", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    HiMiniLockClosed,
-                    {
-                      className: "h-4 w-4 text-brand-blue",
-                      "aria-hidden": "true"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono text-brand-dark", children: summary.fileName }),
-                    " ",
-                    "(",
-                    formatBytes(summary.fileByteLength),
-                    ") ·",
-                    " ",
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-mono text-brand-dark", children: summary.validCount }),
-                    " ",
-                    "ready to import"
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    disabled: importing,
-                    onClick: () => {
-                      wipeSecretMemory();
-                      setSummary(null);
-                      setStep("select");
-                    },
-                    className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-blue hover:bg-white disabled:opacity-40",
-                    children: "Pick a different file"
-                  }
-                )
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "text-sm font-semibold text-brand-dark", children: [
-                  "Scope (project label)",
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "input",
-                    {
-                      value: scope,
-                      disabled: importing,
-                      onChange: (event) => setScope(event.target.value),
-                      placeholder: "my-project",
-                      className: "mt-1.5 min-h-11 w-full rounded-lg border border-brand-dark/15 px-3 text-sm font-normal text-brand-dark outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1 block text-xs font-normal text-brand-dark/65", children: [
-                    "Groups references as",
-                    " ",
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("code", { className: "font-mono", children: [
-                      "guard-secret://native/",
-                      normalizedScope,
-                      "/…"
-                    ] })
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-start pt-1 sm:pt-7", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-brand-dark/80", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "input",
-                    {
-                      type: "checkbox",
-                      checked: overwrite,
-                      disabled: importing,
-                      onChange: (event) => setOverwrite(event.target.checked),
-                      className: "mt-0.5 h-4 w-4 rounded border-brand-dark/30 text-brand-blue focus:ring-brand-blue"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block text-sm font-semibold text-brand-dark", children: "Overwrite existing keys" }),
-                    "Off by default so keys already in ",
-                    storeName,
-                    " are safely skipped unless you opt in."
-                  ] })
-                ] }) })
-              ] }),
-              !scopeValid ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-red-700", role: "alert", children: "Scope must use letters, numbers, periods, underscores, or hyphens and be 63 bytes or fewer." }) : null,
-              existingCollisionCount > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-attention/30 bg-brand-attention-bg px-4 py-3 text-xs leading-5 text-brand-dark", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: "font-semibold", children: [
-                  existingCollisionCount,
-                  " selected key",
-                  existingCollisionCount === 1 ? "" : "s",
-                  " already exist in",
-                  " ",
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: normalizedScope }),
-                  "."
-                ] }),
-                " ",
-                overwrite ? "Overwrite is on — those keychain entries will be replaced." : "Overwrite is off — those entries will be skipped safely."
-              ] }) : null,
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 pb-2", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-semibold text-brand-dark/75", children: [
-                    selectedRows.length,
-                    " of ",
-                    validRows.length,
-                    " valid key",
-                    validRows.length === 1 ? "" : "s",
-                    " selected · values hidden"
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        disabled: importing || validRows.length === 0,
-                        onClick: () => setSelectedIds(new Set(validRows.map((row) => row.id))),
-                        className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-blue hover:bg-surface-1 disabled:opacity-40",
-                        children: "Select all"
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "button",
-                      {
-                        type: "button",
-                        disabled: importing || selectedIds.size === 0,
-                        onClick: () => setSelectedIds(/* @__PURE__ */ new Set()),
-                        className: "min-h-9 rounded-lg px-2.5 text-xs font-semibold text-brand-dark/65 hover:bg-surface-1 disabled:opacity-40",
-                        children: "Clear selection"
-                      }
-                    )
-                  ] })
-                ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-h-72 divide-y divide-brand-dark/10 overflow-y-auto rounded-xl border border-brand-dark/10", children: summary.rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  EnvPreviewRow,
-                  {
-                    row,
-                    scope: normalizedScope,
-                    scopeValid,
-                    checked: selectedIds.has(row.id),
-                    existsInVault: scopeValid && row.status === "valid" && existingSet.has(
-                      buildNativeReference(
-                        normalizedScope,
-                        row.normalizedName
-                      )
-                    ),
-                    overwrite,
-                    disabled: importing,
-                    onToggle: () => toggleRow(row.id)
-                  },
-                  row.id
-                )) })
-              ] }),
-              importing ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "div",
-                {
-                  role: "status",
-                  "aria-live": "polite",
-                  className: "space-y-2 rounded-xl bg-surface-1 p-4",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between text-xs font-semibold text-brand-dark", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                        "Sealing into ",
-                        storeName,
-                        "…"
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono tabular-nums", children: [
-                        progress.done,
-                        "/",
-                        progress.total
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-1.5 w-full overflow-hidden rounded-full bg-brand-dark/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      "div",
-                      {
-                        className: "h-full origin-left bg-brand-blue transition-transform duration-200 motion-reduce:transition-none",
-                        style: {
-                          transform: `scaleX(${progress.total ? Math.max(0.08, progress.done / progress.total) : 0.1})`
-                        }
-                      }
-                    ) })
-                  ]
-                }
-              ) : null,
-              importError ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "div",
-                {
-                  role: "alert",
-                  className: "flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      HiMiniExclamationTriangle,
-                      {
-                        className: "mt-0.5 h-5 w-5 shrink-0 text-red-700",
-                        "aria-hidden": "true"
-                      }
-                    ),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: importError })
-                  ]
-                }
-              ) : null,
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col-reverse gap-3 border-t border-brand-dark/10 pt-5 sm:flex-row sm:items-center sm:justify-between", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-brand-dark/65", children: "Values remain hidden and clear immediately when done." }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-end gap-3", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: importing,
-                      onClick: handleClose,
-                      className: "min-h-11 rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1 disabled:opacity-40",
-                      children: "Cancel & clear memory"
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: importing || !scopeValid || selectedRows.length === 0,
-                      onClick: () => void handleImport(),
-                      className: "inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45",
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniLockClosed, { className: "h-4 w-4", "aria-hidden": "true" }),
-                        "Seal ",
-                        selectedRows.length,
-                        " secret",
-                        selectedRows.length === 1 ? "" : "s"
-                      ]
-                    }
-                  )
-                ] })
-              ] })
-            ] }) : result ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ) : step === "review" && summary ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+              EnvReviewStep,
+              {
+                summary,
+                storeName,
+                scope,
+                normalizedScope,
+                scopeValid,
+                overwrite,
+                validRows,
+                selectedRows,
+                selectedIds,
+                existingSet,
+                existingCollisionCount,
+                importing,
+                progress,
+                importError,
+                onChangeScope: setScope,
+                onChangeOverwrite: setOverwrite,
+                onToggleRow: toggleRow,
+                onSelectAll: () => setSelectedIds(new Set(validRows.map((row) => row.id))),
+                onClearSelection: () => setSelectedIds(/* @__PURE__ */ new Set()),
+                onPickDifferentFile: () => {
+                  wipeSecretMemory();
+                  setSummary(null);
+                  setStep("select");
+                },
+                onCancel: handleClose,
+                onImport: () => void handleImport()
+              }
+            ) : result ? /* @__PURE__ */ jsxRuntimeExports.jsx(
               EnvDoneStep,
               {
                 result,
@@ -1317,10 +1428,28 @@ function ManualReferenceDialog({
     } else {
       dialogRef.current?.querySelector("input[autofocus], input:not([disabled])")?.focus();
     }
+    const focusable = () => Array.from(
+      dialogRef.current?.querySelectorAll(
+        "button:not([disabled]), input:not([disabled])"
+      ) ?? []
+    );
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const elements = focusable();
+      if (!elements.length) return;
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -2028,7 +2157,7 @@ function SecurityBoundaryFigure({
                         "3"
                       ] })
                     ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: storeLive ? "Connected and write-verified. No plaintext fallback." : backendAvailable === false ? "Unavailable — import fails closed until unlocked." : "OS-protected credential store. Fails closed if unavailable." })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: storeLive ? "Reachable on this machine; writes verify on read-back. No plaintext fallback." : backendAvailable === false ? "Unavailable — import fails closed until unlocked." : "OS-protected credential store. Fails closed if unavailable." })
                   ] })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 grid gap-3 border-t border-dashed border-brand-dark/25 pt-4 sm:grid-cols-2", children: [

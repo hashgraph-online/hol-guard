@@ -61,6 +61,25 @@ assert.match(template, /DB_URL=guard-secret:\/\/native\/demo-app\/DB_URL#value/)
 assert.doesNotMatch(template, new RegExp(sampleA));
 assert.doesNotMatch(template, new RegExp(sampleB));
 
+// C1 control characters (U+0080-U+009F) are also caught to match Rust's char::is_control.
+const c1 = parseDotEnvContent(".env", "C1_KEY=abc\u0085def");
+assert.equal(c1.summary.rows[0]?.status, "control_chars");
+assert.equal(c1.values.size, 0);
+
+// A later empty definition supersedes an earlier valid value so old values are never imported.
+const cleared = parseDotEnvContent(".env", "TOKEN=first-val\nTOKEN=");
+assert.equal(cleared.summary.validCount, 0);
+assert.equal(cleared.summary.duplicateCount, 1);
+assert.equal(cleared.summary.skippedCount, 1);
+assert.equal(cleared.values.size, 0);
+
+// Files with more than 500 entries fail loudly instead of silently dropping keys.
+const tooMany = Array.from({ length: 501 }, (_, idx) => `K_${idx}=val`).join("\n");
+assert.throws(
+  () => parseDotEnvContent("many.env", tooMany),
+  /more than 500/i,
+);
+
 // Oversized files fail cleanly.
 assert.throws(
   () => parseDotEnvContent("huge.env", "A=".padEnd(600 * 1024, "x")),

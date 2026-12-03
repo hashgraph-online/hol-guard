@@ -47,6 +47,21 @@ impl std::fmt::Debug for NativeSecret {
     }
 }
 
+/// Checks whether a record exists in the native store without opening the
+/// authenticated envelope or materializing plaintext in memory.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+pub(crate) fn has_record(account: &str) -> Result<bool, String> {
+    validate_account(account)?;
+    platform_read_native_secret(USER_SECRET_NAMESPACE, account, ENVELOPE_STORAGE_BYTES)
+        .map(|found| found.is_some())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub(crate) fn has_record(account: &str) -> Result<bool, String> {
+    validate_account(account)?;
+    Err("native_secret_store_unavailable".to_owned())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) fn read(account: &str) -> Result<Option<NativeSecret>, String> {
     validate_account(account)?;

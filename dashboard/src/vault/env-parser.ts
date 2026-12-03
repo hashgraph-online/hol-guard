@@ -40,7 +40,7 @@ export function buildNativeReference(
 function hasControlChars(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f) {
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
       return true;
     }
   }
@@ -158,8 +158,10 @@ export function parseDotEnvContent(fileName: string, content: string): ParsedEnv
     }
 
     if (rows.length >= MAX_ENV_ROWS) {
-      truncated = true;
-      break;
+      values.clear();
+      throw new Error(
+        `This file has more than ${MAX_ENV_ROWS} KEY=VALUE entries. Split it into smaller .env files before importing so no keys are omitted.`,
+      );
     }
 
     const rawKey = withoutExport.slice(0, eqIndex).trim();
@@ -194,9 +196,26 @@ export function parseDotEnvContent(fileName: string, content: string): ParsedEnv
     const id = `env-row-${startLine}-${rows.length}`;
     const valueByteLength = utf8ByteLength(parsed.value);
     const normalizedName = rawKey;
+    const validKey = isValidVaultSegment(normalizedName, false);
+
+    // Supersede any earlier valid definition whenever the same valid key is
+    // reassigned later — even if the later line is empty or invalid.
+    if (validKey) {
+      const previousIndex = lastValidRowIndexByName.get(normalizedName);
+      if (previousIndex !== undefined) {
+        const previous = rows[previousIndex];
+        values.delete(previous.id);
+        rows[previousIndex] = {
+          ...previous,
+          status: "duplicate",
+          reason: `Superseded by a later definition of ${normalizedName} on line ${startLine}.`,
+        };
+        lastValidRowIndexByName.delete(normalizedName);
+      }
+    }
 
     let row: ParsedEnvRow;
-    if (!isValidVaultSegment(normalizedName, false)) {
+    if (!validKey) {
       row = {
         id,
         line: startLine,
@@ -239,16 +258,6 @@ export function parseDotEnvContent(fileName: string, content: string): ParsedEnv
         reason: `Exceeds the ${Math.round(MAX_SECRET_VALUE_BYTES / 1024)} KB per-secret limit.`,
       };
     } else {
-      const previousIndex = lastValidRowIndexByName.get(normalizedName);
-      if (previousIndex !== undefined) {
-        const previous = rows[previousIndex];
-        values.delete(previous.id);
-        rows[previousIndex] = {
-          ...previous,
-          status: "duplicate",
-          reason: `Superseded by a later definition of ${normalizedName} on line ${startLine}.`,
-        };
-      }
       lastValidRowIndexByName.set(normalizedName, rows.length);
       values.set(id, parsed.value);
       row = {

@@ -581,7 +581,7 @@ fn whole_request(read: &[u8]) -> Option<usize> {
 /// Answers the request `bytes` holds, whose head is `head_len` bytes long.
 fn answer_request(
     client: &TcpStream,
-    bytes: Vec<u8>,
+    mut bytes: Vec<u8>,
     head_len: usize,
     config: &ReadConfig,
     reads: &NativeReads,
@@ -699,6 +699,7 @@ fn answer_request(
         .filter(|request| vault::owns(request.method, request.path))
     {
         let response = vault::response(request, body, config, reads);
+        zeroize::Zeroize::zeroize(&mut bytes);
         return write_answer(client, &response, reads, stalled_write);
     }
     if let Some(request) = request

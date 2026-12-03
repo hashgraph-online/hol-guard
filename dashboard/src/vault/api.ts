@@ -23,6 +23,7 @@ export class VaultApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly status?: number,
+    public readonly partialResult?: VaultImportResponse,
   ) {
     super(message);
     this.name = "VaultApiError";
@@ -194,24 +195,47 @@ export async function importVaultEnvEntries(options: {
   let completed = 0;
 
   for (const chunk of chunks) {
-    const answer = await vaultRequest<VaultImportResponse>(
-      "/v1/vault/import-env",
-      {
-        scope: options.scope,
-        overwrite: options.overwrite,
-        entries: chunk,
-      },
-      options.signal,
-    );
-    backend = answer.backend;
-    importedCount += answer.imported_count;
-    overwrittenCount += answer.overwritten_count;
-    skippedCount += answer.skipped_count;
-    failedCount += answer.failed_count;
-    results.push(...answer.results);
-    references = answer.references;
-    completed += chunk.length;
-    options.onProgress?.(completed, options.entries.length);
+    try {
+      const answer = await vaultRequest<VaultImportResponse>(
+        "/v1/vault/import-env",
+        {
+          scope: options.scope,
+          overwrite: options.overwrite,
+          entries: chunk,
+        },
+        options.signal,
+      );
+      backend = answer.backend;
+      importedCount += answer.imported_count;
+      overwrittenCount += answer.overwritten_count;
+      skippedCount += answer.skipped_count;
+      failedCount += answer.failed_count;
+      results.push(...answer.results);
+      references = answer.references;
+      completed += chunk.length;
+      options.onProgress?.(completed, options.entries.length);
+    } catch (error) {
+      const committed = importedCount + overwrittenCount;
+      if (error instanceof VaultApiError && committed > 0) {
+        throw new VaultApiError(
+          error.code,
+          `Sealed ${committed} secret${committed === 1 ? "" : "s"} before stopping: ${error.message}`,
+          error.status,
+          {
+            ok: true,
+            backend,
+            scope: options.scope,
+            imported_count: importedCount,
+            overwritten_count: overwrittenCount,
+            skipped_count: skippedCount,
+            failed_count: failedCount + chunk.length,
+            results,
+            references,
+          },
+        );
+      }
+      throw error;
+    }
   }
 
   return {
