@@ -124,6 +124,8 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
 
 /// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
 /// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
+/// An address whose local part or a domain label looks generated is not a
+/// UID: it may be a key written in the shape of one.
 pub(super) fn is_git_signing_key_value(value: &str) -> bool {
     let id = value
         .strip_prefix("0x")
@@ -131,7 +133,7 @@ pub(super) fn is_git_signing_key_value(value: &str) -> bool {
         .unwrap_or(value);
     let id = id.strip_suffix('!').unwrap_or(id);
     (matches!(id.len(), 8 | 16 | 40) && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        || is_plain_email_uid(value)
+        || (is_plain_email_uid(value) && address::identity_address("user.signingkey", value))
 }
 
 fn is_plain_email_uid(value: &str) -> bool {
@@ -275,7 +277,8 @@ fn holds_spelled_secret(text: &str) -> bool {
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
-                looks_random(value.as_str())
+                (looks_random(value.as_str())
+                    || address::generated_address(&found["k"], value.as_str()))
                     && !git_signing_key_id(&found["k"], value.as_str())
                     && !address::identity_address(&found["k"], value.as_str())
             })
