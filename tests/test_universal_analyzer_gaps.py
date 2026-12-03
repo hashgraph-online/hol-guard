@@ -1,0 +1,126 @@
+"""Universal result analyzer-gap coverage."""
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from jsonschema import validate
+
+from codex_plugin_scanner.models import (
+    CategoryResult,
+    CheckResult,
+    IntegrationResult,
+    ScanResult,
+    build_severity_counts,
+)
+from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.universal_result import build_universal_result
+
+
+def _result(*integrations: IntegrationResult) -> ScanResult:
+    return ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("Security", (CheckResult("manifest", True, 10, 10, "ok"),)),),
+        timestamp="2026-01-01T00:00:00+00:00",
+        plugin_dir="/tmp/plugin",
+        integrations=integrations,
+        scope="plugin",
+        packages=(),
+        severity_counts=build_severity_counts(()),
+    )
+
+
+def test_universal_result_exposes_analyzer_gaps_without_local_paths() -> None:
+    result = build_universal_result(
+        _result(
+            IntegrationResult(
+                name="cisco-mcp-scanner",
+                status="unavailable",
+                message="analyzer is not installed",
+                metadata={"analyzers": "protocol,policy"},
+            ),
+            IntegrationResult(
+                name="cisco-skill-scanner",
+                status="skipped",
+                message="not applicable",
+                metadata={"applicability": "not_applicable"},
+            ),
+        ),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=False,
+        raw_score=100,
+        effective_score=100,
+        source_revision="abc123",
+        now=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+
+    coverage = result["coverage"]
+    assert coverage["analyzerGapCount"] == 1
+    assert coverage["analyzerGaps"] == [
+        {
+            "id": "analyzer_unavailable:cisco-mcp-scanner",
+            "kind": "analyzer_unavailable",
+            "name": "cisco-mcp-scanner",
+            "status": "unavailable",
+            "analyzers": ["protocol", "policy"],
+        }
+    ]
+    assert "/tmp/plugin" not in str(result)
+
+
+def test_universal_result_classifies_timeout_and_failure_gaps() -> None:
+    result = build_universal_result(
+        _result(
+            IntegrationResult(name="remote", status="timed_out", message="timeout"),
+            IntegrationResult(name="local", status="failed", message="failed"),
+        ),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=False,
+        raw_score=80,
+        effective_score=80,
+        source_revision="abc123",
+    )
+
+    gaps = result["coverage"]["analyzerGaps"]
+    assert [gap["kind"] for gap in gaps] == ["analyzer_timeout", "analyzer_failed"]
+
+
+def test_universal_result_exposes_partial_analyzer_failures() -> None:
+    result = build_universal_result(
+        _result(
+            IntegrationResult(
+                name="cisco-mcp-scanner",
+                status="enabled",
+                message="one analyzer failed",
+                metadata={"analyzers": "policy", "analyzer_gaps": "protocol"},
+            ),
+        ),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=False,
+        raw_score=80,
+        effective_score=80,
+        source_revision="abc123",
+    )
+
+    assert result["coverage"]["analyzerGaps"] == [
+        {
+            "id": "analyzer_failed:cisco-mcp-scanner:protocol",
+            "kind": "analyzer_failed",
+            "name": "cisco-mcp-scanner",
+            "status": "partial",
+            "analyzer": "protocol",
+        }
+    ]
+
+
+def test_analyzer_gap_fields_match_the_public_scan_schema() -> None:
+    payload = build_json_payload(
+        _result(IntegrationResult(name="mcp", status="unavailable", message="missing")),
+        source_revision="abc123",
+    )
+    schema_path = Path(__file__).resolve().parents[1] / "schemas" / "scan-result.v1.json"
+    validate(instance=payload, schema=json.loads(schema_path.read_text(encoding="utf-8")))

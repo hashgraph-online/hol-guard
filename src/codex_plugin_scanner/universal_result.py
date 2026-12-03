@@ -63,7 +63,13 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     gaps: list[dict[str, object]] = []
     for integration in result.integrations:
         status = integration.status.strip().lower()
-        if status in complete_statuses or integration.metadata.get("applicability") == "not_applicable":
+        failed_analyzers = tuple(
+            item.strip()
+            for item in integration.metadata.get("analyzer_gaps", "").split(",")
+            if item.strip()
+        )
+        not_applicable = integration.metadata.get("applicability") == "not_applicable"
+        if (status in complete_statuses and not failed_analyzers) or not_applicable:
             continue
         kind = {
             "unavailable": "analyzer_unavailable",
@@ -78,6 +84,18 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
             for item in integration.metadata.get("analyzers", "").split(",")
             if item.strip()
         )
+        if failed_analyzers:
+            for analyzer in failed_analyzers:
+                gaps.append(
+                    {
+                        "id": f"analyzer_failed:{integration.name}:{analyzer}",
+                        "kind": "analyzer_failed",
+                        "name": integration.name,
+                        "status": "partial" if status in complete_statuses else status or "unknown",
+                        "analyzer": analyzer,
+                    }
+                )
+            continue
         gap: dict[str, object] = {
             "id": f"{kind}:{integration.name}",
             "kind": kind,

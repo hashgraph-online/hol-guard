@@ -17,7 +17,6 @@ from codex_plugin_scanner.models import (
 )
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS, SECURITY_SCORE_VERSION
-from codex_plugin_scanner.universal_result import build_universal_result
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
@@ -431,73 +430,3 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     )["universal"]
     assert changed["drift"]["status"] == "changed"
     assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]
-
-
-def _analyzer_gap_result(*integrations: IntegrationResult) -> ScanResult:
-    return ScanResult(
-        score=100,
-        grade="A",
-        categories=(CategoryResult("Security", (CheckResult("manifest", True, 10, 10, "ok"),)),),
-        timestamp="2026-01-01T00:00:00+00:00",
-        plugin_dir="/tmp/plugin",
-        integrations=integrations,
-        scope="plugin",
-        packages=(),
-    )
-
-
-def test_universal_result_exposes_analyzer_gaps_without_local_paths() -> None:
-    result = build_universal_result(
-        _analyzer_gap_result(
-            IntegrationResult(
-                name="cisco-mcp-scanner",
-                status="unavailable",
-                message="analyzer is not installed",
-                metadata={"analyzers": "protocol,policy"},
-            ),
-            IntegrationResult(
-                name="cisco-skill-scanner",
-                status="skipped",
-                message="not applicable",
-                metadata={"applicability": "not_applicable"},
-            ),
-        ),
-        profile="balanced",
-        policy_pass=True,
-        verify_pass=False,
-        raw_score=100,
-        effective_score=100,
-        source_revision="abc123",
-        now=datetime(2026, 1, 2, tzinfo=timezone.utc),
-    )
-
-    coverage = result["coverage"]
-    assert coverage["analyzerGapCount"] == 1
-    assert coverage["analyzerGaps"] == [
-        {
-            "id": "analyzer_unavailable:cisco-mcp-scanner",
-            "kind": "analyzer_unavailable",
-            "name": "cisco-mcp-scanner",
-            "status": "unavailable",
-            "analyzers": ["protocol", "policy"],
-        }
-    ]
-    assert "/tmp/plugin" not in str(result)
-
-
-def test_universal_result_classifies_timeout_and_failure_gaps() -> None:
-    result = build_universal_result(
-        _analyzer_gap_result(
-            IntegrationResult(name="remote", status="timed_out", message="timeout"),
-            IntegrationResult(name="local", status="failed", message="failed"),
-        ),
-        profile="balanced",
-        policy_pass=True,
-        verify_pass=False,
-        raw_score=80,
-        effective_score=80,
-        source_revision="abc123",
-    )
-
-    gaps = result["coverage"]["analyzerGaps"]
-    assert [gap["kind"] for gap in gaps] == ["analyzer_timeout", "analyzer_failed"]
