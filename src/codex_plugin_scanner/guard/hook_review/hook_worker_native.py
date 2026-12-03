@@ -18,13 +18,12 @@ from ..native_resident_client import (
 )
 from ..native_runtime import NativeRuntimeStatus
 from ..resident_evidence_dispatch import run_resident_evidence
-from .hook_native_review_approval import (
-    pause_native_pre_tool_for_approval,
-)
+from .hook_native_review_approval import pause_native_pre_tool_for_approval
 from .hook_worker_native_evidence import (
     _record_native_pre_activity,
     _record_unavailable_native,
     final_pre_tool_handoff_supported,
+    submit_receipt_before_unavailable,
 )
 from .hook_worker_native_review import (
     CONTROL_BINDING_REFRESH_ERRORS,
@@ -313,6 +312,7 @@ class HookWorkerNativeMixin:
             run_resident_evidence(self, lambda receipt=accepted_receipt: submit(receipt=receipt))
         if accepted_receipt is not None and capture_receipts is not None and native_harness == "codex":
             capture_receipts.append(accepted_receipt)
+
         if native_event == "UserPromptSubmit":
             if accepted_receipt is None:
                 return (
@@ -383,6 +383,7 @@ class HookWorkerNativeMixin:
             custom_block = edge.get("local_cli_rule")
             if edge.get("local_cli_rule_blocked") is True:
                 if not isinstance(custom_block, dict):
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
                     return _containment_outage(
                         self,
                         payload,
@@ -415,6 +416,7 @@ class HookWorkerNativeMixin:
                 edge_hint = edge.get("exact_command_block")
                 facts = native_hook_facts(payload, guard_home, deadline=deadline) if edge_hint is not False else None
                 if facts is None and edge_hint is not False:
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
                     return (
                         _record_unavailable_native(
                             self,
@@ -429,6 +431,7 @@ class HookWorkerNativeMixin:
                         False,
                     )
                 if edge_hint is True and (facts is None or facts.command is None):
+                    submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
                     return (
                         _record_unavailable_native(
                             self,
@@ -464,11 +467,11 @@ class HookWorkerNativeMixin:
             rendered = _edge_harness_response(edge)
             # The edge rewrites a sink route in a workspace itself and says so;
             # the Rust edge proves the routed allow's shape, while Python only
-            # transports it. Without a workspace there is no snapshot to write,
-            # so the receipt stands.
+            # transports it. Without a workspace there is no snapshot to write, so the receipt stands.
             rewrite = edge.get("containment_rewrite") if containment == "sink" else None
             if containment == "sink" and workspace is not None and rewrite not in _EDGE_CONTAINMENT_REWRITES:
                 error = NativeHookDecisionError(_EDGE_REWRITE_UNAVAILABLE)
+                submit_receipt_before_unavailable(self, accepted_receipt, edge, submit)
                 return _containment_outage(self, payload, native_harness, error, guard_home, deadline)
             return (
                 rendered

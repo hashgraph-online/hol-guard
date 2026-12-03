@@ -285,6 +285,17 @@ def _review_native_edge_once(
                 deadline=deadline,
             )
         deferred_receipt = deferred_receipts[0] if deferred_receipts else None
+
+        def submit_deferred_receipt_before_unavailable() -> None:
+            """Keep deferred receipts when the final activity handoff cannot run."""
+
+            if deferred_receipt is None or event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker):
+                return
+            submit = getattr(worker.activity_writer, "submit_native_decision_receipt", None)
+            if callable(submit):
+                with suppress(Exception):
+                    run_resident_evidence(worker, lambda receipt=deferred_receipt: submit(receipt=receipt))
+
         if deferred_receipt is not None and (
             event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
         ):
@@ -320,6 +331,7 @@ def _review_native_edge_once(
                             claimed_approval_request_id=claimed_approval_request_id,
                         )
                     if spent != "allowed":
+                        submit_deferred_receipt_before_unavailable()
                         return worker._apply_structured_unavailable_overlay(
                             _record_unavailable_native(
                                 worker,

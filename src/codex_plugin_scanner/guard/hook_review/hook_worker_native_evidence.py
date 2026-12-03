@@ -25,6 +25,23 @@ def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
     return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
 
 
+def submit_receipt_before_unavailable(
+    host: _HookWorkerNativeHost,
+    receipt: Mapping[str, object] | None,
+    edge: Mapping[str, object],
+    submit: object,
+) -> None:
+    if (
+        receipt is None
+        or edge.get("event_name") != "PreToolUse"
+        or edge.get("receipt_recorded") is True
+        or not final_pre_tool_handoff_supported(host)
+        or not callable(submit)
+    ):
+        return
+    run_resident_evidence(host, lambda receipt=receipt: submit(receipt=receipt))
+
+
 def _record_native_pre_activity(
     host: _HookWorkerNativeHost,
     harness: str,
