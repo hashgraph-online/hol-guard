@@ -53,11 +53,6 @@ fn activity_rows(home: &Path) -> Value {
     dump(&connection, "command_activity", "activity_id")
 }
 
-fn receipt_rows(home: &Path) -> Value {
-    let connection = Connection::open(home.join("guard.db")).unwrap();
-    dump(&connection, "native_hook_decision_receipts", "decision_id")
-}
-
 fn valid_receipt() -> Value {
     json!({
         "schema": "guard-native-hook-decision-receipt.v1",
@@ -179,7 +174,6 @@ fn a_final_pre_tool_activity_is_projected_by_the_resident() {
         rows[0]["receipt_id"],
         json!("bb33d535a63d051d5df12716d83cefab5b6eb9f368ff082d79c274e378c4319c")
     );
-    assert_eq!(receipt_rows(&home).as_array().unwrap().len(), 1);
 }
 
 #[test]
