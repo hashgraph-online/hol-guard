@@ -278,10 +278,11 @@ fn broad_key(approval: &ApprovalResolutionPlanApprovalV1, scope: &str) -> Option
     }
 }
 
-/// `browser_mcp_exact_match_context`.
+/// `browser_mcp_exact_match_context`. An origin the relay took from the page
+/// is bound like any other: the lookup reads the same page origin, so the
+/// saved allow answers that call on that site only.
 fn browser_context(intent: &ApprovalResolutionPlanBrowserIntentV1) -> Option<String> {
-    let page = text(&intent.origin_source) == Some(crate::browser_page_scope::PAGE_ORIGIN_SOURCE);
-    let origin = text(&intent.target_origin).filter(|_| !page);
+    let origin = text(&intent.target_origin);
     if text(&intent.intent).is_none() && text(&intent.operation).is_none() && origin.is_none() {
         return None;
     }

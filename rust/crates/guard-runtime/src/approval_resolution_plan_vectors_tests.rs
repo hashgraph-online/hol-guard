@@ -352,11 +352,11 @@ fn an_always_allow_on_a_package_review_is_saved_under_its_package_key() {
     }
 }
 
-/// A call with no URL of its own is looked up with no origin, so the exact
-/// allow saved from its review binds none, even when the filed intent took
-/// its origin from the page the relay last reported.
+/// A call with no URL of its own files the origin of the page the relay last
+/// reported, and the exact allow saved from that review binds it, so the allow
+/// never answers the same call on another site.
 #[test]
-fn a_page_origin_is_left_out_of_the_saved_browser_exact_key() {
+fn a_page_origin_is_bound_into_the_saved_browser_exact_key() {
     let approval = |intent: Value| -> guard_contracts::ApprovalResolutionPlanApprovalV1 {
         serde_json::from_value(serde_json::json!({
             "artifact_id": "codex:project:mcp-tool:playwright:browser_tabs",
@@ -379,11 +379,16 @@ fn a_page_origin_is_left_out_of_the_saved_browser_exact_key() {
     let mut named = paged.clone();
     named["origin_source"] = Value::Null;
 
+    let mut elsewhere = paged.clone();
+    elsewhere["target_origin"] = Value::from("https://other.example.test");
+
     let unscoped = super::browser_key(&approval(base), "artifact").expect("key");
     let from_page = super::browser_key(&approval(paged), "artifact").expect("key");
     let from_call = super::browser_key(&approval(named), "artifact").expect("key");
-    assert_eq!(from_page, unscoped);
-    assert_ne!(from_call, unscoped);
+    let other_site = super::browser_key(&approval(elsewhere), "artifact").expect("key");
+    assert_ne!(from_page, unscoped);
+    assert_eq!(from_page, from_call);
+    assert_ne!(from_page, other_site);
 }
 
 #[test]
@@ -439,6 +444,18 @@ fn a_page_scoped_filed_intent_saves_the_context_its_lookup_reads() {
         },
     )
     .expect("normalize");
-    let lookup_ctx = crate::mcp_tool_policy_grants::exact_match_context(normalized.as_ref());
+    let arguments = McpToolArgumentsV1::Mapping {
+        entries: args.clone().into_iter().collect(),
+    };
+    let lookup = |page: Option<&str>| {
+        crate::mcp_tool_policy_grants::lookup_context(normalized.as_ref(), &arguments, page)
+    };
+    let lookup_ctx = lookup(Some("https://docs.example.test/other/page"));
     assert_eq!(saved_ctx, lookup_ctx, "filed={filed}\nscoped={scoped}");
+    // The same call on another site, or on a page the relay does not know, is not answered.
+    assert_ne!(
+        saved_ctx,
+        lookup(Some("https://other.example.test/guide/article"))
+    );
+    assert_ne!(saved_ctx, lookup(None));
 }
