@@ -162,7 +162,9 @@ fn a_pythonpath_that_keeps_the_inherited_value_runs_in_the_workspace_sandbox() {
         "PYTHONPATH=src:$PYTHONPATH python3 -m pytest -q".to_owned(),
         format!("PYTHONPATH={ws}:$PYTHONPATH /usr/bin/python3 -c 'print(1)'"),
     ] {
-        let (action, reason) = outcome(&root, &command);
+        // Name the exported variables, so a PYTHONPATH in the environment
+        // running the tests cannot change the verdict.
+        let (action, reason) = outcome_with_exported(&root, &command, &["GIT_CONFIG_NOSYSTEM"]);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
     }
 }
@@ -236,10 +238,15 @@ fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
     std::fs::create_dir_all(root.join("outside")).unwrap();
     std::fs::write(root.join("outside/sitecustomize.py"), "print(1)\n").unwrap();
     std::os::unix::fs::symlink("../outside", root.join("project/escape")).unwrap();
+    std::os::unix::fs::symlink("../missing", root.join("project/broken")).unwrap();
     for command in [
         "PYTHONPATH=escape python3 -c 'print(1)'",
         "PYTHONPATH=src:escape python3 -c 'print(1)'",
         "PYTHONPATH=escape python3 - <<'EOF'\nprint(1)\nEOF",
+        // A name that does not exist yet below the link still leads out.
+        "PYTHONPATH=escape/new python3 -c 'print(1)'",
+        // A link to nothing could be made to lead anywhere before Python runs.
+        "PYTHONPATH=broken python3 -c 'print(1)'",
     ] {
         let (action, reason) = outcome(&root, command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");

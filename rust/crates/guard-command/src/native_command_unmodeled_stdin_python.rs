@@ -136,19 +136,28 @@ pub(crate) fn literal_inherited_pythonpath(command: &str) -> Option<String> {
 }
 
 /// Whether the directory `entry` (absolute, or joined to `workspace`) is
-/// `workspace` or below it, both as written and, when it exists, once links
-/// are resolved.
+/// `workspace` or below it, both as written and once links are resolved. A
+/// directory that does not exist yet counts by its nearest existing parent,
+/// so a missing name below a link that leads out stays outside.
 fn below(entry: &Path, workspace: &Path) -> bool {
-    let canonical_root = std::fs::canonicalize(workspace).ok();
-    let written = entry.starts_with(workspace)
-        || canonical_root
-            .as_deref()
-            .is_some_and(|root| entry.starts_with(root));
-    written
-        && match std::fs::canonicalize(entry) {
-            Ok(resolved) => canonical_root.is_some_and(|root| resolved.starts_with(root)),
-            Err(_) => !entry.exists(),
+    let Ok(root) = std::fs::canonicalize(workspace) else {
+        return false;
+    };
+    let written = entry.starts_with(workspace) || entry.starts_with(&root);
+    written && resolved_parent(entry).is_some_and(|resolved| resolved.starts_with(&root))
+}
+
+/// `entry` with its links resolved, or its nearest existing parent's when
+/// `entry` does not exist. `None` when something on the way exists but
+/// cannot be resolved, such as a broken link.
+fn resolved_parent(entry: &Path) -> Option<std::path::PathBuf> {
+    let mut current = entry;
+    loop {
+        if current.symlink_metadata().is_ok() {
+            return std::fs::canonicalize(current).ok();
         }
+        current = current.parent()?;
+    }
 }
 
 /// `command` with each bare `timeout DURATION` before Python removed. The
