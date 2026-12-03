@@ -68,6 +68,12 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
 
 def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     plan = _expect_mapping(step.get("plan"))
+    # A `timeout N` the planner read in front of a Python run bounds that run.
+    bound = plan.get("timeout_seconds")
+    if bound is not None:
+        if not isinstance(bound, int) or isinstance(bound, bool) or bound <= 0:
+            raise _reject("Invalid workspace sandbox plan.")
+        timeout_seconds = min(timeout_seconds, bound)
     argv = _run_argv(plan, timeout_seconds)
     # Settings the command put in front of a Python run; the planner admits
     # only presentation and locale names, which the runner passes through.

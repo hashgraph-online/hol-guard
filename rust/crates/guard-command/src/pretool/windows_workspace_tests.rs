@@ -409,6 +409,7 @@ fn python(step: &super::Step) -> (&str, &[String], &str, &[(String, String)]) {
             runtime_arguments,
             source,
             environment,
+            ..
         } => (interpreter, runtime_arguments, source, environment),
         other => panic!("expected a Python run, got {other:?}"),
     }
@@ -443,7 +444,13 @@ fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
         // finds programs stay with the command's own review.
         "PYTHONPATH=lib python3 - <<'PY'\nprint(1)\nPY",
         "SystemRoot=C:/x python3 - <<'PY'\nprint(1)\nPY",
-        "timeout 30 python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30s python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 0 python3 - <<'PY'\nprint(1)\nPY",
+        "timeout -k 5 30 python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30 TZ=UTC python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30 node - <<'PY'\nprint(1)\nPY",
+        "nice python3 - <<'PY'\nprint(1)\nPY",
+        "python3 -u -u - <<'PY'\nprint(1)\nPY",
         "python3 -m - <<'PY'\nprint(1)\nPY",
         "python3 -X dev - <<'PY'\nprint(1)\nPY",
         // An unquoted delimiter lets the shell expand the body.
@@ -465,4 +472,34 @@ fn a_python_heredoc_from_the_home_directory_is_not_read() {
         ),
         None
     );
+}
+
+#[test]
+fn a_timeout_and_unbuffered_python_heredoc_bounds_the_run() {
+    let fixture = fixture();
+    let heredoc = chain(
+        &fixture,
+        "TZ=UTC timeout 30 python3 -u - <<'PY'\nprint('ok')\nPY",
+    )
+    .expect("timeout heredoc");
+    let Program::Python {
+        runtime_arguments,
+        environment,
+        timeout_seconds,
+        ..
+    } = &run(&heredoc.steps[0]).program
+    else {
+        panic!("expected a Python run");
+    };
+    assert!(runtime_arguments.is_empty());
+    assert_eq!(*timeout_seconds, Some(30));
+    assert_eq!(
+        environment,
+        &[
+            ("TZ".to_owned(), "UTC".to_owned()),
+            ("PYTHONUNBUFFERED".to_owned(), "1".to_owned())
+        ]
+    );
+    let isolated = chain(&fixture, "python3 -I -u - <<'PY'\nprint(1)\nPY").expect("isolated");
+    assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
 }

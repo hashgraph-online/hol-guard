@@ -43,14 +43,17 @@ pub enum Program {
     Bun { entry: PathBuf },
     /// `node_modules/.bin/<tool> ...`.
     Shim { tool: String },
-    /// `[NAME=value ...] python3 [-I] [-S] - <<'PY' ... PY`: one Python
-    /// program fed on a heredoc, run as `python3 -c <source>`. The settings in
-    /// front are presentation and locale names the sink hands to the run.
+    /// `[NAME=value ...] [timeout N] python3 [-u] [-I] [-S] - <<'PY' ... PY`:
+    /// one Python program fed on a heredoc, run as `python3 -c <source>`. The
+    /// settings in front are presentation and locale names the sink hands to
+    /// the run; `-u` is handed over as `PYTHONUNBUFFERED=1`, which Python
+    /// documents as the same switch, and `timeout N` bounds the run.
     Python {
         interpreter: String,
         runtime_arguments: Vec<String>,
         source: String,
         environment: Vec<(String, String)>,
+        timeout_seconds: Option<u64>,
     },
 }
 
@@ -254,7 +257,7 @@ const PYTHON_SETTINGS: [&str; 13] = [
 /// workspace. `argv` is `[settings..., interpreter, flags..., "-c", source]`.
 fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Option<Chain> {
     let at = argv.iter().position(|word| !word.contains('='))?;
-    let environment = argv[..at]
+    let mut environment = argv[..at]
         .iter()
         .map(|word| {
             let (name, value) = word.split_once('=')?;
@@ -263,10 +266,38 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
                 .then(|| (name.to_owned(), value.to_owned()))
         })
         .collect::<Option<Vec<_>>>()?;
-    let command = &argv[at..];
+    let mut command = &argv[at..];
+    // `timeout N` with a plain number of seconds, after the settings.
+    let mut timeout_seconds = None;
+    if command.first().map(String::as_str) == Some("timeout") {
+        let seconds = command.get(1)?;
+        if !seconds.bytes().all(|byte| byte.is_ascii_digit()) || seconds.starts_with('0') {
+            return None;
+        }
+        timeout_seconds = Some(seconds.parse::<u64>().ok().filter(|n| *n <= 86_400)?);
+        command = &command[2..];
+    }
+    // One `-u` anywhere among the flags is `PYTHONUNBUFFERED=1`.
+    let unbuffered = command.iter().filter(|word| *word == "-u").count();
+    if unbuffered > 1 {
+        return None;
+    }
+    let command: Vec<String> = command
+        .iter()
+        .enumerate()
+        .filter(|(index, word)| !(*index + 2 < command.len() && *word == "-u"))
+        .map(|(_, word)| word.clone())
+        .collect();
+    if unbuffered == 1 {
+        if command.iter().any(|word| word == "-u") {
+            return None;
+        }
+        environment.retain(|(name, _)| name != "PYTHONUNBUFFERED");
+        environment.push(("PYTHONUNBUFFERED".to_owned(), "1".to_owned()));
+    }
     // `python_runtime_args` takes only `-I` and `-S` ahead of `-c <source>`.
-    let runtime_arguments = crate::contained_argv::python_runtime_args(command)?;
-    let [.., flag, source] = command else {
+    let runtime_arguments = crate::contained_argv::python_runtime_args(&command)?;
+    let [.., flag, source] = command.as_slice() else {
         return None;
     };
     if flag != "-c" || command.len() != runtime_arguments.len() + 3 {
@@ -287,6 +318,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
                     runtime_arguments,
                     source: source.clone(),
                     environment,
+                    timeout_seconds,
                 },
                 arguments: Vec::new(),
                 stderr: Stderr::Keep,

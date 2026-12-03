@@ -52,7 +52,9 @@ def windows_sink(monkeypatch, tmp_path):
         return {"root": str(tmp_path), "steps": state["steps"]}
 
     def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
-        launches.append({"argv": list(argv), "cwd": cwd, "merge": merge_stderr, "timeout": timeout_seconds})
+        launches.append(
+            {"argv": list(argv), "cwd": cwd, "merge": merge_stderr, "timeout": timeout_seconds, "env": dict(env)}
+        )
         return state["codes"][len(launches) - 1]
 
     monkeypatch.setattr(windows, "restricted_native", native)
@@ -378,3 +380,32 @@ def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys)
     ]
     state["codes"] = [0, 0]
     assert call() == 2
+
+
+def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {
+        **step["plan"],
+        "command": ["C:/Python/python.exe", "-c", "print(1)"],
+        "environment": {"TZ": "UTC", "PYTHONUNBUFFERED": "1"},
+        "timeout_seconds": 30,
+    }
+    state["steps"] = [step]
+    state["codes"] = [0]
+    assert call() == 0
+    (launch,) = launches
+    assert launch["env"]["TZ"] == "UTC"
+    assert launch["env"]["PYTHONUNBUFFERED"] == "1"
+    assert launch["argv"][launch["argv"].index("--timeout-seconds") + 1] == "30"
+
+
+def test_a_run_with_malformed_settings_is_refused(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {**step["plan"], "environment": {"TZ": 1}}
+    state["steps"] = [step]
+    state["codes"] = [0]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []

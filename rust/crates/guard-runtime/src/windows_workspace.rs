@@ -59,6 +59,7 @@ fn run_plan(
         runtime_arguments,
         source,
         environment,
+        timeout_seconds,
     } = &run.program
     {
         // The runner starts an all-users Python on the private copy and
@@ -76,7 +77,11 @@ fn run_plan(
             "cwd": cwd,
             "executable": executable,
             "command": command,
-            "environment": environment.iter().cloned().collect::<serde_json::Map<String, Value>>(),
+            "environment": environment
+                .iter()
+                .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
+                .collect::<serde_json::Map<String, Value>>(),
+            "timeout_seconds": timeout_seconds,
             "allowed_executables": [executable],
             "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
         }));
