@@ -4,10 +4,10 @@
 use super::{fixture, write, write_index};
 use std::path::{Path, PathBuf};
 
+/// The same home and containment check the store screen makes.
 fn under_process_home(project: &Path) -> bool {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .is_some_and(|home| project.starts_with(home))
+    use super::super::super::stores::{below_home, process_home};
+    process_home().is_some_and(|home| below_home(project, Path::new(&home)))
 }
 
 /// A folder named for a credential feature and ending on a program word holds
@@ -39,7 +39,8 @@ fn a_walk_passes_committed_files_in_a_credential_tool_s_folder() {
     write_index(&project.join(".git"), &program);
     // The exception holds only for a repository below the home directory the
     // process runs with; elsewhere the folders still read as stores.
-    if under_process_home(&project) {
+    let below_home = under_process_home(&project);
+    if below_home {
         assert_eq!(blocker("export"), None);
     } else {
         assert!(blocker("export").is_some());
@@ -53,7 +54,14 @@ fn a_walk_passes_committed_files_in_a_credential_tool_s_folder() {
         let mut index = program.to_vec();
         index.push(stored);
         write_index(&project.join(".git"), &index);
-        assert_eq!(blocker("export"), Some(PathBuf::from(stored)), "{stored}");
+        // Outside the home the program files are stores too, and the walk
+        // may reach one of them first.
+        let found = blocker("export");
+        if below_home {
+            assert_eq!(found, Some(PathBuf::from(stored)), "{stored}");
+        } else {
+            assert!(found.is_some(), "{stored}");
+        }
         std::fs::remove_file(project.join(stored)).unwrap();
     }
 }

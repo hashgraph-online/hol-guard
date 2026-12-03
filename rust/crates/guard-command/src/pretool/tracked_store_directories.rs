@@ -58,10 +58,15 @@ pub(super) fn store_part(directory: &Path) -> bool {
 /// Whether `relative`, a tracked file's path below `repository`, sits in a
 /// credential store.
 pub(super) fn file_in_store(repository: &Path, relative: &Path) -> bool {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .filter(|home| !home.is_empty());
+    let home = process_home();
     file_in_store_below(repository, relative, home.as_deref().map(Path::new))
+}
+
+/// The home directory the process runs with: `HOME`, else `USERPROFILE`.
+pub(super) fn process_home() -> Option<std::ffi::OsString> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|home| !home.is_empty())
 }
 
 /// [`file_in_store`] with the home directory given, `None` when it is unknown.
@@ -147,7 +152,7 @@ fn project_config_file(repository: &Path, relative: &Path, home: Option<&Path>) 
 }
 
 /// Whether `repository` is strictly below `home`, as either spells it.
-fn below_home(repository: &Path, home: &Path) -> bool {
+pub(super) fn below_home(repository: &Path, home: &Path) -> bool {
     let strictly_below = |home: &Path| {
         repository
             .strip_prefix(home)
