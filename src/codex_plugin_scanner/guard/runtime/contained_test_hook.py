@@ -66,12 +66,19 @@ def run_authorized_contained_test(
     cwd: Path | None = None,
     home_dir: Path | None = None,
     merge_stderr: bool = False,
+    issued: Mapping[str, object] | None = None,
 ) -> int:
     """Recheck native authority for the original input before protected execution.
 
     `workspace` stays the approved root for dependency and profile resolution;
     `cwd` is only the directory a peeled `cd` selected to run in. A `cd` into a
     sibling repository moves the approved root to that repository.
+
+    `issued` is the contained receipt the original command carried when this
+    call runs the core left after peeling leading settings. Native authority
+    may answer that bare core with a plain allow (`python3 -c ...` is an exact
+    safe command); the core then still runs contained under the receipt the
+    original was issued. A review or deny of the core still rejects.
     """
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
@@ -307,7 +314,18 @@ def run_authorized_contained_test(
                 cwd=cwd,
                 home_dir=home_dir,
                 merge_stderr=merge_stderr,
+                issued=receipt,
             )
+
+    def carried(response: object) -> object:
+        if (
+            issued is not None
+            and isinstance(response, Mapping)
+            and response.get("decision") == "allow"
+            and response.get("observe_mode") is not True
+        ):
+            return issued
+        return response
 
     planned_command: list[str] | None = None
     try:
@@ -388,7 +406,7 @@ def run_authorized_contained_test(
         return exit_code
     # Authorize after planning so the live decision follows every file the
     # planner read. Rust may still pick the workspace sandbox for this shape.
-    receipt = settled_authority(authorize, payload)
+    receipt = carried(settled_authority(authorize, payload))
     exit_code = run_workspace(receipt)
     if exit_code is not None:
         return exit_code
@@ -463,7 +481,7 @@ def run_authorized_contained_test(
     if inline_plan is not None:
         routed = shlex.join(planned_route_argv(inline_plan.command))
         underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
-        underlying_receipt = settled_authority(authorize, underlying)
+        underlying_receipt = carried(settled_authority(authorize, underlying))
         if not required(underlying_receipt):
             raise _reject(underlying_receipt)
         return run_restricted_inline_eval(
