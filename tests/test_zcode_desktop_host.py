@@ -11,12 +11,26 @@ from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from tests import harness_ops_support as harness_support
 from tests.zcode_test_support import write_cli_config, zcode_context
 
+# Every variable the adapter reads as a sign that ZCode is running.
+_ZCODE_SIGNAL_ENV = (
+    "__CFBundleIdentifier",
+    "ZCODE_HOME",
+    "ZCODE_BASE_URL",
+    "ZCODE_APP_VERSION",
+    "ZCODE_ENV",
+    "ZCODE_RUNTIME_ENV",
+    "ZCODE_PROCESS_LABEL",
+    "ZCODE_RG_BINARY",
+    "ZAI_OAUTH_ORIGIN",
+    "ZAI_OAUTH_CLIENT_ID",
+)
+
 
 def _without_zcode_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin))
-    for name in ("__CFBundleIdentifier", "ZCODE_HOME", "ZCODE_APP_VERSION", "ZCODE_ENV"):
+    for name in _ZCODE_SIGNAL_ENV:
         monkeypatch.delenv(name, raising=False)
 
 

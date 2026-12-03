@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 use super::files::{self, adapter_result, path_value, render, text, Change, Doc};
 use super::kimi::{expand_user, guard_hook_args, hook_command, utf8};
 use super::zcode_desktop_keys::{added_desktop_keys, without_added_keys, ADDED_KEYS};
+use super::zcode_presence::{desktop_present, runtime_signal};
 use super::{common, detection, path_answer, path_text, which, Ctx, Failure, Spec, Step};
 use crate::pyjson::PyVal;
 
@@ -25,18 +26,6 @@ const PLUGIN_MARKETPLACES: [&str; 2] = ["plugins", "marketplaces"];
 const HOOK_INTERNAL_TIMEOUT_SECONDS: i64 = 25;
 const PRETOOL_TIMEOUT_SECONDS: i64 = 30;
 const PROMPT_TIMEOUT_SECONDS: i64 = 30;
-const BUNDLE_IDENTIFIER: &str = "dev.zcode.app";
-/// z.ai process identity hints, read only as a presence signal.
-pub(super) const ENV_HINTS: [&str; 8] = [
-    "ZCODE_BASE_URL",
-    "ZCODE_APP_VERSION",
-    "ZCODE_ENV",
-    "ZCODE_RUNTIME_ENV",
-    "ZCODE_PROCESS_LABEL",
-    "ZCODE_RG_BINARY",
-    "ZAI_OAUTH_ORIGIN",
-    "ZAI_OAUTH_CLIENT_ID",
-];
 /// Claude Code tool matchers ZCode surfaces; `mcp__.*` keeps MCP calls in view.
 const PRETOOL_MATCHERS: [&str; 18] = [
     "Bash",
@@ -96,22 +85,6 @@ fn project_cli_root(ctx: &Ctx) -> Option<PathBuf> {
         .map(|workspace| joined(workspace, &CLI_DIR))
 }
 
-/// `__CFBundleIdentifier` or any z.ai runtime hint in the caller's process.
-fn runtime_signal(ctx: &Ctx) -> bool {
-    ctx.env("__CFBundleIdentifier")
-        .is_some_and(|bundle| bundle.trim() == BUNDLE_IDENTIFIER)
-        || ENV_HINTS
-            .iter()
-            .any(|name| ctx.env(name).is_some_and(|value| !value.is_empty()))
-}
-
-/// Whether the ZCode Desktop app keeps its own state here. Desktop ships no
-/// `zcode` command but reads Guard's hooks from `config.json`, so a missing
-/// command alone must not report its live configuration as left behind.
-fn desktop_present(ctx: &Ctx) -> bool {
-    ctx.absolute(&joined(&zcode_home(ctx), &V2_CONFIG)).is_file()
-}
-
 fn scope(ctx: &Ctx, path: &Path) -> &'static str {
     match &ctx.workspace {
         Some(workspace) if path.starts_with(workspace) => "project",
@@ -148,7 +121,7 @@ fn detect(spec: &Spec, ctx: &Ctx) -> Step<Value> {
     let signal = runtime_signal(ctx);
     let available = which::command_available(ctx, spec.executable, Some(&ctx.home), &[])
         || signal
-        || desktop_present(ctx);
+        || desktop_present(ctx, &joined(&zcode_home(ctx), &V2_CONFIG));
     let mut answer = detection(spec, crate::zcode_detect::detect(&request), available)?;
     let found = answer["config_paths"]
         .as_array()
