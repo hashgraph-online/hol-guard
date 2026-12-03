@@ -933,6 +933,23 @@ fn list(tokens: &[Token], current: &Path, root: &Path) -> Option<PathBuf> {
     (directory.is_dir() && within(&directory, root)).then_some(directory)
 }
 
+/// The directory a host step runs in, as the user would write it: a
+/// canonical drive path loses its `\\?\` prefix, which the hook would
+/// otherwise judge as a device path rather than the workspace.
+fn host_directory(current: &Path) -> PathBuf {
+    let cwd = python_resolved(current, current.to_path_buf());
+    let text = cwd.to_string_lossy().into_owned();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest)
+            if rest.as_bytes().get(1) == Some(&b':')
+                && rest.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) =>
+        {
+            PathBuf::from(rest)
+        }
+        _ => cwd,
+    }
+}
+
 /// A Git step of plain words only: nothing the sandbox could not read back
 /// from its text, and no pipe or redirect.
 fn host(tokens: &[Token], current: &Path) -> Option<Host> {
@@ -943,7 +960,7 @@ fn host(tokens: &[Token], current: &Path) -> Option<Host> {
     if !words.iter().all(|word| plain(word)) {
         return None;
     }
-    let cwd = python_resolved(current, current.to_path_buf());
+    let cwd = host_directory(current);
     let directory = cwd.to_string_lossy().replace('\\', "/");
     if directory.contains('\'') {
         return None;
@@ -974,7 +991,7 @@ fn reader(tokens: &[Token], current: &Path) -> Option<Host> {
         return None;
     }
     let words: Vec<String> = tokens.iter().skip(1).map(|token| token.0.clone()).collect();
-    let cwd = python_resolved(current, current.to_path_buf());
+    let cwd = host_directory(current);
     let directory = cwd.to_string_lossy().replace('\\', "/");
     if directory.contains('\'') {
         return None;

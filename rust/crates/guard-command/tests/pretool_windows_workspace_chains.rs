@@ -262,3 +262,25 @@ fn a_shim_in_a_borrowed_node_modules_is_contained() {
     );
     assert!(!contained(&verdict), "renamed target: {verdict:?}");
 }
+
+#[test]
+fn readers_and_git_listings_beside_a_python_heredoc_run_the_heredoc_in_the_workspace() {
+    let (_fixture, home, work, _other) = project();
+    touch(&work.join("README.md"));
+    for command in [
+        "git remote -v; python3 - <<'PY'\nimport textwrap\nprint(textwrap.wrap('foo-bar-baz', width=7))\nPY",
+        "ls -l README.md; python3 - <<'PY'\nprint('ok')\nPY",
+        "python3 - <<'EOF'\nimport json\nprint(json.dumps({'probe': 1}))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",
+    ] {
+        let judged = weighed(&home, &work, "omp", command);
+        assert!(contained(&judged), "{command}: {judged:?}");
+    }
+}
+
+#[test]
+fn a_network_step_beside_a_python_heredoc_keeps_its_review() {
+    let (_fixture, home, work, _other) = project();
+    let command = "curl -s https://example.invalid/x; python3 - <<'PY'\nprint('ok')\nPY";
+    let judged = weighed(&home, &work, "omp", command);
+    assert!(!contained(&judged), "{judged:?}");
+}
