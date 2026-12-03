@@ -11,6 +11,7 @@ from typing import TextIO
 
 from ..extension_builder.errors import BuilderError
 from ..extension_builder.io import canonical_json, object_value, read_json
+from ..secret_redaction import sanitize_secret
 from .inventory_list_commands import configure_inventory_list_parser
 
 _METADATA_FLAGS = (
@@ -350,7 +351,7 @@ def _emit(result: dict[str, object], command: str, output: TextIO) -> None:
     elif command == "validate" and result.get("cloud"):
         print("Validated the cloud action pack.", file=output)
     elif command == "handoff":
-        print("Contribution handoff is ready.", file=output)
+        print(f"Contribution handoff is ready for {sanitize_secret(str(result['contributionId']))}.", file=output)
         print("Source, fixture, external trust mapping, and generated projections agree.", file=output)
         print("No target was executed and active protection was not changed.", file=output)
     else:

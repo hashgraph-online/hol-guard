@@ -13,6 +13,7 @@ from typing import TextIO
 
 from ..extension_builder.errors import BuilderError
 from ..extension_builder.io import read_bytes
+from ..secret_redaction import sanitize_secret
 from .extension_builder_cloud import _write_new
 
 # A browser driver profile is at most 256 KiB; a tool list is read up to 3 MiB. The encoded
@@ -176,6 +177,10 @@ def _shown(value: object) -> str:
     return shown + ("..." if len(text) > _SHOWN_NAME_LIMIT else "")
 
 
+def _safe_shown(value: object) -> str:
+    return sanitize_secret(_shown(value))
+
+
 def _emit_omissions(notes: object, output: TextIO) -> None:
     for note in notes if isinstance(notes, list) else []:
         if not isinstance(note, dict):
@@ -183,12 +188,35 @@ def _emit_omissions(notes: object, output: TextIO) -> None:
         code = note.get("code")
         template = _OMISSION_NOTES.get(code) if isinstance(code, str) else None
         if template:
-            print("  A browser profile item was omitted. Use --json for bounded diagnostics.", file=output)
+            print(
+                "  "
+                + template.format(
+                    tool=_shown(note.get("tool", "a tool")), detail=_shown(note.get("detail", "unreadable"))
+                ),
+                file=output,
+            )
 
 
 def emit_browser_summary(command: str, result: dict[str, object], output: TextIO) -> None:
     if command == "generate":
-        print("Drafted a browser driver profile and benign gate rows.", file=output)
+        print(
+            f"Drafted {_safe_shown(result.get('tools'))} tools for {_safe_shown(result.get('driverId'))} "
+            f"in {_safe_shown(result.get('output'))}.",
+            file=output,
+        )
+        print(
+            f"Drafted {_safe_shown(result.get('gateRows'))} benign gate rows in "
+            f"{_safe_shown(result.get('gateRowsOutput'))}.",
+            file=output,
+        )
+        for proposal in result["proposals"] if isinstance(result["proposals"], list) else []:
+            if isinstance(proposal, dict):
+                evidence = proposal.get("evidence") or "no matching name"
+                print(
+                    f"  {_safe_shown(proposal.get('tool'))}: {_safe_shown(proposal.get('verb'))} "
+                    f"({_safe_shown(evidence)})",
+                    file=output,
+                )
         _emit_omissions(result["notes"], output)
         print(
             "Check every verb and gate row, set profileMode once you know how the driver launches its browser, "
@@ -196,5 +224,24 @@ def emit_browser_summary(command: str, result: dict[str, object], output: TextIO
             file=output,
         )
         return
-    print("Validated the browser driver profile.", file=output)
-    print("Use --json for bounded profile diagnostics.", file=output)
+    print(
+        f"Validated {_safe_shown(result.get('driverId'))}: {_safe_shown(result.get('tools'))} tools, "
+        f"profile mode {_safe_shown(result.get('profileMode'))}, {_safe_shown(result.get('gateRows'))} gate rows.",
+        file=output,
+    )
+    other = result["otherTools"] if isinstance(result["otherTools"], list) else []
+    if other:
+        print(
+            "Unclassified tools (reviewed as privileged): "
+            + ", ".join(_safe_shown(item) for item in other)
+            + ".",
+            file=output,
+        )
+    overlap = result["firstPartyOverlap"] if isinstance(result["firstPartyOverlap"], list) else []
+    if overlap:
+        print(
+            "A shipped profile already matches this driver: "
+            + ", ".join(_safe_shown(item) for item in overlap)
+            + ".",
+            file=output,
+        )

@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import TextIO
 
 from ..extension_builder.errors import BuilderError
 from ..extension_builder.io import read_bytes
+from ..secret_redaction import sanitize_secret
 from .extension_builder_cloud import _write_new
 
 # A provider manifest is at most 256 KiB natively; read a little more so the native refusal names it.
@@ -102,7 +104,11 @@ def validate_provider_manifest(
 
 def emit_provider_summary(command: str, result: dict[str, object], output: TextIO) -> None:
     if command == "generate":
-        print("Drafted provider recordings.", file=output)
+        print(
+            f"Drafted {_safe_summary_value(result.get('recordings'))} recorded responses for "
+            f"{_safe_summary_value(result.get('providerId'))} in {_safe_summary_value(result.get('output'))}.",
+            file=output,
+        )
         print(
             "Replace each placeholder body with a real response from the provider, keep the expectations "
             "honest, save the file as tests/fixtures/provider_integrations/<slug>/recordings.json, "
@@ -111,5 +117,31 @@ def emit_provider_summary(command: str, result: dict[str, object], output: TextI
         )
         return
     verdict = "passes" if result["passed"] else "fails"
-    print(f"The provider manifest {verdict} conformance.", file=output)
-    print("Use --json for bounded conformance diagnostics.", file=output)
+    print(
+        f"{_safe_summary_value(result.get('providerId') or 'The manifest')} {verdict} conformance "
+        f"({_safe_summary_value(result.get('recordings'))} recordings, "
+        f"{_safe_summary_value(result.get('corpusRows'))} benign browser rows).",
+        file=output,
+    )
+    for check in result["checks"] if isinstance(result["checks"], list) else []:
+        if not isinstance(check, dict):
+            continue
+        status = "pass" if check.get("passed") is True else "FAIL"
+        print(f"  {status:<6}{_safe_summary_value(check.get('id'))}", file=output)
+        problems = check.get("problems")
+        for problem in problems if isinstance(problems, list) else []:
+            safe_problem = _safe_diagnostic(problem)
+            if safe_problem:
+                print(f"        {safe_problem}", file=output)
+
+
+_SAFE_DIAGNOSTIC = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}: (?:no recording answers ok|missing fixture)$")
+
+
+def _safe_summary_value(value: object) -> str:
+    return sanitize_secret(str(value)[:120])
+
+
+def _safe_diagnostic(value: object) -> str:
+    text = sanitize_secret(str(value)[:160])
+    return text if _SAFE_DIAGNOSTIC.fullmatch(text) else "diagnostic details are available in --json output"
