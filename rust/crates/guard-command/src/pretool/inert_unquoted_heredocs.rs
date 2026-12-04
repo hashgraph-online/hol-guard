@@ -60,6 +60,14 @@ pub(in crate::pretool) fn quoted(text: &str) -> Option<String> {
         if operand.trim_start() != delimiter.as_str() || heredoc.operator_start < cursor {
             return None;
         }
+        // The shell's delimiter is the whole word. `<<EOF.foo` ends its body
+        // at `EOF.foo`, not at the `EOF` read here, so the body judged would
+        // not be the body the shell expands.
+        if chars.get(heredoc.declaration_end).is_some_and(|next| {
+            !(next.is_whitespace() || matches!(next, ';' | '&' | '|' | '<' | '>' | '(' | ')'))
+        }) {
+            return None;
+        }
         let word_start = heredoc.declaration_end - delimiter.chars().count();
         projected.extend(&chars[cursor..word_start]);
         projected.push('\'');
