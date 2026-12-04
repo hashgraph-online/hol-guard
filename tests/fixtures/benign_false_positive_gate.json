@@ -7295,6 +7295,41 @@
       "expect": "allow"
     },
     {
+      "id": "python-inline-urllib-parse-is-not-network",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'from urllib.parse import urlparse; print(urlparse(\"https://example.com/a?b=1\").path)'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-python-inline-urllib-request-beside-parse",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -c 'import urllib.parse, urllib.request; print(1)'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-json-filter-multiline-loop",
       "fix_area": "shell",
       "harnesses": [

@@ -1,0 +1,43 @@
+use super::python_network;
+
+/// Importing `urllib.parse` or `urllib.error` opens no connection, so a
+/// script that only parses URLs (as `jinja2.utils` does) is not treated as
+/// one that uses the network.
+#[test]
+fn the_parse_only_parts_of_urllib_are_not_network() {
+    for code in [
+        "import urllib.parse\nprint(1)\n",
+        "import urllib.parse as up\nprint(up.quote('a b'))\n",
+        "from urllib.parse import quote, urlparse\n",
+        "from urllib.error import URLError\n",
+        "from urllib import parse\nprint(parse.quote('a'))\n",
+        "from urllib import parse as p, error\n",
+        "from urllib import (parse,)\n",
+        "import os, urllib.parse\nurllib.parse.quote('a')\n",
+        "x = 1; import urllib.parse\n",
+    ] {
+        assert!(!python_network(code), "{code:?}");
+    }
+}
+
+/// Any other part of `urllib`, or a name `urllib` left after the parse-only
+/// parts are set aside, still counts: another module may have loaded
+/// `urllib.request`, and the script can reach it by name.
+#[test]
+fn the_rest_of_urllib_is_still_network() {
+    for code in [
+        "import urllib\n",
+        "import urllib.request\n",
+        "import urllib.parse, urllib.request\n",
+        "from urllib import request\n",
+        "from urllib import parse, request\n",
+        "from urllib.request import urlopen\n",
+        "import urllib.robotparser\n",
+        "import urllib.parse\nimport xml.sax.saxutils\nurllib.request.urlopen('http://x')\n",
+        "import urllib.parse\ngetattr(urllib, 'request')\n",
+        "import urllib.parse\nimport socket\n",
+        "import urllib.parse\nimport http.client\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
+    }
+}
