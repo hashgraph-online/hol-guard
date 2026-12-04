@@ -10885,6 +10885,99 @@
       "expect": "allow"
     },
     {
+      "id": "read-kotlin-typed-hash-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat app/TokenHash.kt"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-typescript-typed-claim-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/session/claim.ts"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "read-rust-typed-sign-helper",
+      "tool": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "cwd": "worktree",
+      "tool_input": {
+        "command": "cat src/sign.rs"
+      },
+      "expect": "allow",
+      "fix_area": "secrets"
+    },
+    {
+      "id": "post-tool-print-typed-token-and-secret-parameters",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/session/claim.ts src/sign.rs app/TokenHash.kt"
+      },
+      "tool_response": {
+        "stdout": "export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\npub fn sign(secret: &[u8], body: &str) -> String {\n    format!(\"{}:{}\", secret.len(), body.len())\n}\nfun hashToken(token: String): String {\n    return token.length.toString()\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-print-optional-api-key-parameter-and-field",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat app/auth.py"
+      },
+      "tool_response": {
+        "stdout": "from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-auth-feature-directory",
       "fix_area": "read",
       "harnesses": [
@@ -11486,6 +11579,86 @@
         "path": "${WORKTREE}/.ssh/keys"
       },
       "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-repo-past-feature-named-program-folders",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/Code/vault-tools"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-cli-cases-folder-for-a-case-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "list",
+        "path": "${HOME}/Code/vault-tools/testdata"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-sdk-folder-for-a-function",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "function|const",
+        "path": "${HOME}/Code/vault-tools/packages"
+      },
+      "cwd": "program_folders",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-cloud-logins",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${HOME}/.aws"
+      },
+      "cwd": "program_folders",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grep-from-tool-repo-into-ssh-keys",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".",
+        "path": "${HOME}/.ssh"
+      },
+      "cwd": "program_folders",
       "expect": "not_allow"
     },
     {
@@ -40822,6 +40995,57 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "browser-headless-file-page-dump-dom",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless --dump-dom file://$PWD/site/index.html"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-file-pages-title-loop",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in index; do chromium --headless --dump-dom file://$PWD/site/$f.html | grep -o '<title>.*</title>'; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-headless-file-page-file-access",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless --allow-file-access-from-files --dump-dom file://$PWD/site/index.html"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-browser-remote-debugging-default-profile",

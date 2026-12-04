@@ -137,7 +137,7 @@ fn absolute_path_stays_local(path: &str) -> bool {
 /// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
 fn climbs_out(path: &str) -> bool {
     let mut depth = 0usize;
-    for part in path.split('/') {
+    for part in path.split(['/', '\\']) {
         match part {
             "" | "." => {}
             ".." => match depth.checked_sub(1) {
@@ -155,10 +155,31 @@ fn climbs_out(path: &str) -> bool {
 /// `~name` counts only as the whole string, so prose such as `'~ approx'`
 /// does not.
 fn word_reaches(word: &str, alone: bool) -> bool {
+    // Checked before shell unquoting, which would drop the backslashes.
+    if word
+        .split('=')
+        .any(|path| windows_host_path(path) || (path.contains("..\\") && climbs_out(path)))
+    {
+        return true;
+    }
     let word = unquote(word);
     let word = word.as_str();
     word.split(['/', '=']).any(|part| part == ".git")
         || word.split('=').any(|path| path_reaches(path, alone))
+}
+
+/// A Windows drive or network path (`C:/x`, `C:\x`, `\\host\share`,
+/// `//host/share`): it names the host as an absolute path does.
+fn windows_host_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    let (first, second, third) = (chars.next(), chars.next(), chars.next());
+    (first.is_some_and(|c| c.is_ascii_alphabetic())
+        && second == Some(':')
+        && matches!(third, Some('/' | '\\')))
+        || path.starts_with("\\\\")
+        || path.strip_prefix("//").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.contains('/')
+        })
 }
 
 fn path_reaches(path: &str, alone: bool) -> bool {
@@ -169,6 +190,9 @@ fn path_reaches(path: &str, alone: bool) -> bool {
         && second.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
     {
         return !absolute_path_stays_local(path);
+    }
+    if windows_host_path(path) {
+        return true;
     }
     if let Some(rest) = path.strip_prefix('~') {
         let name_end = rest

@@ -140,7 +140,7 @@ def _host_step(
     if (
         not isinstance(response, Mapping)
         or response.get("decision") != "allow"
-        or response.get("policy_action") != "allow"
+        or response.get("policy_action") not in _HOST_STEP_POLICY
         or response.get("observe_mode") is True
     ):
         raise _reject("Guard could not prove the host step on its own; it did not run.")
@@ -149,6 +149,9 @@ def _host_step(
     )
 
 
+# An installed policy that only warns about a command still lets it run on its
+# own, so a step it warns about runs too; anything stricter stops the step.
+_HOST_STEP_POLICY = frozenset({"allow", "warn"})
 # The readers the planner may hand over as host steps, beside Git.
 _HOST_PROGRAMS = frozenset({"git", "cat", "grep", "head", "ls", "printf", "rg", "sed", "tail", "wc"})
 _PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=@%+,-")

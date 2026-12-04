@@ -40,14 +40,20 @@ pub enum Program {
         entry: PathBuf,
     },
     /// `bun <entry> ...`, where the entry is a file inside `node_modules`.
-    Bun { entry: PathBuf },
+    /// `runtime` is the Bun the command named by its home path
+    /// (`~/.bun/bin/bun`, where Bun's installer puts it); `None` for a bare
+    /// `bun`, which the planner finds on `PATH`.
+    Bun {
+        entry: PathBuf,
+        runtime: Option<PathBuf>,
+    },
     /// `node_modules/.bin/<tool> ...`.
     Shim { tool: String },
     /// `[NAME=value ...] [timeout N] python3 [-u] [-I] [-S] - <<'PY' ... PY`:
     /// one Python program fed on a heredoc, run as `python3 -c <source>`. The
     /// settings in front are presentation and locale names the sink hands to
-    /// the run; `-u` is handed over as `PYTHONUNBUFFERED=1`, which Python
-    /// documents as the same switch, and `timeout N` bounds the run.
+    /// the run, the interpreter flags pass through unchanged, and `timeout N`
+    /// bounds the run.
     Python {
         interpreter: String,
         runtime_arguments: Vec<String>,
@@ -99,6 +105,10 @@ pub struct Host {
     pub text: String,
 }
 
+// A chain holds a handful of steps, built once per command, and almost every
+// step is a `Run`; boxing it would add an allocation to the common case to
+// shrink the rare ones.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// `cd <directory>`: only moves the directory the later steps run in.
@@ -318,6 +328,8 @@ fn split_in(
     hosts: bool,
     need_run: bool,
 ) -> Option<Chain> {
+    let command = home_bun::marked(command, home)?;
+    let command = command.as_str();
     if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
         return python_heredoc(argv, workspace, home);
     }
@@ -339,6 +351,9 @@ fn split_in(
             _ => None,
         })
         .collect();
+    if !home_bun::marks_only_start_commands(&tokens, &commands) {
+        return None;
+    }
     let workspace = std::fs::canonicalize(workspace).ok()?;
     let mut roots = vec![workspace.clone()];
     // A subshell puts back the directory it started in. Rooted at a sibling,
@@ -456,7 +471,7 @@ const PYTHON_SETTINGS: [&str; 13] = [
 /// workspace. `argv` is `[settings..., interpreter, flags..., "-c", source]`.
 fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Option<Chain> {
     let at = argv.iter().position(|word| !word.contains('='))?;
-    let mut environment = argv[..at]
+    let environment = argv[..at]
         .iter()
         .map(|word| {
             let (name, value) = word.split_once('=')?;
@@ -475,25 +490,10 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
         timeout_seconds = Some(seconds.parse::<u64>().ok().filter(|n| *n <= 86_400)?);
         command = &command[2..];
     }
-    // One `-u` anywhere among the flags is `PYTHONUNBUFFERED=1`.
-    let unbuffered = command.iter().filter(|word| *word == "-u").count();
-    if unbuffered > 1 {
-        return None;
-    }
-    let command: Vec<String> = command
-        .iter()
-        .enumerate()
-        .filter(|(index, word)| !(*index + 2 < command.len() && *word == "-u"))
-        .map(|(_, word)| word.clone())
-        .collect();
-    if unbuffered == 1 {
-        if command.iter().any(|word| word == "-u") {
-            return None;
-        }
-        environment.retain(|(name, _)| name != "PYTHONUNBUFFERED");
-        environment.push(("PYTHONUNBUFFERED".to_owned(), "1".to_owned()));
-    }
-    // `python_runtime_args` takes only `-I` and `-S` ahead of `-c <source>`.
+    let command = command.to_vec();
+    // `python_runtime_args` takes only `-I`, `-S` and `-u` ahead of
+    // `-c <source>`. `-u` stays a flag: `-I` makes Python ignore
+    // `PYTHONUNBUFFERED`, so the setting would not carry it.
     let runtime_arguments = crate::contained_argv::python_runtime_args(&command)?;
     let [.., flag, source] = command.as_slice() else {
         return None;
@@ -863,7 +863,7 @@ fn rooted(
             Action::Host(reader(tokens, &current)?)
         } else {
             runs += 1;
-            Action::Run(run(tokens, &current, root)?)
+            Action::Run(run(tokens, &current, root, home)?)
         };
         steps.push(Step { link, action });
         scope_ends.push(None);
@@ -1044,6 +1044,8 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_home_bun.rs"]
+mod home_bun;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 

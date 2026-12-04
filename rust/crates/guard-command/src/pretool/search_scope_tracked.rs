@@ -137,9 +137,9 @@ impl TrackedFiles {
     }
 
     /// Whether `path` is a regular file the nearest repository tracks outside
-    /// every credential store, whatever its size or content.
+    /// every credential store and program folder, whatever its size or content.
     pub(super) fn committed(&mut self, path: &Path) -> bool {
-        self.tracked(path, u64::MAX).is_some()
+        self.tracked(path, u64::MAX).is_some() && !stores::in_program_folder(path)
     }
 
     /// The length of `path` and its name in the repository index, when it is
