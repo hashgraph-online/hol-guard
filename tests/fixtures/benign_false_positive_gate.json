@@ -11300,6 +11300,70 @@
       "expect": "allow"
     },
     {
+      "id": "grep-word-across-repo-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-word-in-crates-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool/crates",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-word-in-testdata-with-program-folder-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "parse_vectors",
+        "path": "${HOME}/vector-tool/crates/tool/testdata",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-text-held-in-program-folder-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "redacted",
+        "path": "${HOME}/vector-tool",
+        "output_mode": "files_with_matches"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-missing-folder-in-worktree",
       "fix_area": "shell",
       "harnesses": [
@@ -87698,6 +87762,118 @@
         "values": [
           "guides"
         ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-navigate",
+      "server": "puppeteer",
+      "tool": "puppeteer_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-navigate-site-grant",
+      "server": "puppeteer",
+      "tool": "puppeteer_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-click",
+      "server": "puppeteer",
+      "tool": "puppeteer_click",
+      "arguments": {
+        "selector": "a.configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-hover",
+      "server": "puppeteer",
+      "tool": "puppeteer_hover",
+      "arguments": {
+        "selector": "a.getting-started"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-fill-search",
+      "server": "puppeteer",
+      "tool": "puppeteer_fill",
+      "arguments": {
+        "selector": "input.search",
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-select",
+      "server": "puppeteer",
+      "tool": "puppeteer_select",
+      "arguments": {
+        "selector": "select.docs-section",
+        "value": "guides"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-screenshot",
+      "server": "puppeteer",
+      "tool": "puppeteer_screenshot",
+      "arguments": {
+        "name": "docs-page"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-puppeteer-evaluate",
+      "server": "puppeteer",
+      "tool": "puppeteer_evaluate",
+      "arguments": {
+        "script": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-puppeteer-evaluate-saved-exact",
+      "server": "puppeteer",
+      "tool": "puppeteer_evaluate",
+      "arguments": {
+        "script": "document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-puppeteer-connect-active-tab",
+      "server": "puppeteer",
+      "tool": "puppeteer_connect_active_tab",
+      "arguments": {
+        "targetUrl": "https://docs.example.test/guide/configuration"
       },
       "expect": "block",
       "state": "none",

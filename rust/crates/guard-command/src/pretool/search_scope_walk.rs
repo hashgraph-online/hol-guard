@@ -542,7 +542,9 @@ fn walk_scope_inner(
             } else if searched
                 && !names
                 && sensitive_scope_file(&path, home)
-                && !(ignores == Ignores::RipgrepGlob && !beyond()? && tracked.committed(&path))
+                && !(ignores == Ignores::RipgrepGlob
+                    && !beyond()?
+                    && tracked.committed(&path, false))
                 && !match tracked.classify(&path) {
                     Tracked::Clean => true,
                     // A committed `Secret` manifest is held for the values it
@@ -561,7 +563,7 @@ fn walk_scope_inner(
                     Tracked::Unproven => {
                         tracked.tracked_image(&path)
                             || clearance.is_some_and(|clearance| {
-                                clearance.clears_reached(&path, || tracked.committed(&path))
+                                clearance.clears_reached(&path, || tracked.committed(&path, true))
                             })
                     }
                 }
