@@ -116,7 +116,7 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
     moved = gate["steps"][1]
     # Digest of the complete dependency verification step (name, env and run).
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "700905dce59c0986e9b029d285f9937348e99528bac2fb655a2071b20b6a3d9f"
+        "38c8c2f0e263051afd1969d175606a399fcc7a2a66b64479d4be3ac19afa18e6"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -211,6 +211,18 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         gate,
         needs,
         False,
+        PLAN_PLATFORM_REQUIRED="false",
+        PLAN_CONTRACT_ONLY="false",
+    )
+
+
+def test_data_only_plan_allows_python_focused_to_skip(gate: dict) -> None:
+    needs = _results(True)
+    needs["python-focused"]["result"] = "skipped"
+    assert _passes(
+        gate,
+        needs,
+        True,
         PLAN_PLATFORM_REQUIRED="false",
         PLAN_CONTRACT_ONLY="false",
     )

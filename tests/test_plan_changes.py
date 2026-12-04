@@ -270,6 +270,24 @@ def test_native_behavior_python_change_keeps_platform_validation(repo: Path) -> 
     assert result.contract_only is False
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/store_policy.py",
+    ],
+)
+def test_sensitive_python_module_change_keeps_platform_validation(repo: Path, path: str) -> None:
+    _write(repo, path)
+    base = _commit(repo, "base")
+    _write(repo, path, "updated")
+    head = _commit(repo, "sensitive module change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
 def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(repo: Path) -> None:
     _write(repo, "tests/test_ci_cache_contract.py")
     _write(repo, "src/product.py")

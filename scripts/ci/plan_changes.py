@@ -71,9 +71,9 @@ _PYTHON_REUSABLE_GLOBS = (re.compile(r"^(src|tests)/.+\.py$"),)
 # Python-only validation keeps the focused provider for ordinary modules. These
 # files exercise native/sandbox behavior that the focused provider cannot model.
 _PYTHON_PLATFORM_REQUIRED_GLOBS = (
-    re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)(/|$)"),
+    re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
-    re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate)\.py$"),
+    re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
     re.compile(r"^tests/test_mcp_relay_[^/]+\.py$"),
 )
 

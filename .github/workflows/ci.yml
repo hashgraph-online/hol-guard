@@ -185,28 +185,10 @@ jobs:
           python-version: ${{ env.CI_PYTHON_VERSION }}
           cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
       - uses: ./.github/actions/stage-command-projections
-      - name: Run changed Python tests and compile changed modules
+      - name: Run focused Python validation
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -d '' -t changed < <(git diff -z --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA" -- 'src' 'tests')
-          test "${#changed[@]}" -gt 0
-          test_files=()
-          source_files=()
-          for file in "${changed[@]}"; do
-            case "$file" in
-              tests/*.py) test_files+=("$file") ;;
-              src/*.py|src/**/*.py) source_files+=("$file") ;;
-            esac
-          done
-          if [ "${#source_files[@]}" -gt 0 ]; then
-            uv run --no-sync python -m compileall -q "${source_files[@]}"
-          fi
-          if [ "${#test_files[@]}" -gt 0 ]; then
-            uv run --no-sync pytest -q --tb=short "${test_files[@]}"
-          fi
+        run: uv run --no-sync python scripts/ci/run_python_focused.py
 
   # Build the runtime test archive once per exact PR head. Runtime matrix
   # consumers below partition this archive after extraction, so two shards do
@@ -1672,7 +1654,7 @@ jobs:
                    "$COVERAGE_RESULT" "$COMPATIBILITY_RESULT" "$SCHEDULING_SENSITIVE_RESULT"; do
             case " $ok_set " in *" $r "*) : ;; *) echo "dependency result not OK: $r"; exit 1;; esac
           done
-          if [ "$PLAN_PLATFORM_REQUIRED" = "false" ] && [ "$PLAN_CONTRACT_ONLY" != "true" ] && [ "$PYTHON_FOCUSED_RESULT" != "success" ]; then
+          if [ "$PLAN_DATA_ONLY" != "true" ] && [ "$PLAN_PLATFORM_REQUIRED" = "false" ] && [ "$PLAN_CONTRACT_ONLY" != "true" ] && [ "$PYTHON_FOCUSED_RESULT" != "success" ]; then
             echo "python-focused result not OK: $PYTHON_FOCUSED_RESULT"
             exit 1
           fi
