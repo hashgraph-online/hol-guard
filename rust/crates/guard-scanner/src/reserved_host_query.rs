@@ -83,8 +83,9 @@ pub(crate) fn is_reserved_host_query(matched: &str, preceding: &str) -> bool {
         && !value.starts_with(['&', '#'])
         && !carries_second_link(value)
         && !carries_second_link(&decoded)
-        && !super::has_long_alphanumeric_run(&decoded)
-        && !super::has_mixed_case_key_run(&decoded)
+        && ![value, decoded.as_str()].iter().any(|text| {
+            super::has_long_alphanumeric_run(text) || super::has_mixed_case_key_run(text)
+        })
 }
 
 /// Decodes `%XX` escapes. A value that still holds an escape after one pass
@@ -234,6 +235,13 @@ mod tests {
         ] {
             assert!(!flagged(text), "{text}");
         }
+    }
+
+    #[test]
+    fn an_escape_that_joins_a_raw_key_run_keeps_the_finding() {
+        let value = ["aB3d", "%2B", "xY7z", "Q9wK", "2m"].concat();
+        let text = format!("https://example.test/?token={value}");
+        assert!(flagged(&text), "{text}");
     }
 
     #[test]
