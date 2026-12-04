@@ -59,6 +59,7 @@ from .review_fixtures import (
 from .runtime_cases import runtime_case_checks
 from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
+from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
@@ -478,6 +479,7 @@ def create_fixture(
     add_cargo_package(workspace, scenario_id)
     add_rustup_home(home, scenario_id)
     add_home_cargo_config(home, scenario_id)
+    add_service_named_checkout(home, scenario_id)
     add_search_and_diff_content(workspace, scenario_id)
     add_named_pipe_git_pointer(workspace, scenario_id)
     add_nested_workspace_package(workspace, environment, scenario_id)

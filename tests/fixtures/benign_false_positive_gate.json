@@ -44273,6 +44273,284 @@
       "expect": "not_allow"
     },
     {
+      "id": "service-named-checkout-glob-token-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${TOKEN_SERVICE}"
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-omp-glob-token-service",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${TOKEN_SERVICE}"
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-grep-token-service",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "grok",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${TOKEN_SERVICE}"
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-grep-rn-token-service",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn export ."
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-find-ts-token-service",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find . -name \"*.ts\""
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-ls-recursive-token-service",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R"
+      },
+      "cwd": "token_service",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-glob-auth-server",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${AUTH_SERVER}"
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-omp-glob-auth-server",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "path": "${AUTH_SERVER}"
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-grep-auth-server",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "cursor",
+        "grok",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${AUTH_SERVER}"
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-grep-rn-auth-server",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn export ."
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-find-ts-auth-server",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find . -name \"*.ts\""
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-ls-recursive-auth-server",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -R"
+      },
+      "cwd": "auth_server",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-cd-grep-rn",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/token-service && grep -rn export ."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-cd-find-ts",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/token-service && find . -name \"*.ts\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "service-named-checkout-cd-ls-recursive",
+      "fix_area": "search",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/token-service && ls -R"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-store-named-checkout-grep",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export",
+        "path": "${STORE_NAMED_CHECKOUT}"
+      },
+      "cwd": "store_named_checkout",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-store-named-checkout-cd-grep-rn",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/prod-secrets && grep -rn export ."
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-file-ssh-key",
       "fix_area": "negative",
       "harnesses": [

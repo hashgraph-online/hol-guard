@@ -82,6 +82,7 @@ from tests.benign_fp_gate_projects import (
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens, write_service_checkouts
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
 
 
@@ -171,6 +172,7 @@ class BenignFixture:
             "${LINKED_WORKTREE}": str(self.linked_worktree),
             # Cursor's working-file directory for the session workspace.
             "${CURSOR_PROJECT}": str(cursor_project_path(self.home, self.worktree)),
+            **service_tokens(self.home),
         }
 
     def cwd(self, name: str) -> Path:
@@ -195,6 +197,7 @@ class BenignFixture:
             "org_wt": self.org.parent / "app-portal-fix",
             "org_clone": self.org.parent / "app-portal-clone",
             **hooked_cwds(self.org),
+            **service_checkout_paths(self.home),
             "tmp_org": self.tmp_org,
             "tmp_org_app_alias": self.tmp_org.parent / "org-alias" / "app",
             "org_rebase": self.org.parent / "app-portal-rebase",
@@ -468,6 +471,7 @@ def build_fixture(root: Path) -> BenignFixture:
     write_hooked_clone(org, home, _git)
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
+    write_service_checkouts(home, _git)
     _signed_checkout(home)
     _tool_checkouts(home)
     _stopped_rebase(org, home, "app-portal-rebase")
