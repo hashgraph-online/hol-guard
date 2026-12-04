@@ -163,6 +163,33 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-quality
 
+  python-focused:
+    name: python-focused
+    needs: [plan]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.data_only != 'true' &&
+      needs.plan.outputs.platform_required == 'false' &&
+      needs.plan.outputs.contract_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: ${{ env.CI_PYTHON_VERSION }}
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      - uses: ./.github/actions/stage-command-projections
+      - name: Run focused Python validation
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: uv run --no-sync python scripts/ci/run_python_focused.py
+
   # Build the runtime test archive once per exact PR head. Runtime matrix
   # consumers below partition this archive after extraction, so two shards do
   # not compile hol-guard-runtime independently.
@@ -481,7 +508,7 @@ jobs:
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.contract_only != 'true'))
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     outputs:
       shard-indices: ${{ steps.shard-indices.outputs.indices }}
@@ -734,7 +761,7 @@ jobs:
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.contract_only != 'true'))
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the shard. The gate gains cases with each
     # false-positive fix, so a slower runner cancelled shards whose tests had
@@ -819,7 +846,7 @@ jobs:
       needs.native-command-evaluators.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.contract_only != 'true'))
+        needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     # Includes checkout/setup plus the instrumented shard. Five minutes can
     # cancel a healthy shard before it produces the coverage artifact Sonar needs.
@@ -1486,7 +1513,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -1514,6 +1541,7 @@ jobs:
           data_only = os.environ.get("PLAN_DATA_ONLY") == "true"
           platform_required = os.environ.get("PLAN_PLATFORM_REQUIRED", "true") != "false"
           contract_only = os.environ.get("PLAN_CONTRACT_ONLY", "false") == "true"
+          python_fast = not data_only and not platform_required and not contract_only
           # The planner and quality provider stay active for every PR. Native
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
@@ -1522,19 +1550,21 @@ jobs:
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
           platform_providers = ["native-runtime-test-archive", "native-workspace",
-                                "native-offline-previous", "native-offline-upgrade", "dashboard",
-                                "dashboard-integration-wheel", "dashboard-integration",
-                                "native-gates", "cross-platform", "windows-native-runtime",
+                                "native-command-evaluators", "native-offline-previous",
+                                "native-offline-upgrade", "native-gates", "coverage", "dashboard",
+                                "dashboard-integration-wheel", "dashboard-integration", "compatibility",
+                                "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
+                                "cross-platform", "windows-native-runtime",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_optional_providers = ["coverage", "native-runtime-test-archive", "native-workspace",
+          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
                                         "dashboard", "dashboard-integration-wheel", "dashboard-integration", "cisco-full"]
           # Lane-gated required set: skipped is acceptable only on a data-only
           # plan; failure/cancelled always fails.
-          required = ["coverage","ci-contract-tests","compatibility","scheduling-sensitive",
+          required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration","cisco-full","pi-exact-continuation","cross-platform",
                       "windows-native-runtime","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
@@ -1551,6 +1581,8 @@ jobs:
               result = needs.get(name, {}).get("result")
               if name == "plan" and event != "pull_request":
                   return result in ("success", "skipped")
+              if name == "python-focused":
+                  return result == "success" if python_fast else result in ("success", "skipped")
               if data_only and name in data_only_providers:
                   return result in ("success", "skipped")
               if not platform_required and name in platform_providers:
@@ -1568,6 +1600,8 @@ jobs:
                                    and needs.get(j, {}).get("result") == "skipped")
                            and not (not contract_only and j == "ci-contract-tests"
                                     and needs.get(j, {}).get("result") == "skipped")
+                          and not (not python_fast and j == "python-focused"
+                                   and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
                                    and needs.get(j, {}).get("result") == "skipped")]
           print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required} contract_only={contract_only}")
@@ -1583,7 +1617,7 @@ jobs:
           # count. A truncated/empty matrix that still "passes" is a protection gap.
           shard_count = os.environ.get("PLAN_SHARD_COUNT", "")
           expected = os.environ.get("EXPECTED_SHARDS", "")
-          if not data_only and not contract_only:
+          if not data_only and platform_required:
               if not shard_count.isdigit() or int(shard_count) < 1:
                   print(f"::error::native producer shard count invalid ({shard_count!r})")
                   sys.exit(1)
@@ -1604,8 +1638,10 @@ jobs:
           COVERAGE_RESULT: ${{ needs.coverage.result }}
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
           SCHEDULING_SENSITIVE_RESULT: ${{ needs.scheduling-sensitive.result }}
+          PYTHON_FOCUSED_RESULT: ${{ needs.python-focused.result }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
           PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
+          PLAN_CONTRACT_ONLY: ${{ needs.plan.outputs.contract_only }}
         run: |
           # Plan-aware: a lane-eligible job that the planner skipped is acceptable
           # only on a data-only plan. On a full plan skipped still fails.
@@ -1618,6 +1654,10 @@ jobs:
                    "$COVERAGE_RESULT" "$COMPATIBILITY_RESULT" "$SCHEDULING_SENSITIVE_RESULT"; do
             case " $ok_set " in *" $r "*) : ;; *) echo "dependency result not OK: $r"; exit 1;; esac
           done
+          if [ "$PLAN_DATA_ONLY" != "true" ] && [ "$PLAN_PLATFORM_REQUIRED" = "false" ] && [ "$PLAN_CONTRACT_ONLY" != "true" ] && [ "$PYTHON_FOCUSED_RESULT" != "success" ]; then
+            echo "python-focused result not OK: $PYTHON_FOCUSED_RESULT"
+            exit 1
+          fi
       # Merge freeze: while the repository variable MERGE_FREEZE is true, this
       # aggregate (a required check in the main-status-checks ruleset) fails for
       # every pull request except MERGE_FREEZE_ALLOW entries, and for a dispatched

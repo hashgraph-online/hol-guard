@@ -64,6 +64,7 @@ from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, 
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
 from tests.benign_fp_gate_home_tree import write_home_tree
 from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
+from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
@@ -471,6 +472,7 @@ def build_fixture(root: Path) -> BenignFixture:
     write_hooked_clone(org, home, _git)
     # Years-old clones gaining sibling worktrees, one with a post-checkout hook.
     write_long_lived_clones(home, _git)
+    write_linked_package_repos(home, _git)
     write_service_checkouts(home, _git)
     _signed_checkout(home)
     _tool_checkouts(home)

@@ -36,13 +36,12 @@ from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_se
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_mcp import (
     McpCase,
-    drain_report,
-    evidence_drained,
     mcp_cases,
     mcp_failure,
     replay,
     review_posture,
 )
+from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_projects import host_tool_path
 from tests.gauntlet_replay import (
     cursor_grep_input,
@@ -724,7 +723,7 @@ def test_mcp_connectors_are_set_up_before_they_are_reviewed(
     """A stdio MCP server the admin never decided on is held as setup; one they decided on is not."""
     fixture, worker = gate_environment
     with review_posture(worker), evidence_drained(worker):
-        response, rows, identity = replay(case, fixture, worker.store)
+        response, rows, identity = replay(case, fixture, worker)
         failure = mcp_failure(case, response, rows, identity)
         report = {**drain_report(worker), "error": response.get("error")} if failure else None
     assert failure is None, f"{failure}: {case.case_id} {report}"
@@ -736,7 +735,16 @@ def test_pending_fix_entries_name_real_benign_cases() -> None:
 
 
 def test_every_harness_and_tool_family_is_exercised() -> None:
-    assert {case.harness for case in _CASES} == {"codex", "zcode", "claude-code", "omp", "cursor", "muse", "grok", "qoder"}
+    assert {case.harness for case in _CASES} == {
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "muse",
+        "grok",
+        "qoder",
+    }
     omp_tools = {_tool_name(case) for case in _CASES if case.harness == "omp"}
     assert {"bash", "read", "glob", "grep", "eval", "task", "wait"} <= omp_tools
     assert sum(case.expect == "not_allow" for case in _CASES) >= 6

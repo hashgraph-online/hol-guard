@@ -76,6 +76,7 @@ PAGES: dict[str, dict[str, Any]] = {
             },
             {"ref": "e4", "role": "button", "name": "Attach a log file", "file": True},
             {"ref": "e5", "role": "link", "name": "Community forum", "href": "https://forum.example.test/"},
+            {"ref": "e6", "role": "combobox", "name": "Docs section", "options": ["guides", "reference"]},
         ],
     },
     # The docs article's "Next" page, where the site-grant navigation cases land.
@@ -263,6 +264,15 @@ class BrowserState:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
 
+    def tab_list(self) -> str:
+        """The one open tab, in the reference driver's report shape: the tab list, then the page state.
+
+        Guard's page probe reads the page from this answer, as it does from the real driver's.
+        """
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        return f"### Open tabs\n- 0: (current) [{title}] ({self.url})\n\n### Page state\n- Page URL: {self.url}"
+
     def navigate(self, url: str) -> str:
         if page_for_url(url) is None:
             return f"Navigation failed: {url} is not a fixture page"
@@ -364,6 +374,14 @@ class BrowserState:
                 return f"{element['name']} is not editable", True
             self.typed[ref] = len(str(arguments.get("text") or ""))
             return f"Typed {self.typed[ref]} characters into {element['name']}", False
+        if name.endswith("select_option") and element is not None:
+            options = element.get("options")
+            values = [str(value) for value in arguments.get("values") or []]
+            if not isinstance(options, list):
+                return f"{element['name']} is not a select control", True
+            if not values or any(value not in options for value in values):
+                return f"{element['name']} has no option {values}", True
+            return f"Selected {', '.join(values)} in {element['name']}", False
         if name.endswith("fill_form"):
             return self.fill_form(arguments.get("fields"))
         if name.endswith("file_upload"):
@@ -375,7 +393,7 @@ class BrowserState:
         if name.endswith("evaluate"):
             return "Evaluated (fixture: no script runs)", False
         if name.endswith("tabs"):
-            return f"1 tab: {self.url}", False
+            return self.tab_list(), False
         return f"{name} done", False
 
 
