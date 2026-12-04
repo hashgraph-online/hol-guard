@@ -8,7 +8,9 @@
 //!
 //! The escape reading stays sound only when that second path opens nothing.
 //! Its first entry, `app/items/[slug`, must be missing; a program that fails to
-//! open it reads nothing at all. Anything this scan cannot resolve to one
+//! open it reads nothing at all. A route group escaped as `app/\(group\)`
+//! splits the same way, into `app/(group` and `)`, so its first entry is
+//! checked the same way. Anything this scan cannot resolve to one
 //! entry (no working folder, an option value, a home or variable prefix, a
 //! quote) keeps the review.
 
@@ -28,7 +30,7 @@ pub(in crate::pretool) fn escapes_hold(
     native_spellings_absent(text, cwd) && (!holds_escaped_word(text) || peers_create_nothing())
 }
 
-/// Whether `text` holds a word with a Git Bash bracket escape.
+/// Whether `text` holds a word with a Git Bash bracket or route group escape.
 fn holds_escaped_word(text: &str) -> bool {
     !every_escaped_word(text, |_, _| false)
 }
@@ -65,7 +67,7 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         match value {
             '\'' | '"' => quote = Some(value),
             _ if value.is_whitespace() => word_start = index + 1,
-            '\\' if chars.get(index + 1) == Some(&'[')
+            '\\' if matches!(chars.get(index + 1), Some('[' | '('))
                 && crate::command_tokens::windows_backslash_escapes(&chars, index) =>
             {
                 if !each(&chars[word_start..index], &chars[index + 1..]) {
@@ -147,6 +149,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("app/items/[slug]")).unwrap();
         std::fs::create_dir_all(root.path().join("app/other/[id/]")).unwrap();
+        std::fs::create_dir_all(root.path().join("app/(group)/blog/[slug]")).unwrap();
+        std::fs::create_dir_all(root.path().join("app/(twin")).unwrap();
         root
     }
 
@@ -162,6 +166,8 @@ mod tests {
             "rg -n . notes.md",
             r#"rg -n "\"" app/items/\[slug\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/"page name.tsx" app/items/\[slug\]/a.tsx"#,
+            r"nl app/\(group\)/blog/\[slug\]/page.tsx",
+            r"ls app/\(group\)",
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
@@ -183,6 +189,9 @@ mod tests {
             r#"rg -n . app/items/\[slug\]/"page name.tsx" app/other/\[id\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/'a b'\"c app/other/\[id\]/page.tsx"#,
             r#"rg -n . app/items/\[slug\]/"a \" b" app/other/\[id\]/page.tsx"#,
+            r"ls app/\(twin\)",
+            r"nl app/\(twin\)/blog/\[slug\]/page.tsx",
+            r"cat ~/app/\(group\)/page.tsx",
         ] {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }
