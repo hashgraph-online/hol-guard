@@ -93,10 +93,13 @@ pub(in crate::pretool) fn read_any<S: AsRef<str>>(sources: &[S]) -> bool {
     })
 }
 
-/// A call that can run a string as code. A source holding one keeps every
-/// line, since text inside one of its strings may become code.
-static EVALUATES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(?:exec|eval|compile)\b").unwrap());
+/// A call that can run a string as code, or a formatted or template string
+/// prefix (`f'`, `rf"`, `t'`), whose replacement fields run as code. A source
+/// holding either keeps every line, since text inside one of its strings may
+/// become code.
+static EVALUATES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\b(?:exec|eval|compile)\b|\b(?:[fFtT][rRbB]?|[rRbB][fFtT])['"]"#).unwrap()
+});
 
 /// `code` without its comment-only lines. A line is dropped only when its
 /// first non-blank character is `#` and it holds no quote or backslash, so
@@ -288,6 +291,9 @@ mod tests {
         assert!(read_any(&[
             "s = '''\n# __doc__\n'''\nexec(s.replace('#', ''))\n"
         ]));
+        assert!(read_any(&["x = f'''\n# {f.__doc__}\n'''\n"]));
+        assert!(read_any(&["x = Rf\"\"\"\n# {C.__doc__}\n\"\"\"\n"]));
+        assert!(read_any(&["x = t'''\n# {f.__doc__}\n'''\n"]));
     }
 
     fn strings(code: &str) -> Vec<String> {
