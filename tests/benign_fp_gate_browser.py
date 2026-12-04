@@ -293,7 +293,9 @@ def site_grant_cleared(case: Any, store: Any, republish: Callable[[], None]) -> 
 
 
 def _decision_ids(store: Any) -> set[int]:
-    return {int(row["decision_id"]) for row in store.list_policy_decisions() if row.get("decision_id") is not None}
+    # `list_policy_decisions` leaves out expiring approval-gate rows, which is what a site grant is.
+    with store._connect() as connection:
+        return {int(row[0]) for row in connection.execute("select decision_id from policy_decisions")}
 
 
 def _answer_facts(answer: dict[str, Any]) -> dict[str, Any]:
