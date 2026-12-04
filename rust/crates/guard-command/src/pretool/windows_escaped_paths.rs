@@ -67,8 +67,12 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         match value {
             '\'' | '"' => quote = Some(value),
             _ if value.is_whitespace() => word_start = index + 1,
+            // A route group always follows a folder; `\(` alone is `find`'s
+            // grouping, which names no path.
             '\\' if (chars.get(index + 1) == Some(&'[')
-                || (chars.get(index + 1) == Some(&'(') && index > word_start))
+                || (chars.get(index + 1) == Some(&'(')
+                    && index > word_start
+                    && chars[index - 1] == '/'))
                 && crate::command_tokens::windows_backslash_escapes(&chars, index) =>
             {
                 if !each(&chars[word_start..index], &chars[index + 1..]) {
@@ -169,6 +173,7 @@ mod tests {
             r#"rg -n . app/items/\[slug\]/"page name.tsx" app/items/\[slug\]/a.tsx"#,
             r"nl app/\(group\)/blog/\[slug\]/page.tsx",
             r"ls app/\(group\)",
+            r"find src \( -name '*.ts' -o -name '*.tsx' \) -print",
         ] {
             assert!(native_spellings_absent(text, cwd), "{text}");
         }
@@ -228,6 +233,8 @@ mod tests {
         assert!(escapes_hold(escaped, cwd, || true));
         assert!(!escapes_hold(escaped, cwd, || false));
         assert!(escapes_hold("rg -n . notes.md", cwd, || false));
+        // `find`'s `\(` group names no path, so a peer cannot matter.
+        assert!(escapes_hold(r"find . \( -name a -o -name b \) -print", cwd, || true));
         assert!(!escapes_hold(r"ls app/other/\[id\]", cwd, || true));
     }
 }
