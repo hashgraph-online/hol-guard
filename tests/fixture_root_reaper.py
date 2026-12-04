@@ -62,7 +62,7 @@ def stop_processes_naming(root: Path) -> list[int]:
         else:
             spellings.add("/private" + spelling)
     listing = subprocess.run(
-        ["/bin/ps", "-axo", "pid=,uid=,command="],
+        ["/bin/ps", "-axww", "-o", "pid=,uid=,command="],
         capture_output=True,
         text=True,
         check=False,

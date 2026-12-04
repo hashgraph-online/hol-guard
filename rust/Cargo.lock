@@ -1338,7 +1338,6 @@ dependencies = [
  "guard-hook-payload",
  "guard-runtime-windows-process",
  "guard-scanner",
- "guard-seatbelt",
  "guard-secure-fs",
  "hex",
  "hmac 0.12.1",

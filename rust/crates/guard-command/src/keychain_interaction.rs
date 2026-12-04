@@ -19,6 +19,26 @@
 //! first: the approval secure-state store and the managed proxy credential
 //! read share this one per-process decision.
 
+/// How the host binary reads whether every keychain in the search list is
+/// unlocked, without a dialog: `Some(true)`, `Some(false)`, or `None` when it
+/// cannot tell. The FFI lives in a runtime-only crate this crate must not
+/// depend on, so the runtime registers it at launch.
+pub type SearchListUnlockedProbe = fn() -> Option<bool>;
+
+static SEARCH_LIST_UNLOCKED_PROBE: std::sync::OnceLock<SearchListUnlockedProbe> =
+    std::sync::OnceLock::new();
+
+/// Register the lock-state probe once per process. Later calls are ignored.
+pub fn register_search_list_unlocked_probe(probe: SearchListUnlockedProbe) {
+    let _ = SEARCH_LIST_UNLOCKED_PROBE.set(probe);
+}
+
+/// The registered probe's answer, or `None` when no probe is registered, so
+/// a caller that needs a known-unlocked keychain fails closed.
+pub fn search_list_unlocked() -> Option<bool> {
+    SEARCH_LIST_UNLOCKED_PROBE.get().and_then(|probe| probe())
+}
+
 /// Whether this process may let the keychain show a dialog.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub fn keychain_dialogs_allowed(stdin_is_terminal: bool, stderr_is_terminal: bool) -> bool {

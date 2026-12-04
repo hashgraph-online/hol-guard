@@ -196,7 +196,10 @@ fn read_keychain(account: &str) -> Option<Vec<u8>> {
         std::io::stdin().is_terminal(),
         std::io::stderr().is_terminal(),
     );
-    if !keychain_tool_may_run(dialogs_allowed, guard_seatbelt::search_list_unlocked()) {
+    if !keychain_tool_may_run(
+        dialogs_allowed,
+        crate::keychain_interaction::search_list_unlocked(),
+    ) {
         return None;
     }
     let raw = probe_output(
