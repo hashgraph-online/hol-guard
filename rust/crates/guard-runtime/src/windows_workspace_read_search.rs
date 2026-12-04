@@ -235,6 +235,8 @@ fn base(display: &str) -> &str {
     trimmed.rsplit('/').next().unwrap_or(trimmed)
 }
 
+type VisitEntry<'a> = dyn FnMut(&str, &Path, Kind, usize) -> Result<bool, String> + 'a;
+
 /// Visit every entry below `dir` in pre-order; `visit` says whether to
 /// descend into a folder.
 fn walk(
@@ -242,7 +244,7 @@ fn walk(
     display: &str,
     dir: &Path,
     depth: usize,
-    visit: &mut dyn FnMut(&str, &Path, Kind, usize) -> Result<bool, String>,
+    visit: &mut VisitEntry<'_>,
 ) -> Result<(), String> {
     for (name, kind) in ctx.fs.list(dir)? {
         let shown = join(display, &name);
