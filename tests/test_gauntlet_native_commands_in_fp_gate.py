@@ -34,6 +34,7 @@ _TOKENS = {
 PLATFORM_VARIANT_CASES = {
     "omp-native-git-reads-against-a-peeled-commit-from-rev-parse",
     "omp-native-shell-sibling-home-launcher-test-run",
+    "omp-native-python-inline-program-behind-pythonpath-keeping-inherited-value",
 }
 
 

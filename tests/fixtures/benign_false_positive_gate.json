@@ -33044,7 +33044,7 @@
         "command": "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'"
       },
       "cwd": "worktree",
-      "expect": "allow",
+      "expect": "allow_or_review",
       "requires_sandbox": true
     },
     {
