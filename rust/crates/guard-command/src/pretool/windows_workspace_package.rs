@@ -444,6 +444,7 @@ fn tool_run(name: &str, arguments: Vec<String>, project: &Project, root: &Path) 
         arguments,
         stderr: Stderr::Keep,
         output: None,
+        redirect: None,
     }))
 }
 
