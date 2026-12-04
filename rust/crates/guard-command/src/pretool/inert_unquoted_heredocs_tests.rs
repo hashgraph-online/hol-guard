@@ -47,6 +47,10 @@ fn a_body_the_shell_could_change_is_left_as_written() {
         // The shell's delimiter runs to the end of the word, so its body
         // reaches past the `EOF` line read here.
         "cat <<EOF.foo\nhi\nEOF\n$HOME\nEOF.foo",
+        "cat <<EOF\r\nhi\nEOF\n$HOME\nEOF\r",
+        "cat <<EOF\u{0c}\nhi\nEOF\n$HOME\nEOF\u{0c}",
+        "cat <<EOF\u{a0}\nhi\nEOF\n$HOME\nEOF\u{a0}",
+        "cat <<EOF\u{0b}\nhi\nEOF\n$HOME\nEOF\u{0b}",
         "cat <<EOF-x\nhi\nEOF\n$(id)\nEOF-x",
         "cat <<EOF'x'\nhi\nEOF\n$HOME\nEOFx",
         // Nothing to quote.

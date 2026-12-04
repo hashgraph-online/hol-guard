@@ -62,9 +62,11 @@ pub(in crate::pretool) fn quoted(text: &str) -> Option<String> {
         }
         // The shell's delimiter is the whole word. `<<EOF.foo` ends its body
         // at `EOF.foo`, not at the `EOF` read here, so the body judged would
-        // not be the body the shell expands.
+        // not be the body the shell expands. Only a blank, a newline or a
+        // metacharacter ends the word: a carriage return, form feed or
+        // non-breaking space stays inside it.
         if chars.get(heredoc.declaration_end).is_some_and(|next| {
-            !(next.is_whitespace() || matches!(next, ';' | '&' | '|' | '<' | '>' | '(' | ')'))
+            !matches!(next, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')')
         }) {
             return None;
         }
