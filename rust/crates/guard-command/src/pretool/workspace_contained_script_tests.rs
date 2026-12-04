@@ -251,6 +251,10 @@ fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
         "import sys\nsys.meta_path.append(object())\nimport probe\n".to_owned(),
         "import os\nos.sys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
         "import importlib\nimportlib.import_module('probe')\n".to_owned(),
+        "import sys\nsys.exit.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\ne = sys.exit\ne.__self__.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import sys\nsys.stdout.write.__self__\nimport probe\n".to_owned(),
+        "import sys\n\u{ff53}\u{ff59}\u{ff53}.path.insert(0, 'lib')\nimport probe\n".to_owned(),
     ] {
         let script = scratch.write("scratch/relative.py", &source);
         assert_eq!(
