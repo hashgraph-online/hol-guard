@@ -111,7 +111,7 @@ pub(super) fn safe_resolved_path_arguments(
 
 /// Top-level names under the Git for Windows install, which its shell and
 /// programs read as `/NAME`, plus the `/cygdrive` mount.
-const MSYS_ROOT_ENTRIES: [&str; 17] = [
+pub(super) const MSYS_ROOT_ENTRIES: [&str; 17] = [
     "bin",
     "clang64",
     "clangarm64",

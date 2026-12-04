@@ -568,6 +568,9 @@ pub(super) fn exact_safe_segment_with_context(
         && (!matches!(basename, "expr" | "seq")
             || super::glob_words::printed_globs_listable(model, segment, context)))
         || super::version_probes::safe_version_probe(basename, &segment.arguments)
+        || (basename == "npx"
+            && super::version_probes::npx_version_probe(&segment.arguments)
+            && context.npm_config_inert)
         || super::network_facts::safe_network_fact(basename, &segment.arguments)
         || super::status_facts::safe_status_fact(basename, &segment.arguments)
         || super::shell_limits::safe_shell_limit(basename, &segment.arguments)

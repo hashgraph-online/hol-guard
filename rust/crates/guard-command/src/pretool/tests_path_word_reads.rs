@@ -232,4 +232,31 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     ] {
         assert!(!allowed(command), "{command}");
     }
+    // Something that is there, at the root of the working directory's drive,
+    // under a name Git keeps no folder for, keeps its review.
+    let drive_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap()
+        .ancestors()
+        .last()
+        .unwrap()
+        .to_path_buf();
+    let present = std::fs::read_dir(&drive_root)
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .find(|name| {
+            name.chars().count() > 1
+                && name
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+                && !super::path_word_reads::MSYS_ROOT_ENTRIES
+                    .contains(&name.to_ascii_lowercase().as_str())
+        })
+        .expect("the drive root holds a plainly named entry");
+    for command in [
+        format!("realpath -m /{present}"),
+        format!("readlink -m /{present}"),
+    ] {
+        assert!(!allowed(&command), "{command}");
+    }
 }
