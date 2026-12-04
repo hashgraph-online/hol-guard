@@ -148,3 +148,26 @@ fn a_linked_package_that_links_out_again_keeps_the_review() {
     f.link("shared-lib", &f.home.join("shared-lib"));
     assert_ne!(f.glob("claude-code", "**/*.md"), "allow");
 }
+
+#[test]
+fn a_scoped_package_link_lists_like_a_plain_one() {
+    let f = Fixture::new("scoped");
+    fs::create_dir_all(f.app.join("node_modules/@acme")).unwrap();
+    symlink(
+        f.home.join("shared-lib"),
+        f.app.join("node_modules/@acme/shared-lib"),
+    )
+    .unwrap();
+    for harness in ["claude-code", "qoder"] {
+        assert_eq!(f.glob(harness, "**/*.md"), "allow", "{harness}");
+    }
+}
+
+#[test]
+fn a_clean_directory_linked_outside_node_modules_keeps_the_review() {
+    let f = Fixture::new("plain-link");
+    symlink(f.home.join("shared-lib"), f.app.join("src/shared")).unwrap();
+    for harness in ["claude-code", "qoder"] {
+        assert_ne!(f.glob(harness, "**/*.md"), "allow", "{harness}");
+    }
+}

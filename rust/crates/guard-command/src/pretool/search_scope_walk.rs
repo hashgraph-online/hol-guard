@@ -167,7 +167,7 @@ pub(super) fn walk_scope(
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
-    walk_scope_with(root, filter, ignores, names, &|_| false, home, blocker)
+    walk_scope_with(root, filter, ignores, names, &|_, _| false, home, blocker)
 }
 
 /// [`walk_scope`] for ripgrep's inclusion globs, which also stops at `stop`.
@@ -182,7 +182,7 @@ pub(super) fn walk_rg_glob_scope(
         filter,
         Ignores::RipgrepGlob,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         false,
         home,
@@ -206,7 +206,7 @@ pub(super) fn walk_include_scope(
         filter,
         Ignores::None,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         false,
         home,
@@ -261,7 +261,7 @@ pub(super) fn walk_scope_cleared(
         filter,
         ignores,
         false,
-        &|_| false,
+        &|_, _| false,
         clearance,
         false,
         home,
@@ -285,7 +285,7 @@ pub(super) fn walk_listing_scope(
         filter,
         Ignores::None,
         false,
-        &|_| false,
+        &|_, _| false,
         None,
         true,
         home,
@@ -296,13 +296,13 @@ pub(super) fn walk_listing_scope(
 }
 
 /// [`walk_scope`], where a names-only walk also accepts a link out of `root`
-/// whose canonical target `outside_link` proves.
+/// that `outside_link` proves from the link and its canonical target.
 pub(super) fn walk_scope_with(
     root: &Path,
     filter: &SearchFilter,
     ignores: Ignores,
     names: bool,
-    outside_link: &dyn Fn(&Path) -> bool,
+    outside_link: &dyn Fn(&Path, &Path) -> bool,
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
@@ -327,7 +327,7 @@ fn walk_scope_inner(
     filter: &SearchFilter,
     ignores: Ignores,
     names: bool,
-    outside_link: &dyn Fn(&Path) -> bool,
+    outside_link: &dyn Fn(&Path, &Path) -> bool,
     clearance: Option<&PatternClearance>,
     listing: bool,
     home: Option<&str>,
@@ -478,7 +478,9 @@ fn walk_scope_inner(
                     if escapes
                         && !skipped
                         && !single_outside_name(&path, target.as_deref(), home)
-                        && !target.as_deref().is_some_and(outside_link)
+                        && !target
+                            .as_deref()
+                            .is_some_and(|target| outside_link(&path, target))
                     {
                         return Err(ScopeUnproven);
                     }

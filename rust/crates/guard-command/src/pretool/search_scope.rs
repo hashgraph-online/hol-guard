@@ -256,7 +256,7 @@ pub(super) fn omp_glob_scope_proven(
         let home = std::fs::canonicalize(home).ok()?;
         (!home.starts_with(&cwd)).then_some(cwd)
     });
-    let names_walk = |ignores, outside_link: &dyn Fn(&Path) -> bool| {
+    let names_walk = |ignores, outside_link: &dyn Fn(&Path, &Path) -> bool| {
         SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
             walk_scope_with(
                 &root,
@@ -279,7 +279,7 @@ pub(super) fn omp_glob_scope_proven(
                 .is_some_and(|checkout| checkout.starts_with(&cwd))
     });
     if !in_workspace {
-        return unfiltered_walk_proven(&root, home_dir) && names_walk(Ignores::None, &|_| false);
+        return unfiltered_walk_proven(&root, home_dir) && names_walk(Ignores::None, &|_, _| false);
     }
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list
@@ -289,7 +289,7 @@ pub(super) fn omp_glob_scope_proven(
         .and_then(|common| common.parent().map(Path::to_path_buf));
     let home = home_dir.and_then(|home| std::fs::canonicalize(home).ok());
     let walks = Cell::new(0_usize);
-    let checkout_link = |target: &Path| {
+    let checkout_link = |_: &Path, target: &Path| {
         walks.set(walks.get() + 1);
         walks.get() <= MAX_CHECKOUT_LINK_WALKS
             && checkout
@@ -310,7 +310,7 @@ pub(super) fn omp_glob_scope_proven(
     };
     // Without ignore rules the walk covers every entry the host can reach,
     // so it still proves the scope when a `.ignore` file stops the first.
-    gitignore && names_walk(Ignores::Gitignore, &|_| false)
+    gitignore && names_walk(Ignores::Gitignore, &|_, _| false)
         || names_walk(Ignores::None, &checkout_link)
 }
 

@@ -91,9 +91,12 @@ fn selected_names_proven(
         // unless that directory's own tree is proven clean.
         Some(root) => {
             let walks = std::cell::Cell::new(0_usize);
-            let linked = |target: &Path| {
-                walks.set(walks.get() + 1);
-                walks.get() <= MAX_LINKED_DIRECTORY_WALKS
+            let linked = |link: &Path, target: &Path| {
+                package_link(link)
+                    && {
+                        walks.set(walks.get() + 1);
+                        walks.get() <= MAX_LINKED_DIRECTORY_WALKS
+                    }
                     && linked_directory_names_proven(target, home_dir)
             };
             walk_listing_scope(&root, &filter, home_dir).is_ok()
@@ -114,6 +117,25 @@ fn selected_names_proven(
 
 /// Directory links outside the root one names-only listing may prove.
 const MAX_LINKED_DIRECTORY_WALKS: usize = 8;
+
+/// Whether `link` is where a package manager leaves a linked package:
+/// `node_modules/<package>` or `node_modules/@scope/<package>`. Any other
+/// directory link out of the root keeps the listing on review.
+fn package_link(link: &Path) -> bool {
+    let parent = link.parent();
+    let scoped = parent
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('@') && name.len() > 1);
+    let modules = if scoped {
+        parent.and_then(Path::parent)
+    } else {
+        parent
+    };
+    modules
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == "node_modules")
+}
 
 /// Whether a directory a link leads to, outside the walked root, adds only
 /// harmless names to a listing that follows the link.
