@@ -250,7 +250,7 @@ fn head_tail(head: bool, words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Outpu
             output.out(line);
             let last_of_input =
                 std::ptr::eq(*line, *all.last().unwrap_or(line)) && position + 1 == picked.len();
-            if !(last_of_input && !bytes.ends_with(b"\n")) {
+            if !last_of_input || bytes.ends_with(b"\n") {
                 output.out(b"\n");
             }
         }
