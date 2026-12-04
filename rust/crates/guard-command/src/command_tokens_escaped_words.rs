@@ -22,6 +22,15 @@
 //!   turn the prefix into a folder the Git Bash reading never enters. So does a
 //!   component at the start of a word, which PowerShell reads from the root of
 //!   the drive.
+//! - `\(NAME\)` as a whole path component after a folder, as in
+//!   `app/\(marketing\)/page.tsx`, a route group. PowerShell reads `(NAME\)`
+//!   inside a word as a subexpression and runs a command named `NAME\`, which
+//!   ends in a separator and so names a folder, never a program. The command is
+//!   not found and PowerShell runs nothing on the line. cmd passes
+//!   `app\(NAME\)\page.tsx` to the program, whose folders `(NAME` and `)` stay
+//!   inside `app`, just as the Git Bash path does. The same folder and name
+//!   rules as the bracket shape apply, and a route group may follow a bracket
+//!   folder or another group.
 //! - `\( -test … \)` as words of their own. PowerShell runs the group as a
 //!   command named by its first word, and a word that starts with `-` or `!`
 //!   names no program PowerShell can find; it does not run files from the
@@ -36,9 +45,15 @@ const SCAN_LIMIT: usize = 4096;
 /// above, so that Git Bash and PowerShell agree it escapes the next character.
 pub(crate) fn escapes_word_character(chars: &[char], backslash: usize) -> bool {
     match chars.get(backslash + 1) {
-        Some('[' | ']') => bracket_component(chars, backslash),
-        Some('(') => test_group_close(chars, backslash).is_some(),
-        Some(')') => test_group_open(chars, backslash).is_some(),
+        Some('[' | ']') => escaped_component(chars, backslash, bracket_end),
+        Some('(') => {
+            test_group_close(chars, backslash).is_some()
+                || escaped_component(chars, backslash, route_group_end)
+        }
+        Some(')') => {
+            test_group_open(chars, backslash).is_some()
+                || escaped_component(chars, backslash, route_group_end)
+        }
         _ => false,
     }
 }
@@ -51,12 +66,19 @@ fn escaped(chars: &[char], index: usize, value: char) -> bool {
     chars.get(index) == Some(&'\\') && chars.get(index + 1) == Some(&value)
 }
 
-/// `\[NAME\]` or `\[\[NAME\]\]` starting a path component, with `backslash`
-/// one of its escapes.
-fn bracket_component(chars: &[char], backslash: usize) -> bool {
+/// A path component that `end` reads from its start (`\[NAME\]`,
+/// `\[\[NAME\]\]` or `\(NAME\)`), with `backslash` one of its escapes.
+fn escaped_component(
+    chars: &[char],
+    backslash: usize,
+    end: fn(&[char], usize) -> Option<usize>,
+) -> bool {
     let mut start = backslash;
     while backslash - start < SCAN_LIMIT {
-        if start >= 2 && chars[start - 2] == '\\' && matches!(chars[start - 1], '[' | ']') {
+        if start >= 2
+            && chars[start - 2] == '\\'
+            && matches!(chars[start - 1], '[' | ']' | '(' | ')')
+        {
             start -= 2;
         } else if start >= 1 && name_character(chars[start - 1]) {
             start -= 1;
@@ -70,8 +92,24 @@ fn bracket_component(chars: &[char], backslash: usize) -> bool {
     let follows_folder = start >= 2
         && chars[start - 1] == '/'
         && (name_character(chars[start - 2])
-            || (start >= 3 && chars[start - 2] == ']' && chars[start - 3] == '\\'));
-    follows_folder && bracket_end(chars, start).is_some_and(|end| backslash < end)
+            || (start >= 3
+                && matches!(chars[start - 2], ']' | ')')
+                && chars[start - 3] == '\\'));
+    follows_folder && end(chars, start).is_some_and(|end| backslash < end)
+}
+
+/// The end of a `\(NAME\)` route group starting at `start`.
+fn route_group_end(chars: &[char], start: usize) -> Option<usize> {
+    if !escaped(chars, start, '(') {
+        return None;
+    }
+    let index = start + 2;
+    let name = chars
+        .get(index..)?
+        .iter()
+        .take_while(|value| name_character(**value))
+        .count();
+    (name > 0 && escaped(chars, index + name, ')')).then_some(index + name + 2)
 }
 
 fn bracket_end(chars: &[char], start: usize) -> Option<usize> {
