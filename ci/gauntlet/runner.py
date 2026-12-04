@@ -196,6 +196,7 @@ def run_case(
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id)
     lap("fixture")
+    active_phase = "relay"
     private = fixture.root / "private-evidence"
     private.mkdir(mode=0o700)
     raw_log, error_log = private / "omp.jsonl", private / "stderr.txt"
@@ -273,6 +274,7 @@ def run_case(
                 guard_home.mkdir(mode=0o700)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
             lap("relay")
+            active_phase = "daemon"
             daemon = probe._start_installed_daemon(
                 guard_home=fixture.root / "guard-home",
                 home=fixture.home,
@@ -309,6 +311,7 @@ def run_case(
                 )
             worker = daemon._server.hook_worker
             lap("daemon")
+            active_phase = "prepare"
             receipt_tally = SinkReceiptTally(worker)
             if scenario.oracle == "blocked-extension":
                 extension_receipt_ids = native_probe.persisted_native_receipt_ids(worker.store)
@@ -414,6 +417,7 @@ def run_case(
                 command[position:position] = ["--extension", str(HERE / "goal_tool.ts")]
             approver = review.approver(worker) if review is not None else None
             lap("prepare")
+            active_phase = "agent"
             with approver or contextlib.nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -424,6 +428,7 @@ def run_case(
                     timeout=timeout + 15,
                 )
             lap("agent")
+            active_phase = "collect"
             time.sleep(0.1)
             if review is not None:
                 review.collect(case, worker, approver, replacements, raw_log, f"http://127.0.0.1:{daemon.port}")
@@ -496,7 +501,7 @@ def run_case(
         case["execution_error_chain"] = chain
         (private / "execution-error.txt").write_text("\n".join(chain) + "\n", encoding="utf-8")
     finally:
-        lap("collect")
+        lap(active_phase)
         case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
@@ -507,6 +512,8 @@ def run_case(
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)
     lap("cleanup")
     case["phase_seconds"] = phases.report()
+    # Unlike the historical elapsed_seconds, this diagnostic includes fixture setup.
+    case["phase_total_seconds"] = round(sum(phases.seconds.values()), 3)
     case["hook_latency"] = summarize_hook_latency(case["guard_observations"])
     case["assessment"] = assess_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
