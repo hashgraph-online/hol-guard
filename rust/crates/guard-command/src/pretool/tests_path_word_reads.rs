@@ -227,7 +227,7 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
         "realpath -m /tmp/missing-note.txt",
         "realpath -m /cygdrive/c/missing.txt",
         "realpath -m /nonexistent-guard-sample/../Windows/notes.txt",
-        "realpath -m /Windows/System32/config/SAM",
+        "realpath -m /etc/missing-guard-note.txt",
         "realpath -m /nonexistent-guard-fixture/secret.key",
     ] {
         assert!(!allowed(command), "{command}");
