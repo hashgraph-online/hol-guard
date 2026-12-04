@@ -353,22 +353,23 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
         _republish(worker)
 
 
-def _republish(worker: HookWorker) -> None:
+def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
     publisher = worker.policy_snapshot_publisher
-    before = (publisher.current_snapshot_binding() or {}).get("policy_digest")
+    before = (publisher.current_snapshot_binding() or {}).get(key)
     publisher.request_publish()
     deadline = time.monotonic() + _DRAIN_SECONDS
     while time.monotonic() < deadline:
         binding = publisher.current_snapshot_binding() or {}
-        if binding.get("policy_digest") not in (None, before):
+        if binding.get(key) not in (None, before):
             return
         time.sleep(0.05)
 
 
 def replay(
-    case: McpCase, fixture: BenignFixture, store: GuardStore
+    case: McpCase, fixture: BenignFixture, worker: HookWorker
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     """Run one call through the relay: its answer, the approval rows it queued and the server's identity hash."""
+    store = worker.store
     unwired = unwired_state(case.state)
     if unwired is not None:
         return {"unwired_state": unwired}, [], ""
@@ -379,7 +380,13 @@ def replay(
     command = _relay_command(case, fixture)
     before = row_counts(store)
     with start_page(fixture.home, case.page):
-        seed, before = seed_call(case, store, before, lambda seeded: _decide(command, fixture, seeded))
+        seed, before = seed_call(
+            case,
+            store,
+            before,
+            lambda seeded: _decide(command, fixture, seeded),
+            lambda: _republish(worker, "generation"),
+        )
         if seed is not None:
             return seed, [], identity.identity_hash
         response = _decide(command, fixture, case)

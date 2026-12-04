@@ -247,7 +247,11 @@ def _intent_facts(store: Any, request_id: str) -> dict[str, Any]:
 
 
 def seed_call(
-    case: Any, store: Any, before: dict[str, int], decide: Callable[[Any], dict[str, Any]]
+    case: Any,
+    store: Any,
+    before: dict[str, int],
+    decide: Callable[[Any], dict[str, Any]],
+    republish: Callable[[], None] = lambda: None,
 ) -> tuple[dict[str, Any] | None, dict[str, int]]:
     """Make a seeded row's first call and settle it.
 
@@ -268,4 +272,7 @@ def seed_call(
         save_exact(store, set(before))
     else:
         grant_site(store, set(before))
+    # The relay verifies a saved row against the integrity state the daemon last published; a row
+    # signed after that publish is refused as `rule.ignored.local_integrity` until the next one.
+    republish()
     return None, row_counts(store)
