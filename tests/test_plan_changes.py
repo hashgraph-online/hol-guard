@@ -154,6 +154,9 @@ def test_python_test_change_escalates(repo: Path) -> None:
     head = _commit(repo, "test change")
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
 
 
 def test_empty_diff_escalates(repo: Path) -> None:
