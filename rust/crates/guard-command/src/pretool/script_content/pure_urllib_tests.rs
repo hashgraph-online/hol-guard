@@ -1,4 +1,4 @@
-use super::python_network;
+use super::super::python_network;
 
 /// Importing `urllib.parse` or `urllib.error` opens no connection, so a
 /// script that only parses URLs (as `jinja2.utils` does) is not treated as
@@ -15,6 +15,10 @@ fn the_parse_only_parts_of_urllib_are_not_network() {
         "from urllib import (parse,)\n",
         "import os, urllib.parse\nurllib.parse.quote('a')\n",
         "x = 1; import urllib.parse\n",
+        "from urllib import (\n    parse,\n    error as e,\n)\n",
+        "if True: from urllib import parse\n",
+        "from urllib import parse; from urllib import error\n",
+        "from urllib import parse  # quoting\n",
     ] {
         assert!(!python_network(code), "{code:?}");
     }
@@ -37,6 +41,12 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse\ngetattr(urllib, 'request')\n",
         "import urllib.parse\nimport socket\n",
         "import urllib.parse\nimport http.client\n",
+        "import xml.sax.saxutils\nu = __import__('urllib.parse')\nu.request.urlopen('https://x')\n",
+        "import importlib, xml.sax.saxutils\nimportlib.import_module('urllib.parse')\n",
+        "import urllib.parse, sys\nsys.modules['url' + 'lib.request']\n",
+        "import urllib.parse as p\nm = vars(p)\n",
+        "from urllib import (\n    parse,\n    request,\n)\n",
+        "if True: from urllib import parse, request\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }

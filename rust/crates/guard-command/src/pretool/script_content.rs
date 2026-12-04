@@ -23,6 +23,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 mod loopback;
 mod loopback_bases;
+mod pure_urllib;
 mod python_path_entries;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
@@ -88,39 +89,8 @@ static PYTHON_ASYNC_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:open_connection|open_unix_connection|start_server|start_unix_server|create_connection|create_datagram_endpoint|create_server|create_unix_connection|create_unix_server)\b").unwrap()
 });
 
-/// `urllib.parse` and `urllib.error` only parse strings and define
-/// exceptions; they open no connection. Their names, as a module path or as
-/// `from urllib import parse`, are rewritten so the `urllib` client name no
-/// longer matches.
-static PYTHON_PURE_URLLIB_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\burllib\.(parse|error)\b").unwrap());
-static PYTHON_PURE_URLLIB_FROM: LazyLock<Regex> = LazyLock::new(|| {
-    let name = r"(?:parse|error)(?:[ \t]+as[ \t]+\w+)?";
-    Regex::new(&format!(
-        r"(?m)^([ \t]*from[ \t]+)urllib([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\([ \t]*{name}(?:[ \t]*,[ \t]*{name})*[ \t]*,?[ \t]*\))[ \t]*)$"
-    ))
-    .unwrap()
-});
-static PYTHON_URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwrap());
-
-/// `code` with its uses of the parse-only parts of `urllib` renamed, or
-/// `code` itself when any other mention of `urllib` remains. Another module
-/// may load `urllib.request` (`xml.sax.saxutils` does), and a script that
-/// then names it reaches the network without importing it.
-fn without_pure_urllib(code: &str) -> std::borrow::Cow<'_, str> {
-    if !PYTHON_URLLIB.is_match(code) {
-        return code.into();
-    }
-    let renamed = PYTHON_PURE_URLLIB_FROM.replace_all(code, "${1}urllib_pure${2}");
-    let renamed = PYTHON_PURE_URLLIB_PATH.replace_all(&renamed, "urllib_$1");
-    if PYTHON_URLLIB.is_match(&renamed) {
-        return code.into();
-    }
-    renamed.into_owned().into()
-}
-
 fn python_network(code: &str) -> bool {
-    let code = without_pure_urllib(code);
+    let code = pure_urllib::set_aside(code);
     let code = code.as_ref();
     PYTHON_NETWORK.is_match(code)
         || PYTHON_NETWORK.is_match(&constant_import::as_statements(code))
@@ -1355,6 +1325,3 @@ mod jobs_tests;
 #[cfg(test)]
 #[path = "script_content/python_imports_tests.rs"]
 mod python_imports_tests;
-#[cfg(test)]
-#[path = "script_content/pure_urllib_tests.rs"]
-mod pure_urllib_tests;

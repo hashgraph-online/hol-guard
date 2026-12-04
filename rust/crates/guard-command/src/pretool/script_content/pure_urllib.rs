@@ -1,0 +1,63 @@
+//! `urllib.parse` and `urllib.error` only parse strings and define
+//! exceptions; they open no connection. Their names, as a module path or as
+//! `from urllib import parse`, are set aside so the `urllib` client name no
+//! longer reads as network use.
+
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+static PURE_PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\burllib\.(parse|error)\b").unwrap());
+
+/// `from urllib import parse, error as e`, also in parentheses across lines,
+/// at the start of a line or after `;` or the `:` of an inline block.
+static PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    let name = r"(?:parse|error)(?:[ \t]+as[ \t]+\w+)?";
+    Regex::new(&format!(
+        r"(?m)((?:^|[;:])[ \t]*from[ \t]+)urllib([ \t]+import[ \t]+(?:{name}(?:[ \t]*,[ \t]*{name})*|\(\s*{name}(?:\s*,\s*{name})*\s*,?\s*\))[ \t]*(?:$|;|#))"
+    ))
+    .unwrap()
+});
+
+static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwrap());
+
+/// Ways to reach a module without naming it in an import: `__import__` of
+/// `urllib.parse` returns the `urllib` package itself, and a module table or
+/// namespace lookup can fetch `urllib.request` once another module loaded it.
+static DYNAMIC_REACH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:__import__|import_module|importlib|getattr|globals|locals|vars|modules|__dict__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
+});
+
+const MAX_PASSES: usize = 8;
+
+/// `code` with its uses of the parse-only parts of `urllib` renamed, or
+/// `code` itself when any other mention of `urllib` remains or the script
+/// looks modules up dynamically. Another module may load `urllib.request`
+/// (`xml.sax.saxutils` does), and a script that then reaches the `urllib`
+/// package gets the network without importing it.
+pub(super) fn set_aside(code: &str) -> Cow<'_, str> {
+    if !URLLIB.is_match(code) || DYNAMIC_REACH.is_match(code) {
+        return code.into();
+    }
+    let mut renamed = code.to_owned();
+    // A terminating `;` belongs to one match, so a second import after it on
+    // the same line is renamed by the next pass.
+    for _ in 0..MAX_PASSES {
+        let next = PURE_FROM.replace_all(&renamed, "${1}urllib_pure${2}");
+        if next == renamed {
+            break;
+        }
+        renamed = next.into_owned();
+    }
+    let renamed = PURE_PATH.replace_all(&renamed, "urllib_$1");
+    if URLLIB.is_match(&renamed) {
+        return code.into();
+    }
+    renamed.into_owned().into()
+}
+
+#[cfg(test)]
+#[path = "pure_urllib_tests.rs"]
+mod tests;
