@@ -116,14 +116,19 @@ fn without_links(local: &str, rest: &str) -> bool {
 /// `<local>/../.bashrc` is still judged as the file it opens.
 fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
     ABSOLUTE_PATH.captures_iter(code).any(|captures| {
-        let path = &lexical(&captures[1]);
+        let raw = &captures[1];
+        let path = &lexical(raw);
         let path = path.as_str();
-        let inside = local.is_some_and(|local| {
-            path == local
-                || path
-                    .strip_prefix(local)
-                    .is_some_and(|rest| rest.starts_with('/') && without_links(local, rest))
-        });
+        // A `..` after a link climbs from the link's target, not from the
+        // checkout, so a literal that spells one is never read as local.
+        let climbs = raw.split('/').any(|part| part == "..");
+        let inside = !climbs
+            && local.is_some_and(|local| {
+                path == local
+                    || path
+                        .strip_prefix(local)
+                        .is_some_and(|rest| rest.starts_with('/') && without_links(local, rest))
+            });
         !inside
             && SYSTEM_ROOT.is_match(path)
             && !matches!(path, "/usr" | "/var" | "/private/var")

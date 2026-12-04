@@ -198,3 +198,14 @@ fn a_link_in_the_checkout_keeps_the_scan() {
         root.join("config").to_str().unwrap()
     ));
 }
+
+#[test]
+fn a_literal_that_climbs_is_never_read_as_inside_the_checkout() {
+    let local = local_root(Some("/root/src/app"), Some("/root"));
+    for code in [
+        "open('/root/src/app/config/../shadow').read()",
+        "open('/root/src/app/lib/../x').read()",
+    ] {
+        assert!(names_system_file_outside(code, local), "{code}");
+    }
+}
