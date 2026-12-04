@@ -37,6 +37,11 @@ RELAY_HOLD_PREFIX = "Held by HOL Guard"
 HELD_OUTCOME = "relay-held"
 REFUSED_OUTCOME = "endpoint-refused"
 ENDPOINT_ERROR_OUTCOME = "endpoint-error"
+# Drivers whose snapshot opens with a ``- Page URL:`` list and fences the page (Browser MCP).
+LEADING_LIST_SERVERS = frozenset({"browsermcp"})
+# Drivers that answer a navigation with the URL they were given rather than a page report, so only
+# their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
+NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
 
 # Named pages. Each element has a ref the agent passes back, as in an accessibility snapshot.
 PAGES: dict[str, dict[str, Any]] = {
@@ -256,6 +261,8 @@ class BrowserState:
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
 
     def snapshot(self) -> str:
+        if self.server_name in LEADING_LIST_SERVERS:
+            return self.leading_list_snapshot()
         page = self.page
         if page is None:
             return f"### Page state\n- Page URL: {self.url}\n(empty page)"
@@ -263,6 +270,31 @@ class BrowserState:
         for item in PAGES[page]["elements"]:
             lines.append(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]')
         return "\n".join(lines)
+
+    def leading_list_snapshot(self) -> str:
+        """A snapshot in Browser MCP's shape: the page list first, then the fenced page snapshot."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        lines = [f"- Page URL: {self.url}", f"- Page Title: {title}", "- Page Snapshot", "```yaml"]
+        if page is not None:
+            lines.extend(f'- {item["role"]} "{item["name"]}" [ref={item["ref"]}]' for item in PAGES[page]["elements"])
+        lines.append("```")
+        return "\n".join(lines)
+
+    def state_json(self) -> str:
+        """Browser Use's ``browser_get_state`` answer: a JSON object with the page's top-level URL."""
+        page = self.page
+        title = PAGES[page]["title"] if page is not None else ""
+        elements = PAGES[page]["elements"] if page is not None else []
+        state = {
+            "url": self.url,
+            "title": title,
+            "tabs": [{"url": self.url, "title": title}],
+            "interactive_elements": [
+                {"index": index, "tag": item["role"], "text": item["name"]} for index, item in enumerate(elements)
+            ],
+        }
+        return json.dumps(state, indent=2)
 
     def tab_list(self) -> str:
         """The one open tab, in the reference driver's report shape: the tab list, then the page state.
@@ -352,7 +384,15 @@ class BrowserState:
         element = self.element(ref) if ref else None
         if name.endswith("navigate") or name in {"open_url", "navigate_page", "new_page"}:
             text = self.navigate(str(arguments.get("url") or ""))
-            return text, text.startswith("Navigation failed")
+            failed = text.startswith("Navigation failed")
+            if not failed and self.server_name in NAVIGATED_ECHO_SERVERS:
+                # These drivers answer a navigation with the URL they were given, not a page report.
+                return f"Navigated to: {self.url}", False
+            return text, failed
+        if name == "browserbase_stagehand_get_url":
+            return self.url, False
+        if name == "browser_get_state":
+            return self.state_json(), False
         if name.endswith("navigate_back"):
             if self.history:
                 self.url = self.history.pop()

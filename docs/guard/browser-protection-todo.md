@@ -664,6 +664,13 @@ transcript in the pull request (after BP-T052).
     and each verb has a granted allow row (a site grant for routine verbs, an exact saved
     approval for the rest), so neither profile has a baseline gap left. The harness built-in
     profile's tools arrive as harness tools, not MCP calls, so the MCP rows cannot pin them yet.
+    Progress: Browser MCP, Browser Use and Browserbase now declare page probes
+    (`browser_snapshot`, `browser_get_state` and `browserbase_stagehand_get_url`), and the relay
+    reads a probe's answer in those drivers' own shapes (`mcp_relay_browser_probe_report.rs`): a
+    bare URL, a JSON state object's top-level `url`, and the `- Page URL:` list a snapshot opens
+    with. The stand-in answers in the same shapes, and their URL-less routine grant rows are now
+    allow rows, so their baseline gaps are gone. Puppeteer reports no page URL at all (its
+    navigation echoes the requested URL), and computer-use names no page, so their gaps stay.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

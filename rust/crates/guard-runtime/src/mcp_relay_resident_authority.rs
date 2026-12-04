@@ -38,6 +38,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             "available": self.inline_available,
             "answer": self.inline_answer.take(),
         });
+        let may_probe = self.page.may_probe();
         let page = self.page.for_decide();
         // A call allowed on the page the probe just confirmed was allowed by
         // a site grant: the probe is only asked for then.
@@ -45,7 +46,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             .filter(|page| page.confirmed)
             .map(|page| page.url.to_owned());
         let Some((message, request, expected)) =
-            prepare(facts, message, order, catalog, &inline, page)
+            prepare(facts, message, order, catalog, &inline, page, may_probe)
         else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
@@ -272,6 +273,7 @@ pub(super) fn prepare(
     catalog: &RelayCatalog,
     inline: &Value,
     page: Option<crate::mcp_relay_browser_page::SentPage<'_>>,
+    may_probe: bool,
 ) -> Option<(Value, Value, CatalogSnapshot)> {
     let frame = python_canonical(message).filter(|frame| frame.get("id") == message.get("id"))?;
     let call = frame.get("params")?.as_object()?;
@@ -297,6 +299,11 @@ pub(super) fn prepare(
         request
             .as_object_mut()?
             .insert("browser_page".to_owned(), page);
+    } else if may_probe {
+        // BP-T057: no page is known, so the resident may ask for the probe once.
+        request
+            .as_object_mut()?
+            .insert("browser_page_probe".to_owned(), Value::Bool(true));
     }
     Some((frame, request, expected))
 }
