@@ -108,6 +108,8 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
         "filed": _filed_intents(worker.store),
         # The driver ledger: a changed tool schema hash bumps the epoch and ends site grants.
         "ledger": _driver_ledger(worker.store),
+        # Every stored decision, newest last: a grant or exact allow the lookup may have read first.
+        "decisions": _decision_rows(worker.store),
     }
 
 
@@ -157,3 +159,18 @@ def _driver_ledger(store: GuardStore) -> dict[str, object]:
         "epochs": {str(key)[:8]: epoch for key, epoch in epochs},
         "tools": [f"{str(key)[:8]}:{name}:{str(schema)[:8]}" for key, name, schema in tools],
     }
+
+
+_DECISION_KEYS = ("artifact_id", "action", "source", "scope", "harness", "expires_at", "updated_at", "reason")
+
+
+def _decision_rows(store: GuardStore) -> list[dict[str, object]] | dict[str, str]:
+    try:
+        with store._connect() as connection:
+            cursor = connection.execute("select * from policy_decisions order by rowid")
+            columns = [column[0] for column in cursor.description]
+            rows = cursor.fetchall()
+    except sqlite3.Error as error:
+        return {"error": type(error).__name__}
+    keep = [(index, name) for index, name in enumerate(columns) if name in _DECISION_KEYS]
+    return [{name: str(row[index])[:96] for index, name in keep} for row in rows[-12:]]
