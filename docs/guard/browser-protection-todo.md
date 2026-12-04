@@ -665,7 +665,7 @@ transcript in the pull request (after BP-T052).
 
 ## Phase 2: sessions, sites, grants
 
-- [ ] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
+- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
   chain, with session digest, harness, driver identity hash, profile mode, first and last seen, known
   debugging ports, current origin. Module `rust/crates/guard-runtime/src/browser_session_store.rs`.
   Sessions expire with the harness session or after an idle bound.
@@ -675,8 +675,11 @@ transcript in the pull request (after BP-T052).
   - Landed: expiry when the harness session ends. Claude Code installs a `SessionEnd` hook, and both
     the direct hook lane and the daemon's lifecycle route drop that harness session's browser
     sessions, so its recorded debugging ports stop counting as held.
-  - Open: moving the schema step into the native `ensure_schema` op, which does not exist yet, and a
-    session-end signal for harnesses that send none (they keep the idle bound).
+  - Landed: the native schema chain. `ensure_native_schema` (`guard_store_native_schema.rs`) runs
+    the browser session and provider integration steps as one routed store write, and the daemon
+    runs it once on the home's store when it starts, off its ready path. Each step still runs before
+    its own writes, so a store the chain has not seen keeps working. Harnesses that send no
+    session-end signal keep the two-hour idle bound, which is the item's other expiry route.
 - [x] **BP-T060** Add targets `site-category`, `site`, `site-group`, `session-site` and duration
   `session` to `rust/crates/guard-runtime/src/temporary_mcp_grant.rs` with the selectors in PRD 5.5.
   Extend `guard_store_temporary_mcp.rs` (`covers`, `covered_request_ids`, `resolve_covered`) with
