@@ -111,6 +111,9 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert freshness["if"] == "steps.runtime-cache.outputs.cache-hit == 'true'"
     assert ".fingerprint" in freshness["run"]
     assert "git ls-files" in freshness["run"]
+    assert "HashSet[string]" in freshness["run"]
+    assert "Split-Path -Parent" in freshness["run"]
+    assert "PathType Container" in freshness["run"]
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:

@@ -54,9 +54,20 @@ runs:
         # discard compatible dep-info solely because checkout is newer.
         $stamp = $fingerprints[0].LastWriteTimeUtc.AddSeconds(-1)
         $paths = ((git ls-files) -split "`r?`n") | Where-Object { $_ }
+        $directories = [System.Collections.Generic.HashSet[string]]::new()
         foreach ($path in $paths) {
           if (Test-Path -LiteralPath $path -PathType Leaf) {
             (Get-Item -LiteralPath $path).LastWriteTimeUtc = $stamp
+          }
+          $parent = Split-Path -Parent $path
+          while ($parent) {
+            [void]$directories.Add($parent)
+            $parent = Split-Path -Parent $parent
+          }
+        }
+        foreach ($directory in $directories) {
+          if (Test-Path -LiteralPath $directory -PathType Container) {
+            (Get-Item -LiteralPath $directory).LastWriteTimeUtc = $stamp
           }
         }
     - uses: ./.github/actions/setup-rust
