@@ -24,13 +24,16 @@ export function EnvSelectStep({
   normalizedScope,
   parseError,
   onSelectFile,
+  onPasteContent,
 }: {
   normalizedScope: string;
   parseError: string | null;
   onSelectFile: (file: File | null | undefined) => void;
+  onPasteContent: (content: string) => void;
 }) {
   const [dragActive, setDragActive] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
+  const [pasteText, setPasteText] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
 
@@ -65,10 +68,21 @@ export function EnvSelectStep({
           <code className="font-mono">export KEY=VALUE</code> lines up to 512
           KB. Guard reads key names only for preview.
         </p>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60">
+          Dotfiles hide in the file dialog by default — press{" "}
+          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
+            ⌘⇧.
+          </kbd>{" "}
+          on macOS or{" "}
+          <kbd className="rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold">
+            Ctrl+H
+          </kbd>{" "}
+          on Linux to reveal <code className="font-mono">.env</code>, or paste
+          the file contents below instead.
+        </p>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".env,.env.*,text/plain"
           className="sr-only"
           aria-label="Choose .env file"
           onChange={(event) => {
@@ -132,7 +146,46 @@ export function EnvSelectStep({
       </div>
 
       <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">
-        <summary className="cursor-pointer list-none font-semibold text-brand-dark">
+        <summary className="cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2">
+            <HiMiniClipboardDocument
+              className="h-4 w-4 text-brand-blue"
+              aria-hidden="true"
+            />
+            Can&apos;t pick a hidden file? Paste the file contents instead
+          </span>
+        </summary>
+        <p className="mt-2 leading-5">
+          Open the <code className="font-mono">.env</code> file in your editor,
+          copy everything, and paste it here. The text is parsed locally in
+          memory and cleared immediately — nothing is stored or shown back.
+        </p>
+        <textarea
+          value={pasteText}
+          onChange={(event) => setPasteText(event.target.value)}
+          rows={5}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="KEY=value"
+          aria-label="Paste .env file contents"
+          className="mt-2.5 w-full rounded-lg border border-brand-dark/15 bg-white p-2.5 font-mono text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/40 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+        />
+        <button
+          type="button"
+          disabled={!pasteText.trim()}
+          onClick={() => {
+            const content = pasteText;
+            setPasteText("");
+            onPasteContent(content);
+          }}
+          className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand-blue px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+        >
+          Parse pasted contents
+        </button>
+      </details>
+
+      <details className="rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75">
+        <summary className="cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-2">
             <HiMiniCommandLine
               className="h-4 w-4 text-brand-blue"

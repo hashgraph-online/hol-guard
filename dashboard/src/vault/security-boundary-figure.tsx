@@ -41,27 +41,8 @@ export function SecurityBoundaryFigure({
   const storeLive = backendAvailable === true;
 
   return (
-    <section
-      aria-labelledby="vault-security-boundary-title"
-      className="rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7"
-    >
-      <h2
-        id="vault-security-boundary-title"
-        className="max-w-2xl text-balance text-2xl font-semibold tracking-tight text-brand-dark"
-      >
-        How .env import keeps every secret off disk, out of agents, and on your
-        device.
-      </h2>
-      <p className="mt-2 max-w-[68ch] text-sm leading-6 text-brand-dark/75">
-        Only the local Guard resident touches plaintext bytes, and only long
-        enough to seal them into {storeName}. Everything else sees{" "}
-        <code className="font-mono text-xs text-brand-dark">
-          guard-secret://
-        </code>{" "}
-        names.
-      </p>
-
-      <figure
+    <div className="space-y-6">
+<figure
         aria-labelledby="vault-boundary-caption"
         className="mt-6 space-y-4"
       >
@@ -186,6 +167,7 @@ export function SecurityBoundaryFigure({
         </figcaption>
       </figure>
 
+
       <ol className="mt-6 divide-y divide-brand-dark/10 border-t border-brand-dark/10">
         {CLAIMS.map((claim) => (
           <li
@@ -221,6 +203,6 @@ export function SecurityBoundaryFigure({
           working in that folder cannot read the old copy.
         </p>
       </div>
-    </section>
+    </div>
   );
 }

@@ -206,6 +206,45 @@ export function EnvImportDialog({
     }
   };
 
+  const handleParsedContent = (content: string) => {
+    setParseError(null);
+    setImportError(null);
+    wipeSecretMemory();
+    const epoch = readEpochRef.current;
+    let parsed: ReturnType<typeof parseDotEnvContent>;
+    try {
+      parsed = parseDotEnvContent("pasted contents", content);
+    } catch (error) {
+      setParseError(
+        error instanceof Error
+          ? error.message
+          : "Guard could not parse the pasted text. Copy a standard .env file and try again.",
+      );
+      return;
+    }
+    if (!openRef.current || epoch !== readEpochRef.current) {
+      parsed.values.clear();
+      return;
+    }
+    if (parsed.summary.rows.length === 0) {
+      parsed.values.clear();
+      setParseError(
+        "No KEY=VALUE entries were found in the pasted text. Copy the full contents of a standard .env file.",
+      );
+      return;
+    }
+    valuesRef.current = parsed.values;
+    setSummary(parsed.summary);
+    setSelectedIds(
+      new Set(
+        parsed.summary.rows
+          .filter((row) => row.status === "valid")
+          .map((row) => row.id),
+      ),
+    );
+    setStep("review");
+  };
+
   const toggleRow = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -370,6 +409,7 @@ export function EnvImportDialog({
             normalizedScope={normalizedScope}
             parseError={parseError}
             onSelectFile={(file) => void handleFile(file)}
+            onPasteContent={handleParsedContent}
           />
         ) : step === "review" && summary ? (
           <EnvReviewStep

@@ -1,4 +1,4 @@
-import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck, b as HiMiniCommandLine, ai as HiMiniClipboardDocument, a0 as HiMiniCheckCircle, B as Badge, w as HiMiniLockClosed, aB as HiMiniXMark, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, H as HiMiniPlus, $ as HiMiniDocumentText, W as WorkspacePageHeader, A as ActionButton, bJ as HiMiniArrowTopRightOnSquare, aD as HiMiniCloud } from "../guard-dashboard.js";
+import { f as fetchWithGuardAuth, bW as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, X as HiMiniArrowUpTray, aG as HiMiniExclamationTriangle, x as HiMiniShieldCheck, ai as HiMiniClipboardDocument, b as HiMiniCommandLine, a0 as HiMiniCheckCircle, B as Badge, w as HiMiniLockClosed, aB as HiMiniXMark, cZ as HiMiniInformationCircle, k as HiMiniArrowPath, h as HiMiniMagnifyingGlass, c_ as HiMiniTrash, c$ as HiMiniKey, $ as HiMiniDocumentText, R as HiMiniChevronDown, W as WorkspacePageHeader } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -534,10 +534,12 @@ function formatBytes(bytes) {
 function EnvSelectStep({
   normalizedScope,
   parseError,
-  onSelectFile
+  onSelectFile,
+  onPasteContent
 }) {
   const [dragActive, setDragActive] = reactExports.useState(false);
   const [cliCopied, setCliCopied] = reactExports.useState(false);
+  const [pasteText, setPasteText] = reactExports.useState("");
   const fileInputRef = reactExports.useRef(null);
   const terminalCliExample = `hol-guard secrets set 'guard-secret://native/${normalizedScope}/API_TOKEN#value' --value-stdin --json`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-5 px-5 py-6 sm:px-7", children: [
@@ -569,12 +571,24 @@ function EnvSelectStep({
             /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "export KEY=VALUE" }),
             " lines up to 512 KB. Guard reads key names only for preview."
           ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mx-auto mt-2 max-w-md text-xs leading-5 text-brand-dark/60", children: [
+            "Dotfiles hide in the file dialog by default — press",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold", children: "⌘⇧." }),
+            " ",
+            "on macOS or",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("kbd", { className: "rounded border border-brand-dark/15 bg-white px-1 font-sans text-[11px] font-semibold", children: "Ctrl+H" }),
+            " ",
+            "on Linux to reveal ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
+            ", or paste the file contents below instead."
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
               ref: fileInputRef,
               type: "file",
-              accept: ".env,.env.*,text/plain",
               className: "sr-only",
               "aria-label": "Choose .env file",
               onChange: (event) => {
@@ -654,7 +668,51 @@ function EnvSelectStep({
       title
     )) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer list-none font-semibold text-brand-dark", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          HiMiniClipboardDocument,
+          {
+            className: "h-4 w-4 text-brand-blue",
+            "aria-hidden": "true"
+          }
+        ),
+        "Can't pick a hidden file? Paste the file contents instead"
+      ] }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 leading-5", children: [
+        "Open the ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
+        " file in your editor, copy everything, and paste it here. The text is parsed locally in memory and cleared immediately — nothing is stored or shown back."
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "textarea",
+        {
+          value: pasteText,
+          onChange: (event) => setPasteText(event.target.value),
+          rows: 5,
+          autoComplete: "off",
+          spellCheck: false,
+          placeholder: "KEY=value",
+          "aria-label": "Paste .env file contents",
+          className: "mt-2.5 w-full rounded-lg border border-brand-dark/15 bg-white p-2.5 font-mono text-[11px] leading-5 text-brand-dark outline-none placeholder:text-brand-dark/40 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/25"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          disabled: !pasteText.trim(),
+          onClick: () => {
+            const content = pasteText;
+            setPasteText("");
+            onPasteContent(content);
+          },
+          className: "mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-brand-blue px-3 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-50",
+          children: "Parse pasted contents"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "rounded-xl border border-brand-dark/10 bg-surface-1/60 px-4 py-3 text-xs text-brand-dark/75", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer list-none font-semibold text-brand-dark [&::-webkit-details-marker]:hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           HiMiniCommandLine,
           {
@@ -1261,6 +1319,40 @@ function EnvImportDialog({
       );
     }
   };
+  const handleParsedContent = (content) => {
+    setParseError(null);
+    setImportError(null);
+    wipeSecretMemory();
+    const epoch = readEpochRef.current;
+    let parsed;
+    try {
+      parsed = parseDotEnvContent("pasted contents", content);
+    } catch (error) {
+      setParseError(
+        error instanceof Error ? error.message : "Guard could not parse the pasted text. Copy a standard .env file and try again."
+      );
+      return;
+    }
+    if (!openRef.current || epoch !== readEpochRef.current) {
+      parsed.values.clear();
+      return;
+    }
+    if (parsed.summary.rows.length === 0) {
+      parsed.values.clear();
+      setParseError(
+        "No KEY=VALUE entries were found in the pasted text. Copy the full contents of a standard .env file."
+      );
+      return;
+    }
+    valuesRef.current = parsed.values;
+    setSummary(parsed.summary);
+    setSelectedIds(
+      new Set(
+        parsed.summary.rows.filter((row) => row.status === "valid").map((row) => row.id)
+      )
+    );
+    setStep("review");
+  };
   const toggleRow = (id) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -1408,7 +1500,8 @@ function EnvImportDialog({
               {
                 normalizedScope,
                 parseError,
-                onSelectFile: (file) => void handleFile(file)
+                onSelectFile: (file) => void handleFile(file),
+                onPasteContent: handleParsedContent
               }
             ) : step === "review" && summary ? /* @__PURE__ */ jsxRuntimeExports.jsx(
               EnvReviewStep,
@@ -1799,7 +1892,6 @@ function VaultReferencesSection({
   deletingId,
   onRefresh,
   onOpenImport,
-  onOpenManual,
   onVerify,
   onDelete
 }) {
@@ -2071,44 +2163,30 @@ function VaultReferencesSection({
             query,
             "”."
           ] }) })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-5 p-5 sm:grid-cols-[auto_1fr] sm:items-center sm:p-8", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-brand-dark/25 bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-8 w-8", "aria-hidden": "true" }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-lg font-semibold text-brand-dark", children: "No keys in Vault yet." }),
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-8", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-brand-dark/25 bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-6 w-6", "aria-hidden": "true" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-base font-semibold text-brand-dark", children: "No keys in Vault yet." }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: [
               "Import a project ",
               /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
               " file to seal its keys into ",
               storeName,
-              " in seconds, or add a single token from your terminal."
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap gap-2.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  onClick: onOpenImport,
-                  className: "inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpTray, { className: "h-4 w-4", "aria-hidden": "true" }),
-                    "Import .env file"
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  onClick: onOpenManual,
-                  className: "inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlus, { className: "h-4 w-4", "aria-hidden": "true" }),
-                    "Add via terminal"
-                  ]
-                }
-              )
+              " in seconds."
             ] })
-          ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: onOpenImport,
+              className: "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpTray, { className: "h-4 w-4", "aria-hidden": "true" }),
+                "Import .env file"
+              ]
+            }
+          )
         ] })
       ]
     }
@@ -2137,195 +2215,219 @@ function SecurityBoundaryFigure({
 }) {
   const storeName = backendDisplayName(backend);
   const storeLive = backendAvailable === true;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "section",
-    {
-      "aria-labelledby": "vault-security-boundary-title",
-      className: "rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7",
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "h2",
-          {
-            id: "vault-security-boundary-title",
-            className: "max-w-2xl text-balance text-2xl font-semibold tracking-tight text-brand-dark",
-            children: "How .env import keeps every secret off disk, out of agents, and on your device."
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: [
-          "Only the local Guard resident touches plaintext bytes, and only long enough to seal them into ",
-          storeName,
-          ". Everything else sees",
-          " ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs text-brand-dark", children: "guard-secret://" }),
-          " ",
-          "names."
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "figure",
-          {
-            "aria-labelledby": "vault-boundary-caption",
-            className: "mt-6 space-y-4",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative rounded-2xl border border-brand-dark/25 bg-white p-4 pt-6 sm:p-6 sm:pt-7", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "absolute -top-2.5 left-4 bg-white px-2 text-xs font-semibold text-brand-dark", children: "Your device · 127.0.0.1 loopback only" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-dark/10 bg-surface-1 p-3.5", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          HiMiniDocumentText,
-                          {
-                            className: "h-4 w-4 text-brand-dark/75",
-                            "aria-hidden": "true"
-                          }
-                        ),
-                        "Local .env picker"
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
-                        "1"
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: "Reads key names only in RAM. Values stay hidden and wipe on finish." })
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-6", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "figure",
+      {
+        "aria-labelledby": "vault-boundary-caption",
+        className: "mt-6 space-y-4",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative rounded-2xl border border-brand-dark/25 bg-white p-4 pt-6 sm:p-6 sm:pt-7", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "absolute -top-2.5 left-4 bg-white px-2 text-xs font-semibold text-brand-dark", children: "Your device · 127.0.0.1 loopback only" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-dark/10 bg-surface-1 p-3.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      HiMiniDocumentText,
+                      {
+                        className: "h-4 w-4 text-brand-dark/75",
+                        "aria-hidden": "true"
+                      }
+                    ),
+                    "Local .env picker"
                   ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden items-center md:flex", "aria-hidden": "true", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0.5 w-6 bg-brand-blue" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-brand-blue" })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-blue/50 bg-brand-blue/[0.04] p-3.5", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          HiMiniShieldCheck,
-                          {
-                            className: "h-4 w-4 text-brand-blue",
-                            "aria-hidden": "true"
-                          }
-                        ),
-                        "Guard resident"
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
-                        "2"
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: "Loopback-only Rust edge. Seals AES-256-GCM and zeroizes RAM." })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden items-center md:flex", "aria-hidden": "true", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0.5 w-6 bg-brand-blue" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-brand-blue" })
-                  ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-dark/10 bg-surface-1 p-3.5", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(
-                          HiMiniLockClosed,
-                          {
-                            className: "h-4 w-4 text-brand-dark/75",
-                            "aria-hidden": "true"
-                          }
-                        ),
-                        storeName
-                      ] }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
-                        "3"
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: storeLive ? "Reachable on this machine; writes verify on read-back. No plaintext fallback." : backendAvailable === false ? "Unavailable — import fails closed until unlocked." : "OS-protected credential store. Fails closed if unavailable." })
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
+                    "1"
                   ] })
                 ] }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 grid gap-3 border-t border-dashed border-brand-dark/25 pt-4 sm:grid-cols-2", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-brand-dark/25 bg-white px-3.5 py-3", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "inline-flex items-center gap-1.5 text-xs font-semibold text-brand-dark", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(
-                        HiMiniXMark,
-                        {
-                          className: "h-4 w-4 text-brand-dark/50",
-                          "aria-hidden": "true"
-                        }
-                      ),
-                      "Coding agents, transcripts, and receipts"
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs leading-5 text-brand-dark/70", children: [
-                      "Never receive secret bytes — only opaque",
-                      " ",
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "guard-secret://" }),
-                      " handles and SHA-256 digests."
-                    ] })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: "Reads key names only in RAM. Values stay hidden and wipe on finish." })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden items-center md:flex", "aria-hidden": "true", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0.5 w-6 bg-brand-blue" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-brand-blue" })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-blue/50 bg-brand-blue/[0.04] p-3.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      HiMiniShieldCheck,
+                      {
+                        className: "h-4 w-4 text-brand-blue",
+                        "aria-hidden": "true"
+                      }
+                    ),
+                    "Guard resident"
                   ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-brand-dark/25 bg-white px-3.5 py-3", children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "inline-flex items-center gap-1.5 text-xs font-semibold text-brand-dark", children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(
-                        HiMiniXMark,
-                        {
-                          className: "h-4 w-4 text-brand-dark/50",
-                          "aria-hidden": "true"
-                        }
-                      ),
-                      "Browser storage, telemetry, and hol.org"
-                    ] }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs leading-5 text-brand-dark/70", children: "Hosted origins are hard-blocked at the daemon edge. Zero values touch localStorage or outbound networks." })
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
+                    "2"
                   ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: "Loopback-only Rust edge. Seals AES-256-GCM and zeroizes RAM." })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden items-center md:flex", "aria-hidden": "true", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0.5 w-6 bg-brand-blue" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-brand-blue" })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-brand-dark/10 bg-surface-1 p-3.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      HiMiniLockClosed,
+                      {
+                        className: "h-4 w-4 text-brand-dark/75",
+                        "aria-hidden": "true"
+                      }
+                    ),
+                    storeName
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
+                    "3"
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-xs leading-5 text-brand-dark/75", children: storeLive ? "Reachable on this machine; writes verify on read-back. No plaintext fallback." : backendAvailable === false ? "Unavailable — import fails closed until unlocked." : "OS-protected credential store. Fails closed if unavailable." })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 grid gap-3 border-t border-dashed border-brand-dark/25 pt-4 sm:grid-cols-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-brand-dark/25 bg-white px-3.5 py-3", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "inline-flex items-center gap-1.5 text-xs font-semibold text-brand-dark", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    HiMiniXMark,
+                    {
+                      className: "h-4 w-4 text-brand-dark/50",
+                      "aria-hidden": "true"
+                    }
+                  ),
+                  "Coding agents, transcripts, and receipts"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs leading-5 text-brand-dark/70", children: [
+                  "Never receive secret bytes — only opaque",
+                  " ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: "guard-secret://" }),
+                  " handles and SHA-256 digests."
                 ] })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "figcaption",
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-brand-dark/25 bg-white px-3.5 py-3", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "inline-flex items-center gap-1.5 text-xs font-semibold text-brand-dark", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    HiMiniXMark,
+                    {
+                      className: "h-4 w-4 text-brand-dark/50",
+                      "aria-hidden": "true"
+                    }
+                  ),
+                  "Browser storage, telemetry, and hol.org"
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs leading-5 text-brand-dark/70", children: "Hosted origins are hard-blocked at the daemon edge. Zero values touch localStorage or outbound networks." })
+              ] })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "figcaption",
+            {
+              id: "vault-boundary-caption",
+              className: "max-w-[68ch] text-xs leading-5 text-brand-dark/75",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Fig. 1" }),
+                " Trust boundary for local .env import into ",
+                storeName,
+                ".",
+                " ",
+                storeLive ? `${storeName} is ready on this machine.` : backendAvailable === false ? "The local OS store is currently unavailable; Guard will refuse writes rather than downgrade to plaintext." : "Live store status is checked whenever you open Vault on your local daemon."
+              ]
+            }
+          )
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-6 divide-y divide-brand-dark/10 border-t border-brand-dark/10", children: CLAIMS.map((claim) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "li",
+      {
+        className: "grid gap-2 py-4 sm:grid-cols-[auto_1fr] sm:items-start sm:gap-4",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
+            claim.number
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: claim.title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: claim.detail })
+          ] })
+        ]
+      },
+      claim.number
+    )) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex items-start gap-3 rounded-xl bg-surface-1 px-4 py-3.5 text-xs leading-5 text-brand-dark/75", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        HiMiniCheckCircle,
+        {
+          className: "mt-0.5 h-4 w-4 shrink-0 text-brand-blue",
+          "aria-hidden": "true"
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Honest boundary:" }),
+        " ",
+        "Vault keeps keys out of your project files, prompts, and agent logs. After importing, remove plaintext values from your",
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-brand-dark", children: ".env" }),
+        " file so agents working in that folder cannot read the old copy."
+      ] })
+    ] })
+  ] });
+}
+function VaultEducation({
+  backend,
+  backendAvailable
+}) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "section",
+    {
+      "aria-labelledby": "vault-education-summary",
+      className: "rounded-2xl border border-brand-dark/10 bg-white",
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "group", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "summary",
+          {
+            id: "vault-education-summary",
+            className: "flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 sm:px-7 [&::-webkit-details-marker]:hidden",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-base font-semibold tracking-tight text-brand-dark", children: "How Vault keeps keys out of agent reach" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 block text-xs leading-5 text-brand-dark/65", children: "The boundary figure, three claims, and the honest limit — for when you want the proof." })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                HiMiniChevronDown,
                 {
-                  id: "vault-boundary-caption",
-                  className: "max-w-[68ch] text-xs leading-5 text-brand-dark/75",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Fig. 1" }),
-                    " Trust boundary for local .env import into ",
-                    storeName,
-                    ".",
-                    " ",
-                    storeLive ? `${storeName} is ready on this machine.` : backendAvailable === false ? "The local OS store is currently unavailable; Guard will refuse writes rather than downgrade to plaintext." : "Live store status is checked whenever you open Vault on your local daemon."
-                  ]
+                  className: "h-5 w-5 shrink-0 text-brand-dark/50 transition-transform duration-200 group-open:rotate-180",
+                  "aria-hidden": "true"
                 }
               )
             ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-6 divide-y divide-brand-dark/10 border-t border-brand-dark/10", children: CLAIMS.map((claim) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "li",
-          {
-            className: "grid gap-2 py-4 sm:grid-cols-[auto_1fr] sm:items-start sm:gap-4",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-dark text-[11px] font-semibold text-white", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Claim " }),
-                claim.number
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: claim.title }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: claim.detail })
-              ] })
-            ]
-          },
-          claim.number
-        )) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex items-start gap-3 rounded-xl bg-surface-1 px-4 py-3.5 text-xs leading-5 text-brand-dark/75", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-brand-dark/10 px-5 pb-6 pt-6 sm:px-7", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
-            HiMiniCheckCircle,
+            SecurityBoundaryFigure,
             {
-              className: "mt-0.5 h-4 w-4 shrink-0 text-brand-blue",
-              "aria-hidden": "true"
+              backend,
+              backendAvailable
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Honest boundary:" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 border-t border-brand-dark/10 pt-4 text-xs leading-5 text-brand-dark/65", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Coming next:" }),
             " ",
-            "Vault keeps keys out of your project files, prompts, and agent logs. After importing, remove plaintext values from your",
-            " ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-brand-dark", children: ".env" }),
-            " file so agents working in that folder cannot read the old copy."
+            "running a command with a saved key filled in after you approve it, so the agent gets the result but never the key."
           ] })
         ] })
-      ]
+      ] })
     }
   );
 }
-function VaultWorkspace({ onNavigate }) {
+function VaultWorkspace({ onNavigate: _onNavigate }) {
   const [references, setReferences] = reactExports.useState([]);
   const [backend, setBackend] = reactExports.useState("unavailable");
   const [backendAvailable, setBackendAvailable] = reactExports.useState(
@@ -2417,33 +2519,7 @@ function VaultWorkspace({ onNavigate }) {
       WorkspacePageHeader,
       {
         title: "Vault",
-        description: "Import .env files or individual API keys into your computer's keychain so agents work with a guard-secret:// name instead of the key itself.",
-        actions: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2.5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            ActionButton,
-            {
-              ref: importTriggerRef,
-              type: "button",
-              onClick: openImport,
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpTray, { className: "h-4 w-4", "aria-hidden": "true" }),
-                "Import .env file"
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: openManual,
-              className: "inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/40 focus:ring-offset-2",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlus, { className: "h-4 w-4", "aria-hidden": "true" }),
-                "Add via terminal"
-              ]
-            }
-          )
-        ] })
+        description: "Seal API keys into your computer's keychain. Agents work with value-free references, never the keys."
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -2465,12 +2541,13 @@ function VaultWorkspace({ onNavigate }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
             " file into ",
             storeName,
-            " in one guided local step so every key stays sealed on your device."
+            " so every key stays sealed on your device."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
+                ref: importTriggerRef,
                 type: "button",
                 onClick: openImport,
                 className: "inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-white/90 focus:outline-none focus:ring-2 focus:ring-white/70",
@@ -2497,7 +2574,6 @@ function VaultWorkspace({ onNavigate }) {
             BrandHeroFacts,
             {
               facts: [
-                `${references.length} saved reference${references.length === 1 ? "" : "s"}`,
                 `Stored in ${storeName}`,
                 "Values never shown on this page"
               ]
@@ -2518,183 +2594,11 @@ function VaultWorkspace({ onNavigate }) {
         deletingId,
         onRefresh: () => void refresh(),
         onOpenImport: openImport,
-        onOpenManual: openManual,
         onVerify: (item) => void handleVerify(item),
         onDelete: (item) => void handleDelete(item)
       }
     ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SecurityBoundaryFigure,
-      {
-        backend,
-        backendAvailable
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "section",
-      {
-        "aria-labelledby": "vault-why-title",
-        className: "rounded-2xl border border-brand-dark/10 bg-white p-5 sm:p-7",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "h2",
-            {
-              id: "vault-why-title",
-              className: "max-w-2xl text-balance text-2xl font-semibold tracking-tight text-brand-dark",
-              children: "Why set it up: a key an agent can read is a key it can leak."
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: "Agents copy what they read into logs, commits, and tool calls. The safest key is one that never enters their context." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 grid gap-6 border-t border-brand-dark/10 pt-6 md:grid-cols-2 md:gap-10", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: "Without Vault" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-3", children: [
-                "Keys sit in .env files that any agent in the project can open.",
-                "A key pasted into chat stays in the transcript.",
-                "Keys passed as command arguments show up in shell history and process lists."
-              ].map((text) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "li",
-                {
-                  className: "flex gap-3 text-sm leading-6 text-brand-dark/75",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      HiMiniXMark,
-                      {
-                        className: "mt-1 h-4 w-4 shrink-0 text-brand-dark/45",
-                        "aria-hidden": "true"
-                      }
-                    ),
-                    text
-                  ]
-                },
-                text
-              )) })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: "With Vault" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-3", children: [
-                "Keys live in macOS Keychain, Windows Credential Manager, or Linux Secret Service inside an AES-256-GCM envelope.",
-                "Import a .env file locally over 127.0.0.1 — or pipe single values from your terminal — with zero values shown or persisted in the browser.",
-                "Projects and agents refer to keys by their guard-secret:// name, which never contains the value."
-              ].map((text) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "li",
-                {
-                  className: "flex gap-3 text-sm leading-6 text-brand-dark/75",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      HiMiniCheckCircle,
-                      {
-                        className: "mt-1 h-4 w-4 shrink-0 text-brand-blue",
-                        "aria-hidden": "true"
-                      }
-                    ),
-                    text
-                  ]
-                },
-                text
-              )) })
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex items-start gap-3 rounded-xl bg-surface-1 p-4 text-sm leading-6 text-brand-dark/80", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              HiMiniInformationCircle,
-              {
-                className: "mt-0.5 h-5 w-5 shrink-0 text-brand-attention",
-                "aria-hidden": "true"
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Available now:" }),
-              " ",
-              "importing ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono", children: ".env" }),
-              " files locally, saving, verifying, replacing, and deleting keys in your OS keychain.",
-              " ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Coming next:" }),
-              " ",
-              "running a command with a saved key filled in after you approve it, so the agent gets the result but never the key."
-            ] })
-          ] })
-        ]
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "section",
-      {
-        "aria-labelledby": "vault-providers-title",
-        className: "overflow-hidden rounded-2xl border border-brand-dark/10 bg-white",
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4 border-b border-brand-dark/10 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "h2",
-                {
-                  id: "vault-providers-title",
-                  className: "text-2xl font-semibold tracking-tight text-brand-dark",
-                  children: "Provider connections"
-                }
-              ),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-[68ch] text-sm leading-6 text-brand-dark/75", children: "External provider connections are not available yet. When they ship, they will stay off until a local administrator enables a reviewed connection." })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                onClick: () => onNavigate("/extensions/integrations"),
-                className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-dark/15 bg-white px-4 py-2.5 text-sm font-semibold text-brand-dark hover:bg-surface-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30",
-                children: [
-                  "Browse provider integrations",
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    HiMiniArrowTopRightOnSquare,
-                    {
-                      className: "h-4 w-4 opacity-60",
-                      "aria-hidden": "true"
-                    }
-                  )
-                ]
-              }
-            )
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "divide-y divide-brand-dark/10 md:grid md:grid-cols-2 md:divide-x md:divide-y-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "p-5 sm:p-7", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCloud, { className: "h-5 w-5", "aria-hidden": "true" }) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "warning", children: "Not yet available" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-base font-semibold text-brand-dark", children: "External vault providers" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-sm leading-6 text-brand-dark/75", children: "Browse provider contributions and review their declared scope, connection model, and bounded read capability." }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => onNavigate("/extensions/integrations"),
-                  className: "mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-blue hover:bg-surface-1 hover:text-brand-dark",
-                  children: [
-                    "Open provider catalog",
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(
-                      HiMiniArrowTopRightOnSquare,
-                      {
-                        className: "h-4 w-4 opacity-60",
-                        "aria-hidden": "true"
-                      }
-                    )
-                  ]
-                }
-              )
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "p-5 sm:p-7", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex h-10 w-10 items-center justify-center rounded-lg bg-surface-1 text-brand-blue", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "h-5 w-5", "aria-hidden": "true" }) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { children: "Contribution guide" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-4 text-base font-semibold text-brand-dark", children: "Build an integration" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1.5 text-sm leading-6 text-brand-dark/75", children: "Provider authors can ship a typed manifest, synthetic conformance fixture, and setup guide without handling agent prompts." }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-xs font-semibold text-brand-dark/55", children: "Disabled by default · resident delivery only" })
-            ] })
-          ] })
-        ]
-      }
-    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(VaultEducation, { backend, backendAvailable }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       EnvImportDialog,
       {
