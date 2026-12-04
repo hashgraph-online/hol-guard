@@ -102,6 +102,6 @@ fn inert_probe(
     super::super::super::git_local_writes::inert(&effective, &repository).then_some(probe)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "workspace_contained_ignore_probe_tests.rs"]
 mod tests;

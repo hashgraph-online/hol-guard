@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::IgnoreProbe;
 use crate::pretool::PathContext;
 use std::path::Path;
