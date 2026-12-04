@@ -311,11 +311,14 @@ fn git_dir_routed_reads_keep_the_directory_review() {
 }
 
 /// A checkout whose own folder carries the given name, with nothing of the
-/// process id in that name.
+/// process id in that name. Each call gets its own parent, so tests running
+/// at once never share a checkout.
 fn named_checkout(name: &str, files: &[&str]) -> Repository {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let parent = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/feature-directory-fixtures")
-        .join(format!("named-{}", std::process::id()));
+        .join(format!("named-{}-{call}", std::process::id()));
     let root = parent.join(name);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join(".git")).unwrap();

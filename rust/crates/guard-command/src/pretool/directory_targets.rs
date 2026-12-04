@@ -83,10 +83,12 @@ fn verified_cwd_target_with(
     };
     // A checkout named for its service (`~/Code/token-service`) trips the
     // name screen on its own folder; that screen is settled once the target
-    // resolves, against the path with the folder renamed.
-    let checkout_named = !cfg!(windows) && super::sensitive_command(value);
+    // resolves, against the path with the folder renamed. Windows keeps the
+    // name screen on every target.
+    let checkout_named = super::sensitive_command(value);
     if context.home_dir.is_none()
         || context.cwd.is_none()
+        || (cfg!(windows) && checkout_named)
         || !safe_directory_target_shape(value, literal_brackets)
     {
         return None;
