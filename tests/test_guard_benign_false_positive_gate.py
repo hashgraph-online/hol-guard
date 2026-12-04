@@ -121,6 +121,12 @@ _FIXED_TOOLS = {
     "edit": "edit",
     # Oh My Pi's session-state bookkeeping: an `op` plus the objective and budget it carries.
     "goal": "goal",
+    # Harness built-in browser tools (`browser.harness-builtins.json`): OpenClaw's `browser`, Cline's
+    # `browser_action` and the plain URL openers. They reach Guard as harness tools, not MCP calls.
+    "harness_browser": "browser",
+    "harness_browser_action": "browser_action",
+    "open_url": "open_url",
+    "visit_url": "visit_url",
 }
 # A pending marker names the open work that owns the case. "unassigned" still
 # prompts and has no owner yet. A merged PR is never a marker: once its fix
