@@ -102,8 +102,12 @@ const MAX_PASSES: usize = 8;
 /// looks modules up dynamically. Another module may load `urllib.request`
 /// (`xml.sax.saxutils` does), and a script that then reaches the `urllib`
 /// package gets the network without importing it.
+///
+/// Non-ASCII text keeps the original too: Python folds compatibility
+/// spellings of identifiers (`ｇｅｔａｔｔｒ`) into the ASCII names, which the
+/// patterns here would not see.
 pub(super) fn set_aside(code: &str) -> Cow<'_, str> {
-    if !URLLIB.is_match(code) || reaches_dynamically(code) {
+    if !URLLIB.is_match(code) || !code.is_ascii() || reaches_dynamically(code) {
         return code.into();
     }
     let mut renamed = code.to_owned();

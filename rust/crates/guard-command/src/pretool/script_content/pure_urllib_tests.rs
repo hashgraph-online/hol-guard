@@ -63,6 +63,7 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse, pickle\npickle.loads(data)\n",
         "import urllib.parse, xml.sax.saxutils as s\nu = s.quoteattr.__globals__['url' + 'lib']\n",
         "import urllib.parse\nfor c in ().__class__.__base__.__subclasses__(): pass\n",
+        "import urllib.parse, xml.sax.saxutils as s\nu = \u{ff47}\u{ff45}\u{ff54}attr(s, 'url' + 'lib')\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }
