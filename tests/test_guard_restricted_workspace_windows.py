@@ -435,6 +435,20 @@ def test_a_tree_removal_retries_only_file_and_folder_removals(tmp_path):
         windows._retry_read_only(os.scandir, str(tmp_path), None)
 
 
+def test_a_read_only_file_with_another_hard_link_keeps_its_attribute(tmp_path):
+    outside = tmp_path / "store" / "app.js"
+    outside.parent.mkdir()
+    outside.write_text("x")
+    outside.chmod(stat.S_IREAD)
+    linked = tmp_path / "work" / "app.js"
+    linked.parent.mkdir()
+    os.link(outside, linked)
+    with pytest.raises(PermissionError):
+        windows._retry_read_only(os.unlink, str(linked), None)
+    assert not os.stat(outside).st_mode & stat.S_IWRITE
+    assert linked.exists()
+
+
 def test_a_remove_step_fails_like_rm_for_a_missing_file_or_a_folder(windows_sink, capsys):
     state, _, call, root = windows_sink
     (root / "src").mkdir()

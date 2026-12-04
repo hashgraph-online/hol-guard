@@ -176,8 +176,16 @@ def _raise(error: OSError) -> None:
 
 
 def _writable(path: str) -> None:
-    """Clear the read-only attribute, which Windows keeps from removing a file."""
-    os.chmod(path, os.lstat(path).st_mode | stat.S_IWRITE)
+    """Clear the read-only attribute, which Windows keeps from removing a file.
+
+    Windows keeps one attribute for every name of a file, so clearing it on an
+    entry with another hard link would make that other name writable too. Such
+    an entry keeps its attribute and its removal fails as `rm` would.
+    """
+    status = os.lstat(path)
+    if not stat.S_ISDIR(status.st_mode) and status.st_nlink > 1:
+        raise PermissionError(f"cannot remove {path}: the file has other hard links")
+    os.chmod(path, status.st_mode | stat.S_IWRITE)
 
 
 def _retry_read_only(function: Callable[..., object], path: str, _error: object) -> None:
