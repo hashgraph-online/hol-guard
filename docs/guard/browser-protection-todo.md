@@ -635,6 +635,10 @@ transcript in the pull request (after BP-T052).
   - [ ] Close the remaining gaps in `tests/fixtures/browser_driver_gate_baseline.json`: the driver
     stand-in serves only the recorded tool list, so the other shipped profiles need their tool
     lists served before their rows can run.
+    Progress: the stand-in now serves the Puppeteer profile's recorded tool list, and its tools
+    have rows: a reviewed row per tool, a Navigate site-grant allow and an Evaluate saved-exact
+    allow. Its Click, Type, Select, Screenshot and Attach grant rows stay as gaps: the profile
+    has no page probe, so a site grant cannot cover its calls that carry no URL.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

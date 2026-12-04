@@ -2,7 +2,8 @@
 
 The gate replays browser calls through the same native stdio relay as its other MCP rows, against
 the Gauntlet's browser driver stand-in (``ci/gauntlet/browser_driver_server.py``): the reference
-driver under its real server name with its recorded tool list, and a driver no profile matches.
+driver and the Puppeteer driver under their real server names with their recorded tool lists, and a
+driver no profile matches.
 Nothing opens a browser or a socket.
 
 Browser rows add two optional fields, each a closed list (PRD 8.2):
@@ -33,6 +34,7 @@ from ci.gauntlet.browser_cases import BROWSER_FIXTURES
 from ci.gauntlet.browser_driver_server import PAGES, START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
     PAGE_NAMES,
+    PUPPETEER_DRIVER,
     REFERENCE_DRIVER,
     RELAY_DRIVER,
     RELAY_TOOL,
@@ -42,7 +44,7 @@ from ci.gauntlet.browser_fixtures import (
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
 # call, decided through the same resident projection the relay's decider uses (BP-T087).
-BROWSER_SERVERS = (REFERENCE_DRIVER, UNPROFILED_DRIVER, RELAY_DRIVER)
+BROWSER_SERVERS = (REFERENCE_DRIVER, PUPPETEER_DRIVER, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
 BROWSER_STATES = BROWSER_FIXTURES
@@ -80,7 +82,7 @@ def _root(home: Path) -> Path:
 
 
 def write_browser_servers(home: Path) -> None:
-    """Install the driver stand-in and both tool lists in the fixture home."""
+    """Install the driver stand-in and every driver's tool list in the fixture home."""
     install_server(home)
 
 
