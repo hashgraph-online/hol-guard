@@ -157,3 +157,63 @@ fn secret_named_scripts_are_not_granted() {
         assert_eq!(scratch.grant(&format!("python3 {}", path.display())), None);
     }
 }
+
+/// A scratch script that puts the project on `sys.path` and imports it reads
+/// only workspace modules, which the sandbox reads anyway, so it is granted
+/// as the same script fed `PYTHONPATH` is. A module outside the workspace, a
+/// sibling beside the script, or an imported module that uses the network
+/// keeps the review.
+#[test]
+fn a_script_importing_the_workspace_through_sys_path_is_granted() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/pkg/__init__.py", "from .core import run\n");
+    scratch.write(
+        "workspace/pkg/core.py",
+        "import math\ndef run():\n    return math.pi\n",
+    );
+    let script = scratch.write(
+        "scratch/check.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nfrom pkg import run\nprint(run())\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", script.display())),
+        Some(script.clone())
+    );
+
+    scratch.write("lib/other/__init__.py", "X = 1\n");
+    let outside = scratch.write(
+        "scratch/outside.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport other\n",
+            scratch.root.join("lib").display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", outside.display())),
+        None
+    );
+
+    scratch.write("scratch/helper.py", "X = 1\n");
+    let sibling = scratch.write("scratch/sibling.py", "import helper\nprint(helper.X)\n");
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", sibling.display())),
+        None
+    );
+
+    scratch.write("workspace/net/__init__.py", "import socket\n");
+    let network = scratch.write(
+        "scratch/network.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport net\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(
+        scratch.grant(&format!("python3 {}", network.display())),
+        None
+    );
+}

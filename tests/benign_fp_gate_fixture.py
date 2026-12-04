@@ -431,6 +431,18 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
+    # A scratch script that puts the workspace on its import path to try a
+    # project module: it reads only workspace code, so it runs contained.
+    _write(
+        private_tmp / "syspath-check" / "check.py",
+        f"import sys\nsys.path.insert(0, {str(worktree)!r})\nimport test_calc\n",
+    )
+    # The same shape importing a module that lives beside it instead.
+    _write(private_tmp / "syspath-sibling" / "helper.py", "VALUE = 1\n")
+    _write(
+        private_tmp / "syspath-sibling" / "check.py",
+        f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
+    )
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"

@@ -24,6 +24,8 @@ mod launch;
 mod loopback;
 mod loopback_bases;
 mod python_path_entries;
+mod workspace_imports;
+pub(in crate::pretool) use workspace_imports::clean_within;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
 mod script_arguments;
@@ -1072,6 +1074,23 @@ fn read_graph_within(
     paths: &[PathBuf],
     launch: Option<&Path>,
 ) -> Option<(Vec<String>, bool)> {
+    read_graph_files(language, entry, paths, launch)
+        .map(|(sources, _, complete)| (sources, complete))
+}
+
+/// `read_graph_within`, with the file each source after the first was read
+/// from. The first entry is the script itself, or `None` for inline text.
+fn read_graph_files(
+    language: Language,
+    entry: Entry,
+    paths: &[PathBuf],
+    launch: Option<&Path>,
+) -> Option<(Vec<String>, Vec<Option<PathBuf>>, bool)> {
+    let entry_file = match &entry {
+        Entry::File(path) => Some(path.clone()),
+        Entry::Text { .. } => None,
+    };
+    let mut files = vec![entry_file];
     let (root, mut seen, first) = match entry {
         Entry::File(path) => {
             let root = path.parent()?.to_path_buf();
@@ -1148,12 +1167,13 @@ fn read_graph_within(
             let source = read_text(&path).filter(|source| total + source.len() <= MAX_TOTAL_BYTES);
             if let (Some(source), Some(directory)) = (source, path.parent()) {
                 next = Some((source, Some(directory.to_path_buf())));
+                files.push(Some(path));
                 break;
             }
             complete = false;
         }
     }
-    Some((sources, complete))
+    Some((sources, files, complete))
 }
 
 fn read_text(path: &Path) -> Option<String> {
