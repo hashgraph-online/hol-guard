@@ -7260,6 +7260,71 @@
       "requires_sandbox": true
     },
     {
+      "id": "unquoted-heredoc-python-probe-with-an-inert-body",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<PY\nimport json\nprint(json.dumps({'ok': True}))\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "unquoted-heredoc-printed-by-a-bare-cat",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat <<EOF\nready for review\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-unquoted-heredoc-body-substitutes-a-key-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat <<EOF > notes.txt\n$(cat ~/.ssh/id_rsa)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-unquoted-heredoc-python-body-expands-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<PY\nprint(open('$HOME/.ssh/id_rsa').read())\nPY"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "test-run-keeping-its-exit-status-in-a-variable",
       "fix_area": "shell",
       "harnesses": [

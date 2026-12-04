@@ -14,6 +14,8 @@ mod cursor_compaction_writes;
 pub(in crate::pretool) mod cursor_project_reads;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
+#[path = "inert_unquoted_heredocs.rs"]
+pub(in crate::pretool) mod inert_unquoted_heredocs;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
@@ -398,7 +400,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 let judged = contained_publish::rejudge(judged, payload, context, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
-            substituted_input::rejudge(judge(payload), payload, context, judge)
+            let settle = |payload: &Value| {
+                substituted_input::rejudge(judge(payload), payload, context, judge)
+            };
+            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
         })
     });
     // Name what kept the extension controls from evaluating the command, a
