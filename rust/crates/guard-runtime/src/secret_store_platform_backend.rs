@@ -23,26 +23,35 @@ pub(crate) fn keychain_dialogs_allowed(stdin_is_terminal: bool, stderr_is_termin
 }
 
 /// Turn keychain interaction off for the rest of this process unless a person
-/// can answer a dialog. Runs once per process.
+/// can answer a dialog. Decided once per process. A background process whose
+/// interaction could not be turned off never reaches the keychain, so it fails
+/// closed rather than risk a dialog.
 #[cfg(target_os = "macos")]
-fn settle_keychain_interaction() {
+fn settle_keychain_interaction() -> Result<(), String> {
     use std::io::IsTerminal;
-    static SETTLED: std::sync::Once = std::sync::Once::new();
-    SETTLED.call_once(|| {
+    static KEYCHAIN_USABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let usable = *KEYCHAIN_USABLE.get_or_init(|| {
         if keychain_dialogs_allowed(
             std::io::stdin().is_terminal(),
             std::io::stderr().is_terminal(),
         ) {
-            return;
+            return true;
         }
-        if let Ok(interaction_off) =
-            security_framework::os::macos::keychain::SecKeychain::disable_user_interaction()
-        {
-            // The guard turns interaction back on when dropped; keep it off
-            // until the process exits.
-            std::mem::forget(interaction_off);
+        match security_framework::os::macos::keychain::SecKeychain::disable_user_interaction() {
+            Ok(interaction_off) => {
+                // The guard turns interaction back on when dropped; keep it
+                // off until the process exits.
+                std::mem::forget(interaction_off);
+                true
+            }
+            Err(_) => false,
         }
     });
+    if usable {
+        Ok(())
+    } else {
+        Err("native_approval_secure_state_unavailable".to_owned())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -53,7 +62,7 @@ pub(crate) fn read_platform_secret_with_service(
 ) -> Result<Option<String>, String> {
     use security_framework::passwords::generic_password;
 
-    settle_keychain_interaction();
+    settle_keychain_interaction()?;
     let value = match generic_password(
         security_framework::passwords::PasswordOptions::new_generic_password(service, account),
     ) {
@@ -91,7 +100,7 @@ pub(crate) fn write_platform_secret_with_service(
     if value.len() > max_bytes {
         return Err("native_approval_secure_state_invalid".to_owned());
     }
-    settle_keychain_interaction();
+    settle_keychain_interaction()?;
     set_generic_password(service, account, value.as_bytes()).map_err(map_keychain_error)
 }
 
@@ -102,7 +111,7 @@ pub(crate) fn delete_platform_secret_with_service(
 ) -> Result<(), String> {
     use security_framework::passwords::delete_generic_password;
 
-    settle_keychain_interaction();
+    settle_keychain_interaction()?;
     match delete_generic_password(service, account) {
         Ok(()) => Ok(()),
         Err(error) if error.code() == -25300 => Ok(()),
