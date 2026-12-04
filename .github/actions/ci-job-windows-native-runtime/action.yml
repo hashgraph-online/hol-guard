@@ -39,6 +39,26 @@ runs:
         # guard-policy-snapshot include_str!s spec/. A test asserts this key
         # stays complete.
         key: windows-hol-guard-runtime-v2-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', 'src/codex_plugin_scanner/guard/schemas/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-windows-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
+    - name: Rebind exact-cache source freshness
+      if: steps.runtime-cache.outputs.cache-hit == 'true'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $fingerprints = Get-ChildItem rust/target/release/.fingerprint -Recurse -File |
+          Sort-Object LastWriteTimeUtc
+        if (-not $fingerprints) {
+          throw 'exact Windows runtime cache has no Cargo fingerprints'
+        }
+        # The exact cache key already validated every hashed build input. Align
+        # checkout mtimes with the oldest restored fingerprint so Cargo does not
+        # discard compatible dep-info solely because checkout is newer.
+        $stamp = $fingerprints[0].LastWriteTimeUtc.AddSeconds(-1)
+        $paths = ((git ls-files) -split "`r?`n") | Where-Object { $_ }
+        foreach ($path in $paths) {
+          if (Test-Path -LiteralPath $path -PathType Leaf) {
+            (Get-Item -LiteralPath $path).LastWriteTimeUtc = $stamp
+          }
+        }
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true'
       with:

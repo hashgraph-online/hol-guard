@@ -107,6 +107,10 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert setup_rust["if"] == cache_miss
     test = next(step for step in steps if "cargo test" in step.get("run", ""))
     assert "-p hol-guard-runtime --lib hook_workspace_windows_tests" in test["run"]
+    freshness = next(step for step in steps if step.get("name") == "Rebind exact-cache source freshness")
+    assert freshness["if"] == "steps.runtime-cache.outputs.cache-hit == 'true'"
+    assert ".fingerprint" in freshness["run"]
+    assert "git ls-files" in freshness["run"]
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:
