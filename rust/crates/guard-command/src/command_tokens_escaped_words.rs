@@ -93,7 +93,23 @@ fn escaped_component(
         && chars[start - 1] == '/'
         && (name_character(chars[start - 2])
             || (start >= 3 && matches!(chars[start - 2], ']' | ')') && chars[start - 3] == '\\'));
-    follows_folder && end(chars, start).is_some_and(|end| backslash < end)
+    // The component must also end the folder name, and fit within the scan
+    // limit, so that a scan from either of its escapes finds the same start
+    // and both escapes read alike.
+    follows_folder
+        && end(chars, start).is_some_and(|end| {
+            backslash < end && end - start < SCAN_LIMIT && ends_component(chars.get(end))
+        })
+}
+
+/// Whether the character after an escaped component ends that component: a
+/// separator, the end of the word, or a shell operator. `app/\(group\)suffix`
+/// is not a whole component and keeps the literal reading.
+fn ends_component(next: Option<&char>) -> bool {
+    match next {
+        None => true,
+        Some(value) => value.is_whitespace() || matches!(value, '/' | ';' | '|' | '&' | '<' | '>'),
+    }
 }
 
 /// The end of a `\(NAME\)` route group starting at `start`.

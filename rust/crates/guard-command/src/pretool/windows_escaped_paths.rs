@@ -66,7 +66,9 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         }
         match value {
             '\'' | '"' => quote = Some(value),
-            _ if value.is_whitespace() => word_start = index + 1,
+            // cmd and PowerShell end a word at a redirect or a command
+            // separator too, so `a\(b\)>c/\[d\]` holds two words to check.
+            _ if ends_word(value) => word_start = index + 1,
             // A route group always follows a folder; `\(` alone is `find`'s
             // grouping, which names no path.
             '\\' if (chars.get(index + 1) == Some(&'[')
@@ -80,8 +82,11 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
                 }
                 // Only the first entry of the Windows reading can be opened:
                 // with it missing, nothing after it is reached.
+                // The character that ends the word starts the next one, so
+                // the loop reads it again rather than skipping past it.
                 index = word_end(&chars, index);
-                word_start = index + 1;
+                word_start = index;
+                continue;
             }
             '\\' if quoted_escape(&chars, index) => index += 1,
             _ => {}
@@ -89,6 +94,12 @@ fn every_escaped_word(text: &str, mut each: impl FnMut(&[char], &[char]) -> bool
         index += 1;
     }
     true
+}
+
+/// Whether `value`, outside quotes, ends a word: whitespace, a redirect or a
+/// command separator.
+fn ends_word(value: char) -> bool {
+    value.is_whitespace() || matches!(value, '<' | '>' | '|' | '&' | ';')
 }
 
 /// Whether the backslash at `index`, outside quotes, makes the quote after it
@@ -108,7 +119,7 @@ fn word_end(chars: &[char], mut index: usize) -> usize {
             Some('"') if value == '\\' => index += 1,
             Some(closing) if value == closing => quote = None,
             Some(_) => {}
-            None if value.is_whitespace() => break,
+            None if ends_word(value) => break,
             None if value == '\\' && quoted_escape(chars, index) => index += 1,
             None if matches!(value, '\'' | '"') => quote = Some(value),
             None => {}
@@ -219,6 +230,9 @@ mod tests {
             r"ls app/\(twin\)",
             r"nl app/\(twin\)/blog/\[slug\]/page.tsx",
             r"cat ~/app/\(group\)/page.tsx",
+            r"cat app/\(group\)>app/other/\[id\]",
+            r"cat app/\(group\)/page.tsx>>app/other/\[id\]",
+            r"cat app/items/\[slug\]|cat app/other/\[id\]",
         ] {
             assert!(!native_spellings_absent(text, cwd), "{text}");
         }

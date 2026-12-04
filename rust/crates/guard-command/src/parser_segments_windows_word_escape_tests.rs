@@ -219,4 +219,16 @@ fn a_parenthesis_outside_a_whole_route_group_stays_literal() {
     ] {
         assert!(!escapes_at(command, 0), "{command}");
     }
+    // A component with a suffix after it, or one longer than the scan limit,
+    // keeps both escapes literal.
+    let long = format!("ls app/\\({}\\)", "a".repeat(4096)) + "/page.tsx";
+    for command in [
+        "ls app/\\(group\\)suffix",
+        "ls app/\\[slug\\]x",
+        long.as_str(),
+    ] {
+        assert!(!escapes_at(command, 0), "{command}");
+        assert!(!escapes_at(command, 1), "{command}");
+    }
+    assert!(escapes_at("ls app/\\(group\\)>out.txt", 1));
 }
