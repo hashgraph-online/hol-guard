@@ -55,16 +55,15 @@ from .fixtures import (
     stage_directory,
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
-from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .git_rules_cases import stage_git_rules_cases
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
-from .timing import PhaseTimings
 from .input_evidence import (
     public_native_extension_evidence,
     public_native_receipt,
 )
 from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_gaps
+from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
@@ -87,6 +86,7 @@ from .session_folder import seed_session_folder, session_cwd
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
+from .timing import PhaseTimings
 from .workspace_runner_fixtures import WORKSPACE_RUNNER_CASES, workspace_node_bin
 
 HERE = Path(__file__).resolve().parent
