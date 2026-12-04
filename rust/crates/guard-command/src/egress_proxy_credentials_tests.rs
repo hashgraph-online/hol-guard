@@ -125,3 +125,12 @@ fn a_credential_manager_blob_reads_as_utf8_or_utf16le_text() {
     assert_eq!(windows_credential_text(vec![0xff, 0xfe, 0x41]), None);
     assert_eq!(windows_credential_text(vec![0x00, 0xd8]), None);
 }
+
+#[test]
+fn the_keychain_tool_runs_only_when_no_dialog_can_be_left_unanswered() {
+    assert!(keychain_tool_may_run(true, Some(false)));
+    assert!(keychain_tool_may_run(true, None));
+    assert!(keychain_tool_may_run(false, Some(true)));
+    assert!(!keychain_tool_may_run(false, Some(false)));
+    assert!(!keychain_tool_may_run(false, None));
+}
