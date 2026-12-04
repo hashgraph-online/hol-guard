@@ -105,6 +105,8 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
     assert setup_rust["if"] == cache_miss
+    test = next(step for step in steps if "cargo test" in step.get("run", ""))
+    assert "-p hol-guard-runtime --lib hook_workspace_windows_tests" in test["run"]
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:
