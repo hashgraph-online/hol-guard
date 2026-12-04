@@ -89,6 +89,7 @@ def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
 def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() -> None:
     """Bind the cache key to the release profile env and keep writes on trusted main runs."""
     steps = composite_action_steps(RUNTIME_ACTION)
+    assert _restore_step()["with"]["path"] == "rust/target/release"
     key = _restore_step()["with"]["key"]
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key

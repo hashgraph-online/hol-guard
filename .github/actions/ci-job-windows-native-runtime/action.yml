@@ -29,7 +29,11 @@ runs:
       id: runtime-cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: rust/target/release/hol-guard-runtime.exe
+        # Keep the release dependency graph and fingerprints with the runtime.
+        # The Windows hook-workspace contract runs a cargo test after restoring
+        # the runtime. Caching only the executable makes Cargo rebuild the full
+        # release graph before that test can start.
+        path: rust/target/release
         # The hash must cover every build input outside rust/: guard-command's
         # build.rs reads contributions/ and contracts/extensions/trust, and
         # guard-policy-snapshot include_str!s spec/. A test asserts this key
@@ -65,7 +69,7 @@ runs:
       if: steps.runtime-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: rust/target/release/hol-guard-runtime.exe
+        path: rust/target/release
         key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
     - name: Test Windows hook-workspace ownership boundaries
       shell: pwsh
