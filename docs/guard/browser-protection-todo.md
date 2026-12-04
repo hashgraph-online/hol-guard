@@ -1387,6 +1387,12 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
-- [ ] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
+- [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.
+  - Landed: the released 3.62.0a47 CLI reports "Secret-provider conformance passes" (`--json`:
+    `passed: true`) for the one manifest in the repository, the synthetic
+    `tests/fixtures/provider_integrations/exampleshield` testkit provider, against its recorded
+    responses and the benign gate. `contributions/provider-integrations/` ships no third-party
+    manifest yet, and no manifest sets `publisher.verified`, so no calibration report is due. A
+    contributed manifest runs the same check through its pull-request template.
