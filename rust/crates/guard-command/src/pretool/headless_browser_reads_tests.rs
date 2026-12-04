@@ -139,3 +139,24 @@ fn an_existing_profile_must_be_a_private_directory_of_this_user() {
 
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn only_inert_markup_passes() {
+    assert!(super::inert_markup(
+            b"<!doctype html><meta charset=utf-8><title>Widgets</title><a href=about.html>About</a><p>contact us online</p>"
+        ));
+    for active in [
+        &b"<SCRIPT src=app.js></SCRIPT>"[..],
+        b"<body onload=go()>",
+        b"<svg/onload=go()>",
+        b"<a href='JavaScript:go()'>x</a>",
+        b"<meta http-equiv=refresh content=0>",
+        b"<iframe srcdoc='x'></iframe>",
+        b"<embed src=x>",
+        b"<object data=x></object>",
+        b"\xff\xfe<\0s\0",
+        b"<p>\x1b$B</p>",
+    ] {
+        assert!(!super::inert_markup(active), "{active:?}");
+    }
+}

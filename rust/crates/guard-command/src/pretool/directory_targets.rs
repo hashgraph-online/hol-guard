@@ -479,7 +479,7 @@ impl<'a> super::PathContext<'a> {
         let shell_home = match execution_environment {
             Some(environment) if environment.has_valid_shape() => environment.home.clone(),
             Some(_) => None,
-            None => std::env::var("HOME").ok(),
+            None => home_variable::runtime_shell_home(),
         };
         let canonical = |path: &str| {
             std::path::Path::new(path)

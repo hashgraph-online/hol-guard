@@ -58,3 +58,17 @@ def settled_authority(
         started = time.monotonic()
         response = authorize(payload)
     return response
+
+
+def asked_again_as_wrapped(response: object) -> bool:
+    """Whether a peeled core's answer may be re-asked as the wrapped call.
+
+    Only a review, or a containment answer naming another route, is re-read;
+    the wrapped answer must still name the planned route. A block or a
+    Watch-mode answer for the core stands.
+    """
+    return (
+        isinstance(response, Mapping)
+        and response.get("policy_action") in ("review", "sandbox-required")
+        and response.get("observe_mode") is not True
+    )
