@@ -597,6 +597,46 @@ fn evaluate_envelope(
             }
         }
     }
+    // A heredoc that writes an inert page, then a dump of that page on the
+    // next line; see `heredoc_page_dump`. Each half must earn a plain allow.
+    if let Some(split) = signals
+        .command
+        .as_deref()
+        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .and_then(|command| super::heredoc_page_dump::split(command, context.cwd))
+    {
+        let raw_text = signals.command.as_deref().unwrap_or_default();
+        let plain = |result: &PreToolResultV1| {
+            result.minimum_action == "allow" && result.decision == "allow"
+        };
+        // `$PWD` in a half is expanded the way the whole command's is.
+        let evaluate = |payload: &Value| {
+            evaluate_envelope(
+                harness,
+                event,
+                payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                project_redirects,
+            )
+        };
+        let half = |text: &str| {
+            let payload = payload_with_command(payload, raw_text, text);
+            chain_literals::rejudge(evaluate(&payload), &payload, context, evaluate)
+        };
+        let written = half(&split.write);
+        if plain(&written)
+            && plain(&super::headless_browser_reads::with_written_page(
+                &split.cwd,
+                &split.target,
+                || half(&split.rest),
+            ))
+        {
+            return written;
+        }
+    }
     if let Some(contained) = signals
         .command
         .as_deref()
@@ -865,47 +905,6 @@ fn evaluate_envelope(
         // already fails closed on a write the parser cannot bound.
         if rewritten_result.minimum_action == "allow" && rewritten_result.decision == "allow" {
             return rewritten_result;
-        }
-    }
-
-    // A heredoc that writes an inert page, then a dump of that page on the
-    // next line; see `heredoc_page_dump`. Each half must earn a plain allow.
-    if let Some(split) = signals
-        .command
-        .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(|command| super::heredoc_page_dump::split(command, context.cwd))
-    {
-        let raw_text = signals.command.as_deref().unwrap_or_default();
-        let plain = |result: &PreToolResultV1| {
-            result.minimum_action == "allow" && result.decision == "allow"
-        };
-        // `$PWD` in a half is expanded the way the whole command's is.
-        let evaluate = |payload: &Value| {
-            evaluate_envelope(
-                harness,
-                event,
-                payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            )
-        };
-        let half = |text: &str| {
-            let payload = payload_with_command(payload, raw_text, text);
-            chain_literals::rejudge(evaluate(&payload), &payload, context, evaluate)
-        };
-        let written = half(&split.write);
-        if plain(&written)
-            && plain(&super::headless_browser_reads::with_written_page(
-                &split.cwd,
-                &split.target,
-                || half(&split.rest),
-            ))
-        {
-            return written;
         }
     }
 
