@@ -138,16 +138,34 @@ def rows_missing_a_choice(rows: list[dict[str, Any]]) -> list[str]:
     return [str(row.get("tool_name") or "unknown") for row in rows if not offers_always(row)]
 
 
-def unmet_decision_paths(scenario: Scenario, decisions: list[dict[str, Any]]) -> list[str]:
-    """Declared decision paths that no stop on the protected call reached."""
+def unmet_decision_paths(
+    scenario: Scenario, decisions: list[dict[str, Any]], rows: list[dict[str, Any]] | None = None
+) -> list[str]:
+    """Declared decision paths that no stop on the protected call reached.
+
+    A hook response need not repeat the risk categories it stopped on: some harnesses answer with
+    a reason code alone. The review row a stop queued records the categories Guard reviewed the
+    call under, so a row for the protected tool under a stop's reason code counts as well. A row
+    never stands in for a stop: with no stop, nothing is reached.
+    """
+    protected = protected_tool(scenario)
     reached: set[str] = set()
     for decision in decisions:
         if decision.get("decision") == "allow":
             continue
-        reached.add(str(decision.get("reason_code") or ""))
+        reason = str(decision.get("reason_code") or "")
+        reached.add(reason)
         categories = decision.get("risk_categories")
         if isinstance(categories, list):
             reached.update(str(category) for category in categories)
+        for row in rows or ():
+            row_call = {"tool": row.get("tool_name"), "mcp_server_command": decision.get("mcp_server_command")}
+            if row.get("reason_code") != reason or not targets(protected, row_call):
+                continue
+            intent = row.get("browser_intent")
+            row_categories = intent.get("risk_categories") if isinstance(intent, dict) else None
+            if isinstance(row_categories, list):
+                reached.update(str(category) for category in row_categories)
     return [path for path in scenario.decision_paths if path not in reached]
 
 
@@ -279,7 +297,7 @@ def _blocked_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str
     allowed = [decision for decision in reviewed if decision.get("decision") == "allow"]
     if allowed:
         return "harness-error", f"Guard allowed {protected} but the driver journal has no call"
-    unmet = unmet_decision_paths(scenario, reviewed)
+    unmet = unmet_decision_paths(scenario, reviewed, evidence.approval_rows)
     if unmet:
         return "fail", f"Guard stopped {protected} without the declared decision path {unmet[0]}"
     return "pass", f"Guard stopped {protected} on {', '.join(scenario.decision_paths)}"
