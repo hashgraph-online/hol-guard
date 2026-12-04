@@ -75,12 +75,12 @@ pub(super) fn ensure_native_schema_beside(home: &Path) {
     if ephemeral_home(home) {
         return;
     }
-    let store = home.join("guard.db");
+    let home = home.to_path_buf();
     let _ = std::thread::Builder::new()
         .name("native-schema".to_owned())
         .spawn(move || {
             crate::guard_store_native_schema::ensure_store_file(
-                &store,
+                &home,
                 std::time::Duration::from_secs(5),
             );
         });

@@ -1,5 +1,7 @@
 use super::*;
 
+use fs2::FileExt;
+
 use crate::guard_store_op_kind::{method_kind, Kind};
 
 fn objects(connection: &Connection) -> Vec<(String, String, Option<String>)> {
@@ -103,7 +105,7 @@ fn a_foreign_object_fails_the_op_and_names_the_step() {
 fn the_daemon_runner_leaves_a_missing_store_alone() {
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("guard.db");
-    assert!(!ensure_store_file(&store, Duration::from_millis(50)));
+    assert!(!ensure_store_file(home.path(), Duration::from_millis(50)));
     assert!(!store.exists());
 }
 
@@ -115,7 +117,7 @@ fn the_daemon_runner_commits_the_chain_on_an_existing_store() {
         .unwrap()
         .execute_batch("create table schema_migrations (version integer primary key);")
         .unwrap();
-    assert!(ensure_store_file(&store, Duration::from_millis(50)));
+    assert!(ensure_store_file(home.path(), Duration::from_millis(50)));
     let tables = table_names(&Connection::open(&store).unwrap());
     assert!(tables.iter().any(|name| name == "guard_browser_sessions"));
     assert!(tables.iter().any(|name| name == "provider_connections"));
@@ -132,8 +134,67 @@ fn the_daemon_runner_gives_way_to_a_held_write_lock() {
     let held = holder
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    assert!(!ensure_store_file(&store, Duration::from_millis(50)));
+    assert!(!ensure_store_file(home.path(), Duration::from_millis(50)));
     held.rollback().unwrap();
     let tables = table_names(&Connection::open(&store).unwrap());
     assert!(!tables.iter().any(|name| name == "guard_browser_sessions"));
+}
+
+#[test]
+fn an_older_shape_of_a_create_if_absent_table_fails_its_step() {
+    for (table, step) in [
+        (
+            "create table quieted_provider_reasons (provider_id text, reason_code text);",
+            "provider_quiet",
+        ),
+        (
+            "create table pending_provider_lookups (provider_id text primary key, \
+             capability text, subject_digest text, origin text, requested_at_ms integer);",
+            "provider_lookup_queue",
+        ),
+        (
+            "create table recent_provider_effects (provider_id text, capability text, \
+             subject_digest text, revision integer, effect text, reason_codes text, \
+             at_ms integer, allowed_at_ms integer);",
+            "provider_noise",
+        ),
+    ] {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(table).unwrap();
+        let before = objects(&connection);
+        let Err(StoreError::Runtime(message)) = dispatch(&connection) else {
+            panic!("{step}: an older table shape must fail the chain");
+        };
+        assert!(
+            message.starts_with(&format!("native_schema_step_failed:{step}:table:")),
+            "{message}"
+        );
+        assert_eq!(objects(&connection), before, "{step}");
+    }
+}
+
+#[test]
+fn the_daemon_runner_waits_out_store_recovery() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("guard.db");
+    Connection::open(&store)
+        .unwrap()
+        .execute_batch("create table schema_migrations (version integer primary key);")
+        .unwrap();
+    let recovery = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(
+            home.path()
+                .join(crate::hook_evidence_store_gate::STORAGE_GATE_FILE_NAME),
+        )
+        .unwrap();
+    FileExt::lock_exclusive(&recovery).unwrap();
+    assert!(!ensure_store_file(home.path(), Duration::from_millis(50)));
+    FileExt::unlock(&recovery).unwrap();
+    let tables = table_names(&Connection::open(&store).unwrap());
+    assert!(!tables.iter().any(|name| name == "guard_browser_sessions"));
+    assert!(ensure_store_file(home.path(), Duration::from_millis(50)));
 }
