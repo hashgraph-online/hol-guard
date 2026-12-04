@@ -1431,13 +1431,28 @@ transcript in the pull request (after BP-T052).
     guides; the extension contribution guide lists browser driver profiles; and the browser
     protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
     0019 and both contribution guides.
-- [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
+- [x] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
   - Found on 3.62.0a47: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` reaches the daemon's provider routes,
     but nothing read `HOL_GUARD_BROWSER_PROTECTION`, so `browser explain` answered the same with
     and without `legacy`.
   - Landed: the browser switch is wired. Under `legacy` the classifier skips the driver profile
     tables and uses the pattern tables alone, and no site grant is offered, recorded or matched, so
     only `exact`, `category` and `server` grants apply. Confirm on the next released alpha.
+  - Landed: confirmed on the released 3.62.0a53 CLI. `hol-guard browser explain --driver
+    browser.browserbase --tool browserbase_stagehand_get_url` answers `browser.inspect` with risk
+    `browser_inspection` and a grant that can cover it; under `HOL_GUARD_BROWSER_PROTECTION=legacy`
+    the same call has no risk category from the profile tables and no temporary browser grant can
+    cover it. A Playwright navigation, which the pattern tables already know, answers the same in
+    both modes.
+  - The provider switch on the same released 3.62.0a53 CLI, with a connected provider. A daemon
+    started with `HOL_GUARD_PROVIDER_FIXTURE_ORIGIN` set to a loopback provider stub serves the two
+    fixture providers in a release build, and `provider.fixture-shield` was connected with its
+    fixture key in an isolated home. Without the switch, `integrations list` shows it `connected`,
+    `integrations status` shows its share set and effect, and `integrations test` sends one origin
+    lookup that the stub records. With the daemon restarted under
+    `HOL_GUARD_PROVIDER_INTEGRATIONS=off`, `list`, `status` and `test` all answer
+    `provider_capability_unavailable`, and the stub records no request. With no provider set up,
+    `integrations list` answers no providers either way.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
