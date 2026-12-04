@@ -222,7 +222,7 @@ pub(super) fn content_search_blocker(
 
 fn unfiltered_walk_proven(root: &Path, home: Option<&str>) -> bool {
     SearchFilter::from_input(&Map::new())
-        .is_some_and(|filter| walk_listing_scope(root, &filter, home).is_ok())
+        .is_some_and(|filter| walk_listing_scope(root, &filter, home, None).is_ok())
 }
 
 /// The unfiltered content walk, where a sensitive file the `clearance`
@@ -266,6 +266,7 @@ pub(super) fn omp_glob_scope_proven(
                 outside_link,
                 home_dir,
                 &mut None,
+                None,
             )
             .is_ok()
         })

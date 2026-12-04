@@ -156,6 +156,11 @@ struct PendingDirectory {
     beyond: bool,
 }
 
+/// No link out of the root is proven.
+fn no_link(_: &Path, _: &Path) -> bool {
+    false
+}
+
 /// Walks the modeled search scope. With `names`, the walk models a names-only
 /// listing: sensitive names are fine, but every link it walks must resolve
 /// inside `root`. When a sensitive file fails the proof, `blocker` names it.
@@ -167,7 +172,7 @@ pub(super) fn walk_scope(
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
-    walk_scope_with(root, filter, ignores, names, &|_, _| false, home, blocker)
+    walk_scope_with(root, filter, ignores, names, &no_link, home, blocker, None)
 }
 
 /// [`walk_scope`] for ripgrep's inclusion globs, which also stops at `stop`.
@@ -279,6 +284,7 @@ pub(super) fn walk_listing_scope(
     root: &Path,
     filter: &SearchFilter,
     home: Option<&str>,
+    stop: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_inner(
         root,
@@ -291,7 +297,7 @@ pub(super) fn walk_listing_scope(
         home,
         &mut None,
         None,
-        None,
+        stop,
     )
 }
 
@@ -305,6 +311,7 @@ pub(super) fn walk_scope_with(
     outside_link: &dyn Fn(&Path, &Path) -> bool,
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
+    stop: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_inner(
         root,
@@ -317,7 +324,7 @@ pub(super) fn walk_scope_with(
         home,
         blocker,
         None,
-        None,
+        stop,
     )
 }
 

@@ -3,11 +3,12 @@
 use super::super::search_pattern_clearance::PatternClearance;
 use super::super::search_scope_filter::SearchFilter;
 use super::super::search_scope_walk::{
-    walk_listing_scope, walk_scope, walk_scope_cleared, walk_scope_with, Ignores,
+    walk_listing_scope, walk_scope_cleared, walk_scope_with, Ignores,
 };
 use super::{claude_grep_input, unfiltered_directory_scope_proven, verified_directory_root};
 use serde_json::Value;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// True when a bounded `Glob`/`glob` call returns only names under a verified
 /// directory where no sensitive file the pattern can select is reachable,
@@ -91,15 +92,18 @@ fn selected_names_proven(
         // unless that directory's own tree is proven clean.
         Some(root) => {
             let walks = std::cell::Cell::new(0_usize);
+            // One clock for every linked package, so eight large ones cannot
+            // spend the evaluation between them.
+            let stop = Instant::now() + LINKED_DIRECTORY_BUDGET;
             let linked = |link: &Path, target: &Path| {
                 package_link(link)
                     && {
                         walks.set(walks.get() + 1);
                         walks.get() <= MAX_LINKED_DIRECTORY_WALKS
                     }
-                    && linked_directory_names_proven(target, home_dir)
+                    && linked_directory_names_proven(target, home_dir, stop)
             };
-            walk_listing_scope(&root, &filter, home_dir).is_ok()
+            walk_listing_scope(&root, &filter, home_dir, None).is_ok()
                 && walk_scope_with(
                     &root,
                     &filter,
@@ -108,6 +112,7 @@ fn selected_names_proven(
                     &linked,
                     home_dir,
                     &mut None,
+                    None,
                 )
                 .is_ok()
         }
@@ -117,6 +122,8 @@ fn selected_names_proven(
 
 /// Directory links outside the root one names-only listing may prove.
 const MAX_LINKED_DIRECTORY_WALKS: usize = 8;
+/// Wall clock all of one listing's linked-package walks may spend together.
+const LINKED_DIRECTORY_BUDGET: Duration = Duration::from_millis(100);
 
 /// Whether `link` is where a package manager leaves a linked package:
 /// `node_modules/<package>` or `node_modules/@scope/<package>`. Any other
@@ -148,7 +155,7 @@ fn package_link(link: &Path) -> bool {
 /// anywhere in that tree, whatever the pattern selects, and no further link
 /// leads out of it. The home directory, any directory holding it, and a
 /// target whose own name is sensitive are never proven this way.
-fn linked_directory_names_proven(target: &Path, home_dir: Option<&str>) -> bool {
+fn linked_directory_names_proven(target: &Path, home_dir: Option<&str>, stop: Instant) -> bool {
     let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
         return false;
     };
@@ -160,9 +167,20 @@ fn linked_directory_names_proven(target: &Path, home_dir: Option<&str>) -> bool 
     {
         return false;
     }
+    let stop = Some(stop);
     SearchFilter::from_input(&serde_json::Map::new()).is_some_and(|filter| {
-        walk_listing_scope(target, &filter, home_dir).is_ok()
-            && walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+        walk_listing_scope(target, &filter, home_dir, stop).is_ok()
+            && walk_scope_with(
+                target,
+                &filter,
+                Ignores::None,
+                true,
+                &|_, _| false,
+                home_dir,
+                &mut None,
+                stop,
+            )
+            .is_ok()
     })
 }
 
