@@ -208,6 +208,20 @@ fn resolved(
         let scripts = crate::windows_script_ops::nearest_scripts(&directory, &session)?;
         return tool_script(&scripts, task, tail, &directory, &session);
     }
+    // `npx --no-install` and `bunx --cwd DIR` name the tool behind the
+    // runner's own options; the sink peels the same options, so the tool and
+    // the directory it starts in are read past them here too.
+    let (named, arguments) = if matches!(manager, "npx" | "bunx") {
+        crate::contained_node_tool::runner_options_peeled(manager, arguments, Some(&directory))
+    } else {
+        (None, arguments)
+    };
+    let directory = match named {
+        Some(named) => std::fs::canonicalize(directory.join(named))
+            .ok()
+            .filter(|named| named.is_dir() && named.starts_with(&session))?,
+        None => directory,
+    };
     let entries: &[&str] = if reason == NODE_BUILD {
         if !build_output_allowed(arguments, Some((&directory, &session))) {
             return None;

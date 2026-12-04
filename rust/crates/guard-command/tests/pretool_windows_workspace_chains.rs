@@ -312,3 +312,78 @@ fn find_exec_with_a_reader_is_contained() {
         assert!(!contained(&verdict), "{command}: {verdict:?}");
     }
 }
+
+/// `npx --no-install` and `bunx --cwd DIR` start the same installed tool the
+/// bare spelling starts, so they take its read-only Node tool route. A runner
+/// option that fetches a package, or a directory outside the workspace, keeps
+/// the review.
+#[test]
+fn npx_and_bunx_runner_options_keep_the_node_tool_route() {
+    let (_fixture, home, work, _other) = project();
+    let write = |relative: &str, text: &str| {
+        let path = work.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("package.json", "{\n  \"name\": \"synthetic-app\",\n  \"private\": true,\n  \"version\": \"0.0.0\",\n  \"workspaces\": [\"packages/*\"],\n  \"scripts\": {\n    \"typecheck\": \"tsc -p tsconfig.json\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"5.9.2\"\n  }\n}\n");
+    write("package-lock.json", "{\n  \"name\": \"synthetic-app\",\n  \"version\": \"0.0.0\",\n  \"lockfileVersion\": 3,\n  \"requires\": true,\n  \"packages\": {\n    \"\": {\n      \"name\": \"synthetic-app\",\n      \"version\": \"0.0.0\",\n      \"devDependencies\": {\n        \"typescript\": \"5.9.2\"\n      }\n    },\n    \"node_modules/typescript\": {\n      \"version\": \"5.9.2\",\n      \"dev\": true,\n      \"bin\": {\n        \"tsc\": \"bin/tsc\",\n        \"tsserver\": \"bin/tsserver\"\n      }\n    }\n  }\n}\n");
+    write("tsconfig.json", "{\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"noEmit\": true\n  },\n  \"include\": [\"src\"]\n}\n");
+    write(
+        "src/settings.ts",
+        "export const settings = { retries: 3 };\n",
+    );
+    write("node_modules/typescript/package.json", "{\"name\": \"typescript\", \"version\": \"5.9.2\", \"bin\": {\"tsc\": \"bin/tsc\", \"tsserver\": \"bin/tsserver\"}}\n");
+    write(
+        "node_modules/typescript/bin/tsc",
+        "#!/usr/bin/env node\nconsole.log('x');\n",
+    );
+    write(
+        "app/tsconfig.json",
+        "{\n  \"extends\": \"../tsconfig.json\",\n  \"include\": [\"src\"]\n}\n",
+    );
+    write("app/src/panel.ts", "export const panel = { rows: 2 };\n");
+    write("packages/app/tsconfig.json", "{\n  \"extends\": \"../../tsconfig.base.json\",\n  \"compilerOptions\": {\n    \"noEmit\": true\n  },\n  \"include\": [\"src\"]\n}\n");
+    write(
+        "packages/app/src/settings.ts",
+        "export const settings = { retries: 3 };\n",
+    );
+    write(
+        "tsconfig.base.json",
+        "{\n  \"compilerOptions\": {\n    \"strict\": true\n  }\n}\n",
+    );
+    std::fs::create_dir_all(work.join("node_modules/.bin")).unwrap();
+    std::os::windows::fs::symlink_file(
+        Path::new(r"..\typescript\bin\tsc"),
+        work.join("node_modules/.bin/tsc"),
+    )
+    .unwrap();
+    let tool = |verdict: &(String, String)| {
+        verdict.0 == "sandbox-required"
+            && verdict.1 == "native_node_tool_readonly_containment_required"
+    };
+    let pnpm = "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      typescript:\n        specifier: 5.4.5\n        version: 5.4.5\n";
+    for stale in [false, true] {
+        if stale {
+            write("pnpm-lock.yaml", pnpm);
+        }
+        for command in [
+            "npx tsc --noEmit -p .",
+            "npx --no-install tsc --noEmit -p .",
+            "bunx --cwd app tsc --noEmit",
+            "bunx --cwd=app tsc --noEmit",
+        ] {
+            let verdict = weighed(&home, &work, "omp", command);
+            assert!(tool(&verdict), "stale={stale} {command}: {verdict:?}");
+        }
+        for command in [
+            "npx --package=left-pad tsc --noEmit -p .",
+            "npx -y tsc --noEmit -p .",
+            "bunx --cwd .. tsc --noEmit",
+            "bunx --cwd missing tsc --noEmit",
+            "npx --no-install left-pad",
+        ] {
+            let verdict = weighed(&home, &work, "omp", command);
+            assert!(!tool(&verdict), "stale={stale} {command}: {verdict:?}");
+        }
+    }
+}
