@@ -1,6 +1,7 @@
 //! One local tool run in a Windows workspace chain: the program it starts,
 //! its arguments as the private copy of the root reads them, and what the
 //! sink does with its output.
+use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::{Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
@@ -14,7 +15,12 @@ const HEAP_MEGABYTES: std::ops::RangeInclusive<u32> = 16..=131_072;
 /// Tools whose `node_modules/.bin` shim names a package the planner can run.
 const SHIMMED_TOOLS: &[&str] = &["vite", "eslint", "tsc", "prettier"];
 
-pub(super) fn run(tokens: &[Token], current: &Path, root: &Path) -> Option<Run> {
+pub(super) fn run(
+    tokens: &[Token],
+    current: &Path,
+    root: &Path,
+    home: Option<&str>,
+) -> Option<Run> {
     let (command, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
         Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
         None => (tokens, None),
@@ -43,7 +49,7 @@ pub(super) fn run(tokens: &[Token], current: &Path, root: &Path) -> Option<Run> 
     {
         return None;
     }
-    let (program, rest) = program(&words, current, root)?;
+    let (program, rest) = program(&words, current, root, home)?;
     let arguments = rest
         .iter()
         .map(|argument| relative_argument(argument, current, root))
@@ -91,8 +97,19 @@ fn program<'a>(
     words: &'a [&'a str],
     current: &Path,
     root: &Path,
+    home: Option<&str>,
 ) -> Option<(Program, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    if first.strip_prefix(HOME_BUN_MARK) == Some(&HOME_BUN[1..]) {
+        let (entry, tail) = rest.split_first()?;
+        return Some((
+            Program::Bun {
+                entry: installed_file(entry, current, root)?,
+                runtime: Some(home_bun::runtime(home?)?),
+            },
+            tail,
+        ));
+    }
     if bare(first, "node") {
         let mut runtime_arguments = Vec::new();
         let mut rest = rest;
@@ -117,6 +134,7 @@ fn program<'a>(
         return Some((
             Program::Bun {
                 entry: installed_file(entry, current, root)?,
+                runtime: None,
             },
             tail,
         ));

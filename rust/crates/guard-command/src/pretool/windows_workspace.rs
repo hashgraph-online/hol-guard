@@ -40,7 +40,13 @@ pub enum Program {
         entry: PathBuf,
     },
     /// `bun <entry> ...`, where the entry is a file inside `node_modules`.
-    Bun { entry: PathBuf },
+    /// `runtime` is the Bun the command named by its home path
+    /// (`~/.bun/bin/bun`, where Bun's installer puts it); `None` for a bare
+    /// `bun`, which the planner finds on `PATH`.
+    Bun {
+        entry: PathBuf,
+        runtime: Option<PathBuf>,
+    },
     /// `node_modules/.bin/<tool> ...`.
     Shim { tool: String },
     /// `[NAME=value ...] [timeout N] python3 [-u] [-I] [-S] - <<'PY' ... PY`:
@@ -309,6 +315,8 @@ fn split_in(
     hosts: bool,
     need_run: bool,
 ) -> Option<Chain> {
+    let command = home_bun::marked(command, home)?;
+    let command = command.as_str();
     if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
         return python_heredoc(argv, workspace, home);
     }
@@ -330,6 +338,9 @@ fn split_in(
             _ => None,
         })
         .collect();
+    if !home_bun::marks_only_start_commands(&tokens, &commands) {
+        return None;
+    }
     let workspace = std::fs::canonicalize(workspace).ok()?;
     let mut roots = vec![workspace.clone()];
     // A subshell puts back the directory it started in. Rooted at a sibling,
@@ -848,7 +859,7 @@ fn rooted(
             Action::Host(reader(tokens, &current)?)
         } else {
             runs += 1;
-            Action::Run(run(tokens, &current, root)?)
+            Action::Run(run(tokens, &current, root, home)?)
         };
         steps.push(Step { link, action });
         scope_ends.push(None);
@@ -1029,6 +1040,8 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_home_bun.rs"]
+mod home_bun;
 #[path = "windows_workspace_run.rs"]
 mod run_step;
 

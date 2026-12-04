@@ -575,8 +575,11 @@ pub(super) fn exact_safe_segment_with_context(
         || super::liveness_probes::safe_liveness_probe(basename, &segment.arguments)
         // The profile check reads the disk, so it holds only while no other
         // step of the line can create or link the directory first.
-        || (super::headless_browser_reads::safe_headless_browser_read(basename, &segment.arguments)
-            && no_peer_creates(model, segment))
+        || (super::headless_browser_reads::safe_headless_browser_page_read(
+            basename,
+            &segment.arguments,
+            context,
+        ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,

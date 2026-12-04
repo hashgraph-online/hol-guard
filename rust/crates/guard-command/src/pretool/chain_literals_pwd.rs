@@ -25,6 +25,9 @@
 
 use std::path::Path;
 
+#[path = "chain_literals_pwd_loop.rs"]
+mod loops;
+
 use super::lex::{items, names_variable, tokenize};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
 
@@ -219,9 +222,10 @@ fn project_found(
     }
     // Every replacement ends no later than `last_use` in the projection, so
     // each step that starts before it runs before or alongside a use.
+    let looped = loops::has_loop(&list, &projected_chars);
     for (stages, _) in &list {
         let first = stages.first()?.first()?.0;
-        if first >= last_use {
+        if first >= last_use && !looped {
             break;
         }
         for stage in stages {
@@ -229,6 +233,22 @@ fn project_found(
                 .iter()
                 .take_while(|&&(from, to)| assignment(&projected_chars[from..to]).is_some())
                 .count();
+            let leading = match loops::loop_stage(stage, leading, &projected_chars, name)? {
+                loops::LoopStage::Header | loops::LoopStage::Done => continue,
+                // `do X=1 cd /etc` still runs `cd`: skip the body's own
+                // assignments before reading its command word.
+                loops::LoopStage::Body(offset) => {
+                    leading
+                        + offset
+                        + stage[leading + offset..]
+                            .iter()
+                            .take_while(|&&(from, to)| {
+                                assignment(&projected_chars[from..to]).is_some()
+                            })
+                            .count()
+                }
+                loops::LoopStage::Plain => leading,
+            };
             // The lexer keeps redirections as words, so one before the
             // command word (`2>/dev/null cd /etc`) would hide that word.
             if stage[..stage.len().min(leading + 1)]
@@ -252,7 +272,7 @@ fn project_found(
             // it changes the directory. In a pipeline it could run beside a
             // stage that reads the directory, so only a plain step counts.
             let holds_last_use = stage.last().is_some_and(|&(_, end)| last_use <= end);
-            if word == "cd" && leading == 0 && stages.len() == 1 && holds_last_use {
+            if word == "cd" && leading == 0 && stages.len() == 1 && holds_last_use && !looped {
                 continue;
             }
             if word.contains('$')

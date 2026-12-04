@@ -663,3 +663,81 @@ fn a_list_that_moves_or_quotes_its_separator_before_a_heredoc_is_not_read() {
         );
     }
 }
+
+#[test]
+fn bun_spelled_from_home_runs_the_installed_bun() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    let installed = fs::canonicalize(f.home.join(".bun/bin/bun.exe")).unwrap();
+    for command in [
+        "cd dashboard && ~/.bun/bin/bun node_modules/vite/bin/vite.js build 2>&1 | tail -15",
+        "~/.bun/bin/bun dashboard/node_modules/vite/bin/vite.js build",
+        "cd dashboard; ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        let chain = chain(&f, command).unwrap_or_else(|| panic!("{command}"));
+        let last = run(chain.steps.last().unwrap());
+        match &last.program {
+            Program::Bun { entry, runtime } => {
+                assert!(entry.ends_with("vite.js"), "{command}");
+                assert_eq!(runtime.as_deref(), Some(installed.as_path()), "{command}");
+            }
+            other => panic!("{command}: {other:?}"),
+        }
+    }
+    // A bare `bun` is still the one on `PATH`.
+    let bare = chain(
+        &f,
+        "cd dashboard && bun node_modules/vite/bin/vite.js build",
+    )
+    .unwrap();
+    assert!(matches!(
+        run(bare.steps.last().unwrap()).program,
+        Program::Bun { runtime: None, .. }
+    ));
+}
+
+#[test]
+fn bun_spelled_from_home_is_read_only_where_the_shell_expands_it() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    for command in [
+        // Quoted, the `~` is a literal directory name.
+        "cd dashboard && '~/.bun/bin/bun' node_modules/vite/bin/vite.js build",
+        "cd dashboard && \"~/.bun/bin/bun\" node_modules/vite/bin/vite.js build",
+        // Not the start of a word, or not a command name.
+        "cd dashboard && x~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+        "echo ~/.bun/bin/bun node_modules/vite/bin/vite.js",
+        "cd dashboard && node node_modules/vite/bin/vite.js '&& ~/.bun/bin/bun x'",
+        // Another launcher under the same directory.
+        "cd dashboard && ~/.bun/bin/bunx node_modules/vite/bin/vite.js build",
+        // The text already holds the character the rewrite uses.
+        "cd dashboard && \u{E000}/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    // No home, or no Bun installed there: nothing to run.
+    let command = "cd dashboard && ~/.bun/bin/bun node_modules/vite/bin/vite.js build";
+    assert!(split(command, &f.app, None).is_none());
+    let empty = fixture();
+    assert!(chain(&empty, command).is_none());
+    // A file named plain `bun` is not an image the planner can launch.
+    touch(&empty.home.join(".bun/bin/bun"));
+    assert!(chain(&empty, command).is_none());
+}
+
+#[test]
+fn bun_spelled_from_home_reads_through_extra_spaces_and_tabs() {
+    let f = fixture();
+    touch(&f.home.join(".bun/bin/bun.exe"));
+    for command in [
+        "cd dashboard &&  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+        "cd dashboard &&\t~/.bun/bin/bun\tnode_modules/vite/bin/vite.js build",
+        "  ~/.bun/bin/bun  dashboard/node_modules/vite/bin/vite.js build",
+        "cd dashboard ;  ~/.bun/bin/bun node_modules/vite/bin/vite.js build",
+    ] {
+        assert!(chain(&f, command).is_some(), "{command:?}");
+    }
+    // Still not a command start without a break after the operator.
+    let command = "cd dashboard &&~/.bun/bin/bun node_modules/vite/bin/vite.js build";
+    assert!(chain(&f, command).is_none(), "{command}");
+}
