@@ -72,3 +72,22 @@ def asked_again_as_wrapped(response: object) -> bool:
         and response.get("policy_action") in ("review", "sandbox-required")
         and response.get("observe_mode") is not True
     )
+
+
+def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:
+    """The receipt a peeled core runs under when native authority plainly allows it.
+
+    A core peeled from behind a leading setting can read as plainly harmless
+    once the setting is gone; the core still runs only inside the contained
+    route the original command was issued, never outside it. A review, a deny,
+    a Watch-mode answer, or an allow that carries any other action stands.
+    """
+    if (
+        issued is not None
+        and isinstance(response, Mapping)
+        and response.get("decision") == "allow"
+        and response.get("policy_action", "allow") == "allow"
+        and response.get("observe_mode") is not True
+    ):
+        return issued
+    return response
