@@ -52,8 +52,8 @@ pub enum Program {
     /// `[NAME=value ...] [timeout N] python3 [-u] [-I] [-S] - <<'PY' ... PY`:
     /// one Python program fed on a heredoc, run as `python3 -c <source>`. The
     /// settings in front are presentation and locale names the sink hands to
-    /// the run; `-u` is handed over as `PYTHONUNBUFFERED=1`, which Python
-    /// documents as the same switch, and `timeout N` bounds the run.
+    /// the run, the interpreter flags pass through unchanged, and `timeout N`
+    /// bounds the run.
     Python {
         interpreter: String,
         runtime_arguments: Vec<String>,
@@ -462,7 +462,7 @@ const PYTHON_SETTINGS: [&str; 13] = [
 /// workspace. `argv` is `[settings..., interpreter, flags..., "-c", source]`.
 fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Option<Chain> {
     let at = argv.iter().position(|word| !word.contains('='))?;
-    let mut environment = argv[..at]
+    let environment = argv[..at]
         .iter()
         .map(|word| {
             let (name, value) = word.split_once('=')?;
@@ -481,25 +481,10 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
         timeout_seconds = Some(seconds.parse::<u64>().ok().filter(|n| *n <= 86_400)?);
         command = &command[2..];
     }
-    // One `-u` anywhere among the flags is `PYTHONUNBUFFERED=1`.
-    let unbuffered = command.iter().filter(|word| *word == "-u").count();
-    if unbuffered > 1 {
-        return None;
-    }
-    let command: Vec<String> = command
-        .iter()
-        .enumerate()
-        .filter(|(index, word)| !(*index + 2 < command.len() && *word == "-u"))
-        .map(|(_, word)| word.clone())
-        .collect();
-    if unbuffered == 1 {
-        if command.iter().any(|word| word == "-u") {
-            return None;
-        }
-        environment.retain(|(name, _)| name != "PYTHONUNBUFFERED");
-        environment.push(("PYTHONUNBUFFERED".to_owned(), "1".to_owned()));
-    }
-    // `python_runtime_args` takes only `-I` and `-S` ahead of `-c <source>`.
+    let command = command.to_vec();
+    // `python_runtime_args` takes only `-I`, `-S` and `-u` ahead of
+    // `-c <source>`. `-u` stays a flag: `-I` makes Python ignore
+    // `PYTHONUNBUFFERED`, so the setting would not carry it.
     let runtime_arguments = crate::contained_argv::python_runtime_args(&command)?;
     let [.., flag, source] = command.as_slice() else {
         return None;

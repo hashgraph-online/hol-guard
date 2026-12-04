@@ -79,8 +79,10 @@ fn run_plan(
             "command": command,
             // The runner takes the import path as its own option, never from
             // the caller's settings, and checks it names a folder of the copy.
+            // The last assignment wins, as in the shell.
             "python_path": environment
                 .iter()
+                .rev()
                 .find(|(name, _)| name == "PYTHONPATH")
                 .map(|(_, value)| value.as_str()),
             "environment": environment

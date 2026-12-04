@@ -514,17 +514,16 @@ fn a_timeout_and_unbuffered_python_heredoc_bounds_the_run() {
     else {
         panic!("expected a Python run");
     };
-    assert!(runtime_arguments.is_empty());
+    assert_eq!(runtime_arguments, &["-u".to_owned()]);
     assert_eq!(*timeout_seconds, Some(30));
-    assert_eq!(
-        environment,
-        &[
-            ("TZ".to_owned(), "UTC".to_owned()),
-            ("PYTHONUNBUFFERED".to_owned(), "1".to_owned())
-        ]
-    );
+    assert_eq!(environment, &[("TZ".to_owned(), "UTC".to_owned())]);
+    // `-I` makes Python ignore `PYTHONUNBUFFERED`, so `-u` must stay a flag.
     let isolated = chain(&fixture, "python3 -I -u - <<'PY'\nprint(1)\nPY").expect("isolated");
-    assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
+    assert_eq!(
+        python(&isolated.steps[0]).1,
+        ["-I".to_owned(), "-u".to_owned()]
+    );
+    assert!(chain(&fixture, "python3 -u -u - <<'PY'\nprint(1)\nPY").is_none());
 }
 
 #[test]
