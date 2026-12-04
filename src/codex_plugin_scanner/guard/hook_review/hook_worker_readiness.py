@@ -60,24 +60,23 @@ def _native_wait_for_ack(
         if status is None:
             status = native_runtime_status(deadline_monotonic=resident_deadline)
         timeout_seconds = resident_deadline - time.monotonic()
-        if timeout_seconds <= 0:
-            return None
-        response = _resident_request(
-            operation="hook_policy_admission",
-            request=request,
-            guard_home=guard_home,
-            timeout_seconds=timeout_seconds,
-            required_feature="hook-policy-admission-v1",
-            response_schema="guard-hook-policy-admission-result.v1",
-            record_resilience=False,
-            diagnostic=True,
-            status=status,
-        )
-        result = response.get("result") if response is not None else None
-        if isinstance(result, dict) and result.get("request_id") == request_id:
-            wait_for_ack = result.get("wait_for_ack")
-            if isinstance(wait_for_ack, bool):
-                return wait_for_ack
+        if timeout_seconds > 0:
+            response = _resident_request(
+                operation="hook_policy_admission",
+                request=request,
+                guard_home=guard_home,
+                timeout_seconds=timeout_seconds,
+                required_feature="hook-policy-admission-v1",
+                response_schema="guard-hook-policy-admission-result.v1",
+                record_resilience=False,
+                diagnostic=True,
+                status=status,
+            )
+            result = response.get("result") if response is not None else None
+            if isinstance(result, dict) and result.get("request_id") == request_id:
+                wait_for_ack = result.get("wait_for_ack")
+                if isinstance(wait_for_ack, bool):
+                    return wait_for_ack
     except (OSError, RuntimeError, TypeError, ValueError):
         pass
     try:

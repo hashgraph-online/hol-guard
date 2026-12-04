@@ -52,6 +52,35 @@ def test_missing_resident_admission_uses_standalone_rust_posture(tmp_path: Path,
     )
 
 
+def test_expired_resident_probe_still_uses_bounded_standalone_posture(monkeypatch, tmp_path: Path) -> None:
+    publisher = type("Publisher", (), {"guard_home": tmp_path / "guard-home"})()
+    clock = type("Clock", (), {"now": 0.0})()
+    standalone_deadlines: list[float] = []
+
+    def monotonic() -> float:
+        return clock.now
+
+    def status(*, deadline_monotonic: float) -> object:
+        assert deadline_monotonic == 0.05
+        clock.now = 0.06
+        return object()
+
+    def resident_request(**_kwargs: object) -> dict[str, object]:
+        raise AssertionError("resident request exceeded its sub-deadline")
+
+    def runtime_answer(_feature: str, _command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
+        standalone_deadlines.append(float(kwargs["deadline"]))
+        return {"result": {"request_id": request["request_id"], "wait_for_ack": False}}
+
+    monkeypatch.setattr(readiness.time, "monotonic", monotonic)
+    monkeypatch.setattr(readiness, "native_runtime_status", status)
+    monkeypatch.setattr(readiness, "_resident_request", resident_request)
+    monkeypatch.setattr(readiness, "runtime_answer", runtime_answer)
+
+    assert readiness._native_wait_for_ack(publisher, "native_client_timed_out", 1, 0.1) is False
+    assert standalone_deadlines == [0.1]
+
+
 def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -> None:
     class Publisher:
         closed = False
