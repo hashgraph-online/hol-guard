@@ -276,6 +276,15 @@ fn a_git_step_is_read_by_the_planner_and_never_by_the_hook() {
         "{}",
         host.text
     );
+    // The text names the folder as a command would; the plan keeps the
+    // canonical folder the sink checks against the chain's root.
+    assert!(!host.text.contains("//?/"), "{}", host.text);
+    assert!(
+        host.cwd.starts_with(&chain.root),
+        "{:?} {:?}",
+        host.cwd,
+        chain.root
+    );
     assert!(matches!(chain.steps[2].action, Action::Run(_)));
 }
 
@@ -399,6 +408,259 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
         "(cd ../other-project && node node_modules/jest/bin/jest.js) ; node node_modules/jest/bin/jest.js",
     ] {
         assert!(chain(&f, command).is_none(), "{command}");
+    }
+}
+
+fn python(step: &super::Step) -> (&str, &[String], &str, &[(String, String)]) {
+    match &run(step).program {
+        Program::Python {
+            interpreter,
+            runtime_arguments,
+            source,
+            environment,
+            ..
+        } => (interpreter, runtime_arguments, source, environment),
+        other => panic!("expected a Python run, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_python_heredoc_is_one_python_run_from_the_workspace() {
+    let fixture = fixture();
+    let heredoc = chain(
+        &fixture,
+        "TZ=UTC python3 - <<'PY'\nimport json\nprint(json.dumps({'tz': 'UTC'}))\nPY",
+    )
+    .expect("heredoc chain");
+    assert_eq!(heredoc.root, fixture.app);
+    assert_eq!(heredoc.steps.len(), 1);
+    assert_eq!(run(&heredoc.steps[0]).cwd, fixture.app);
+    let (interpreter, flags, source, environment) = python(&heredoc.steps[0]);
+    assert_eq!(interpreter, "python3");
+    assert!(flags.is_empty());
+    assert_eq!(source, "import json\nprint(json.dumps({'tz': 'UTC'}))");
+    assert_eq!(environment, [("TZ".to_owned(), "UTC".to_owned())]);
+
+    // An import path inside the workspace is read: the runner resolves it in
+    // the private copy.
+    let imports =
+        chain(&fixture, "PYTHONPATH=src python3 - <<'PY'\nimport json\nPY").expect("imports");
+    assert_eq!(
+        python(&imports.steps[0]).3,
+        [("PYTHONPATH".to_owned(), "src".to_owned())]
+    );
+
+    let isolated = chain(&fixture, "python3 -I - <<'EOF'\nprint('a')\nEOF").expect("isolated");
+    assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
+}
+
+#[test]
+fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
+    let fixture = fixture();
+    for command in [
+        // Settings that change what the interpreter loads from outside the
+        // workspace, or where Windows finds programs, stay with the command's
+        // own review.
+        "PYTHONPATH=../lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH=/usr/lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH=src:/usr/lib python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONPATH= python3 - <<'PY'\nprint(1)\nPY",
+        "PYTHONHOME=src python3 - <<'PY'\nprint(1)\nPY",
+        "SystemRoot=C:/x python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30s python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 0 python3 - <<'PY'\nprint(1)\nPY",
+        "timeout -k 5 30 python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30 TZ=UTC python3 - <<'PY'\nprint(1)\nPY",
+        "timeout 30 node - <<'PY'\nprint(1)\nPY",
+        "nice python3 - <<'PY'\nprint(1)\nPY",
+        "python3 -u -u - <<'PY'\nprint(1)\nPY",
+        "python3 -m - <<'PY'\nprint(1)\nPY",
+        "python3 -X dev - <<'PY'\nprint(1)\nPY",
+        // An unquoted delimiter lets the shell expand the body.
+        "python3 - <<PY\nprint('$HOME')\nPY",
+        "node - <<'JS'\nconsole.log(1)\nJS",
+    ] {
+        assert_eq!(chain(&fixture, command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_python_heredoc_from_the_home_directory_is_not_read() {
+    let fixture = fixture();
+    assert_eq!(
+        split(
+            "python3 - <<'PY'\nprint(1)\nPY",
+            &fixture.home,
+            fixture.home.to_str()
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_timeout_and_unbuffered_python_heredoc_bounds_the_run() {
+    let fixture = fixture();
+    let heredoc = chain(
+        &fixture,
+        "TZ=UTC timeout 30 python3 -u - <<'PY'\nprint('ok')\nPY",
+    )
+    .expect("timeout heredoc");
+    let Program::Python {
+        runtime_arguments,
+        environment,
+        timeout_seconds,
+        ..
+    } = &run(&heredoc.steps[0]).program
+    else {
+        panic!("expected a Python run");
+    };
+    assert!(runtime_arguments.is_empty());
+    assert_eq!(*timeout_seconds, Some(30));
+    assert_eq!(
+        environment,
+        &[
+            ("TZ".to_owned(), "UTC".to_owned()),
+            ("PYTHONUNBUFFERED".to_owned(), "1".to_owned())
+        ]
+    );
+    let isolated = chain(&fixture, "python3 -I -u - <<'PY'\nprint(1)\nPY").expect("isolated");
+    assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
+}
+
+#[test]
+fn git_readers_then_a_python_heredoc_are_one_chain_with_host_steps() {
+    let f = fixture();
+    for (command, link, hosts) in [
+        (
+            "git remote -v; python3 - <<'PY'\nimport textwrap\nprint(textwrap.wrap('a-b', width=3))\nPY",
+            super::Link::Then,
+            1,
+        ),
+        (
+            "git diff --check && git diff && python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+            super::Link::And,
+            2,
+        ),
+    ] {
+        // The hook's reading leaves Git steps to the planner.
+        assert!(chain(&f, command).is_none(), "{command}");
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        assert_eq!(read.steps.len(), hosts + 1, "{command}");
+        assert!(read.steps[..hosts]
+            .iter()
+            .all(|step| matches!(step.action, Action::Host(_))));
+        let last = read.steps.last().unwrap();
+        assert_eq!(last.link, link, "{command}");
+        assert_eq!(python(last).0, "python3");
+        // The sandboxed part is the heredoc alone, judged as a heredoc.
+        assert_eq!(
+            super::without_hosts(command).as_deref(),
+            Some(&command[command.find("python3").unwrap()..])
+        );
+    }
+}
+
+#[test]
+fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
+    let f = fixture();
+    fs::write(f.app.join("README.md"), "# title\n").unwrap();
+    for (command, hosts, sandboxed) in [
+        (
+            "git status --short; sed -n '1,20p' README.md; python3 - <<'PY'\nprint(1)\nPY",
+            vec!["git status --short", "sed -n 1,20p README.md"],
+            "python3 - <<'PY'\nprint(1)\nPY",
+        ),
+        (
+            "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY",
+            vec!["ls -l /usr/bin/env"],
+            "python3 - <<'PY'\nprint('ok')\nPY",
+        ),
+        (
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",
+            vec![
+                "ls README.md",
+                "rg -n -i 'title|name' README.md",
+                "wc -l README.md",
+                "printf 'done\\n'",
+            ],
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+        ),
+        (
+            "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'",
+            vec!["rg -n -i 'title\\(|name' README.md", "printf 'done\\n'"],
+            "python3 - <<'EOF'\nprint(2)\nEOF",
+        ),
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+        let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
+        let texts: Vec<String> = read
+            .steps
+            .iter()
+            .filter_map(|step| match &step.action {
+                Action::Host(host) => Some(host.text.split_once(" && ").unwrap().1.to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, hosts, "{command}");
+        assert_eq!(read.steps.len(), hosts.len() + 1, "{command}");
+        assert_eq!(super::without_hosts(command).as_deref(), Some(sandboxed), "{command}");
+    }
+}
+
+#[test]
+fn a_heredoc_followed_by_lines_is_read_only_when_each_line_stands_alone() {
+    let f = fixture();
+    for command in [
+        // A quote that runs on to the next line.
+        "python3 - <<'EOF'\nprint(1)\nEOF\nrg 'a\nb' README.md",
+        // A line continued onto the next.
+        "python3 - <<'EOF'\nprint(1)\nEOF\nwc -l \\\nREADME.md",
+        // A second heredoc.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncat <<'X'\nhi\nX",
+        // A program that is not a reader.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncurl https://example.com",
+        // A redirect.
+        "python3 - <<'EOF'\nprint(1)\nEOF\ncat README.md > out.txt",
+    ] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn an_echo_then_a_python_heredoc_is_read_by_the_hook() {
+    let f = fixture();
+    let command = "echo start && python3 - <<'PY'\nprint(1)\nPY";
+    let read = chain(&f, command).unwrap();
+    assert_eq!(read.steps.len(), 2);
+    assert!(matches!(read.steps[0].action, Action::Print { .. }));
+    assert_eq!(read.steps[1].link, super::Link::And);
+    assert_eq!(
+        super::without_hosts(command).as_deref(),
+        Some("echo start && python3 - <<'PY'\nprint(1)\nPY")
+    );
+}
+
+#[test]
+fn a_list_that_moves_or_quotes_its_separator_before_a_heredoc_is_not_read() {
+    let f = fixture();
+    fs::create_dir_all(f.app.join("src")).unwrap();
+    for command in [
+        // The Python step runs from the root; a `cd` before it would move it.
+        "cd src && python3 - <<'PY'\nprint(1)\nPY",
+        // The separator sits inside a quote the list never closes.
+        "echo 'a; python3 - <<'PY'\nprint(1)\nPY",
+        // A heredoc that does not end the command.
+        "git status; python3 - <<'PY'\nprint(1)\nPY\nnode a.js",
+        // Something the planner cannot run before the heredoc.
+        "curl https://example.com; python3 - <<'PY'\nprint(1)\nPY",
+    ] {
+        assert!(
+            super::split_with_hosts(command, &f.app, f.home.to_str()).is_none(),
+            "{command}"
+        );
     }
 }
 

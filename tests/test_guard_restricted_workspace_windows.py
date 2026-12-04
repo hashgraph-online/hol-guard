@@ -52,7 +52,9 @@ def windows_sink(monkeypatch, tmp_path):
         return {"root": str(tmp_path), "steps": state["steps"]}
 
     def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
-        launches.append({"argv": list(argv), "cwd": cwd, "merge": merge_stderr, "timeout": timeout_seconds})
+        launches.append(
+            {"argv": list(argv), "cwd": cwd, "merge": merge_stderr, "timeout": timeout_seconds, "env": dict(env)}
+        )
         return state["codes"][len(launches) - 1]
 
     monkeypatch.setattr(windows, "restricted_native", native)
@@ -247,8 +249,8 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ran: list[dict[str, object]] = []
     judged: list[str] = []
 
-    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=()):
-        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded})
+    def git(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+        ran.append({"arguments": arguments, "cwd": cwd, "excluded": excluded, "program": program})
         return 0
 
     def settled(authorize, payload):
@@ -264,9 +266,107 @@ def test_a_git_step_runs_outside_the_sandbox_after_guard_proves_it_again(windows
     ]
     state["codes"] = [0]
     assert call() == 0
-    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,)}]
+    assert ran == [{"arguments": ["status", "--short"], "cwd": root, "excluded": (root,), "program": "git"}]
     assert judged[1] == f"cd '{root.as_posix()}' && git status --short"
     assert len(launches) == 1
+
+
+def test_a_reader_step_runs_its_quoted_words_after_guard_proves_the_text(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    ran: list[dict[str, object]] = []
+    judged: list[str] = []
+
+    def host(arguments, *, cwd, workspace, timeout_seconds, excluded=(), program="git"):
+        ran.append({"program": program, "arguments": arguments})
+        return 0
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, "decision": "allow", "policy_action": "allow"} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", host)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    text = f"cd '{root.as_posix()}' && rg -n 'title|name' README.md"
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {
+            "link": "then",
+            "kind": "host",
+            "program": "rg",
+            "cwd": str(root),
+            "arguments": ["-n", "title|name", "README.md"],
+            "text": text,
+        },
+    ]
+    state["codes"] = [0]
+    assert call() == 0
+    assert ran == [{"program": "rg", "arguments": ["-n", "title|name", "README.md"]}]
+    assert judged[1] == text
+
+
+@pytest.mark.parametrize(
+    ("program", "text_tail"),
+    [
+        # A program the planner never hands over.
+        ("curl", "curl -n x"),
+        # Words that differ from the text Guard judges.
+        ("rg", "rg -n title README.md"),
+    ],
+)
+def test_a_reader_step_that_does_not_match_its_text_is_refused(windows_sink, monkeypatch, program, text_tail):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    state["steps"] = [
+        {
+            "link": "first",
+            "kind": "host",
+            "program": program,
+            "cwd": str(root),
+            "arguments": ["-n", "title|name", "README.md"] if program == "rg" else ["-n", "x"],
+            "text": f"cd '{root.as_posix()}' && {text_tail}",
+        }
+    ]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert ran == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "runs"),
+    [
+        ({"decision": "allow", "policy_action": "allow"}, True),
+        ({"decision": "allow", "policy_action": "warn", "reason_code": "native_policy_warning"}, True),
+        ({"decision": "allow", "policy_action": "review"}, False),
+        ({"decision": "allow", "policy_action": "sandbox-required"}, False),
+        ({"decision": "allow", "policy_action": "warn", "observe_mode": True}, False),
+        ({"decision": "review", "policy_action": "warn"}, False),
+    ],
+)
+def test_a_git_step_runs_only_when_guard_lets_it_run_on_its_own(windows_sink, monkeypatch, answer, runs):
+    state, _, call, root = windows_sink
+    ran: list[object] = []
+    judged: list[str] = []
+
+    def settled(authorize, payload):
+        judged.append(payload["tool_input"]["command"])
+        return {**RECEIPT, **answer} if len(judged) > 1 else RECEIPT
+
+    monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
+    monkeypatch.setattr(windows, "settled_authority", settled)
+    state["steps"] = [
+        _enter(root, "", link="first"),
+        _host(root, "", "remote", "-v"),
+        _run(root, "", link="and"),
+    ]
+    state["codes"] = [0]
+    if runs:
+        assert call() == 0
+        assert len(ran) == 1
+    else:
+        with pytest.raises(RestrictedPytestError):
+            call()
+        assert ran == []
 
 
 def test_a_git_step_guard_does_not_prove_never_runs(windows_sink, monkeypatch):
@@ -352,7 +452,7 @@ def test_echo_and_ls_steps_are_answered_by_the_sink(windows_sink, capsys):
 
 
 def test_a_list_step_outside_the_root_is_refused(windows_sink, tmp_path_factory):
-    state, _, call, root = windows_sink
+    state, _, call, _root = windows_sink
     outside = tmp_path_factory.mktemp("outside")
     state["steps"] = [{"link": "first", "kind": "list", "directory": str(outside)}]
     with pytest.raises(RestrictedPytestError):
@@ -378,3 +478,48 @@ def test_a_list_step_whose_directory_is_gone_fails_like_ls(windows_sink, capsys)
     ]
     state["codes"] = [0, 0]
     assert call() == 2
+
+
+def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {
+        **step["plan"],
+        "command": ["C:/Python/python.exe", "-c", "print(1)"],
+        "environment": {"TZ": "UTC", "PYTHONUNBUFFERED": "1"},
+        "timeout_seconds": 30,
+        "python_path": "src",
+    }
+    state["steps"] = [step]
+    state["codes"] = [0]
+    assert call() == 0
+    (launch,) = launches
+    assert launch["env"]["TZ"] == "UTC"
+    assert launch["env"]["PYTHONUNBUFFERED"] == "1"
+    argv = launch["argv"]
+    assert argv[argv.index("--timeout-seconds") + 1] == "30"
+    # The import path goes to the runner as its own option, before the command.
+    assert argv[argv.index("--python-path") + 1] == "src"
+    assert argv.index("--python-path") < argv.index("--")
+
+
+def test_a_run_with_malformed_settings_is_refused(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {**step["plan"], "environment": {"TZ": 1}}
+    state["steps"] = [step]
+    state["codes"] = [0]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []
+
+
+def test_a_run_with_a_malformed_import_path_is_refused(windows_sink):
+    state, launches, call, root = windows_sink
+    step = _run(root, "")
+    step["plan"] = {**step["plan"], "python_path": ["src"]}
+    state["steps"] = [step]
+    state["codes"] = [0]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launches == []

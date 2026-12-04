@@ -50,6 +50,11 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         or not 0 < timeout_seconds <= 86400
     ):
         raise _reject("Invalid workspace sandbox plan.")
+    # A Python run's import path, which the runner checks names a folder of
+    # its private copy.
+    python_path = plan.get("python_path")
+    if python_path is not None and not isinstance(python_path, str):
+        raise _reject("Invalid workspace sandbox plan.")
     return [
         str(plan["backend_executable"]),
         "contained-readonly-windows",
@@ -61,6 +66,7 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         str(plan["cwd"]),
         "--timeout-seconds",
         str(timeout_seconds),
+        *(["--python-path", python_path] if python_path is not None else []),
         "--",
         *command,
     ]
@@ -68,7 +74,20 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
 
 def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     plan = _expect_mapping(step.get("plan"))
+    # A `timeout N` the planner read in front of a Python run bounds that run.
+    bound = plan.get("timeout_seconds")
+    if bound is not None:
+        if not isinstance(bound, int) or isinstance(bound, bool) or bound <= 0:
+            raise _reject("Invalid workspace sandbox plan.")
+        timeout_seconds = min(timeout_seconds, bound)
     argv = _run_argv(plan, timeout_seconds)
+    # Settings the command put in front of a Python run; the planner admits
+    # only presentation and locale names, which the runner passes through.
+    settings: dict[str, str] = {}
+    for name, value in _expect_mapping(plan.get("environment", {})).items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise _reject("Invalid workspace sandbox plan.")
+        settings[name] = value
     filtered = output_filter(step.get("output"))
     stderr = step.get("stderr")
     if stderr not in {"keep", "merge", "discard"}:
@@ -78,7 +97,7 @@ def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
     with bounded_output(filtered), quiet:
         exit_code = _run_backend_process(
             argv,
-            env=os.environ,
+            env={**os.environ, **settings},
             timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
             cwd=Path(str(plan["cwd"])),
             merge_stderr=merge,
@@ -102,6 +121,7 @@ def _host_step(
     """
     arguments = step.get("arguments")
     text = step.get("text")
+    program = step.get("program", "git")
     cwd = Path(str(step.get("cwd")))
     tool_input = payload.get("tool_input")
     if (
@@ -110,7 +130,9 @@ def _host_step(
         or not all(isinstance(item, str) for item in arguments)
         or not isinstance(tool_input, dict)
         or not isinstance(text, str)
-        or not text.endswith(" && git " + " ".join(arguments))
+        or not isinstance(program, str)
+        or program not in _HOST_PROGRAMS
+        or not text.endswith(_host_text(program, arguments))
         or not cwd.resolve().is_relative_to(root.resolve())
     ):
         raise _reject("Invalid workspace sandbox plan.")
@@ -118,11 +140,30 @@ def _host_step(
     if (
         not isinstance(response, Mapping)
         or response.get("decision") != "allow"
-        or response.get("policy_action") != "allow"
+        or response.get("policy_action") not in _HOST_STEP_POLICY
         or response.get("observe_mode") is True
     ):
-        raise _reject("Guard could not prove the Git step on its own; it did not run.")
-    return run_git_on_host(arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,))
+        raise _reject("Guard could not prove the host step on its own; it did not run.")
+    return run_git_on_host(
+        arguments, cwd=cwd, workspace=workspace, timeout_seconds=timeout_seconds, excluded=(root,), program=program
+    )
+
+
+# An installed policy that only warns about a command still lets it run on its
+# own, so a step it warns about runs too; anything stricter stops the step.
+_HOST_STEP_POLICY = frozenset({"allow", "warn"})
+# The readers the planner may hand over as host steps, beside Git.
+_HOST_PROGRAMS = frozenset({"git", "cat", "grep", "head", "ls", "printf", "rg", "sed", "tail", "wc"})
+_PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=@%+,-")
+
+
+def _host_text(program: str, arguments: list[str]) -> str:
+    """The end of the text Guard judged for a host step: Git words as given,
+    a reader's words single-quoted unless plain, as the planner writes them."""
+    if program == "git":
+        return " && git " + " ".join(arguments)
+    words = [word if word and set(word) <= _PLAIN else "'" + word.replace("'", "'\\''") + "'" for word in arguments]
+    return f" && {program} " + " ".join(words)
 
 
 def _list_step(step: Mapping[str, object], *, root: Path) -> int:

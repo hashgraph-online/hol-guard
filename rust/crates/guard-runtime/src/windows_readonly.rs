@@ -84,7 +84,10 @@ pub(crate) fn trusted_executable(path: &Path) -> Result<PathBuf, RestrictedPytes
 
 /// The first `PATH` match, as the shell would run it; a later trusted match
 /// is never substituted for an untrusted first one.
-fn resolve_executable(name: &str, search_path: &str) -> Result<PathBuf, RestrictedPytestError> {
+pub(crate) fn resolve_executable(
+    name: &str,
+    search_path: &str,
+) -> Result<PathBuf, RestrictedPytestError> {
     let candidate = Path::new(name);
     if candidate.is_absolute() {
         return trusted_executable(candidate);
@@ -306,12 +309,29 @@ struct Launch {
     /// A workspace-contained launch: every change the run made in the private
     /// copy is published back to the workspace afterwards.
     workspace_writes: bool,
+    /// A workspace-contained Python launch's import path: one folder of the
+    /// private copy, relative to the run's directory.
+    python_path: Option<PathBuf>,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
 struct NodeBuild {
     dependencies: Vec<(PathBuf, PathBuf)>,
     outputs: Vec<PathBuf>,
+}
+
+/// A folder named relative to the run's directory that cannot leave it: plain
+/// names and `.` only, no root, drive, `..` or path-list separator.
+fn copy_relative(value: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(value.replace('/', "\\"));
+    let plain = !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    plain.then_some(path)
 }
 
 fn invalid() -> RestrictedPytestError {
@@ -325,6 +345,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         .map(|index| (&arguments[1..index], &arguments[index + 1..]))
         .ok_or_else(invalid)?;
     let (mut profile, mut workspace, mut cwd, mut timeout) = (None, None, None, None);
+    let mut python_path = None;
     let mut outputs = Vec::new();
     for pair in options.chunks(2) {
         let [name, value] = pair else {
@@ -335,6 +356,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             "--workspace" => &mut workspace,
             "--cwd" => &mut cwd,
             "--timeout-seconds" => &mut timeout,
+            "--python-path" => &mut python_path,
             "--output" => {
                 outputs.push(PathBuf::from(value));
                 continue;
@@ -381,6 +403,14 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         Path::new(cwd.ok_or_else(invalid)?),
     )?;
     let (executable, rest) = command.split_first().ok_or_else(invalid)?;
+    // Only a workspace-contained Python launch takes an import path.
+    let python_path = match python_path {
+        None => None,
+        Some(value) if workspace_writes && python_name(executable) => {
+            Some(copy_relative(value).ok_or_else(invalid)?)
+        }
+        Some(_) => return Err(invalid()),
+    };
     if pytest {
         return pytest::launch(workspace, cwd, timeout, executable, rest);
     }
@@ -405,6 +435,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_binaries: None,
             environment_interpreter: None,
             workspace_writes: false,
+            python_path: None,
         });
     }
     if !build {
@@ -424,6 +455,29 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_binaries: None,
             environment_interpreter: None,
             workspace_writes: false,
+            python_path: None,
+        });
+    }
+    // A workspace-contained Python run: an all-users interpreter on the
+    // private copy, with nothing to stage, whose changes are copied back.
+    if workspace_writes && python_name(executable) {
+        return Ok(Launch {
+            workspace,
+            cwd,
+            timeout: Duration::from_secs(timeout),
+            executable: trusted_executable(Path::new(executable))?,
+            arguments: rest.iter().map(OsString::from).collect(),
+            node: false,
+            build: Some(NodeBuild {
+                dependencies: Vec::new(),
+                outputs: Vec::new(),
+            }),
+            environment: None,
+            outside_environment: None,
+            environment_binaries: None,
+            environment_interpreter: None,
+            workspace_writes,
+            python_path,
         });
     }
     if let Some(launch) = bun::launch(profile, executable, rest, &workspace, &cwd, timeout)? {
@@ -474,6 +528,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         environment_binaries: None,
         environment_interpreter: None,
         workspace_writes,
+        python_path: None,
     })
 }
 
@@ -621,6 +676,9 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     if let Some(interpreter) = &launch.environment_interpreter {
         environment.push(("__PYVENV_LAUNCHER__".into(), interpreter.into()));
     }
+    if let Some(path) = &launch.python_path {
+        environment.push(("PYTHONPATH".into(), path.into()));
+    }
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
@@ -661,6 +719,9 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
                     max_bytes: MAX_BYTES,
                 },
             ),
+            // A workspace Python run starts the all-users interpreter, which
+            // needs the libraries installed beside it.
+            executable_in_place: !launch.node,
         });
     let output = guard_contained_process::run_readonly_snapshot(
         guard_contained_process::ReadonlySnapshotRun {

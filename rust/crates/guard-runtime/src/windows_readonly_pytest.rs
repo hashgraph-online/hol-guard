@@ -64,5 +64,6 @@ pub(super) fn launch(
         environment_binaries: Some(binaries),
         environment_interpreter: Some(environment_interpreter),
         workspace_writes: false,
+        python_path: None,
     })
 }

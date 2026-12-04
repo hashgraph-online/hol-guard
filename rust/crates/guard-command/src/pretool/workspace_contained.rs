@@ -89,6 +89,9 @@ mod settings;
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[cfg(test)]
+#[path = "workspace_contained_windows_content_tests.rs"]
+mod windows_content_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
@@ -760,7 +763,7 @@ pub(super) fn convert(
 
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
-fn windows_eligible(harness: &str, event: &str) -> bool {
+pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
@@ -789,7 +792,91 @@ fn windows_chain(
     {
         return;
     }
+    if windows_content_keeps_review(result, model, text, context)
+        || windows_python_steps_keep_review(result, model, &chain, context)
+    {
+        return;
+    }
     mark_contained(result);
+}
+
+/// Whether the Windows planner reads `command`, settings included, and none
+/// of the chain gate's content checks keep its review. The command without
+/// its settings already passed the whole gate.
+fn windows_settings_admitted(
+    projected: &PreToolResultV1,
+    command: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let Some(chain) = super::windows_workspace::split(command, Path::new(cwd), context.home_dir)
+    else {
+        return false;
+    };
+    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    }) else {
+        return false;
+    };
+    let mut scratch = projected.clone();
+    !credential_names::names_credential_path(&model, &chain.root)
+        && !windows_content_keeps_review(&mut scratch, &model, command, context)
+        && !windows_python_steps_keep_review(&mut scratch, &model, &chain, context)
+}
+
+/// Whether a command the Windows planner reads still keeps its review for
+/// what its program does: it reaches the network, a system file or the
+/// checkout's Git machinery, or is Python fed on standard input that reaches
+/// past the workspace. The sandbox leaves those open, as on other hosts.
+fn windows_content_keeps_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    text: &str,
+    context: PathContext<'_>,
+) -> bool {
+    let sent = Some(text);
+    super::script_content::keeps_network_review(result, model, sent, context)
+        || super::script_content::keeps_system_file_review(result, model, sent, context)
+        || super::script_content::keeps_destructive_git_review(result, model, sent, context)
+        || super::script_content::fed::text_needs_withheld(text, context)
+}
+
+/// [`windows_content_keeps_review`] for each Python program the chain runs,
+/// read as a bare heredoc: a `timeout` or settings in front of the
+/// interpreter must not hide what the program does.
+fn windows_python_steps_keep_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    chain: &super::windows_workspace::Chain,
+    context: PathContext<'_>,
+) -> bool {
+    const END: &str = "HOL_GUARD_PY_END";
+    chain.steps.iter().any(|step| {
+        let super::windows_workspace::Action::Run(run) = &step.action else {
+            return false;
+        };
+        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
+            return false;
+        };
+        if source.lines().any(|line| line.trim() == END) {
+            return true;
+        }
+        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
+        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: bare.clone(),
+            dialect: model.dialect.clone(),
+            transport: model.transport.clone(),
+            extraction_provenance: model.extraction_provenance.clone(),
+        }) else {
+            return true;
+        };
+        windows_content_keeps_review(result, &bare_model, &bare, context)
+    })
 }
 
 pub(crate) fn mark_contained(result: &mut PreToolResultV1) {

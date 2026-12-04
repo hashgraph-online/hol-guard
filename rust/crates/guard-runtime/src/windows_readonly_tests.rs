@@ -491,3 +491,54 @@ fn an_outside_environment_keeps_only_its_own_root_entries() {
         assert!(withhold(Path::new(left_out)), "{left_out}");
     }
 }
+
+#[test]
+fn an_import_path_must_be_a_folder_of_the_private_copy() {
+    assert_eq!(copy_relative("src"), Some(PathBuf::from("src")));
+    assert_eq!(
+        copy_relative("./src/lib"),
+        Some(PathBuf::from(".\\src\\lib"))
+    );
+    for escaping in [
+        "",
+        "..",
+        "src/../..",
+        "/src",
+        "C:/src",
+        "src;C:/other",
+        "src:lib",
+        "~/src",
+        "$HOME",
+        "src\\..\\..",
+    ] {
+        assert_eq!(copy_relative(escaping), None, "{escaping}");
+    }
+}
+
+#[test]
+fn only_a_workspace_python_run_takes_an_import_path() {
+    let (_directory, workspace) = workspace();
+    let text = workspace.to_string_lossy().into_owned();
+    let mut arguments: Vec<String> = [COMMAND, "--workspace", &text, "--cwd", &text]
+        .into_iter()
+        .chain(["--timeout-seconds", "10", "--python-path", "src", "--"])
+        .chain(["python.exe", "-c", "print(1)"])
+        .map(str::to_owned)
+        .collect();
+    // The read-only evaluation profile never takes one.
+    assert!(parse(&arguments).is_err());
+    // Nor does a workspace run of anything other than Python.
+    arguments.splice(
+        1..1,
+        [
+            "--profile".to_owned(),
+            crate::windows_workspace::PROFILE.to_owned(),
+        ],
+    );
+    let node = arguments
+        .iter()
+        .position(|word| word == "python.exe")
+        .unwrap();
+    arguments[node] = "node.exe".to_owned();
+    assert!(parse(&arguments).is_err());
+}

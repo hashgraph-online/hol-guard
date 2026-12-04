@@ -51,8 +51,48 @@ fn run_plan(
     backend: &Path,
     node: Option<&Path>,
     bun: Option<&Path>,
+    search_path: &str,
 ) -> Result<Value, RestrictedPytestError> {
     let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
+    if let Program::Python {
+        interpreter,
+        runtime_arguments,
+        source,
+        environment,
+        timeout_seconds,
+    } = &run.program
+    {
+        // The runner starts an all-users Python on the private copy and
+        // copies its changes back; there is no install to stage.
+        let executable = crate::windows_readonly::resolve_executable(interpreter, search_path)?;
+        let mut command = vec![executable.to_string_lossy().into_owned()];
+        command.extend(runtime_arguments.iter().cloned());
+        command.push("-c".to_owned());
+        command.push(source.clone());
+        return Ok(json!({
+            "profile_version": PROFILE,
+            "backend": BACKEND,
+            "backend_executable": backend,
+            "workspace": workspace,
+            "cwd": cwd,
+            "executable": executable,
+            "command": command,
+            // The runner takes the import path as its own option, never from
+            // the caller's settings, and checks it names a folder of the copy.
+            "python_path": environment
+                .iter()
+                .find(|(name, _)| name == "PYTHONPATH")
+                .map(|(_, value)| value.as_str()),
+            "environment": environment
+                .iter()
+                .filter(|(name, _)| name != "PYTHONPATH")
+                .map(|(name, value)| (name.clone(), Value::from(value.as_str())))
+                .collect::<serde_json::Map<String, Value>>(),
+            "timeout_seconds": timeout_seconds,
+            "allowed_executables": [executable],
+            "denied_capabilities": ["host-home-read", "host-secret-environment", "network", "workspace-credential-read", "privileged-operation"],
+        }));
+    }
     let staged = dependencies(&workspace, &cwd)?;
     let named;
     let executable = match &run.program {
@@ -73,6 +113,7 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
+        Program::Python { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -98,6 +139,7 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry, .. } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
+        Program::Python { .. } => return Err(unavailable()),
     };
     if staged_entry(
         &entry,
@@ -148,10 +190,10 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let chain =
         split_with_hosts(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
     let search_path = text(input, "search_path").unwrap_or_default();
-    // Only a list with a Node or shim step needs Node on the path; a
-    // Bun-only list runs on a machine without it.
+    // Only a list with a Node or shim step needs Node on the path; a Bun or
+    // Python list runs on a machine without it.
     let node = if chain.steps.iter().any(|step| {
-        matches!(&step.action, Action::Run(run) if !matches!(run.program, Program::Bun { .. }))
+        matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Node { .. } | Program::Shim { .. }))
     }) {
         let found = first_on_path(&["node.exe".to_owned()], search_path)
             .ok_or_else(node_unavailable)?;
@@ -189,6 +231,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Host(host) => json!({
                 "link": link(step.link),
                 "kind": "host",
+                "program": host.program,
                 "cwd": host.cwd,
                 "arguments": host.words,
                 "text": host.text,
@@ -206,7 +249,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",
-                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref())?,
+                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
             }),
