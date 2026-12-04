@@ -114,8 +114,9 @@ def test_every_benign_case_finds_the_paths_it_reads() -> None:
                     continue
                 if any(character in resolved for character in _GLOB_CHARACTERS):
                     # A pattern names a set of paths, and the case was mined
-                    # from a session where it matched something.
-                    if not glob.glob(resolved):
+                    # from a session where it matched something. A tool
+                    # glob's ``**`` spans any number of directories.
+                    if not glob.glob(resolved, recursive=True):
                         missing.append(f"{case['id']}: {reference} (matched nothing)")
                     continue
                 missing.append(f"{case['id']}: {reference}")

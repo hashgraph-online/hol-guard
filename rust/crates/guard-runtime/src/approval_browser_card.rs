@@ -14,6 +14,7 @@ use guard_command::browser_action_project::{
 use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
+use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_contracts::{
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
 };
@@ -36,6 +37,12 @@ pub(crate) fn envelope_text<'a>(envelope: &'a Map<String, Value>, key: &str) -> 
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// The server a stored Cursor `beforeMCPExecution` call implies. Cursor names no server, so the
+/// hook route names it by the package the server's launch command runs (`cursor_hook_server`).
+pub(crate) fn launched_server(envelope: &Map<String, Value>, harness: &str) -> Option<String> {
+    cursor_hook_server(harness, envelope.get("raw_payload_redacted")?)
 }
 
 pub(crate) fn tool_input(envelope: &Map<String, Value>) -> Map<String, Value> {
@@ -103,15 +110,13 @@ pub(crate) fn approval_browser_card(
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
     let tool_name = envelope_text(envelope, "tool_name");
-    let mcp_server = envelope_text(envelope, "mcp_server");
     let mcp_tool = envelope_text(envelope, "mcp_tool");
     let harness_tool_name = tool_name.or(mcp_tool)?;
-    let call = BrowserToolCallIdentity {
-        harness_tool_name,
-        mcp_server_name: mcp_server,
-        mcp_tool_name: mcp_tool,
-        package: None,
-    };
+    let launched = launched_server(envelope, harness);
+    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
+    // Cursor's bare tool name is the server's own tool name.
+    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
+    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
     let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
     let arguments = tool_input(envelope);
     let context = BrowserProjectionContext {

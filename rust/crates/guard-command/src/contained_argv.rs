@@ -427,6 +427,9 @@ pub fn bun_runs_runner_entry(command: &[String]) -> bool {
     bun_runner_entry_launch(command)
 }
 
+/// The interpreter flags in front of a contained Python run: the isolation
+/// flags, and `-u`, which only stops Python buffering its own output. Each may
+/// appear once; any other flag ends the run's admission.
 pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
     let mut flags = 0;
     let mut index = 1;
@@ -435,6 +438,7 @@ pub fn python_runtime_args(command: &[String]) -> Option<Vec<String>> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
