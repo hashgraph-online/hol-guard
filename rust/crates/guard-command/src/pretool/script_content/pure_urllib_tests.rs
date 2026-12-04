@@ -51,6 +51,8 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse, runpy\nrunpy.run_module('url' + 'lib.request')\n",
         "import urllib.parse, pkgutil\npkgutil.resolve_name('url' + 'lib.request')\n",
         "import urllib.parse\nc = compile('import url' + 'lib.request', 'x', 'exec')\n",
+        "import urllib.parse\nc = print.__self__.compile('import url' + 'lib.request', 'x', 'exec')\n",
+        "import urllib.parse, re as r\nc = r.compile('import url' + 'lib.request', 'x', 'exec')\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }

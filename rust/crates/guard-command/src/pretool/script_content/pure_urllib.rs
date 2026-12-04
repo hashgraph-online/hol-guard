@@ -27,11 +27,21 @@ static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwr
 /// `urllib.parse` returns the `urllib` package itself, and a module table or
 /// namespace lookup can fetch `urllib.request` once another module loaded it,
 /// and `runpy` or `pkgutil.resolve_name` run or return a module named by a
-/// computed string. The builtin `compile` counts only when called on its own:
-/// a method such as `re.compile` builds no code.
+/// computed string. Any builtin function's `__self__` is the `builtins`
+/// module, so that name counts too.
 static DYNAMIC_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|globals|locals|vars|modules|__dict__|__builtins__|builtins|eval|exec)\b|(?:^|[^.\w])compile\b").unwrap()
+    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|globals|locals|vars|modules|__dict__|__self__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
 });
+
+/// `re.compile` builds a pattern, not code, so it alone is set aside before
+/// the builtin `compile` is looked for. Any other dotted `compile` still
+/// counts: `print.__self__.compile` is the builtin.
+static RE_COMPILE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(^|[^\w.])re\.compile\b").unwrap());
+
+fn reaches_dynamically(code: &str) -> bool {
+    DYNAMIC_REACH.is_match(&RE_COMPILE.replace_all(code, "${1}re.pattern"))
+}
 
 const MAX_PASSES: usize = 8;
 
@@ -41,7 +51,7 @@ const MAX_PASSES: usize = 8;
 /// (`xml.sax.saxutils` does), and a script that then reaches the `urllib`
 /// package gets the network without importing it.
 pub(super) fn set_aside(code: &str) -> Cow<'_, str> {
-    if !URLLIB.is_match(code) || DYNAMIC_REACH.is_match(code) {
+    if !URLLIB.is_match(code) || reaches_dynamically(code) {
         return code.into();
     }
     let mut renamed = code.to_owned();
