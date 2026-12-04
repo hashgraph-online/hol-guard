@@ -2,7 +2,7 @@
 //! its arguments as the private copy of the root reads them, and what the
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
-use super::{Program, Run, Stderr};
+use super::{plain, remove, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -26,6 +26,19 @@ pub(super) fn run(
         None => (tokens, None),
     };
     let (words, redirect) = stderr_redirect(command);
+    // `> file` after the words is the one file redirect read. Anything else
+    // that is left an operator (`>>`, `<`, `&>`, a second `>`) is refused
+    // below with the other operator words.
+    let (words, file) = match words {
+        [rest @ .., sign, target] if operator(sign) == Some(">") && !target.1 => {
+            (rest, Some(target.0.as_str()))
+        }
+        _ => (words, None),
+    };
+    // The file takes the whole output, so a filter after it would read none.
+    if file.is_some() && filters.is_some() {
+        return None;
+    }
     let stages = match filters {
         Some(filters) => Some(filter_chain(filters).ok()?),
         None => None,
@@ -50,6 +63,15 @@ pub(super) fn run(
         return None;
     }
     let (program, rest) = program(&words, current, root, home)?;
+    // An inline Python run is read only when `> file` takes its output; any
+    // other `python3 -c` keeps the route it had.
+    if matches!(program, Program::Python { .. }) && file.is_none() {
+        return None;
+    }
+    let redirect_file = match file {
+        Some(file) => Some(redirect_target(file, current, root)?),
+        None => None,
+    };
     let arguments = rest
         .iter()
         .map(|argument| relative_argument(argument, current, root))
@@ -65,7 +87,40 @@ pub(super) fn run(
             stderr
         },
         output,
+        redirect: redirect_file,
     })
+}
+
+/// The file a `> target` names, as the entry the sink writes inside `root`.
+///
+/// The word is a plain relative name: no drive, stream or device name, no
+/// expansion, and nothing that starts like an option. Its directory resolves
+/// inside `root`, and the entry is not Git's own directory, a link or a
+/// directory, by the same reading as the operand of `rm`.
+fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+    let target = target.strip_prefix("./").unwrap_or(target);
+    if !plain(target)
+        || target.starts_with('-')
+        || target.contains([':', '%'])
+        || target.split('/').any(device_name)
+    {
+        return None;
+    }
+    remove::removable(target, current, root, false)
+}
+
+/// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
+/// rather than a file.
+fn device_name(segment: &str) -> bool {
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()))
 }
 
 /// The output the sink keeps of a run piped through `stages`.
@@ -100,6 +155,30 @@ fn program<'a>(
     home: Option<&str>,
 ) -> Option<(Program, &'a [&'a str])> {
     let (first, rest) = words.split_first()?;
+    // `python3 -c <source>`, with only the flags a heredoc run may carry, for
+    // [`run`] to read when its output goes to a file. The hook judges the
+    // source as it judges a heredoc's and keeps the review of a run that does
+    // not start at the root.
+    if matches!(*first, "python3" | "python") {
+        let command: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+        let runtime_arguments = crate::contained_argv::python_runtime_args(&command)?;
+        let [.., flag, source] = command.as_slice() else {
+            return None;
+        };
+        if flag != "-c" || command.len() != runtime_arguments.len() + 3 {
+            return None;
+        }
+        return Some((
+            Program::Python {
+                interpreter: (*first).to_owned(),
+                runtime_arguments,
+                source: source.clone(),
+                environment: Vec::new(),
+                timeout_seconds: None,
+            },
+            &[],
+        ));
+    }
     if first.strip_prefix(HOME_BUN_MARK) == Some(&HOME_BUN[1..]) {
         let (entry, tail) = rest.split_first()?;
         return Some((

@@ -48,7 +48,18 @@ pub(super) fn starts_reader(first: &str) -> bool {
 /// A reader pipeline run on the private copy, with any bounded output filter
 /// after it applied by the sink, or `None` for any other shape.
 pub(super) fn reader(tokens: &[Token], current: &Path, root: &Path) -> Option<Run> {
-    let depth = depth_below(current, root)?;
+    reader_at(tokens, current, depth_below(current, root)?)
+}
+
+/// Whether [`reader`] could plan `tokens` from some directory: its grammar is
+/// held as written, with any relative path taken as inside the copy. A
+/// pipeline [`reader`] plans always passes, so a reader this refuses is never
+/// planned into the sandbox.
+pub(super) fn may_plan(tokens: &[Token]) -> bool {
+    reader_at(tokens, Path::new("."), usize::MAX / 2).is_some()
+}
+
+fn reader_at(tokens: &[Token], current: &Path, depth: usize) -> Option<Run> {
     let mut groups: Vec<&[Token]> = Vec::new();
     let mut start = 0;
     for (index, token) in tokens.iter().enumerate() {
@@ -111,6 +122,7 @@ pub(super) fn reader(tokens: &[Token], current: &Path, root: &Path) -> Option<Ru
             stderr
         },
         output,
+        redirect: None,
     })
 }
 

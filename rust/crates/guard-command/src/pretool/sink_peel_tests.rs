@@ -327,3 +327,30 @@ fn a_bare_find_placeholder_lexes_exactly_and_other_braces_do_not() {
         assert!(!exact, "{command}");
     }
 }
+
+#[test]
+fn a_merge_ending_its_command_against_the_separator_is_one_operator() {
+    for (command, after) in [
+        ("python3 -c 'print(1)' > out.log 2>&1; tail -1 out.log", ";"),
+        ("node a.js 2>&1&& echo ok", "&&"),
+    ] {
+        let (tokens, exact) = super::lex(command).unwrap();
+        assert!(exact, "{command}");
+        let at = tokens
+            .iter()
+            .position(|token| token.1 && token.0 == "2>&1")
+            .unwrap_or_else(|| panic!("no merge in {command}"));
+        assert_eq!(tokens[at + 1], (after.to_owned(), true), "{command}");
+    }
+}
+
+#[test]
+fn a_merge_run_into_a_background_ampersand_or_a_word_is_not_a_merge() {
+    for command in ["node a.js 2>&1& echo ok", "node a.js 2>&1x"] {
+        let (tokens, _) = super::lex(command).unwrap();
+        assert!(
+            !tokens.iter().any(|token| token.1 && token.0 == "2>&1"),
+            "{command}"
+        );
+    }
+}

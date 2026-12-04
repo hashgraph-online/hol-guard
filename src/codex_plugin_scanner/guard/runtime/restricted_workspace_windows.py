@@ -6,7 +6,8 @@ steps (see `guard-command`'s `windows_workspace`) and this module walks them:
 step runs, and each run is one `workspace-contained-v1` launch of the snapshot
 runner, which copies its changes back to the workspace when it ends. Output
 filters and `2>&1` / `2>/dev/null` are applied to the captured stream here,
-as the sink applies them for a peeled wrapper.
+as the sink applies them for a peeled wrapper, and a run's `> file` is written
+here too, in the workspace, once the run has ended.
 """
 
 from __future__ import annotations
@@ -74,7 +75,35 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     ]
 
 
-def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
+def _redirect_entry(raw: object, *, root: Path) -> Path:
+    """The file a run's `> file` writes: a plain file, or a name not yet taken,
+    inside the root and outside Git's own directory.
+
+    A link, a directory, a device and a file with another hard link are
+    refused: writing through them would reach past the root.
+    """
+    if not isinstance(raw, str) or not raw:
+        raise _reject("Invalid workspace sandbox plan.")
+    base = root.resolve()
+    named = Path(raw)
+    parent = named.parent.resolve()
+    entry = parent / named.name
+    if (
+        not named.name
+        or not parent.is_relative_to(base)
+        or entry == base
+        or any(_git_name(part) for part in entry.relative_to(base).parts)
+        or _is_link(entry) is not False
+    ):
+        raise _reject("Invalid workspace sandbox plan.")
+    if entry.exists():
+        details = entry.stat()
+        if not stat.S_ISREG(details.st_mode) or details.st_nlink > 1:
+            raise _reject("Invalid workspace sandbox plan.")
+    return entry
+
+
+def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -> int:
     plan = _expect_mapping(step.get("plan"))
     # A `timeout N` the planner read in front of a Python run bounds that run.
     bound = plan.get("timeout_seconds")
@@ -96,15 +125,49 @@ def _run_step(step: Mapping[str, object], *, timeout_seconds: int) -> int:
         raise _reject("Invalid workspace sandbox plan.")
     merge = stderr == "merge" or (filtered is not None and filtered.merge_stderr)
     quiet = contextlib.redirect_stderr(io.StringIO()) if stderr == "discard" else contextlib.nullcontext()
-    with bounded_output(filtered), quiet:
-        exit_code = _run_backend_process(
-            argv,
-            env={**os.environ, **settings},
-            timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
-            cwd=Path(str(plan["cwd"])),
-            merge_stderr=merge,
-        )
+    # `> file`: the shell opens the file before the program starts and the
+    # program's output lands in it. The copy never holds the file, so the
+    # sink opens it here, keeps the output (after a `2>&1`, both streams)
+    # and writes it once the run has ended and its changes are copied back.
+    redirect = step.get("redirect")
+    entry: Path | None = None
+    taken: io.StringIO | None = None
+    if redirect is not None:
+        if filtered is not None:
+            raise _reject("Invalid workspace sandbox plan.")
+        entry = _redirect_entry(redirect, root=root)
+        try:
+            entry.write_bytes(b"")
+        except OSError as error:
+            sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot create'}\n")
+            sys.stderr.flush()
+            return 1
+        taken = io.StringIO()
+    capture = contextlib.redirect_stdout(taken) if taken is not None else contextlib.nullcontext()
+    try:
+        with bounded_output(filtered), quiet, capture:
+            exit_code = _run_backend_process(
+                argv,
+                env={**os.environ, **settings},
+                timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
+                cwd=Path(str(plan["cwd"])),
+                merge_stderr=merge,
+            )
+    finally:
+        if taken is not None:
+            _write_redirect(redirect, taken.getvalue(), root=root)
     return exit_code if filtered is None else filtered.ended(exit_code)
+
+
+def _write_redirect(redirect: object, text: str, *, root: Path) -> None:
+    """Put a run's captured output in the file its `> file` named, which is
+    judged again because the run's changes were copied back since."""
+    entry = _redirect_entry(redirect, root=root)
+    try:
+        entry.write_bytes(text.encode("utf-8"))
+    except OSError as error:
+        sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot write'}\n")
+        sys.stderr.flush()
 
 
 def _host_step(
@@ -379,6 +442,8 @@ def run_windows_chain(
         raise _reject("The command evidence changed before launch.")
     current = Path(str(planned["root"]))
     status = 0
+    # The status a `NAME=$?` step kept, for the `exit $NAME` that ends the list.
+    saved: int | None = None
     for raw in steps:
         step = _expect_mapping(raw)
         link = step.get("link")
@@ -404,9 +469,20 @@ def run_windows_chain(
         elif kind == "remove":
             status = _remove_step(step, root=Path(str(planned["root"])))
         elif kind == "run":
-            status = _run_step(step, timeout_seconds=timeout_seconds)
+            status = _run_step(step, root=Path(str(planned["root"])), timeout_seconds=timeout_seconds)
         elif kind == "read":
             status = _read_step(step, root=Path(str(planned["root"])))
+        elif kind == "save":
+            # `NAME=$?` keeps the status before it; the assignment itself
+            # succeeds, as the shell's does.
+            saved = status
+            status = 0
+        elif kind == "exit":
+            # `exit $NAME` ends the list with the kept status. The planner puts
+            # it last, after the one save; anything else is not its plan.
+            if saved is None:
+                raise _reject("Invalid workspace sandbox plan.")
+            return saved
         elif kind == "host":
             status = _host_step(
                 step,

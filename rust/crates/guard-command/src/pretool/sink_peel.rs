@@ -549,12 +549,15 @@ fn stderr_at(characters: &[char], index: usize) -> bool {
 }
 
 /// `2>&1` as its own operator: the one redirection the sink applies itself.
+/// It may end the command it closes with no space before the `;` or `&&`
+/// that follows; a lone `&` after it is not read as a merge.
 fn merge_at(characters: &[char], index: usize) -> bool {
     characters.get(index..index + 4) == Some(&['2', '>', '&', '1'][..])
-        && matches!(
-            characters.get(index + 4).copied(),
-            None | Some(' ' | '\t' | '|')
-        )
+        && match characters.get(index + 4).copied() {
+            None | Some(' ' | '\t' | '|' | ';') => true,
+            Some('&') => characters.get(index + 5) == Some(&'&'),
+            _ => false,
+        }
 }
 
 /// A word as the shell would have to be given it back.

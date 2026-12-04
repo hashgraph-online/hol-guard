@@ -5,7 +5,8 @@
 //! command list this module reads itself: `cd` steps that only move the
 //! directory the next step runs in, local tool runs, each with the `2>&1`,
 //! `2>/dev/null` and bounded output filter the sink can apply to its captured
-//! output, and the `echo` and `ls` steps the sink answers itself. `{ ...; }`
+//! output, or a single `> file` inside the root that takes the run's output,
+//! and the `echo` and `ls` steps the sink answers itself. `{ ...; }`
 //! and `( ... )` groups are read as the steps they hold; a subshell group
 //! puts the directory back when it ends. Anything else in the text is not
 //! read, and the command keeps its review.
@@ -93,6 +94,11 @@ pub struct Run {
     pub stderr: Stderr,
     /// The output filter chain after the run, if any.
     pub output: Option<ContainedOutput>,
+    /// The one file inside the root that `> file` sends the run's standard
+    /// output to (with its standard error too after a `2>&1`). The sink writes
+    /// it in the workspace once the run has ended, so later steps read it
+    /// there. Never set together with `output`.
+    pub redirect: Option<PathBuf>,
 }
 
 /// A Git step that runs outside the sandbox, on the user's own repository.
@@ -129,6 +135,12 @@ pub enum Action {
     Print {
         text: String,
     },
+    /// `NAME=$?`: the sink keeps the status the step before it ended with,
+    /// and the status is zero after it, as the shell's assignment leaves it.
+    SaveStatus,
+    /// `exit $NAME` ending the list, `NAME` the one variable a
+    /// [`Action::SaveStatus`] set: the sink ends with the status it kept.
+    ExitSaved,
     /// `ls [directory]`: the sink lists `directory`, a directory inside the
     /// root, itself. Every run before it has already copied its changes back.
     List {
@@ -261,7 +273,8 @@ fn sandboxed_part(command: &str) -> Option<String> {
         // is judged with the sandboxed part.
         let planned_reader = tokens
             .first()
-            .is_some_and(|first| reader_step::starts_reader(word(first)));
+            .is_some_and(|first| reader_step::starts_reader(word(first)))
+            && reader_step::may_plan(tokens);
         if is_host(tokens) && !planned_reader {
             continue;
         }
@@ -349,6 +362,9 @@ fn split_in(
     hosts: bool,
     need_run: bool,
 ) -> Option<Chain> {
+    if let Some(head) = saved_status(command) {
+        return saved_status_chain(&head, workspace, home, hosts, need_run);
+    }
     let command = home_bun::marked(command, home)?;
     let command = command.as_str();
     if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
@@ -395,6 +411,80 @@ fn split_in(
     roots
         .into_iter()
         .find_map(|root| rooted(&items, &root, home, hosts, need_run))
+}
+
+/// The word [`saved_status`] puts in place of `NAME=$?`. A command that
+/// already holds it is not read.
+const SAVE_STATUS: &str = "__hol_guard_save_status__";
+
+/// `<list>; NAME=$?; <list>; exit $NAME` with the save and the exit taken out
+/// of the text: the save becomes the lone word [`SAVE_STATUS`], and the
+/// `; exit $NAME` ending the command is dropped, for [`saved_status_chain`] to
+/// put back as the last step.
+///
+/// `NAME=$?` and `exit $NAME` are the only `$` in the command, so nothing
+/// else expands, and each stands between `;` separators as a command of its
+/// own. A `#` would start a comment the shell drops, and a heredoc body could
+/// hold either text, so neither is read.
+fn saved_status(command: &str) -> Option<String> {
+    if command.contains(SAVE_STATUS)
+        || command.contains(['#', '\n'])
+        || command.contains("<<")
+        || command.matches('$').count() != 2
+    {
+        return None;
+    }
+    let trimmed = command.trim_end();
+    let dollar = trimmed.rfind('$')?;
+    let name = &trimmed[dollar + 1..];
+    let valid = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let spaced = &trimmed[..dollar];
+    let before_name = spaced.trim_end_matches([' ', '\t']);
+    if !valid || before_name.len() == spaced.len() {
+        return None;
+    }
+    let head = before_name
+        .strip_suffix("exit")?
+        .trim_end_matches([' ', '\t'])
+        .strip_suffix(';')?;
+    let save = format!("{name}=$?");
+    let at = head.find(&save)?;
+    let (left, right) = (&head[..at], &head[at + save.len()..]);
+    let left = left.trim_end_matches([' ', '\t']);
+    let right = right.trim_start_matches([' ', '\t']);
+    if !left.ends_with(';') || left.ends_with(";;") || !right.starts_with(';') {
+        return None;
+    }
+    Some(format!("{left} {SAVE_STATUS} {right}"))
+}
+
+/// The chain of a [`saved_status`] command: the list read as usual, holding
+/// exactly one save joined by `;`, then the exit that ends with its status.
+fn saved_status_chain(
+    head: &str,
+    workspace: &Path,
+    home: Option<&str>,
+    hosts: bool,
+    need_run: bool,
+) -> Option<Chain> {
+    let mut chain = split_in(head, workspace, home, hosts, need_run)?;
+    let saves: Vec<&Step> = chain
+        .steps
+        .iter()
+        .filter(|step| matches!(step.action, Action::SaveStatus))
+        .collect();
+    if saves.len() != 1 || saves[0].link != Link::Then || chain.steps.len() >= MAX_STEPS {
+        return None;
+    }
+    chain.steps.push(Step {
+        link: Link::Then,
+        action: Action::ExitSaved,
+    });
+    Some(chain)
 }
 
 /// A command list followed by a Python heredoc, as one chain. The Python step
@@ -542,6 +632,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
                 arguments: Vec::new(),
                 stderr: Stderr::Keep,
                 output: None,
+                redirect: None,
             }),
         }],
         root,
@@ -848,7 +939,14 @@ fn rooted(
             Item::Command(link, tokens) => (link, tokens),
         };
         let first = word(tokens.first()?);
-        let action = if first == "cd" {
+        let action = if first == SAVE_STATUS {
+            // Only the pre-pass of [`saved_status`] writes this word, and only
+            // as a command on its own.
+            if tokens.len() != 1 || !groups.is_empty() {
+                return None;
+            }
+            Action::SaveStatus
+        } else if first == "cd" {
             let (directory, announce) = enter(tokens, &current, previous.as_deref(), root)?;
             previous = Some(std::mem::replace(&mut current, directory.clone()));
             Action::Enter {

@@ -180,6 +180,21 @@ fn read_cwd(root: &Path, cwd: &Path) -> Result<PathBuf, RestrictedPytestError> {
     Ok(cwd.to_path_buf())
 }
 
+/// The file a run's `> file` writes, when its folder lies inside the root.
+///
+/// The sink checks the entry again before it writes, but a plan that names a
+/// file elsewhere is refused here, as a read step's folder is.
+fn redirect_file<'a>(root: &Path, run: &'a Run) -> Result<Option<&'a Path>, RestrictedPytestError> {
+    let Some(file) = run.redirect.as_deref() else {
+        return Ok(None);
+    };
+    let folder = file
+        .parent()
+        .ok_or_else(|| error(INVALID, "Protected runs require a local command list."))?;
+    read_cwd(root, folder)?;
+    Ok(Some(file))
+}
+
 fn link(link: Link) -> &'static str {
     match link {
         Link::First => "first",
@@ -259,6 +274,14 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "kind": "list",
                 "directory": directory,
             }),
+            Action::SaveStatus => json!({
+                "link": link(step.link),
+                "kind": "save",
+            }),
+            Action::ExitSaved => json!({
+                "link": link(step.link),
+                "kind": "exit",
+            }),
             // A reader list runs inside Guard itself, never as a program:
             // the runtime reads the workspace in place and prints the answer.
             Action::Run(Run {
@@ -295,6 +318,7 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
+                "redirect": redirect_file(&chain.root, run)?,
             }),
         });
     }
@@ -311,7 +335,8 @@ pub(crate) fn prepare(input: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::read_cwd;
+    use super::{read_cwd, redirect_file};
+    use guard_command::pretool::windows_workspace::{Program, Run, Stderr};
 
     #[test]
     fn a_read_step_keeps_the_root_spelling_of_its_folder() {
@@ -329,5 +354,31 @@ mod tests {
         let outside = std::fs::canonicalize(outside.path()).unwrap();
         assert!(read_cwd(&root, &outside).is_err());
         assert!(read_cwd(&root, &root.join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_redirect_file_must_sit_inside_the_root() {
+        let base = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(base.path()).unwrap();
+        let run = |redirect: Option<std::path::PathBuf>| Run {
+            cwd: root.clone(),
+            program: Program::Shim {
+                tool: "tsc".to_owned(),
+            },
+            arguments: Vec::new(),
+            stderr: Stderr::Keep,
+            output: None,
+            redirect,
+        };
+        let inside = root.join("calc.log");
+        assert_eq!(
+            redirect_file(&root, &run(Some(inside.clone()))).unwrap(),
+            Some(inside.as_path())
+        );
+        assert_eq!(redirect_file(&root, &run(None)).unwrap(), None);
+        let outside = tempfile::tempdir().unwrap();
+        let outside = std::fs::canonicalize(outside.path()).unwrap();
+        assert!(redirect_file(&root, &run(Some(outside.join("calc.log")))).is_err());
+        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log")))).is_err());
     }
 }

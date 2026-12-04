@@ -33,8 +33,13 @@ def _plan(root: Path, name: str) -> dict[str, object]:
     }
 
 
-def _run(root: Path, name: str, *, link: str = "first", output=None, stderr: str = "keep") -> dict[str, object]:
-    return {"link": link, "kind": "run", "plan": _plan(root, name), "stderr": stderr, "output": output}
+def _run(
+    root: Path, name: str, *, link: str = "first", output=None, stderr: str = "keep", redirect: Path | None = None
+) -> dict[str, object]:
+    step = {"link": link, "kind": "run", "plan": _plan(root, name), "stderr": stderr, "output": output}
+    if redirect is not None:
+        step["redirect"] = str(redirect)
+    return step
 
 
 def _enter(root: Path, name: str, *, link: str = "and", announce: bool = False) -> dict[str, object]:
@@ -701,3 +706,145 @@ def test_a_remove_step_never_takes_a_nested_repository_or_a_trailing_dot_git(win
     assert (root / "dist" / "repo" / ".git" / "HEAD").exists()
     assert (outside / "keep.md").exists()
     assert (root / ".git").is_dir()
+
+
+def _speaking(monkeypatch, *, launched: list[str] | None = None):
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        import sys
+
+        if launched is not None:
+            launched.append("run")
+        sys.stdout.write("out\n")
+        (sys.stdout if merge_stderr else sys.stderr).write("err\n")
+        return 0
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+
+
+def test_a_redirected_run_writes_its_output_to_the_file_and_not_the_screen(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    state["steps"] = [_run(root, "", redirect=root / "calc.log")]
+    assert call() == 0
+    assert (root / "calc.log").read_text() == "out\n"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "err\n"
+
+
+def test_a_redirect_with_a_merge_takes_both_streams_and_a_quiet_one_drops_stderr(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    state["steps"] = [_run(root, "", stderr="merge", redirect=root / "calc.log")]
+    assert call() == 0
+    assert (root / "calc.log").read_text() == "out\nerr\n"
+    assert capsys.readouterr().err == ""
+    state["steps"] = [_run(root, "", stderr="discard", redirect=root / "calc.log")]
+    assert call() == 0
+    assert (root / "calc.log").read_text() == "out\n"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_redirect_replaces_an_existing_file_even_when_the_run_fails(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    (root / "calc.log").write_text("old\n")
+
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        raise RestrictedPytestError("pytest_restricted_timeout", "late", exit_code=124)
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    state["steps"] = [_run(root, "", redirect=root / "calc.log")]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert (root / "calc.log").read_text() == ""
+
+
+def test_a_redirect_outside_the_root_or_in_git_never_starts_the_run(windows_sink, tmp_path_factory, monkeypatch):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.log").write_text("keep")
+    (root / ".git").mkdir()
+    (root / "src").mkdir()
+    (root / "src" / "away").symlink_to(outside, target_is_directory=True)
+    (root / "src" / "linked.log").symlink_to(outside / "keep.log")
+    (root / "src" / "folder").mkdir()
+    os.link(outside / "keep.log", root / "twin.log")
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    for target in (
+        outside / "keep.log",
+        outside / "new.log",
+        root / ".git" / "config",
+        root / ".git.",
+        root / "src" / "away" / "new.log",
+        root / "src" / "linked.log",
+        root / "src" / "folder",
+        root / "twin.log",
+        root,
+    ):
+        state["steps"] = [_run(root, "", redirect=target)]
+        with pytest.raises(RestrictedPytestError):
+            call()
+    assert launched == []
+    assert (outside / "keep.log").read_text() == "keep"
+    assert not (outside / "new.log").exists()
+    assert not (root / ".git" / "config").exists()
+
+
+def test_a_redirect_beside_an_output_filter_is_refused(windows_sink, monkeypatch):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+    _speaking(monkeypatch, launched=launched)
+    filtered = {
+        "kind": "tail",
+        "count": 2,
+        "merge_stderr": False,
+        "status_label": None,
+        "status_from_core": False,
+        "success_label": None,
+        "failure_label": None,
+        "stages": [],
+        "file": None,
+    }
+    state["steps"] = [_run(root, "", output=filtered, redirect=root / "calc.log")]
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert launched == []
+    assert not (root / "calc.log").exists()
+
+
+def test_an_exit_ends_with_the_status_the_save_kept(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "save"},
+        {"link": "then", "kind": "print", "text": "done\n"},
+        {"link": "then", "kind": "exit"},
+        _run(root, "", link="then"),
+    ]
+    state["codes"] = [5, 0]
+    assert call() == 5
+    # The exit ends the list: nothing after it starts.
+    assert len(launches) == 1
+    assert capsys.readouterr().out == "done\n"
+
+
+def test_the_save_leaves_a_zero_status_for_the_step_after_it(windows_sink):
+    state, launches, call, root = windows_sink
+    state["steps"] = [
+        _run(root, "", link="first"),
+        {"link": "then", "kind": "save"},
+        _run(root, "", link="and"),
+        {"link": "then", "kind": "exit"},
+    ]
+    state["codes"] = [4, 0]
+    assert call() == 4
+    assert len(launches) == 2
+
+
+def test_an_exit_with_no_status_saved_is_refused(windows_sink):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_run(root, "", link="first"), {"link": "then", "kind": "exit"}]
+    state["codes"] = [0]
+    with pytest.raises(RestrictedPytestError):
+        call()

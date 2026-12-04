@@ -207,9 +207,10 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
         "./node_modules/.bin/vite-evil build",
         "/usr/bin/node node_modules/jest/bin/jest.js",
         "C:/tools/node.exe node_modules/jest/bin/jest.js",
-        // Shell syntax: substitution, redirects to files, backgrounds, or.
+        // Shell syntax: substitution, redirects the sink does not apply,
+        // backgrounds, or.
         "node node_modules/jest/bin/jest.js $(whoami)",
-        "node node_modules/jest/bin/jest.js > out.txt",
+        "node node_modules/jest/bin/jest.js >> out.txt",
         "node node_modules/jest/bin/jest.js &",
         "node node_modules/jest/bin/jest.js || true",
         "node node_modules/jest/bin/jest.js && ",
@@ -242,6 +243,145 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     .is_none());
     // No home, no sibling proof.
     assert!(split("node node_modules/jest/bin/jest.js", &f.app, None).is_none());
+}
+
+#[test]
+fn a_run_may_send_its_output_to_one_file_inside_the_root() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    for (command, file, stderr) in [
+        (format!("{run_js} > calc.log"), "calc.log", Stderr::Keep),
+        (format!("{run_js} >calc.log"), "calc.log", Stderr::Keep),
+        (format!("{run_js} > ./calc.log"), "calc.log", Stderr::Keep),
+        (
+            format!("{run_js} > calc.log 2>&1"),
+            "calc.log",
+            Stderr::Merge,
+        ),
+        (
+            format!("{run_js} > calc.log 2>/dev/null"),
+            "calc.log",
+            Stderr::Discard,
+        ),
+        (
+            format!("{run_js} > dashboard/build.log"),
+            "dashboard/build.log",
+            Stderr::Keep,
+        ),
+    ] {
+        let chain = chain(&f, &command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(chain.steps.len(), 1, "{command}");
+        let written = run(&chain.steps[0]);
+        assert_eq!(written.redirect, Some(f.app.join(file)), "{command}");
+        assert_eq!(written.stderr, stderr, "{command}");
+        assert!(written.output.is_none(), "{command}");
+        assert!(matches!(written.program, Program::Node { .. }), "{command}");
+    }
+    // From a folder, a name above it still names a place inside the root.
+    let chain = chain(
+        &f,
+        "cd dashboard && ./node_modules/.bin/vite build > ../build.log 2>&1",
+    )
+    .unwrap();
+    assert_eq!(run(&chain.steps[1]).redirect, Some(f.app.join("build.log")));
+}
+
+#[test]
+fn later_steps_read_the_file_the_run_wrote() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    for (command, link, filtered) in [
+        (
+            format!("{run_js} > calc.log && tail -5 calc.log"),
+            Link::And,
+            false,
+        ),
+        (
+            format!("{run_js} > calc.log; grep ok calc.log | grep -v warn"),
+            Link::Then,
+            true,
+        ),
+        (
+            format!("{run_js} > calc.log 2>&1 && tail -5 calc.log"),
+            Link::And,
+            false,
+        ),
+    ] {
+        let chain = chain(&f, &command).unwrap_or_else(|| panic!("{command}"));
+        assert_eq!(chain.steps.len(), 2, "{command}");
+        assert_eq!(run(&chain.steps[0]).redirect, Some(f.app.join("calc.log")));
+        let reader = run(&chain.steps[1]);
+        assert_eq!(chain.steps[1].link, link, "{command}");
+        assert!(
+            matches!(reader.program, Program::Reader { .. }),
+            "{command}"
+        );
+        assert_eq!(reader.output.is_some(), filtered, "{command}");
+        assert!(reader.redirect.is_none(), "{command}");
+    }
+}
+
+#[test]
+fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
+    let f = fixture();
+    let run_js = "node node_modules/jest/bin/jest.js";
+    let outside = spelled(&f.home.join("x.log"));
+    let inside = spelled(&f.app.join("calc.log"));
+    let commands = [
+        // A place outside the root, spelled any way.
+        format!("{run_js} > ../x.log"),
+        format!("{run_js} > ../../x.log"),
+        format!("{run_js} > dashboard/../../x.log"),
+        format!("{run_js} > {outside}"),
+        format!("{run_js} > /tmp/x.log"),
+        format!("{run_js} > C:/x.log"),
+        format!("{run_js} > {inside}"),
+        format!("{run_js} > '~/x.log'"),
+        format!("{run_js} > ~/x.log"),
+        format!("{run_js} > $HOME/x.log"),
+        format!("{run_js} > \"$HOME/x.log\""),
+        format!("{run_js} > ${{TMPDIR}}/x.log"),
+        // Expansion, options, streams and devices in the name.
+        format!("{run_js} > *.log"),
+        format!("{run_js} > calc.log:stream"),
+        format!("{run_js} > -calc.log"),
+        format!("{run_js} > ''"),
+        format!("{run_js} > nul"),
+        format!("{run_js} > NUL.txt"),
+        format!("{run_js} > dashboard/con"),
+        format!("{run_js} > COM1"),
+        // Git's own directory, a directory, a missing folder.
+        format!("{run_js} > .git/config"),
+        format!("{run_js} > .git"),
+        format!("{run_js} > .GIT./config"),
+        format!("{run_js} > dashboard"),
+        format!("{run_js} > missing/calc.log"),
+        // Another redirect, or one the sink does not apply.
+        format!("{run_js} >> calc.log"),
+        format!("{run_js} >| calc.log"),
+        format!("{run_js} &> calc.log"),
+        format!("{run_js} >& calc.log"),
+        format!("{run_js} < calc.log"),
+        format!("{run_js} > calc.log > other.log"),
+        format!("{run_js} > calc.log 2> err.log"),
+        format!("{run_js} > calc.log 1>&2"),
+        format!("{run_js} 2>&1 > calc.log"),
+        format!("{run_js} 2>/dev/null > calc.log"),
+        format!("{run_js} > calc.log extra"),
+        format!("{run_js} > calc.log | tail -5"),
+        format!("{run_js} 2>&1 | tail -5 > calc.log"),
+        format!("{run_js} >"),
+        format!("{run_js} > calc.log &"),
+        // A step that is not a program run.
+        "echo hi > calc.log".to_owned(),
+        "ls > calc.log".to_owned(),
+        "grep ok package.json > calc.log".to_owned(),
+        "cat package.json > calc.log".to_owned(),
+        "cd dashboard > calc.log".to_owned(),
+    ];
+    for command in commands {
+        assert!(chain(&f, &command).is_none(), "{command}");
+    }
 }
 
 #[test]
@@ -931,5 +1071,80 @@ fn a_heredoc_chain_holds_at_most_the_step_limit() {
             super::split_with_hosts(&command, &f.app, f.home.to_str()).is_none(),
             "{command}"
         );
+    }
+}
+
+#[test]
+fn a_run_may_keep_its_status_for_the_exit_that_ends_the_list() {
+    let f = fixture();
+    let command = "python3 -c 'print(1)' > out.log 2>&1; status=$?; tail -1 out.log; exit $status";
+    let chain = chain(&f, command).unwrap();
+    assert_eq!(chain.steps.len(), 4);
+    let python = run(&chain.steps[0]);
+    assert!(
+        matches!(&python.program, Program::Python { source, .. } if source == "print(1)"),
+        "{python:?}"
+    );
+    assert_eq!(python.cwd, chain.root);
+    assert_eq!(python.redirect, Some(f.app.join("out.log")));
+    assert_eq!(python.stderr, Stderr::Merge);
+    assert_eq!(chain.steps[1].link, Link::Then);
+    assert_eq!(chain.steps[1].action, Action::SaveStatus);
+    assert!(matches!(
+        run(&chain.steps[2]).program,
+        Program::Reader { .. }
+    ));
+    assert_eq!(chain.steps[3].link, Link::Then);
+    assert_eq!(chain.steps[3].action, Action::ExitSaved);
+    // Any name the save spells, with any run before it.
+    let chain = chain_named(
+        &f,
+        "node node_modules/jest/bin/jest.js > calc.log;  code_1=$? ;tail -5 calc.log ;exit  $code_1 ",
+    );
+    assert_eq!(chain.steps.len(), 4);
+    assert_eq!(chain.steps[3].action, Action::ExitSaved);
+}
+
+fn chain_named(f: &Fixture, command: &str) -> Chain {
+    chain(f, command).unwrap_or_else(|| panic!("{command}"))
+}
+
+#[test]
+fn a_saved_status_other_than_the_one_exact_shape_is_not_read() {
+    let f = fixture();
+    let outside = spelled(&f.home.join("x.log"));
+    let python = "python3 -c 'print(1)'";
+    let commands = [
+        // The exit names another variable, or the save is not `$?` alone.
+        format!("{python} > out.log 2>&1; status=$?; exit $OTHER"),
+        format!("{python} > out.log 2>&1; status=$(whoami); exit $status"),
+        format!("{python} > out.log 2>&1; status=$?x; exit $status"),
+        format!("{python} > out.log 2>&1; xstatus=$?; exit $status"),
+        format!("{python} > out.log 2>&1; status=$?; exit $status$status"),
+        format!("{python} > out.log 2>&1; status=$?; exit $HOME"),
+        // The redirect leaves the root or lands in Git's own directory.
+        format!("{python} > {outside} 2>&1; status=$?; exit $status"),
+        format!("{python} > ../x.log 2>&1; status=$?; exit $status"),
+        format!("{python} > .git/config 2>&1; status=$?; exit $status"),
+        // A Python run whose output is not taken by a file.
+        "python3 -c 1; status=$?; exit $status".to_owned(),
+        // The exit is not last, or not after `;`.
+        format!("{python} > out.log; status=$?; exit $status; tail -1 out.log"),
+        format!("{python} > out.log; status=$? && exit $status"),
+        // The save is joined by `&&`, sits in a group, is quoted, is the
+        // first command, or is missing.
+        format!("{python} > out.log && status=$?; exit $status"),
+        format!("{python} > out.log; ( status=$? ); exit $status"),
+        format!("{python} > out.log; {{ status=$?; }}; exit $status"),
+        format!("{python} > out.log; echo 'a; status=$?'; exit $status"),
+        "status=$?; tail -1 out.log; exit $status".to_owned(),
+        format!("{python} > out.log; exit $status"),
+        // A comment, a second save, or the planner's own word in the text.
+        format!("{python} > out.log; status=$?; tail -1 out.log # ; exit $status"),
+        format!("{python} > out.log; status=$?; status=$?; exit $status"),
+        format!("{python} > out.log; __hol_guard_save_status__; status=$?; exit $status"),
+    ];
+    for command in &commands {
+        assert!(chain(&f, command).is_none(), "{command}");
     }
 }

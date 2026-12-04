@@ -119,6 +119,65 @@ fn a_build_then_return_and_sibling_runs_are_contained_for_every_sink_harness() {
     }
 }
 
+/// `> file` inside the workspace: the sink writes the run's output there, and
+/// the reads after it find the file in the workspace.
+#[test]
+fn a_run_that_redirects_its_output_to_a_file_in_the_root_is_contained() {
+    let (_fixture, home, work, _other) = project();
+    let run = "node node_modules/jest/bin/jest.js";
+    let commands = [
+        format!("{run} > calc.log && tail -5 calc.log"),
+        format!("{run} > calc.log; grep ok calc.log | grep -v warn"),
+        format!("{run} > calc.log 2>&1 && tail -5 calc.log"),
+        format!("{run} > calc.log 2>/dev/null; head -3 calc.log"),
+        format!("{run} > ./calc.log 2>&1 && echo done"),
+        "cd dashboard && ./node_modules/.bin/vite build > ../build.log 2>&1; tail -5 ../build.log"
+            .to_owned(),
+    ];
+    for harness in ["codex", "claude-code", "omp"] {
+        for command in &commands {
+            let verdict = weighed(&home, &work, harness, command);
+            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+        }
+    }
+}
+
+#[test]
+fn a_redirect_that_leaves_the_root_or_is_not_one_plain_file_keeps_its_review() {
+    let (_fixture, home, work, _other) = project();
+    let run = "node node_modules/jest/bin/jest.js";
+    let outside = home.join("outside.log");
+    touch(&outside);
+    // A link in the workspace that leads out of it, and one that leads in.
+    std::os::windows::fs::symlink_file(&outside, work.join("away.log")).unwrap();
+    std::os::windows::fs::symlink_file(work.join("package.json"), work.join("inner.log")).unwrap();
+    let outside = outside.to_str().unwrap().replace('\\', "/");
+    let commands = [
+        format!("{run} > ../x.log && tail -5 ../x.log"),
+        format!("{run} > {outside}"),
+        format!("{run} > /tmp/hg-typecheck-scratch.log 2>&1 && echo ok"),
+        format!("{run} > $HOME/x.log"),
+        format!("{run} > ~/x.log"),
+        format!("{run} >> calc.log"),
+        format!("{run} > calc.log > other.log"),
+        format!("{run} > calc.log 2> err.log"),
+        format!("{run} 2>&1 > calc.log"),
+        format!("{run} &> calc.log"),
+        format!("{run} >| calc.log"),
+        format!("{run} < package.json"),
+        format!("{run} > .git/config"),
+        format!("{run} > nul"),
+        format!("{run} > dashboard"),
+        format!("{run} > away.log"),
+        format!("{run} > inner.log"),
+        format!("{run} > calc.log | tail -5"),
+    ];
+    for command in &commands {
+        let verdict = weighed(&home, &work, "claude-code", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
+}
+
 #[test]
 fn a_read_only_git_step_runs_outside_the_sandbox_beside_the_contained_run() {
     let (_fixture, home, work, other) = project();
@@ -174,7 +233,7 @@ fn other_shapes_and_harnesses_keep_their_review() {
         "node scripts/build.js".to_owned(),
         "cd .. && node node_modules/jest/bin/jest.js".to_owned(),
         // Redirects and background runs the sink cannot reproduce.
-        "node node_modules/jest/bin/jest.js > out.txt".to_owned(),
+        "node node_modules/jest/bin/jest.js >> out.txt".to_owned(),
         "node node_modules/jest/bin/jest.js &".to_owned(),
     ] {
         let verdict = weighed(&home, &work, "claude-code", &command);
@@ -274,6 +333,21 @@ fn readers_and_git_listings_beside_a_python_heredoc_run_the_heredoc_in_the_works
     ] {
         let judged = weighed(&home, &work, "omp", command);
         assert!(contained(&judged), "{command}: {judged:?}");
+    }
+}
+
+/// A reader the planner leaves to the host is judged as the command it is:
+/// one that reads past the workspace keeps the list in review.
+#[test]
+fn a_host_reader_that_leaves_the_workspace_beside_a_python_heredoc_keeps_its_review() {
+    let (_fixture, home, work, _other) = project();
+    touch(&home.join(".ssh/id_rsa"));
+    for command in [
+        "cat ~/.ssh/id_rsa; python3 - <<'PY'\nprint('ok')\nPY",
+        "tail -5 ~/.ssh/id_rsa; python3 - <<'PY'\nprint('ok')\nPY",
+    ] {
+        let judged = weighed(&home, &work, "omp", command);
+        assert!(!contained(&judged), "{command}: {judged:?}");
     }
 }
 
