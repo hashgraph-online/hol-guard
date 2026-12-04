@@ -347,7 +347,7 @@ def run_harness_case(
             # The install may have migrated a seeded hooks file away; the model must meet it.
             seed_protected_codex_hooks(fixture.home, scenario.id)
             if browser is not None:
-                case["browser_seed"] = browser.seed_state(scenario, worker, harness, fixture, guard_home)
+                case["browser_seed"] = browser.seed_state(scenario, worker, harness, fixture, guard_home, daemon)
             before = worker.store.count_approval_requests(status=None)
             approval_ids_before = {
                 str(row.get("request_id"))
