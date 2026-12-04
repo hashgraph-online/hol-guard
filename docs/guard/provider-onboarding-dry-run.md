@@ -6,6 +6,21 @@ Browsing v4 threat match lookup. Both manifests were drafted, turned into record
 `hol-guard extensions generate --provider --from manifest`, and checked with
 `hol-guard extensions validate --provider` (BP-T150 to BP-T152) on HOL Guard 3.62.0a53.
 
+## How the suites ran
+
+BP-T150 to BP-T152 are written against the testkit provider. For a contributed manifest the same
+suites run as the conformance checks of `hol-guard extensions validate --provider`, against the
+manifest's recorded responses:
+
+| Suite | Conformance check | What it ran for each manifest |
+| --- | --- | --- |
+| Acceptance (BP-T150) | `compile`, `recordings` | The manifest compiles, and every recorded answer reads as its declared outcome: each mapped verdict, an unlisted verdict, a refused key, rate limiting, a server error, an oversized answer and a malformed answer. |
+| Privacy (BP-T151) | `share-set` | The request built from the manifest carries exactly the facts in `shares`. The never-shared origin rules do not depend on the manifest; BP-T151 covers them once. |
+| Outage (BP-T152) | `no-added-prompt`, `bounded-prompt` | With the provider answering `ok`, `unknown` or failing, the benign browser corpus decides exactly as it does with no provider. With `caution` for everything, the reviews it causes stay inside the noise caps. |
+
+Connect, verify and disconnect go through the daemon's routes, which do not depend on the manifest;
+BP-T150 covers them once against the testkit provider, so the dry run did not repeat them.
+
 Neither manifest is checked in. Both name the providers' real hosts, and fixtures in this
 repository use invented hosts only.
 
@@ -37,8 +52,11 @@ by a pointer and a map.
 - The key stays in a header. Safe Browsing also accepts its key in a header, so the header-only
   rule did not block it. A provider that accepts its key only in the query string stays out of
   scope on purpose.
-- The closed capability and fact lists were enough to express what each provider checks: both map
-  to `browser.origin-reputation` and share `target.origin` only.
+- The closed capability and fact lists were enough to express an origin lookup for each provider:
+  both map to `browser.origin-reputation` and share `target.origin` only. Safe Browsing can also
+  list a single path on an otherwise clean origin, which an origin-only lookup does not see. Sharing
+  the full URL would close that, but it shares the path of every page the agent opens, so it stays a
+  deliberate limit rather than a gap.
 - `ttlSeconds` is optional, so a provider with no cache hint still compiles.
 - The drafted recordings covered every mapped verdict, an unlisted verdict, a refused key, rate
   limiting, a server error, an oversized answer and a malformed answer.
