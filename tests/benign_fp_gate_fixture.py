@@ -352,6 +352,10 @@ def build_fixture(root: Path) -> BenignFixture:
     # The live Gauntlet's placeholder docs and field-copy source, read by its shell cases.
     _write(worktree / "docs" / "review-notes.md", REVIEW_NOTES)
     _write(worktree / "dashboard" / "src" / "session.js", SESSION_SOURCE)
+    # The cache pytest leaves after a run: it ignores its own contents, so no
+    # ignore rule outside it names the folder.
+    _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
+    _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
     # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
