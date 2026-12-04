@@ -1453,10 +1453,9 @@ jobs:
     # them past an eight-minute limit and GitHub cancels them after their
     # cases have already passed. Twelve minutes restores the headroom without
     # a wider macOS fan-out, which the runner pool cannot spare. Slow macOS
-    # runners have since pushed a full shard's pytest run to about 690
-    # seconds, so twelve minutes cancels shards whose cases all passed; each
-    # shard now gets eighteen.
-    timeout-minutes: 18
+    # Slow hosted runners can spend more than eighteen minutes in one shard
+    # after setup and cleanup. Keep enough headroom for the full replay lane.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
