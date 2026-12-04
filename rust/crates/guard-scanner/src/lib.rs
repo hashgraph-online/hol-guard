@@ -35,6 +35,7 @@ mod self_named_value;
 mod status_value;
 mod string_wrapped_line;
 mod type_alias;
+mod typed_parameter;
 mod url_credential;
 mod wiped_read;
 
@@ -49,6 +50,10 @@ mod empty_assignment_tests;
 #[cfg(test)]
 #[path = "placeholder_value_tests.rs"]
 mod placeholder_value_tests;
+
+#[cfg(test)]
+#[path = "typed_parameter_tests.rs"]
+mod typed_parameter_tests;
 
 pub use match_spans::scan_match_spans;
 pub use payment_key::holds_live_payment_key;
@@ -426,6 +431,7 @@ fn is_sample(
             || reserved_host_query::is_reserved_host_query(matched, preceding)
             || code_value::is_block_header(matched, line.feed_line_before())
             || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
+            || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || (!continued && status_value::is_status_value(matched))
             || result_pass::is_result_pass(matched)

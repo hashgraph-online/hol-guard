@@ -17,8 +17,10 @@
 //! and every alternative is a part of that literal; `\.` is one literal dot
 //! to a regex and two characters to `grep -F`, so it is checked as one or two
 //! of any character. Several `-e` patterns are checked as alternatives of one.
-//! A pattern with an operator, a class, another escape, or an inverted match
-//! is never cleared. A file that is large, not plain ASCII (binary,
+//! A pattern with an operator, a class or another escape is read through
+//! [`literals::required_reading`] instead: the literal runs every match has
+//! to hold. One that cannot be read either way, or an inverted match, is
+//! never cleared. A file that is large, not plain ASCII (binary,
 //! UTF-16, Latin-1 or any other encoding a locale could read differently), a
 //! key container, or inside a credential store is never cleared either, so
 //! those keep the review.
@@ -69,8 +71,8 @@ pub(in crate::pretool) struct PatternClearance {
 const BINARY_HEAD_BYTES: usize = 8;
 
 impl PatternClearance {
-    /// `None` unless `pattern` is plain enough to read the same way in every
-    /// search dialect.
+    /// `None` unless `pattern` reads the same way, or provably no wider, in
+    /// every search dialect.
     pub(in crate::pretool) fn new(pattern: &str) -> Option<Self> {
         Self::any(std::slice::from_ref(&pattern))
     }
@@ -84,7 +86,10 @@ impl PatternClearance {
         }
         let readings = patterns
             .iter()
-            .map(|pattern| wide_reading(pattern.as_ref()))
+            .map(|pattern| {
+                let pattern = pattern.as_ref();
+                wide_reading(pattern).or_else(|| literals::required_reading(pattern))
+            })
             .collect::<Option<Vec<_>>>()?;
         let matcher = regex::bytes::RegexBuilder::new(&readings.join("|"))
             .case_insensitive(true)
@@ -335,6 +340,9 @@ fn clearable_name(path: &Path, manifest: bool) -> bool {
             None => manifest || !guard_secure_fs::credential_named_path(path),
         }
 }
+
+#[path = "search_pattern_literals.rs"]
+mod literals;
 
 #[cfg(test)]
 #[path = "search_pattern_clearance_tests.rs"]

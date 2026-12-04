@@ -79,7 +79,7 @@ fn tool_grep_passes_a_committed_binary_file_named_for_tokens() {
     assert!(!tool_grep(
         &project,
         &home,
-        serde_json::json!({"pattern": "export.*"})
+        serde_json::json!({"pattern": "(?i)export"})
     ));
 }
 
