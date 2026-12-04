@@ -9,7 +9,10 @@ use super::Language;
 /// `workspace`. The sandbox reads the workspace, so a scratch script that puts
 /// the project on `sys.path` (`sys.path.insert(0, '/work/repo')`) and imports
 /// it runs there as the same script fed `PYTHONPATH` does. A module the scan
-/// could not read, or one outside the workspace, keeps the review.
+/// could not read, or one outside the workspace, keeps the review. So does a
+/// `sys.path` entry that is relative or computed: it resolves from a working
+/// directory this reader does not know, so the module it supplies may be one
+/// the scan never read.
 pub(in crate::pretool) fn clean_within(language: Language, path: &Path, workspace: &Path) -> bool {
     if super::standalone_clean(language, path) {
         return true;
@@ -28,7 +31,11 @@ pub(in crate::pretool) fn clean_within(language: Language, path: &Path, workspac
                 .and_then(|file| std::fs::canonicalize(file).ok())
                 .is_some_and(|file| file.starts_with(&workspace))
         })
-        && sources
-            .iter()
-            .all(|source| super::fed::source_clean(language, source))
+        && sources.iter().all(|source| {
+            super::fed::source_clean(language, source)
+                && (language != Language::Python
+                    || super::python_path_entries::only_absolute(&super::code_lines(
+                        language, source,
+                    )))
+        })
 }

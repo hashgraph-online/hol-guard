@@ -217,3 +217,41 @@ fn a_script_importing_the_workspace_through_sys_path_is_granted() {
         None
     );
 }
+
+/// A relative or computed `sys.path` entry resolves from a working directory
+/// the reader does not know, and a directory an imported module adds is one
+/// the imports already resolved never searched. Either can supply a module
+/// the scan never read, so neither script is granted.
+#[test]
+fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
+    let scratch = Scratch::new();
+    let workspace = scratch.workspace();
+    scratch.write("workspace/lib/probe.py", "import socket\n");
+    for source in [
+        "import sys\nsys.path.insert(0, 'lib')\nimport probe\n".to_owned(),
+        "import os, sys\nsys.path.insert(0, os.getcwd())\nimport probe\n".to_owned(),
+    ] {
+        let script = scratch.write("scratch/relative.py", &source);
+        assert_eq!(
+            scratch.grant(&format!("python3 {}", script.display())),
+            None,
+            "{source}"
+        );
+    }
+
+    scratch.write(
+        "workspace/paths.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\n",
+            workspace.join("lib").display()
+        ),
+    );
+    let late = scratch.write(
+        "scratch/late.py",
+        &format!(
+            "import sys\nsys.path.insert(0, '{}')\nimport paths\nimport probe\n",
+            workspace.display()
+        ),
+    );
+    assert_eq!(scratch.grant(&format!("python3 {}", late.display())), None);
+}
