@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -110,11 +111,19 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
         "ledger": _driver_ledger(worker.store),
         # Every stored decision, newest last: a grant or exact allow the lookup may have read first.
         "decisions": _decision_rows(worker.store),
+        # The lookups' audit trail: a stored row the resident refused to read says why here.
+        "events": _recent_events(worker.store),
     }
 
 
 _INTENT_KEYS = ("intent", "operation", "target_origin", "origin_source", "target_path_prefix", "profile_mode")
-_HASH_KEYS = ("mcp_server_identity_hash", "mcp_tool_identity_hash", "mcp_schema_hash")
+_HASH_KEYS = (
+    "mcp_server_identity_hash",
+    "mcp_tool_identity_hash",
+    "mcp_schema_hash",
+    "driver_identity_hash",
+    "session_ref_digest",
+)
 
 
 def _saved_rows(store: GuardStore) -> list[dict[str, object]]:
@@ -173,4 +182,31 @@ def _decision_rows(store: GuardStore) -> list[dict[str, object]] | dict[str, str
     except sqlite3.Error as error:
         return {"error": type(error).__name__}
     keep = [(index, name) for index, name in enumerate(columns) if name in _DECISION_KEYS]
-    return [{name: str(row[index])[:96] for index, name in keep} for row in rows[-12:]]
+    return [{name: _short(str(row[index]))[:120] for index, name in keep} for row in rows[-12:]]
+
+
+def _short(value: str) -> str:
+    """``value`` with each digest cut to its first eight characters, so a selector shows its shape."""
+    return re.sub(r"[0-9a-f]{24,}", lambda found: found.group(0)[:8], value)
+
+
+_EVENT_KEYS = ("reason", "reason_code", "artifact_id", "selector", "harness", "source")
+
+
+def _recent_events(store: GuardStore) -> list[dict[str, object]] | dict[str, str]:
+    try:
+        with store._connect() as connection:
+            rows = connection.execute(
+                "select event_name, payload_json from guard_events order by rowid desc limit 12"
+            ).fetchall()
+    except sqlite3.Error as error:
+        return {"error": type(error).__name__}
+    events: list[dict[str, object]] = []
+    for name, payload in reversed(rows):
+        try:
+            fields = json.loads(payload) if payload else {}
+        except ValueError:
+            fields = {}
+        kept = {key: _short(str(fields[key]))[:80] for key in _EVENT_KEYS if isinstance(fields, dict) and key in fields}
+        events.append({"event": name, **kept})
+    return events
