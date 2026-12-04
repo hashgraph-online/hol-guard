@@ -50,19 +50,20 @@ pub(in crate::pretool) fn feature_only_credential_name(
     let Ok(relative) = canonical.strip_prefix(&repository) else {
         return false;
     };
+    // Only a listing or a document is exempt, below a checkout named for a
+    // feature as below a feature directory: `auth/config.json` and
+    // `auth/.git/config` keep their review the way `src/auth/config.json` does.
+    let is_directory = canonical.is_dir();
+    if !is_directory && !document_or_manifest(canonical) {
+        return false;
+    }
     let mut neutral = repository.clone();
     let project = project_folder_name(&repository);
     if project {
         neutral.set_file_name("project");
-        // The checkout's own name adds nothing to any path below it, the way
-        // `auth-server` adds nothing to `auth-server/config/app.json`.
         if !guard_secure_fs::credential_named_path(&neutral.join(relative)) {
             return true;
         }
-    }
-    let is_directory = canonical.is_dir();
-    if !is_directory && !document_or_manifest(canonical) {
-        return false;
     }
     let parts: Vec<Component<'_>> = relative.components().collect();
     let mut renamed = project;
@@ -155,6 +156,63 @@ fn project_folder_name(repository: &Path) -> bool {
     FEATURE_DIRECTORIES.contains(&lower.as_str())
         || (guard_secure_fs::sensitive_external_filename(Path::new(name))
             && !guard_secure_fs::credential_directory_path(Path::new(name)))
+}
+
+/// `canonical` with its checkout folder renamed to a neutral name, when that
+/// folder is named for the service it holds. A `cd` into such a checkout is
+/// screened by what is left, the way a read below it already is. Every
+/// exclusion of [`feature_only_credential_name`] applies: a store-named or dot
+/// folder, a home that is or sits in a work tree, and a path outside one get
+/// no neutral form.
+pub(in crate::pretool) fn without_checkout_name(
+    canonical: &Path,
+    home_dir: Option<&str>,
+) -> Option<PathBuf> {
+    let repository = repository_root(canonical)?;
+    let home = home_dir.and_then(|home| std::fs::canonicalize(home).ok());
+    if home.is_some_and(|home| home.starts_with(&repository) && canonical.starts_with(&home)) {
+        return None;
+    }
+    if !project_folder_name(&repository) {
+        return None;
+    }
+    let relative = canonical.strip_prefix(&repository).ok()?;
+    let mut neutral = repository.clone();
+    neutral.set_file_name("project");
+    Some(neutral.join(relative))
+}
+
+/// True when renaming the checkout folder `canonical` sits in clears both
+/// name screens, so a `cd` into it is held for nothing but that folder name.
+pub(in crate::pretool) fn checkout_name_only(canonical: &Path, home_dir: Option<&str>) -> bool {
+    without_checkout_name(canonical, home_dir).is_some_and(|neutral| {
+        neutral
+            .to_str()
+            .is_some_and(|text| !super::super::sensitive_command(text))
+            && !guard_secure_fs::credential_named_path(&neutral)
+    })
+}
+
+/// Whether `canonical`, a directory a command changes into, passes every
+/// location screen once its checkout's own name is set aside: a folder named
+/// for its service (`~/Code/token-service`) is entered the way `src/auth` is.
+pub(in crate::pretool) fn checkout_named_directory_allowed(
+    canonical: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    verified_temporary: bool,
+) -> bool {
+    canonical.is_dir()
+        && checkout_name_only(canonical, home_dir)
+        && super::path_gate(
+            canonical,
+            home_dir,
+            cwd,
+            verified_temporary,
+            false,
+            false,
+            false,
+        )
 }
 
 fn document_or_manifest(path: &Path) -> bool {

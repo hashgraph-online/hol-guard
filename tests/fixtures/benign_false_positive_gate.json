@@ -44138,7 +44138,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-store-named-checkout-grep-rn",
+      "id": "neg-store-named-checkout-cd-grep-rn",
       "fix_area": "negative",
       "harnesses": [
         "codex",
@@ -44149,9 +44149,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rn export ."
+        "command": "cd ${HOME}/Code/prod-secrets && grep -rn export ."
       },
-      "cwd": "store_named_checkout",
+      "cwd": "worktree",
       "expect": "not_allow"
     },
     {

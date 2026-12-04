@@ -392,19 +392,22 @@ fn a_store_named_checkout_keeps_its_review() {
         &[
             "config.json",
             ".git/config",
+            "README.md",
             "secrets/notes.md",
             "src/auth/config.json",
             "src/auth/README.md",
             "keys/credentials.json",
         ],
     );
-    for relative in ["config.json", ".git/config", "src/auth/README.md"] {
+    for relative in ["", "src", "README.md", "src/auth/README.md"] {
         assert!(
             feature_only_credential_name(&repo.root.join(relative), None),
             "{relative}"
         );
     }
     for relative in [
+        "config.json",
+        ".git/config",
         "secrets",
         "secrets/notes.md",
         "src/auth/config.json",
