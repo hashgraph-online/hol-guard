@@ -181,6 +181,44 @@ def _list_step(step: Mapping[str, object], *, root: Path) -> int:
     return 0
 
 
+def _read_step(step: Mapping[str, object], *, root: Path) -> int:
+    """Answer a reader list (`grep`, `rg`, `find`, `sed -n`, ...) inside Guard.
+
+    The native runtime reads the workspace in place: it stays inside the root,
+    follows no link, refuses hard-linked files and treats Git metadata and
+    credential files as absent, then returns what the tools would print.
+    """
+    stages = step.get("stages")
+    cwd = Path(str(step.get("cwd"))).resolve()
+    if (
+        not isinstance(stages, list)
+        or not stages
+        or not all(isinstance(stage, list) and all(isinstance(word, str) for word in stage) for stage in stages)
+        or not cwd.is_relative_to(root.resolve())
+    ):
+        raise _reject("Invalid workspace sandbox plan.")
+    answer = restricted_native(
+        "read_workspace",
+        {"stages": stages, "cwd": cwd, "root": root.resolve()},
+        dict,
+    )
+    stdout, errors, status = answer.get("stdout"), answer.get("stderr"), answer.get("status")
+    if not isinstance(stdout, str) or not isinstance(errors, str) or not isinstance(status, int):
+        raise _reject("Invalid workspace sandbox plan.")
+    filtered = output_filter(step.get("output"))
+    stderr = step.get("stderr")
+    if stderr not in {"keep", "merge", "discard"}:
+        raise _reject("Invalid workspace sandbox plan.")
+    merge = stderr == "merge" or (filtered is not None and filtered.merge_stderr)
+    with bounded_output(filtered):
+        sys.stdout.write(stdout)
+        if errors and stderr != "discard":
+            (sys.stdout if merge else sys.stderr).write(errors)
+        sys.stdout.flush()
+        sys.stderr.flush()
+    return status if filtered is None else filtered.ended(status)
+
+
 def run_windows_chain(
     payload: dict[str, object],
     *,
@@ -248,6 +286,8 @@ def run_windows_chain(
             status = _list_step(step, root=Path(str(planned["root"])))
         elif kind == "run":
             status = _run_step(step, timeout_seconds=timeout_seconds)
+        elif kind == "read":
+            status = _read_step(step, root=Path(str(planned["root"])))
         elif kind == "host":
             status = _host_step(
                 step,

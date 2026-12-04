@@ -55,6 +55,10 @@ pub enum Program {
         environment: Vec<(String, String)>,
         timeout_seconds: Option<u64>,
     },
+    /// A read-only search or listing pipeline, each stage a program and its
+    /// words, run on the private copy by Git for Windows' GNU tools. Only
+    /// [`reader_step::admits`] stages are read.
+    Reader { stages: Vec<Vec<String>> },
 }
 
 /// What a run does with its standard error.
@@ -222,7 +226,12 @@ fn sandboxed_part(command: &str) -> Option<String> {
     }
     let mut kept = String::new();
     for (joiner, tokens) in commands(&tokens)? {
-        if is_host(tokens) {
+        // A reader the reader grammar plans runs in the sandbox's copy, so it
+        // is judged with the sandboxed part.
+        let planned_reader = tokens
+            .first()
+            .is_some_and(|first| reader_step::starts_reader(word(first)));
+        if is_host(tokens) && !planned_reader {
             continue;
         }
         if !kept.is_empty() {
@@ -841,6 +850,12 @@ fn rooted(
             Action::List {
                 directory: python_resolved(&directory, directory.clone()),
             }
+        } else if let Some(run) = reader_step::starts_reader(first)
+            .then(|| reader_step::reader(tokens, &current, root))
+            .flatten()
+        {
+            runs += 1;
+            Action::Run(run)
         } else if is_reader(tokens) {
             if !hosts {
                 return None;
@@ -1031,6 +1046,9 @@ fn enter(
 
 #[path = "windows_workspace_run.rs"]
 mod run_step;
+
+#[path = "windows_workspace_reader.rs"]
+pub mod reader_step;
 
 #[cfg(test)]
 #[path = "windows_workspace_tests.rs"]

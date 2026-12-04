@@ -393,9 +393,7 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
         "node node_modules/jest/bin/jest.js && echo -n done",
         "node node_modules/jest/bin/jest.js && echo $HOME",
         "node node_modules/jest/bin/jest.js && echo *",
-        "node node_modules/jest/bin/jest.js && ls -la",
         "node node_modules/jest/bin/jest.js && ls ..",
-        "node node_modules/jest/bin/jest.js && ls | head -2",
         // Nothing to run.
         "(cd dashboard && ls)",
         // A quoted or escaped brace is a command name, not a group keyword.
@@ -561,37 +559,42 @@ fn git_readers_then_a_python_heredoc_are_one_chain_with_host_steps() {
 }
 
 #[test]
-fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
+fn readers_beside_a_python_heredoc_run_in_the_copy_and_git_steps_are_judged_alone() {
     let f = fixture();
     fs::write(f.app.join("README.md"), "# title\n").unwrap();
-    for (command, hosts, sandboxed) in [
+    // (command, Git host steps, reader stages run in the copy, sandboxed part)
+    for (command, hosts, readers, sandboxed) in [
         (
             "git status --short; sed -n '1,20p' README.md; python3 - <<'PY'\nprint(1)\nPY",
-            vec!["git status --short", "sed -n 1,20p README.md"],
-            "python3 - <<'PY'\nprint(1)\nPY",
+            vec!["git status --short"],
+            vec![vec![vec!["sed", "-n", "1,20p", "README.md"]]],
+            "sed -n 1,20p README.md ; python3 - <<'PY'\nprint(1)\nPY",
         ),
         (
             "ls -l /usr/bin/env; python3 - <<'PY'\nprint('ok')\nPY",
             vec!["ls -l /usr/bin/env"],
-            "python3 - <<'PY'\nprint('ok')\nPY",
+            vec![],
+            "ls -l /usr/bin/env ; python3 - <<'PY'\nprint('ok')\nPY",
         ),
         (
             "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md; wc -l README.md; printf 'done\\n'",
+            vec!["printf 'done\\n'"],
             vec![
-                "ls README.md",
-                "rg -n -i 'title|name' README.md",
-                "wc -l README.md",
-                "printf 'done\\n'",
+                vec![vec!["ls", "README.md"]],
+                vec![vec!["rg", "-n", "-i", "title|name", "README.md"]],
+                vec![vec!["wc", "-l", "README.md"]],
             ],
-            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF",
+            "python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF\nls README.md && rg -n -i 'title|name' README.md ; wc -l README.md",
         ),
         (
             "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i \"title\\(|name\" README.md; printf 'done\\n'",
-            vec!["rg -n -i 'title\\(|name' README.md", "printf 'done\\n'"],
-            "python3 - <<'EOF'\nprint(2)\nEOF",
+            vec!["printf 'done\\n'"],
+            vec![
+                vec![vec!["rg", "-n", "-i", "title\\(|name", "README.md"]],
+            ],
+            "python3 - <<'EOF'\nprint(2)\nEOF\nrg -n -i 'title\\(|name' README.md",
         ),
     ] {
-        assert!(chain(&f, command).is_none(), "{command}");
         let read = super::split_with_hosts(command, &f.app, f.home.to_str()).unwrap();
         let texts: Vec<String> = read
             .steps
@@ -602,8 +605,31 @@ fn readers_beside_a_python_heredoc_are_host_steps_judged_alone() {
             })
             .collect();
         assert_eq!(texts, hosts, "{command}");
-        assert_eq!(read.steps.len(), hosts.len() + 1, "{command}");
+        let stages: Vec<Vec<Vec<String>>> = read
+            .steps
+            .iter()
+            .filter_map(|step| match &step.action {
+                Action::Run(Run {
+                    program: Program::Reader { stages },
+                    ..
+                }) => Some(stages.clone()),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<Vec<Vec<String>>> = readers
+            .iter()
+            .map(|reader| {
+                reader
+                    .iter()
+                    .map(|stage| stage.iter().map(|word| (*word).to_owned()).collect())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(stages, expected, "{command}");
+        assert_eq!(read.steps.len(), hosts.len() + readers.len() + 1, "{command}");
         assert_eq!(super::without_hosts(command).as_deref(), Some(sandboxed), "{command}");
+        // With no Git step, the hook reads the whole list as one sandboxed run.
+        assert_eq!(chain(&f, command).is_some(), hosts.is_empty(), "{command}");
     }
 }
 

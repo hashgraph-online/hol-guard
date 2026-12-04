@@ -1,0 +1,428 @@
+//! Guard's own reader for the read-only search and listing steps of a Windows
+//! workspace chain.
+//!
+//! macOS and Linux run `grep -r`, `find`, `rg` and the like inside the shell
+//! sandbox. On Windows the GNU builds Git installs are x64 programs that cannot
+//! start in an AppContainer on every machine, and starting them outside one
+//! would hand them the user's files. So the sink starts no program for these
+//! steps: the runtime reads the workspace itself, here, and prints what the
+//! tool would have printed.
+//!
+//! The reader only reads. It stays inside the workspace root, never follows a
+//! symlink, junction or mount point, never opens a file with a second hard
+//! link, and treats `.git` and every file the credential patterns name as
+//! absent, the way the sandbox's private copy leaves them out. Each plan is
+//! held to [`reader_step::admits`] again before anything is read.
+use guard_command::pretool::windows_workspace::reader_step;
+use regex::Regex;
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[path = "windows_workspace_read_search.rs"]
+mod search;
+#[path = "windows_workspace_read_text.rs"]
+mod text;
+
+/// Entries one plan may visit before the reader stops with an error.
+const MAX_ENTRIES: usize = 200_000;
+/// The largest file the reader opens; a bigger one reads as unreadable.
+const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Output one stage may print before the rest is cut off.
+const MAX_OUTPUT: usize = 8 * 1024 * 1024;
+const DEADLINE: Duration = Duration::from_secs(60);
+
+/// What one stage printed and how it ended.
+#[derive(Default, Debug)]
+pub(crate) struct Output {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: i32,
+}
+
+impl Output {
+    fn out(&mut self, bytes: &[u8]) {
+        let room = MAX_OUTPUT.saturating_sub(self.stdout.len());
+        self.stdout.extend_from_slice(&bytes[..bytes.len().min(room)]);
+    }
+    fn line(&mut self, text: &str) {
+        self.out(text.as_bytes());
+        self.out(b"\n");
+    }
+    fn error(&mut self, text: &str) {
+        self.stderr.extend_from_slice(text.as_bytes());
+        self.stderr.push(b'\n');
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    File,
+    Dir,
+}
+
+/// The workspace as the reader sees it.
+pub(crate) struct Fs {
+    root: PathBuf,
+    patterns: Vec<Regex>,
+    visited: Cell<usize>,
+    deadline: Instant,
+}
+
+impl Fs {
+    pub(crate) fn new(root: &Path) -> Result<Self, String> {
+        let patterns = guard_command::credential_patterns::patterns()
+            .iter()
+            .map(|pattern| Regex::new(pattern))
+            .collect::<Result<_, _>>()
+            .map_err(|_| "Credential patterns are unavailable.".to_owned())?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            patterns,
+            visited: Cell::new(0),
+            deadline: Instant::now() + DEADLINE,
+        })
+    }
+
+    /// `word` read from `cwd`, without touching the disk; `None` when it
+    /// climbs out of the root.
+    pub(crate) fn resolve(&self, cwd: &Path, word: &str) -> Option<PathBuf> {
+        let mut path = cwd.to_path_buf();
+        for part in word.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    if path == self.root || !path.pop() {
+                        return None;
+                    }
+                }
+                name => path.push(name),
+            }
+        }
+        path.starts_with(&self.root).then_some(path)
+    }
+
+    /// Whether the sandbox copy would leave `path` out.
+    fn withheld(&self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.root) else {
+            return true;
+        };
+        if relative
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return true;
+        }
+        let text = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        self.patterns.iter().any(|pattern| pattern.is_match(&text))
+    }
+
+    /// Stop a walk that ran past its budget.
+    pub(crate) fn tick(&self) -> Result<(), String> {
+        self.visited.set(self.visited.get() + 1);
+        if self.visited.get() > MAX_ENTRIES || Instant::now() > self.deadline {
+            return Err("the search is larger than Guard reads in one step".to_owned());
+        }
+        Ok(())
+    }
+
+    /// What `path` is, or `None` when it is missing, withheld or a link, or
+    /// any folder above it inside the root is a link.
+    pub(crate) fn kind(&self, path: &Path) -> Option<Kind> {
+        if self.withheld(path) {
+            return None;
+        }
+        let relative = path.strip_prefix(&self.root).ok()?;
+        let mut current = self.root.clone();
+        for part in relative.components() {
+            let Component::Normal(name) = part else {
+                return None;
+            };
+            current.push(name);
+            if std::fs::symlink_metadata(&current).ok()?.file_type().is_symlink() {
+                return None;
+            }
+        }
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if metadata.is_dir() {
+            Some(Kind::Dir)
+        } else if metadata.is_file() {
+            Some(Kind::File)
+        } else {
+            None
+        }
+    }
+
+    /// The entries of `dir` the reader may see, sorted the way NTFS lists
+    /// them. Links and withheld entries are left out.
+    pub(crate) fn list(&self, dir: &Path) -> Result<Vec<(String, Kind)>, String> {
+        let entries = std::fs::read_dir(dir).map_err(|error| error.to_string())?;
+        let mut names = Vec::new();
+        for entry in entries.flatten() {
+            self.tick()?;
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = dir.join(&name);
+            if kind.is_symlink() || self.withheld(&path) {
+                continue;
+            }
+            if kind.is_dir() {
+                names.push((name, Kind::Dir));
+            } else if kind.is_file() {
+                names.push((name, Kind::File));
+            }
+        }
+        names.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then(a.0.cmp(&b.0)));
+        Ok(names)
+    }
+
+    /// The bytes of one file inside the root.
+    pub(crate) fn read(&self, path: &Path) -> Result<Vec<u8>, String> {
+        match self.kind(path) {
+            Some(Kind::File) => {}
+            Some(Kind::Dir) => return Err("Is a directory".to_owned()),
+            None => return Err("No such file or directory".to_owned()),
+        }
+        let bytes = open_read(path, &self.root).map_err(|_| "Permission denied".to_owned())?;
+        Ok(bytes)
+    }
+}
+
+/// Open by a path whose every folder holds no link, refuse a file with a
+/// second hard link, and check the handle still lands inside the root.
+#[cfg(windows)]
+fn open_read(path: &Path, root: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    let canonical = std::fs::canonicalize(path)?;
+    let root = std::fs::canonicalize(root)?;
+    let file = guard_runtime_windows_process::open_bound_regular_file(&canonical)?;
+    if !guard_runtime_windows_process::handle_final_path(&file)?.starts_with(&root) {
+        return Err(denied());
+    }
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Err(denied());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Open without following a final link and refuse a file with a second hard
+/// link; folders above were checked by [`Fs::kind`].
+#[cfg(unix)]
+fn open_read(path: &Path, _root: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > MAX_FILE_BYTES {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Shared by every stage of one plan.
+pub(crate) struct Ctx<'a> {
+    pub fs: &'a Fs,
+    pub cwd: &'a Path,
+}
+
+impl Ctx<'_> {
+    /// The inputs a tool names, or its standard input when it names none.
+    /// Errors are printed as `program: word: reason`.
+    pub(crate) fn inputs(
+        &self,
+        program: &str,
+        files: &[String],
+        stdin: &[u8],
+        output: &mut Output,
+    ) -> Vec<(String, Vec<u8>)> {
+        if files.is_empty() {
+            return vec![(String::new(), stdin.to_vec())];
+        }
+        let mut read = Vec::new();
+        for word in files {
+            let result = if word == "-" {
+                Ok(stdin.to_vec())
+            } else {
+                match self.fs.resolve(self.cwd, word) {
+                    Some(path) => self.fs.read(&path),
+                    None => Err("No such file or directory".to_owned()),
+                }
+            };
+            match result {
+                Ok(bytes) => read.push((word.clone(), bytes)),
+                Err(reason) => {
+                    output.error(&format!("{program}: {word}: {reason}"));
+                    output.status = 1;
+                }
+            }
+        }
+        read
+    }
+}
+
+/// The lines of `bytes`, without their newlines.
+pub(crate) fn lines(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut lines: Vec<&[u8]> = bytes.split(|byte| *byte == b'\n').collect();
+    if bytes.is_empty() || bytes.ends_with(b"\n") {
+        lines.pop();
+    }
+    lines
+}
+
+/// Run one program of a plan on `stdin`.
+pub(crate) fn tool(argv: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
+    let Some((program, words)) = argv.split_first() else {
+        return Output {
+            status: 2,
+            ..Output::default()
+        };
+    };
+    match program.as_str() {
+        "grep" => search::grep(words, stdin, ctx),
+        "rg" => search::rg(words, stdin, ctx),
+        "find" => search::find(words, ctx),
+        "xargs" => xargs(words, stdin, ctx),
+        _ => text::tool(program, words, stdin, ctx),
+    }
+}
+
+/// `xargs [-r] [-n N] program words...`: the names on standard input become
+/// file words of the program.
+fn xargs(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
+    let mut output = Output::default();
+    let mut index = 0;
+    let mut skip_empty = false;
+    let mut per_run = usize::MAX;
+    while let Some(word) = words.get(index) {
+        match word.as_str() {
+            "-r" | "--no-run-if-empty" => {
+                skip_empty = true;
+                index += 1;
+            }
+            "-n" => {
+                per_run = words
+                    .get(index + 1)
+                    .and_then(|count| count.parse().ok())
+                    .filter(|count| *count > 0)
+                    .unwrap_or(1);
+                index += 2;
+            }
+            _ => break,
+        }
+    }
+    let text = String::from_utf8_lossy(stdin);
+    if text.contains(['\'', '"', '\\']) {
+        output.error("xargs: unmatched quote; by default quotes are special to xargs");
+        output.status = 1;
+        return output;
+    }
+    let names: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+    let command = &words[index.min(words.len())..];
+    if names.is_empty() {
+        if skip_empty {
+            return output;
+        }
+        let run = tool(command, b"", ctx);
+        return merge(output, run);
+    }
+    for batch in names.chunks(per_run) {
+        let mut argv = command.to_vec();
+        argv.extend(batch.iter().cloned());
+        let run = tool(&argv, b"", ctx);
+        output = merge(output, run);
+    }
+    output
+}
+
+fn merge(mut output: Output, run: Output) -> Output {
+    output.out(&run.stdout);
+    output.stderr.extend_from_slice(&run.stderr);
+    // GNU xargs ends 123 when any run ends 1 to 125.
+    if (1..=125).contains(&run.status) {
+        output.status = 123;
+    } else if run.status != 0 && output.status == 0 {
+        output.status = run.status;
+    }
+    output
+}
+
+/// Run a plan's stages as a pipe: each stage reads what the one before
+/// printed, and the plan ends with the last stage's status.
+pub(crate) fn run(stages: &[Vec<String>], cwd: &Path, root: &Path) -> Result<Output, String> {
+    let fs = Fs::new(root)?;
+    let ctx = Ctx { fs: &fs, cwd };
+    let mut stdin = Vec::new();
+    let mut result = Output::default();
+    for stage in stages {
+        let output = tool(stage, &stdin, &ctx);
+        result.stderr.extend_from_slice(&output.stderr);
+        result.status = output.status;
+        stdin = output.stdout;
+    }
+    result.stdout = stdin;
+    Ok(result)
+}
+
+fn depth_below(cwd: &Path, root: &Path) -> Option<usize> {
+    let inside = cwd.strip_prefix(root).ok()?;
+    inside
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+        .then(|| inside.components().count())
+}
+
+fn plan(input: &Value) -> Result<Output, String> {
+    let invalid = || "Invalid workspace reader plan.".to_owned();
+    let stages: Vec<Vec<String>> =
+        serde_json::from_value(input.get("stages").cloned().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+    // Both sides are canonical, so the containment check compares one
+    // spelling of each folder.
+    let canonical = |key: &str| {
+        let path = input.get(key).and_then(Value::as_str).ok_or_else(invalid)?;
+        std::fs::canonicalize(path).map_err(|_| invalid())
+    };
+    let root = canonical("root")?;
+    let cwd = canonical("cwd")?;
+    let depth = depth_below(&cwd, &root).ok_or_else(invalid)?;
+    if !reader_step::admits(&stages, |word| reader_step::inside(word, depth)) {
+        return Err(invalid());
+    }
+    run(&stages, &cwd, &root)
+}
+
+/// Resident `read_workspace`: run a reader plan and return what it printed.
+pub(crate) fn read(input: &Value) -> Value {
+    match plan(input) {
+        Ok(output) => json!({
+            "value": {
+                "stdout": String::from_utf8_lossy(&output.stdout),
+                "stderr": String::from_utf8_lossy(&output.stderr),
+                "status": output.status,
+            }
+        }),
+        Err(message) => json!({
+            "reason_code": "pytest_restricted_invalid_command",
+            "message": message,
+        }),
+    }
+}
+
+#[cfg(test)]
+#[path = "windows_workspace_read_tests.rs"]
+mod tests;

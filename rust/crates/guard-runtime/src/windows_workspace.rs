@@ -99,7 +99,7 @@ fn run_plan(
             bun.ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?
         }
         Program::Node { .. } | Program::Shim { .. } => node.ok_or_else(node_unavailable)?,
-        Program::Python { .. } => return Err(unavailable()),
+        Program::Python { .. } | Program::Reader { .. } => return Err(unavailable()),
     };
     let (runtime, entry) = match &run.program {
         Program::Node {
@@ -125,7 +125,7 @@ fn run_plan(
         // The runner launches a trusted `bun.exe` the same way, with the
         // staged entry and no Node options.
         Program::Bun { entry } => (Vec::new(), canonical(entry).ok_or_else(unavailable)?),
-        Program::Python { .. } => return Err(unavailable()),
+        Program::Python { .. } | Program::Reader { .. } => return Err(unavailable()),
     };
     if staged_entry(
         &entry,
@@ -232,6 +232,25 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
                 "kind": "list",
                 "directory": directory,
             }),
+            // A reader list runs inside Guard itself, never as a program:
+            // the runtime reads the workspace in place and prints the answer.
+            Action::Run(Run {
+                program: Program::Reader { stages },
+                cwd,
+                stderr: errors,
+                output,
+                ..
+            }) => {
+                let (_, cwd) = workspace_and_cwd(&chain.root, cwd)?;
+                json!({
+                    "link": link(step.link),
+                    "kind": "read",
+                    "stages": stages,
+                    "cwd": cwd,
+                    "stderr": stderr(*errors),
+                    "output": output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
+                })
+            }
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",

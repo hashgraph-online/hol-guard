@@ -46,6 +46,9 @@ def windows_sink(monkeypatch, tmp_path):
     state: dict[str, object] = {"steps": [], "codes": []}
 
     def native(operation, fields, expected):
+        if operation == "read_workspace":
+            state.setdefault("reads", []).append(dict(fields))
+            return state["read"]
         assert operation == "prepare_workspace_contained"
         if state.get("refuse"):
             raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
@@ -486,3 +489,50 @@ def test_a_run_with_a_malformed_import_path_is_refused(windows_sink):
     with pytest.raises(RestrictedPytestError):
         call()
     assert launches == []
+
+
+def _read(root: Path, *, link: str = "first", stderr: str = "keep") -> dict[str, object]:
+    return {
+        "link": link,
+        "kind": "read",
+        "stages": [["grep", "-rn", "marker", "src"]],
+        "cwd": str(root),
+        "stderr": stderr,
+        "output": None,
+    }
+
+
+def test_a_read_step_prints_what_guard_read_and_starts_no_program(windows_sink, capsys):
+    state, launches, call, root = windows_sink
+    state["steps"] = [_read(root), {"link": "and", "kind": "print", "text": "done\n"}]
+    state["read"] = {"stdout": "src/a.ts:1:marker\n", "stderr": "grep: x: binary file matches\n", "status": 0}
+    assert call() == 0
+    assert launches == []
+    assert state["reads"] == [
+        {"stages": [["grep", "-rn", "marker", "src"]], "cwd": root.resolve(), "root": root.resolve()}
+    ]
+    captured = capsys.readouterr()
+    assert captured.out == "src/a.ts:1:marker\ndone\n"
+    assert captured.err == "grep: x: binary file matches\n"
+
+
+def test_a_read_step_keeps_the_tools_status_and_its_stderr_choice(windows_sink, capsys):
+    state, _, call, root = windows_sink
+    state["steps"] = [_read(root, stderr="discard"), {"link": "and", "kind": "print", "text": "done\n"}]
+    state["read"] = {"stdout": "", "stderr": "grep: missing: No such file or directory\n", "status": 2}
+    assert call() == 2
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_read_step_outside_the_root_or_with_a_bad_answer_is_refused(windows_sink, tmp_path_factory):
+    state, _, call, root = windows_sink
+    outside = tmp_path_factory.mktemp("outside")
+    state["steps"] = [{**_read(root), "cwd": str(outside)}]
+    state["read"] = {"stdout": "", "stderr": "", "status": 0}
+    with pytest.raises(RestrictedPytestError):
+        call()
+    assert "reads" not in state
+    state["steps"] = [_read(root)]
+    state["read"] = {"stdout": b"raw", "stderr": "", "status": 0}
+    with pytest.raises(RestrictedPytestError):
+        call()

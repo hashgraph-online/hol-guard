@@ -63,7 +63,7 @@ pub(super) fn run(tokens: &[Token], current: &Path, root: &Path) -> Option<Run> 
 }
 
 /// The output the sink keeps of a run piped through `stages`.
-fn output(stages: Vec<Vec<String>>, merge_stderr: bool) -> ContainedOutput {
+pub(super) fn output(stages: Vec<Vec<String>>, merge_stderr: bool) -> ContainedOutput {
     let bounded = match stages.as_slice() {
         [stage] if stage.len() == 2 && matches!(stage[0].as_str(), "head" | "tail") => Some((
             if stage[0] == "head" { "head" } else { "tail" },
