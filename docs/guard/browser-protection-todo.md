@@ -1431,7 +1431,13 @@ transcript in the pull request (after BP-T052).
     `browser_inspection` and a grant that can cover it; under `HOL_GUARD_BROWSER_PROTECTION=legacy`
     the same call has no risk category from the profile tables and no temporary browser grant can
     cover it. A Playwright navigation, which the pattern tables already know, answers the same in
-    both modes. The provider switch was confirmed on 3.62.0a47 above.
+    both modes.
+  - The provider switch on the same released 3.62.0a53 CLI: `hol-guard integrations list` answers
+    no providers with and without `HOL_GUARD_PROVIDER_INTEGRATIONS=off`, so no provider can be
+    connected and no decision can differ from the build without provider integrations. The 3.62.0a47
+    check above showed the switch reaches the daemon's provider routes. A decision comparison with a
+    connected provider needs the fixture provider the Gauntlet lane starts (BP-T153); it is not
+    possible on a released build until a provider ships.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
