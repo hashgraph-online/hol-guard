@@ -175,6 +175,46 @@ fn a_numeric_unique_sort_keeps_one_line_per_number() {
 }
 
 #[test]
+fn numeric_sort_preserves_exact_decimal_keys() {
+    let root = tree();
+    let base = root.path();
+    fs::write(
+        base.join("n.txt"),
+        concat!(
+            "9007199254740993 b\n9007199254740992 a\n",
+            "1.0000000000000000002 b\n1.0000000000000000001 a\n",
+            "1 a\n01.000 b\n-0 a\n0 b\n",
+            "-9007199254740992 a\n-9007199254740993 b\n"
+        ),
+    )
+    .unwrap();
+    let (out, _, status) = printed(&run(base, base, &[&["sort", "-nu", "n.txt"]]));
+    assert_eq!(
+        (out.as_str(), status),
+        (
+            concat!(
+                "-9007199254740993 b\n-9007199254740992 a\n-0 a\n1 a\n",
+                "1.0000000000000000001 a\n1.0000000000000000002 b\n",
+                "9007199254740992 a\n9007199254740993 b\n"
+            ),
+            0
+        )
+    );
+    let (out, _, status) = printed(&run(base, base, &[&["sort", "-nur", "n.txt"]]));
+    assert_eq!(
+        (out.as_str(), status),
+        (
+            concat!(
+                "9007199254740993 b\n9007199254740992 a\n",
+                "1.0000000000000000002 b\n1.0000000000000000001 a\n",
+                "1 a\n-0 a\n-9007199254740992 a\n-9007199254740993 b\n"
+            ),
+            0
+        )
+    );
+}
+
+#[test]
 fn output_past_the_limit_fails_instead_of_being_cut() {
     let root = tree();
     let base = root.path();
