@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import shlex
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import settled_authority
+from .contained_authority import asked_again_as_wrapped, settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
@@ -57,6 +57,29 @@ def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> b
         return False
 
 
+def _anchored(argv: Sequence[str], directory: Path) -> tuple[str, ...]:
+    """`argv` with each relative operand, and each relative `--name=value`
+    value, made absolute under `directory`, the folder the run starts in.
+    Only words that name an existing file or folder there are rewritten, so
+    subcommands such as `build` and plain values such as `es2020` stay as
+    issued."""
+
+    def absolute(value: str) -> str:
+        if not value or Path(value).is_absolute():
+            return value
+        candidate = directory / value
+        return str(candidate) if candidate.exists() else value
+
+    words: list[str] = []
+    for word in argv:
+        name, equals, value = word.partition("=")
+        if word.startswith("-"):
+            words.append(f"{name}={absolute(value)}" if equals and value else word)
+        else:
+            words.append(absolute(word))
+    return tuple(words)
+
+
 def run_authorized_contained_test(
     payload: dict[str, object],
     *,
@@ -66,12 +89,18 @@ def run_authorized_contained_test(
     cwd: Path | None = None,
     home_dir: Path | None = None,
     merge_stderr: bool = False,
+    wrapped: Mapping[str, object] | None = None,
 ) -> int:
     """Recheck native authority for the original input before protected execution.
 
     `workspace` stays the approved root for dependency and profile resolution;
     `cwd` is only the directory a peeled `cd` selected to run in. A `cd` into a
     sibling repository moves the approved root to that repository.
+
+    `wrapped` is the call as issued when a `cd` peeled this core into a
+    workspace directory. Asked from there, authority cannot see tools
+    installed further up, so a reviewed core is asked again as `wrapped`
+    (as the native sink does); that answer must still name the route.
     """
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
@@ -213,6 +242,7 @@ def run_authorized_contained_test(
         if not _contained_receipt(receipt):
             raise _reject(receipt)
         core, directory, output = peeled
+        inside = _path_is_within(directory, workspace.resolve(strict=True)) and "cwd" in payload
         if not _path_is_within(directory, workspace.resolve(strict=True)):
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
@@ -240,6 +270,7 @@ def run_authorized_contained_test(
                 cwd=directory,
                 home_dir=home_dir,
                 merge_stderr=output is not None and output.merge_stderr,
+                wrapped=payload if inside else None,
             )
         status_line = output.status_line(exit_code) if output is not None else None
         if status_line is None:
@@ -419,11 +450,13 @@ def run_authorized_contained_test(
             and response.get("observe_mode") is not True
         )
 
-    if not required(
-        receipt,
-        expected_reason=PACKAGE_TEST_REASON if package_test else reason,
-        expected_profile=PACKAGE_TEST_PROFILE if package_test else profile,
-    ):
+    expected = {
+        "expected_reason": PACKAGE_TEST_REASON if package_test else reason,
+        "expected_profile": PACKAGE_TEST_PROFILE if package_test else profile,
+    }
+    if wrapped is not None and not required(receipt, **expected) and asked_again_as_wrapped(receipt):
+        receipt = settled_authority(authorize, dict(wrapped))
+    if not required(receipt, **expected):
         raise _reject(receipt)
     if package_test:
         underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(command)}}
@@ -473,8 +506,19 @@ def run_authorized_contained_test(
             merge_stderr=merge_stderr,
         )
     if node_tool_plan is not None:
-        underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(node_tool_plan.command)}}
+        planned = shlex.join(node_tool_plan.command)
+        underlying = {**payload, "tool_input": {**tool_input, "command": planned}}
         underlying_receipt = settled_authority(authorize, underlying)
+        if wrapped is not None and not required(underlying_receipt) and asked_again_as_wrapped(underlying_receipt):
+            # Asked from the session folder, so each relative operand is
+            # spelled from the folder the run starts in: the answer then
+            # reads the same entry and configuration the run uses.
+            issued_input = wrapped.get("tool_input")
+            if isinstance(issued_input, dict):
+                anchored = shlex.join(_anchored(node_tool_plan.command, Path(node_tool_plan.cwd)))
+                underlying_receipt = settled_authority(
+                    authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
+                )
         if not required(underlying_receipt):
             raise _reject(underlying_receipt)
         return restricted_node_tool.run_restricted_node_tool(

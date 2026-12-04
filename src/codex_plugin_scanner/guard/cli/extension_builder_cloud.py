@@ -161,11 +161,7 @@ def _write_new(path: Path, text: str) -> None:
 
 
 def emit_cloud_summary(result: dict[str, object], output: TextIO) -> None:
-    print(f"Drafted {result['actions']} cloud actions for {result['providerId']} in {result['output']}.", file=output)
-    for proposal in result["proposals"] if isinstance(result["proposals"], list) else []:
-        if isinstance(proposal, dict):
-            evidence = ", ".join(str(item) for item in proposal.get("evidence") or []) or "no evidence"
-            print(f"  {proposal.get('actionId')}: {proposal.get('class')} ({evidence})", file=output)
+    print("Drafted the cloud action pack.", file=output)
     notes = result["notes"] if isinstance(result["notes"], list) else []
     if notes:
         print(

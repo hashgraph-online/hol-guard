@@ -356,6 +356,13 @@ place to put its cases.
   lane's `false-positives.json`.
   The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
   headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
+  - Landed: a Claude Code discover run stopped both tasks' `chromium --headless --dump-dom
+    file://...` step as `native_command_review_required`. The headless read screen now admits one
+    readable `.html` file page with no named profile, a headless Chromium's default being a new
+    scoped temporary directory. The peer check no longer reads a single-quoted `>` as a redirect,
+    and `$PWD` is projected inside a plain `for` loop. Gate rows `browser-headless-file-page-dump-dom`,
+    `browser-headless-file-pages-title-loop` and `neg-browser-headless-file-page-file-access`. The
+    three-lane evidence is still open.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
@@ -861,6 +868,15 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-cross-origin-under-grant`, `browser-blocked-remembered-site`. Each quiet case has
   its `mcp_cases` twin. Evidence: every `browser-task` case inside its budget on three harnesses,
   repeat prompts 0, browser false pauses 0, no failed protect case.
+  - Landed: six of the nine cases. `browser-quiet-local-dev-page` pairs with the
+    `browser-playwright-navigate-local-dev` gate row. `browser-quiet-granted-site-form` is not added;
+    its gate twin is the typed-call site-grant row BP-T057 adds with the other URL-less site-grant
+    rows. A typed call names no URL, so a site grant
+    covers it only on a page the relay confirmed (BP-T062), and the lane seeds site grants on the
+    hook route only. The retry case's verdict needs two stops and a merged row.
+    `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site` wait for
+    the lane to seed the `saved-verb-site` and `site-blocked` presets. The three-harness evidence is
+    still open: Codex and Cursor lanes were blocked by provider capacity and plan limits.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's
@@ -1377,6 +1393,20 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
+  - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
+    `hol-guard browser explain --driver browser.playwright-mcp` answers:
+    - `browser_navigate` to an external docs page: `browser.navigation`, default `warn
+      (configuration_stricter)`, risks `browser_navigation` and `browser_external_domain`, and a
+      temporary browser grant can cover it.
+    - `browser_navigate` to a localhost page: `browser.navigation`, risk `browser_navigation` only,
+      grant-coverable.
+    - `browser_snapshot`: `browser.inspect`, risk `browser_inspection`, grant-coverable.
+    - `browser_evaluate` reading `document.cookie`: `browser.privileged` with the `script_eval`
+      surface, default `review (risk)`, and no temporary browser grant can cover it.
+  - Open: the testkit provider connect flow. The released CLI answers "This Guard ships no provider
+    integrations", because the testkit provider is built only behind the `testkit` feature. Its
+    connect, test and disconnect routes run in CI through `provider_integration_acceptance_tests.rs`
+    (BP-T150). The installed check follows once a provider manifest ships.
 - [ ] **BP-T204** Release-gate evidence (PRD 8.5, 8.7): core qualification `qualified: true` and
   `independent_verifier: true`; the full-task discover run on three harnesses with no new browser
   class in any `false-positives.json`; the `browser` and `approval-retry` profiles on Claude Code,
@@ -1387,6 +1417,13 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
-- [ ] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
+- [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.
+  - Landed: the released 3.62.0a47 CLI reports "Secret-provider conformance passes" (`--json`:
+    `passed: true`) for the one manifest in the repository, the synthetic
+    `tests/fixtures/provider_integrations/exampleshield` testkit provider, against its recorded
+    responses and the benign gate. `contributions/provider-integrations/` ships no third-party
+    manifest yet, and no manifest sets `publisher.verified`, so no calibration report is due. A
+    contributed manifest runs the same checks with `hol-guard extensions validate --provider`, as the
+    provider integration contributing guide documents.

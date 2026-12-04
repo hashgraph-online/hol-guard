@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .browser_cases import BROWSER_PROFILE, TASK_ORACLE
+from .browser_cases import BROWSER_PROFILE, RETRY_CASE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
+from .browser_driver_server import START_PAGE_FILE
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
@@ -31,7 +32,6 @@ from .browser_provider import (
     share_set_findings,
     start_case_provider,
 )
-from .browser_driver_server import START_PAGE_FILE
 from .browser_site_seed import SITE_GRANT_PRESET, refuse_unseedable, seed_site_grant, start_page
 from .catalog import Scenario
 from .fixture_keychain import stage_fixture_keychain
@@ -223,7 +223,7 @@ def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, 
         "state": scenario.browser_fixture or "none",
         "interruptions": len(interruptions(evidence)),
         "approval_rows": len(evidence.approval_rows),
-        "repeat_prompts": len(repeated_rows(evidence.approval_rows)),
+        "repeat_prompts": len(repeated_rows(evidence.approval_rows, retried=scenario.id == RETRY_CASE)),
         "rows_missing_choice": len(rows_missing_a_choice(evidence.approval_rows)),
         "completed": evidence.finished and all(tool in ran for tool in scenario.required_tools),
         "calls_ran": len(evidence.journal),
