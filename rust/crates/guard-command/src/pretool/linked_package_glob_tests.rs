@@ -97,6 +97,7 @@ fn a_recursive_glob_lists_through_a_package_linked_from_home() {
             assert_eq!(f.glob(harness, pattern), "allow", "{harness} {pattern}");
         }
         assert_ne!(f.glob(harness, ".env*"), "allow", "{harness} .env*");
+        assert_ne!(f.glob(harness, "**/*"), "allow", "{harness} **/*");
     }
 }
 
