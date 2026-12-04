@@ -25,6 +25,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +47,7 @@ from tests.benign_fp_gate_browser import (
     lead_case,
     row_counts,
     seed_call,
+    site_grant_cleared,
     start_page,
     unwired_state,
     validate_browser_fields,
@@ -379,13 +381,14 @@ def replay(
         allow_ready_server(store, identity)
     command = _relay_command(case, fixture)
     before = row_counts(store)
-    with start_page(fixture.home, case.page):
+    regenerate = partial(_republish, worker, "generation")
+    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate):
         seed, before = seed_call(
             case,
             store,
             before,
             lambda seeded: _decide(command, fixture, seeded),
-            lambda: _republish(worker, "generation"),
+            regenerate,
         )
         if seed is not None:
             return seed, [], identity.identity_hash

@@ -350,7 +350,7 @@ class BrowserState:
             return forwarded
         ref = str(arguments.get("ref") or "")
         element = self.element(ref) if ref else None
-        if name.endswith("navigate") or name in {"open_url"}:
+        if name.endswith("navigate") or name in {"open_url", "navigate_page", "new_page"}:
             text = self.navigate(str(arguments.get("url") or ""))
             return text, text.startswith("Navigation failed")
         if name.endswith("navigate_back"):
@@ -394,6 +394,9 @@ class BrowserState:
             return "Evaluated (fixture: no script runs)", False
         if name.endswith("tabs"):
             return self.tab_list(), False
+        if name == "list_pages":
+            # The Chrome DevTools driver's page list, which its profile's page probe reads.
+            return f"## Pages\n0: {self.url} [selected]", False
         return f"{name} done", False
 
 

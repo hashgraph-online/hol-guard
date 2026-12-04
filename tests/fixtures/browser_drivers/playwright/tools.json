@@ -386,6 +386,744 @@
         },
         "required": []
       }
+    },
+    {
+      "name": "browser_accessibility_snapshot",
+      "description": "Accessibility snapshot",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_annotate",
+      "description": "Annotate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_auth_headers",
+      "description": "Auth headers",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_clipboard_read",
+      "description": "Clipboard read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_clipboard_write",
+      "description": "Clipboard write",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_close_context",
+      "description": "Close context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_close_page",
+      "description": "Close page",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_context_manage",
+      "description": "Context manage",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookie_clear",
+      "description": "Cookie clear",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookie_delete",
+      "description": "Cookie delete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookie_get",
+      "description": "Cookie get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookie_list",
+      "description": "Cookie list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookie_set",
+      "description": "Cookie set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookies_clear",
+      "description": "Cookies clear",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookies_get",
+      "description": "Cookies get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_cookies_set",
+      "description": "Cookies set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_dialog_accept",
+      "description": "Dialog accept",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_dialog_dismiss",
+      "description": "Dialog dismiss",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_download",
+      "description": "Download",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_drag_and_drop_file",
+      "description": "Drag and drop file",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_drop",
+      "description": "Drop",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string",
+            "description": "Element description"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Element reference from the snapshot"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "browser_emulate_media",
+      "description": "Emulate media",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_execute_script",
+      "description": "Execute script",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "script"
+        ]
+      }
+    },
+    {
+      "name": "browser_fill",
+      "description": "Fill",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string",
+            "description": "Element description"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Element reference from the snapshot"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "browser_find",
+      "description": "Find",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_focus",
+      "description": "Focus",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_get_config",
+      "description": "Get config",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_get_dom",
+      "description": "Get dom",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_get_html",
+      "description": "Get html",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_hide_highlight",
+      "description": "Hide highlight",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string",
+            "description": "Element description"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Element reference from the snapshot"
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "browser_highlight",
+      "description": "Highlight",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string",
+            "description": "Element description"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Element reference from the snapshot"
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ]
+      }
+    },
+    {
+      "name": "browser_list_pages",
+      "description": "List pages",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_localstorage_clear",
+      "description": "Localstorage clear",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_localstorage_delete",
+      "description": "Localstorage delete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_localstorage_get",
+      "description": "Localstorage get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_localstorage_list",
+      "description": "Localstorage list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_localstorage_set",
+      "description": "Localstorage set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_navigate_forward",
+      "description": "Navigate forward",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_network_intercept",
+      "description": "Network intercept",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_network_request",
+      "description": "Network request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_network_state_set",
+      "description": "Network state set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_new_context",
+      "description": "New context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_new_page",
+      "description": "New page",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "browser_pdf_save",
+      "description": "Pdf save",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_performance",
+      "description": "Performance",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_profile_manage",
+      "description": "Profile manage",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_raw_cdp",
+      "description": "Raw cdp",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_reload",
+      "description": "Reload",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_resume",
+      "description": "Resume",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_route",
+      "description": "Route",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_route_intercept",
+      "description": "Route intercept",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_route_list",
+      "description": "Route list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_run_code_unsafe",
+      "description": "Run code unsafe",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "name": "browser_screenshot",
+      "description": "Screenshot",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_scroll",
+      "description": "Scroll",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_select_page",
+      "description": "Select page",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_select_text",
+      "description": "Select text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_session_manage",
+      "description": "Session manage",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_sessionstorage_clear",
+      "description": "Sessionstorage clear",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_sessionstorage_delete",
+      "description": "Sessionstorage delete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_sessionstorage_get",
+      "description": "Sessionstorage get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_sessionstorage_list",
+      "description": "Sessionstorage list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_sessionstorage_set",
+      "description": "Sessionstorage set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_set_storage_state",
+      "description": "Set storage state",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_start_recording",
+      "description": "Start recording",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_start_tracing",
+      "description": "Start tracing",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_start_video",
+      "description": "Start video",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_stop_recording",
+      "description": "Stop recording",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_stop_tracing",
+      "description": "Stop tracing",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_stop_video",
+      "description": "Stop video",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_storage_clear",
+      "description": "Storage clear",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_storage_get",
+      "description": "Storage get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_storage_set",
+      "description": "Storage set",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_storage_state",
+      "description": "Storage state",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_submit_form",
+      "description": "Submit form",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_unroute",
+      "description": "Unroute",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_video_chapter",
+      "description": "Video chapter",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_video_hide_actions",
+      "description": "Video hide actions",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_video_show_actions",
+      "description": "Video show actions",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_wait_for_load_state",
+      "description": "Wait for load state",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "browser_wait_for_url",
+      "description": "Wait for url",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
     }
   ]
 }
