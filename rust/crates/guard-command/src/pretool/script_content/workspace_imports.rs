@@ -14,6 +14,13 @@ use super::Language;
 /// directory this reader does not know, so the module it supplies may be one
 /// the scan never read.
 pub(in crate::pretool) fn clean_within(language: Language, path: &Path, workspace: &Path) -> bool {
+    if language == Language::Python
+        && !super::read_text(path).is_some_and(|source| {
+            super::python_path_entries::only_absolute(&super::code_lines(language, &source))
+        })
+    {
+        return false;
+    }
     if super::standalone_clean(language, path) {
         return true;
     }
