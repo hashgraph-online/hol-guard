@@ -210,11 +210,15 @@ fn review_query_from_input(
     resident_request_id: Option<&str>,
 ) -> Result<ReviewRequestQueryV1, StoreError> {
     let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
-    let request_id = input
-        .request_id
-        .filter(|request_id| !request_id.is_empty())
-        .or_else(|| resident_request_id.map(str::to_owned))
-        .ok_or(INVALID)?;
+    let request_id =
+        if let Some(request_id) = input.request_id.filter(|request_id| !request_id.is_empty()) {
+            request_id
+        } else {
+            resident_request_id
+                .map(resident_review_request_id)
+                .transpose()?
+                .ok_or(INVALID)?
+        };
     Ok(ReviewRequestQueryV1 {
         envelope: ActionEnvelopeQueryV1 {
             harness: input.harness,
@@ -238,6 +242,29 @@ fn review_query_from_input(
         bound_bash: input.bound_bash,
         package_approval: input.package_approval,
     })
+}
+
+/// Approval rows and their signed links keep the historical `uuid4().hex`
+/// shape. Derive that row id from the authenticated store request so the
+/// resident owns the public id without losing the request's fence binding.
+fn resident_review_request_id(store_request_id: &str) -> Result<String, StoreError> {
+    if store_request_id.is_empty() {
+        return Err(INVALID);
+    }
+    const PREFIX: &str = "guard-store-";
+    if let Some(suffix) = store_request_id.strip_prefix(PREFIX) {
+        if suffix.len() == 32
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Ok(suffix.to_owned());
+        }
+    }
+    // Keep direct/unit callers' arbitrary store ids intact. Production store
+    // calls always use the prefixed UUID form above, which restores the
+    // historical row-id shape without changing the authenticated fence.
+    Ok(store_request_id.to_owned())
 }
 
 impl Drop for Delegated {

@@ -183,13 +183,23 @@ fn the_resident_store_request_id_names_a_transport_review_row() {
         &call,
         None,
         10_000,
-        Some("guard-store-transport-id"),
+        Some(&format!("guard-store-{}", "a".repeat(32))),
         |_| None,
     )
     .unwrap();
 
+    let request_id = delegated.args["request"]["request_id"].as_str().unwrap();
+    assert_eq!(request_id.len(), 32);
+    assert!(request_id
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    assert_eq!(request_id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+}
+
+#[test]
+fn arbitrary_resident_ids_remain_stable_for_direct_callers() {
     assert_eq!(
-        delegated.args["request"]["request_id"],
+        super::resident_review_request_id("guard-store-transport-id").unwrap(),
         "guard-store-transport-id"
     );
 }
