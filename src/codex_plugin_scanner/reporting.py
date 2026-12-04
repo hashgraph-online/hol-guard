@@ -26,7 +26,8 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     spec = get_rule_spec(finding.rule_id)
     safe_rule_slug = re.sub(r"[^a-z0-9-]+", "-", finding.rule_id.lower().replace("_", "-")).strip("-") or "unknown"
     docs_url = spec.docs_url if spec is not None else (
-        "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/" f"{safe_rule_slug}.md"
+        "https://github.com/hashgraph-online/hol-guard/blob/main/docs/rules/README.md"
+        f"#external-{safe_rule_slug}"
     )
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}
@@ -40,9 +41,15 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "surface": surface,
         "evidenceLocation": location,
         "summary": finding.description or finding.title,
-        "safeExample": spec.safe_example if spec is not None else "Remove the reported risk and rerun the scanner.",
+        "safeExample": (
+            spec.safe_example
+            if spec is not None
+            else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
+        ),
         "dangerousExample": (
-            spec.dangerous_example if spec is not None else "Keep the reported risk enabled without review."
+            spec.dangerous_example
+            if spec is not None
+            else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
         ),
         "docsUrl": docs_url,
         "fixable": bool(spec and spec.fixable),
@@ -399,6 +406,7 @@ def format_sarif(result: ScanResult) -> str:
     for finding in sorted_findings:
         if finding.rule_id in seen_rules:
             continue
+        explanation = _finding_explanation(finding, surface=result.scope)
         rules.append(
             {
                 "id": finding.rule_id,
@@ -408,10 +416,10 @@ def format_sarif(result: ScanResult) -> str:
                 "help": {"text": finding.remediation or "Review and remediate this finding."},
                 "properties": {
                     "tags": [finding.category, finding.source],
-                    "precision": "high",
+                    "precision": explanation["confidence"],
                     "problem.severity": finding.severity.value,
-                    "docsUrl": _finding_explanation(finding, surface=result.scope)["docsUrl"],
-                    "confidence": _finding_explanation(finding, surface=result.scope)["confidence"],
+                    "docsUrl": explanation["docsUrl"],
+                    "confidence": explanation["confidence"],
                 },
             }
         )
@@ -419,6 +427,7 @@ def format_sarif(result: ScanResult) -> str:
 
     results = []
     for finding in sorted_findings:
+        explanation = _finding_explanation(finding, surface=result.scope)
         level = "note"
         if SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[Severity.HIGH]:
             level = "error"
@@ -433,8 +442,8 @@ def format_sarif(result: ScanResult) -> str:
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
-                "docsUrl": _finding_explanation(finding, surface=result.scope)["docsUrl"],
-                "confidence": _finding_explanation(finding, surface=result.scope)["confidence"],
+                "docsUrl": explanation["docsUrl"],
+                "confidence": explanation["confidence"],
             },
         }
         if finding.file_path:
