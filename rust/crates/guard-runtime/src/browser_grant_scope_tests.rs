@@ -309,7 +309,7 @@ fn reported_page_gives_a_urlless_call_its_site() {
     );
 }
 
-fn subject() -> McpToolPolicySubjectV1 {
+pub(super) fn subject() -> McpToolPolicySubjectV1 {
     McpToolPolicySubjectV1 {
         config: Map::new(),
         workspace: None,
@@ -339,7 +339,7 @@ fn subject() -> McpToolPolicySubjectV1 {
     }
 }
 
-fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<String>> {
+pub(super) fn selectors_with(observations: &[McpToolPolicyObservationV1]) -> Flow<Vec<String>> {
     selectors_in_session(observations, None)
 }
 
@@ -365,6 +365,23 @@ fn selectors_in_session(
     selectors_in_order(&ctx, Phase::Initial, &subject, Some(&intent), &risks)
 }
 
+/// Answers each driver scope need from the store under `home`; the selectors tried.
+pub(super) fn settled(session: Option<&str>, home: Option<&Path>) -> Vec<String> {
+    let mut observed = Vec::new();
+    for _ in 0..4 {
+        match selectors_in_session(&observed, session) {
+            Ok(selectors) => return selectors,
+            Err(Stop::Need(need)) => {
+                assert_eq!(need["kind"], NEED_KIND);
+                let result = answer(None, home, &need).expect("answered");
+                observed.push(McpToolPolicyObservationV1 { need, result });
+            }
+            Err(_) => panic!("expected selectors or a scope need"),
+        }
+    }
+    panic!("the flow kept asking for the driver scope");
+}
+
 #[test]
 fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
     let Err(Stop::Need(need)) = selectors_with(&[]) else {
@@ -372,16 +389,14 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
     };
     assert_eq!(need["kind"], NEED_KIND);
     let home = tempfile::tempdir().expect("home");
-    let result = answer(None, Some(home.path()), &need).expect("answered");
-    let observed = [McpToolPolicyObservationV1 { need, result }];
-    let Ok(selectors) = selectors_with(&observed) else {
-        panic!("expected selectors");
-    };
-    assert_eq!(selectors.len(), 5, "{selectors:?}");
+    let selectors = settled(None, Some(home.path()));
+    assert_eq!(selectors.len(), 7, "{selectors:?}");
     assert!(selectors[0].starts_with("browser-grant:v2:"));
     assert!(selectors[0].ends_with(":category:browser_interaction"));
-    assert!(selectors[1].starts_with("browser-grant:v2:"));
-    assert!(selectors[2..]
+    assert!(selectors[..4]
+        .iter()
+        .all(|selector| selector.starts_with("browser-grant:v2:")));
+    assert!(selectors[4..]
         .iter()
         .all(|selector| selector.starts_with("mcp-temporary-grant:v1:")));
 }
@@ -392,15 +407,7 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
 fn filed_session_grant_is_the_one_the_policy_flow_tries() {
     let session = "0123456789abcdef0123456789abcdef";
     let home = tempfile::tempdir().expect("home");
-    let Err(Stop::Need(need)) = selectors_in_session(&[], Some(session)) else {
-        panic!("expected the driver scope need");
-    };
-    let result = answer(None, Some(home.path()), &need).expect("answered");
-    let observed = [McpToolPolicyObservationV1 { need, result }];
-    let tried = |session: Option<&str>| match selectors_in_session(&observed, session) {
-        Ok(selectors) => selectors,
-        _ => panic!("expected selectors"),
-    };
+    let tried = |session: Option<&str>| settled(session, Some(home.path()));
     let subject = subject();
     let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
         .expect("normalizes")

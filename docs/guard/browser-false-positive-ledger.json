@@ -55,6 +55,14 @@
       "fix_pr": 9297,
       "gate_row": "browser-headless-heredoc-page-then-dump",
       "live_case": "local-pages-browser-titles"
+    },
+    {
+      "class": "codex-relay-wrapped-hook-site-grant-unread",
+      "reason_code": "browser_navigation",
+      "driver": "browser.playwright-mcp",
+      "fix_pr": 9321,
+      "gate_row": "browser-playwright-navigate-site-grant",
+      "live_case": "browser-quiet-site-grant-navigate"
     }
   ]
 }
