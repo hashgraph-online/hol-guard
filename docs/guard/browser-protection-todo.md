@@ -1409,4 +1409,5 @@ transcript in the pull request (after BP-T052).
     `tests/fixtures/provider_integrations/exampleshield` testkit provider, against its recorded
     responses and the benign gate. `contributions/provider-integrations/` ships no third-party
     manifest yet, and no manifest sets `publisher.verified`, so no calibration report is due. A
-    contributed manifest runs the same check through its pull-request template.
+    contributed manifest runs the same checks with `hol-guard extensions validate --provider`, as the
+    provider integration contributing guide documents.
