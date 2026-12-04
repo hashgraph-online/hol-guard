@@ -659,6 +659,10 @@ transcript in the pull request (after BP-T052).
     Progress: the computer-use profile's `computer` tool is served too, with reviewed screenshot,
     click and type rows and a saved-exact screenshot allow. It drives a whole desktop and names no
     page, so no site grant can cover it and its six routine grant rows stay as gaps.
+    Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
+    `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
+    upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
+    grants cover harness built-ins, which today reach only MCP browser calls.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).

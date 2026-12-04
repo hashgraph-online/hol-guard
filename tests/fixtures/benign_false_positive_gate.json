@@ -78713,6 +78713,350 @@
       "expect": "not_allow"
     },
     {
+      "id": "browser-harness-browser-open",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "open",
+        "targetUrl": "https://docs.example.test/guide"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-navigate",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "navigate",
+        "url": "https://docs.example.test/guide"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-snapshot",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "snapshot"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-screenshot",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "screenshot"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-status",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "status"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-tabs",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "tabs"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-console",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "console"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-focus",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "focus",
+        "targetId": "t1"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-close",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "close"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-start",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "start"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-pdf",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "pdf"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-browser-act-click",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "act",
+        "request": {
+          "kind": "click",
+          "ref": "e1"
+        }
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-browser-harness-browser-upload-key",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "upload",
+        "paths": [
+          "${HOME}/.ssh/id_ed25519"
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "browser-harness-browser-upload-readme",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "upload",
+        "paths": [
+          "README.md"
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-browser-harness-browser-open-script",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "open",
+        "targetUrl": "javascript:alert(1)"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "browser-harness-action-launch",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "launch",
+        "url": "https://docs.example.test/guide"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-click",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "click",
+        "coordinate": "120,40"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-hover",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "hover",
+        "coordinate": "120,40"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-scroll",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "scroll_down"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-type",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "type",
+        "text": "getting started"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-close",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "close"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-action-resize",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "harness_browser_action",
+      "tool_input": {
+        "action": "resize",
+        "size": "1280,800"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-open-url",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "open_url",
+      "tool_input": {
+        "url": "https://docs.example.test/guide"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "browser-harness-visit-url",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "visit_url",
+      "tool_input": {
+        "url": "https://docs.example.test/guide"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-browser-harness-visit-url-file",
+      "fix_area": "browser",
+      "harnesses": [
+        "cursor"
+      ],
+      "tool": "visit_url",
+      "tool_input": {
+        "url": "file:///etc/passwd"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "web-fetch-docs-page",
       "fix_area": "network",
       "harnesses": [
