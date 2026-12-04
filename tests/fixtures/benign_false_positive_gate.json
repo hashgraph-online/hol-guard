@@ -32675,7 +32675,7 @@
       "expect": "allow"
     },
     {
-      "id": "python-heredoc-mapping-class-with-rest-docstring",
+      "id": "python-heredoc-rest-docstring-beside-a-comment-naming-doc",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -32685,7 +32685,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 << 'EOF'\nclass Multi(dict):\n    \"\"\"A dict that keeps every value.\n\n    .. warning:: Values are stored as lists.\n    \"\"\"\n\n    def __setitem__(self, key, value):\n        # Store a list; the dict() __doc__ describes the plain form.\n        super().__setitem__(key, [value])\n\n\nm = Multi()\nm['a'] = 1\nprint(m)\nEOF"
+        "command": "python3 << 'EOF'\nclass Multi(dict):\n    \"\"\"A dict that keeps every value.\n\n    .. warning:: Values are stored as lists.\n    \"\"\"\n\n    def add(self, key, value):\n        # Store a list; the dict() __doc__ describes the plain form.\n        self.setdefault(key, []).append(value)\n\n\nm = Multi()\nm.add('a', 1)\nprint(m)\nEOF"
       },
       "cwd": "worktree",
       "expect": "allow",
