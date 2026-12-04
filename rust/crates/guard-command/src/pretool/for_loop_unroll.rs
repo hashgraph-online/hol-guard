@@ -240,6 +240,12 @@ fn unrolled<'a>(
     if patterned && spaced {
         return None;
     }
+    // A pattern is written out once however many names it matches, so the
+    // later passes a link from an earlier one can redirect are not in the
+    // unrolled text at all.
+    if patterned && links_reach_a_later_write {
+        return None;
+    }
     // A word written inside a substitution is read by a shell of its own,
     // where the body's quotes no longer hold it to one field or keep its
     // pattern unexpanded, so only a plain word may stand there.

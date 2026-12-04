@@ -298,6 +298,8 @@ fn unmodeled_commands_that_move_data_or_hide_programs_keep_the_evaluation_failur
         "gh pr view 12 > w/p | git checkout links",
         "gh pr view 12 > w/p & git checkout links",
         "for x in a b; do gh pr view 12 > w/l/policy.json; git checkout links; done",
+        "for x in src/*.ts; do gh pr view 12 > w/l/policy.json; git checkout links; done",
+        "for x in *; do gh pr view 12 > w/l/policy.json; git checkout links; done",
         "gh pr view 12 > a.json && git checkout links && gh pr view 12 > w/l/policy.json",
         "gh pr view 12 > a.json && git checkout links && echo \"x\" >> w/l/policy.json",
     ] {
