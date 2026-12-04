@@ -140,6 +140,7 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
     """
     web = tmp_path / "packages" / "app"
     web.mkdir(parents=True)
+    (web / "tsconfig.json").write_text("{}\n", encoding="utf-8")
     entry = tmp_path / "node_modules" / "typescript" / "bin" / "tsc"
     planned = ("/usr/bin/node", str(entry), "-p", "tsconfig.json")
     plan = SimpleNamespace(profile_version="node-tool-readonly-v1", command=planned, cwd=web.resolve())
@@ -199,3 +200,19 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
         (planned_command, str(web.resolve())),
         (anchored, str(tmp_path)),
     ]
+
+
+def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path) -> None:
+    """Subcommands and plain flag values stay as issued; real files are anchored."""
+    (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+    argv = ("vite", "build", "--target", "es2020", "--module=esnext", "-p", "tsconfig.json", "--config=tsconfig.json")
+    assert sink._anchored(argv, tmp_path) == (
+        "vite",
+        "build",
+        "--target",
+        "es2020",
+        "--module=esnext",
+        "-p",
+        str(tmp_path / "tsconfig.json"),
+        f"--config={tmp_path / 'tsconfig.json'}",
+    )

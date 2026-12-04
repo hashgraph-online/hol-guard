@@ -59,10 +59,16 @@ def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> b
 
 def _anchored(argv: Sequence[str], directory: Path) -> tuple[str, ...]:
     """`argv` with each relative operand, and each relative `--name=value`
-    value, made absolute under `directory`, the folder the run starts in."""
+    value, made absolute under `directory`, the folder the run starts in.
+    Only words that name an existing file or folder there are rewritten, so
+    subcommands such as `build` and plain values such as `es2020` stay as
+    issued."""
 
     def absolute(value: str) -> str:
-        return value if not value or Path(value).is_absolute() else str(directory / value)
+        if not value or Path(value).is_absolute():
+            return value
+        candidate = directory / value
+        return str(candidate) if candidate.exists() else value
 
     words: list[str] = []
     for word in argv:
