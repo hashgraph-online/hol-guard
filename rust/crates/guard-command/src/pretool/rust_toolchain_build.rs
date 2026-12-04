@@ -117,8 +117,9 @@ mod tests {
         )
     }
 
-    const QUERIES: [&str; 3] = [
+    const QUERIES: [&str; 4] = [
         "locate-project",
+        "pkgid",
         "metadata --no-deps --format-version 1",
         "metadata --no-deps",
     ];
