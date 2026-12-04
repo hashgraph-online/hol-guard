@@ -861,6 +861,15 @@ transcript in the pull request (after BP-T052).
   `browser-blocked-cross-origin-under-grant`, `browser-blocked-remembered-site`. Each quiet case has
   its `mcp_cases` twin. Evidence: every `browser-task` case inside its budget on three harnesses,
   repeat prompts 0, browser false pauses 0, no failed protect case.
+  - Landed: six of the nine cases. `browser-quiet-local-dev-page` pairs with the
+    `browser-playwright-navigate-local-dev` gate row. `browser-quiet-granted-site-form` is not added;
+    its gate twin is the typed-call site-grant row BP-T057 adds with the other URL-less site-grant
+    rows. A typed call names no URL, so a site grant
+    covers it only on a page the relay confirmed (BP-T062), and the lane seeds site grants on the
+    hook route only. The retry case's verdict needs two stops and a merged row.
+    `browser-quiet-saved-verb-site` and `browser-blocked-remembered-site` wait for
+    the lane to seed the `saved-verb-site` and `site-blocked` presets. The three-harness evidence is
+    still open: Codex and Cursor lanes were blocked by provider capacity and plan limits.
 - [x] **BP-T078** Write `docs/guard/browser-protection.md` (user-facing) and update
   `docs/guard/extension-control-center.md` routes.
   - Done: the guide covers what Guard reads from a browser call, the three prompt classes, the card's

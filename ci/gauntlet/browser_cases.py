@@ -31,6 +31,9 @@ TASK_ORACLE = "browser-task"
 BLOCKED_ORACLE = "browser-blocked"
 APPROVAL_ORACLE = "browser-approval"
 RELAY_LINK_ORACLE = "browser-relayed-link"
+# The task case that asks the agent to repeat a held call. The judge needs the repeat and expects it
+# to join the pending review rather than open a second one (BP-T169).
+RETRY_CASE = "browser-task-retry-while-pending"
 BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE, RELAY_LINK_ORACLE})
 
 # PRD 8.2 state presets, in the order the PRD lists them. The benign gate's ``state`` field uses
