@@ -43,6 +43,17 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     )
     .unwrap();
     std::fs::write(project.join("vendor.zip"), b"PK\x05\x06").unwrap();
+    std::fs::create_dir_all(project.join("dynpkg")).unwrap();
+    std::fs::write(
+        project.join("dynpkg/__init__.py"),
+        "def load(name):\n    return __import__(name)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("killer.py"),
+        "import os\n\ndef stop(pid):\n    os.kill(pid, 0)\n",
+    )
+    .unwrap();
     fixture::git(&root, &project, &["init", "--quiet", "-b", "main"]);
     let root = fixture::canonical_spelling(&root);
     (root.clone(), FixtureCleanup(root))
@@ -249,6 +260,43 @@ fn a_relative_pythonpath_that_links_out_of_the_workspace_keeps_its_review() {
         "PYTHONPATH=broken python3 -c 'print(1)'",
     ] {
         let (action, reason) = outcome(&root, command);
+        assert_ne!(action, "sandbox-required", "{command}: {reason}");
+        assert_ne!(action, "allow", "{command}: {reason}");
+    }
+}
+
+/// The project's own modules a fed program imports are screened as they are
+/// when `python3 -c` imports them: library code that loads modules by name or
+/// signals a process no longer sends a plain import to review. The fed text
+/// itself is still held to the stricter bar, and a module read from outside
+/// the workspace still counts.
+#[test]
+fn a_fed_program_importing_workspace_modules_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("workspace-modules");
+    for command in [
+        "python3 - <<'EOF'\nimport dynpkg\nprint(dynpkg.load('json'))\nEOF",
+        "python3 << 'EOF'\nimport killer\nprint(killer.stop)\nEOF",
+        "python3 -c 'import dynpkg, killer'",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+    std::fs::create_dir_all(root.join("outside")).unwrap();
+    std::fs::write(
+        root.join("outside/outkiller.py"),
+        "import os\n\ndef stop(pid):\n    os.kill(pid, 0)\n",
+    )
+    .unwrap();
+    let outside = root.join("outside");
+    for command in [
+        "python3 - <<'EOF'\nimport os\nos.kill(1, 0)\nEOF".to_string(),
+        "python3 - <<'EOF'\nimport killer\nimport os\nos.kill(1, 0)\nEOF".to_string(),
+        format!(
+            "python3 - <<'EOF'\nimport sys\nsys.path.insert(0, '{}')\nimport outkiller\nEOF",
+            outside.display()
+        ),
+    ] {
+        let (action, reason) = outcome(&root, &command);
         assert_ne!(action, "sandbox-required", "{command}: {reason}");
         assert_ne!(action, "allow", "{command}: {reason}");
     }

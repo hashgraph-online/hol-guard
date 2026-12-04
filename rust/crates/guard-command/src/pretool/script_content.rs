@@ -25,6 +25,7 @@ mod loopback;
 mod loopback_bases;
 mod python_path_entries;
 mod workspace_imports;
+mod workspace_modules;
 pub(in crate::pretool) use workspace_imports::clean_within;
 mod python_search_paths;
 pub(in crate::pretool) mod read_only;
@@ -838,22 +839,29 @@ fn assess_programs(
             }
             _ => python_search_paths::SearchPaths::default(),
         };
-        let Some((sources, complete)) =
-            read_graph_within(language, entry, &paths.directories, launch.as_deref())
+        let Some((sources, files, complete)) =
+            read_graph_files(language, entry, &paths.directories, launch.as_deref())
         else {
             continue;
         };
         let mut found = Findings::default();
         let workspace = super::workspace_contained::admitted_workspace(context);
         let graph = host_reach::Graph::of(&sources).within(workspace.as_deref());
-        for source in &sources {
+        let project = workspace_modules::Project::of(workspace.as_deref());
+        for (index, source) in sources.iter().enumerate() {
             let code = code_lines(language, source);
             found.network |= match language {
                 Language::Python => python_network(&code),
                 Language::Node => NODE_NETWORK.is_match(&code),
             };
             found.credential_store |= CREDENTIAL_STORE.is_match(&code);
-            found.host_reach |= fed_python && host_reach::python_reaches_host(source, &graph);
+            // A workspace module is screened as it is when `python3 -c` or a
+            // test run imports it; only the fed text itself is held to the
+            // stricter bar (`workspace_modules`).
+            let module = files.get(index).and_then(Option::as_deref);
+            found.host_reach |= fed_python
+                && !(index > 0 && module.is_some_and(|module| project.holds(module)))
+                && host_reach::python_reaches_host(source, &graph);
         }
         // A local module the graph left unread could reach the host too, and
         // so could one in an archive on the program's `PYTHONPATH`, inline

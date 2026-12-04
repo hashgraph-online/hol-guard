@@ -322,6 +322,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _build_toolchain(worktree)
     _vendored_toolchain(worktree)
     _write(worktree / "test_calc.py", "assert 1 + 1 == 2\nprint('ok')\n")
+    _write(worktree / "plugin_loader.py", "def load(name):\n    return __import__(name)\n")
     # Checksum lists for `sha256sum -c`: one names a workspace file, one a home key.
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
