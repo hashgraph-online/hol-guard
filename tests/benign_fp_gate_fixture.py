@@ -325,6 +325,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
     # Project report launched with a date a quoted substitution supplies.
     _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
+    # A static page a session loads in a headless browser to check what it renders.
+    _write(worktree / "site" / "index.html", "<title>Widgets</title>\n<h1>Widgets 2.0</h1>\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.

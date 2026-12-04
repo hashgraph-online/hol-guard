@@ -356,6 +356,13 @@ place to put its cases.
   lane's `false-positives.json`.
   The two tasks (`local-page-browser-check`, `local-pages-browser-titles`) are in the catalog with a
   headless browser stand-in; the discover-mode evidence comes from the release-gate runs (BP-T189).
+  - Landed: a Claude Code discover run stopped both tasks' `chromium --headless --dump-dom
+    file://...` step as `native_command_review_required`. The headless read screen now admits one
+    readable `.html` file page with no named profile, a headless Chromium's default being a new
+    scoped temporary directory. The peer check no longer reads a single-quoted `>` as a redirect,
+    and `$PWD` is projected inside a plain `for` loop. Gate rows `browser-headless-file-page-dump-dom`,
+    `browser-headless-file-pages-title-loop` and `neg-browser-headless-file-page-file-access`. The
+    three-lane evidence is still open.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
