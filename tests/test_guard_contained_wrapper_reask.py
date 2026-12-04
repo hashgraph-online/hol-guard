@@ -8,6 +8,7 @@ the native sink does after planning; that answer must still name the route.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,6 +17,14 @@ import pytest
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime import restricted_node_tool
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
+
+
+@pytest.fixture(autouse=True)
+def _off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These cases cover the routes after the Windows command-list check,
+    which asks about the issued call first; they run them the same way on
+    every host."""
+    monkeypatch.setattr(sink.sys, "platform", "linux")
 
 
 def required_profile() -> dict[str, object]:
@@ -146,7 +155,9 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
         restricted_node_tool, "run_restricted_node_tool", lambda run, **kwargs: executed.append(run) or 0
     )
     issued = f"cd {web} && npx tsc -p tsconfig.json"
-    planned_command = " ".join(planned)
+    planned_command = shlex.join(planned)
+    # From the session folder, the configuration is named from the run's folder.
+    anchored = shlex.join((*planned[:3], str(web.resolve() / "tsconfig.json")))
     answers = {
         "contained": NODE_TOOL,
         "other-profile": {**NODE_TOOL, "required_execution_profile": "pytest-readonly-v2"},
@@ -159,7 +170,7 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
         seen.append((command, cwd))
         if command == issued:
             return NODE_TOOL
-        if command == planned_command and cwd == str(tmp_path):
+        if command == anchored and cwd == str(tmp_path):
             return answers[planned_answer]
         return REVIEW
 
@@ -186,5 +197,5 @@ def test_a_node_tool_planned_in_its_directory_is_asked_again_from_the_session_fo
         (core, str(web.resolve())),
         (issued, str(tmp_path)),
         (planned_command, str(web.resolve())),
-        (planned_command, str(tmp_path)),
+        (anchored, str(tmp_path)),
     ]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
@@ -55,6 +55,23 @@ def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> b
         return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
     except OSError:
         return False
+
+
+def _anchored(argv: Sequence[str], directory: Path) -> tuple[str, ...]:
+    """`argv` with each relative operand, and each relative `--name=value`
+    value, made absolute under `directory`, the folder the run starts in."""
+
+    def absolute(value: str) -> str:
+        return value if not value or Path(value).is_absolute() else str(directory / value)
+
+    words: list[str] = []
+    for word in argv:
+        name, equals, value = word.partition("=")
+        if word.startswith("-"):
+            words.append(f"{name}={absolute(value)}" if equals and value else word)
+        else:
+            words.append(absolute(word))
+    return tuple(words)
 
 
 def run_authorized_contained_test(
@@ -487,11 +504,14 @@ def run_authorized_contained_test(
         underlying = {**payload, "tool_input": {**tool_input, "command": planned}}
         underlying_receipt = settled_authority(authorize, underlying)
         if wrapped is not None and not required(underlying_receipt) and asked_again_as_wrapped(underlying_receipt):
-            # The planned argv names its entry by absolute path.
+            # Asked from the session folder, so each relative operand is
+            # spelled from the folder the run starts in: the answer then
+            # reads the same entry and configuration the run uses.
             issued_input = wrapped.get("tool_input")
             if isinstance(issued_input, dict):
+                anchored = shlex.join(_anchored(node_tool_plan.command, Path(node_tool_plan.cwd)))
                 underlying_receipt = settled_authority(
-                    authorize, {**wrapped, "tool_input": {**issued_input, "command": planned}}
+                    authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                 )
         if not required(underlying_receipt):
             raise _reject(underlying_receipt)
