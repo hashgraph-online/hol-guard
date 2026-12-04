@@ -298,3 +298,5 @@ a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool
 33494e0b00ed3d274ab97b4ffbe66def1a6b3d39:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43569
 # Scanner test fixture value, split in the next commit; not a secret.
 3ca18d5160eb1132a7e6663345c1bc8fcd35c0ee:rust/crates/guard-scanner/src/type_alias_tests.rs:generic-api-key:58
+# Scanner test value, built at run time in the next commit; not a secret.
+f0566e71450b681b18abb517f2ecbf756ec77d67:rust/crates/guard-scanner/src/status_value.rs:generic-api-key:165
