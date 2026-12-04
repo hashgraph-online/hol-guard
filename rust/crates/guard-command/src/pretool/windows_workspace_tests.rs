@@ -199,7 +199,6 @@ fn shapes_the_sandbox_cannot_step_are_not_chains() {
     let other = spelled(&f.other);
     for command in [
         // A program no step reads.
-        "rm -rf node_modules",
         "git status --short",
         "node scripts/build.js",
         "node -e 1",
@@ -400,6 +399,84 @@ fn a_group_the_flat_list_would_misread_is_not_read() {
     ] {
         assert!(chain(&f, command).is_none(), "{command}");
     }
+}
+
+#[test]
+fn a_remove_step_names_entries_inside_the_root() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.app.join("dashboard/dist/index.html"));
+    let note = chain(&f, "rm docs/notes.md && echo removed").expect("a file removal is read");
+    assert!(matches!(
+        &note.steps[0].action,
+        Action::Remove { paths, recursive: false, force: false } if *paths == [f.app.join("docs/notes.md")]
+    ));
+    assert!(matches!(&note.steps[1].action, Action::Print { .. }));
+    let build = chain(
+        &f,
+        "cd dashboard && rm -rf dist && ./node_modules/.bin/vite build 2>&1 | tail -15",
+    )
+    .expect("an output folder removal before a build is read");
+    assert!(matches!(
+        &build.steps[1].action,
+        Action::Remove { paths, recursive: true, force: true } if *paths == [f.app.join("dashboard/dist")]
+    ));
+    // A missing entry is left to `-f` and the sink.
+    assert!(chain(&f, "rm -f gone.txt").is_some());
+}
+
+#[test]
+fn a_remove_step_never_reaches_past_the_root_git_or_a_link() {
+    let f = fixture();
+    touch(&f.app.join("docs/notes.md"));
+    touch(&f.home.join("outside.md"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&f.other, f.app.join("away")).unwrap();
+    let other = spelled(&f.other.join("package.json"));
+    for command in [
+        "rm ../outside.md",
+        "rm -rf ..",
+        "rm -rf .",
+        "rm -rf docs/..",
+        "rm -rf .git",
+        "rm .git/config",
+        "rm -rf .GIT",
+        "rm -rf .git.",
+        "rm -rf '.git '",
+        "rm -rf .git./config",
+        "rm docs/notes.md/.",
+        "rm -rf docs/.",
+        "rm docs//notes.md",
+        "rm docs",
+        "rm -rf docs/",
+        "rm docs/*.md",
+        "rm docs/notes.md -f",
+        "rm -i docs/notes.md",
+        "rm -- docs/notes.md",
+        "rm C:notes.md",
+        "rm $HOME/x",
+        "rm -rf",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+    assert!(chain(&f, &format!("rm {other}")).is_none());
+    #[cfg(unix)]
+    {
+        assert!(chain(&f, "rm away").is_none());
+        assert!(chain(&f, "rm -rf away/package.json").is_none());
+    }
+    // From inside a sub-folder, the root itself is still refused.
+    assert!(chain(&f, "cd dashboard && rm -rf ..").is_none());
+}
+
+#[test]
+fn a_recursive_remove_never_takes_a_nested_repository() {
+    let f = fixture();
+    touch(&f.app.join("dist/repo/.git/HEAD"));
+    touch(&f.app.join("build/out/app.js"));
+    assert!(chain(&f, "rm -rf dist").is_none());
+    assert!(chain(&f, "rm -rf dist/repo").is_none());
+    assert!(chain(&f, "rm -rf build").is_some());
 }
 
 #[test]

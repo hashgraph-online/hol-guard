@@ -611,7 +611,15 @@ pub(super) fn convert(
         // planner reads into steps are admitted, and Git steps keep their
         // review.
         if generic && !git_floor && !package {
-            windows_chain(result, model, controls, context, cwd, command_text);
+            windows_chain(
+                result,
+                model,
+                controls,
+                context,
+                cwd,
+                command_text,
+                execution_environment,
+            );
         }
         return;
     }
@@ -776,6 +784,7 @@ fn windows_chain(
     context: PathContext<'_>,
     cwd: &str,
     command_text: Option<&str>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
 ) {
     let Some(text) = command_text else {
         return;
@@ -786,6 +795,18 @@ fn windows_chain(
     };
     if !extensions_contain(result, controls, model, false)
         || credential_names::names_credential_path(model, &chain.root)
+    {
+        return;
+    }
+    // A removal keeps the review the sandbox gives it on other hosts: one that
+    // takes the workspace, or recursively takes work Git does not ignore.
+    let removes = chain
+        .steps
+        .iter()
+        .any(|step| matches!(step.action, super::windows_workspace::Action::Remove { .. }));
+    if removes
+        && (removal::destroys_workspace(result, model, &chain.root)
+            || removal::loses_work(result, model, context, execution_environment))
     {
         return;
     }
