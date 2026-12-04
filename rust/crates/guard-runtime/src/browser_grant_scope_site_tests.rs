@@ -94,3 +94,18 @@ fn a_changed_schema_ends_the_hook_grants_too() {
         .iter()
         .all(|selector| selector.starts_with("mcp-temporary-grant:v1:")));
 }
+
+#[test]
+fn a_recorded_schema_change_ends_the_hook_grants_on_the_resident_path() {
+    let home = tempfile::tempdir().expect("home");
+    let hooked = hook_grants(home.path(), "codex");
+    let mut older = relay_filed();
+    older["mcp_schema_hash"] = Value::String("b".repeat(64));
+    driver_identity_hash(home.path(), &older).expect("older schema recorded");
+    // The resident path records the new schema, which ends the relay's grants.
+    let tried = settled(None, Some(home.path()));
+    assert!(tried
+        .iter()
+        .any(|selector| selector.starts_with("browser-grant:v2:")));
+    assert!(hooked.iter().all(|selector| !tried.contains(selector)));
+}

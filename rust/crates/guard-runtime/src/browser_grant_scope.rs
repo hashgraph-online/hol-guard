@@ -40,7 +40,9 @@ use crate::browser_grant_eligibility::{grant_tier, surface_clean};
 use crate::browser_session_schema::{ensure_browser_session_schema, is_digest};
 use crate::browser_site_grant::{site_scope, site_selector, site_targets};
 use crate::local_store_read::STORE_FILE_NAME;
-use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase, Stop};
+#[cfg(test)]
+use crate::mcp_tool_policy_flow::Stop;
+use crate::mcp_tool_policy_flow::{Ctx, Flow, Phase};
 use crate::mcp_tool_policy_grants::{category_for, grant_selectors};
 
 pub(crate) const NEED_KIND: &str = "browser_driver_scope";
