@@ -1084,3 +1084,6 @@ pub mod reader_step;
 #[cfg(test)]
 #[path = "windows_workspace_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "windows_workspace_runner_tests.rs"]
+mod runner_tests;

@@ -139,6 +139,26 @@ fn program<'a>(
             tail,
         ));
     }
+    // `npx <tool>`, `bunx <tool>` and `pnpm exec <tool>` start the bin a
+    // package installed in this directory's `node_modules` declares, when
+    // there is one. Only that case is planned: the sink starts the bin's own
+    // entry under Node in a sandbox with no network, so nothing is fetched or
+    // installed, and the run is the `node <entry>` run already planned above.
+    if let Some(words) = local_runner_words(first, rest) {
+        let (name, tail) = words.split_first()?;
+        let entry = local_bin_entry(name, current, root)?;
+        // `bunx` starts a bin under Node only when its shebang names Node.
+        if bare(first, "bunx") && !node_shebang(&entry) {
+            return None;
+        }
+        return Some((
+            Program::Node {
+                runtime_arguments: Vec::new(),
+                entry,
+            },
+            tail,
+        ));
+    }
     // A package's own shim, spelled by path. npm on Windows writes the shim
     // as a file, while a checkout installed elsewhere can hold the link npm
     // makes on Unix; either way the sink starts the tool's own entry, so the
@@ -153,6 +173,112 @@ fn program<'a>(
         && SHIMMED_TOOLS.contains(&tool.as_str())
         && spelled.extension().is_none())
     .then_some((Program::Shim { tool }, rest))
+}
+
+/// The largest package manifest read to find a bin's entry.
+const MAX_MANIFEST_BYTES: u64 = 1 << 20;
+
+/// The words after a local package runner, from the tool name on: `npx` and
+/// `bunx` with only the flags that refuse an install, and `pnpm exec` with
+/// none. `Some(&[])` for a runner spelled with any other option, which plans
+/// nothing; `None` when `first` is not such a runner.
+fn local_runner_words<'a>(first: &str, rest: &'a [&'a str]) -> Option<&'a [&'a str]> {
+    let refusals: &[&str] = if bare(first, "npx") {
+        &["--no-install", "--no"]
+    } else if bare(first, "bunx") {
+        &["--no-install"]
+    } else if bare(first, "pnpm") && rest.first() == Some(&"exec") {
+        return Some(&rest[1..]);
+    } else {
+        return None;
+    };
+    let skip = rest
+        .iter()
+        .take_while(|word| refusals.contains(word))
+        .count();
+    let words = &rest[skip..];
+    match words.first() {
+        Some(name) if !name.starts_with('-') => Some(words),
+        _ => Some(&[]),
+    }
+}
+
+/// The entry of the bin `name` that the package installed in `current`'s
+/// `node_modules` declares, as long as `node_modules/.bin` holds that bin,
+/// which is where the runner looks first. The entry must be a script Node
+/// runs, inside `root`'s `node_modules`.
+fn local_bin_entry(name: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+    if name.is_empty()
+        || name.starts_with(['.', '-'])
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return None;
+    }
+    let modules = current.join("node_modules");
+    let shims = modules.join(".bin");
+    if !["", ".cmd"]
+        .iter()
+        .any(|suffix| std::fs::symlink_metadata(shims.join(format!("{name}{suffix}"))).is_ok())
+    {
+        return None;
+    }
+    let dependency = crate::package_intent_parser::local_executable_package_alias(name);
+    let manifest_path = modules.join(dependency).join("package.json");
+    if std::fs::metadata(&manifest_path).ok()?.len() > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).ok()?).ok()?;
+    let declared = match manifest.get("bin")? {
+        serde_json::Value::String(bin) => {
+            let package = manifest.get("name")?.as_str()?;
+            (package.rsplit('/').next() == Some(name)).then_some(bin.as_str())?
+        }
+        serde_json::Value::Object(bins) => bins.get(name)?.as_str()?,
+        _ => return None,
+    };
+    let declared = Path::new(declared);
+    if declared.is_absolute()
+        || declared
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return None;
+    }
+    let script = declared.extension().is_none_or(|extension| {
+        ["js", "cjs", "mjs"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    });
+    if !script {
+        return None;
+    }
+    let mut word = format!("node_modules/{dependency}");
+    for part in declared.components() {
+        if let Component::Normal(part) = part {
+            word.push('/');
+            word.push_str(part.to_str()?);
+        }
+    }
+    installed_file(&word, current, root)
+}
+
+/// Whether the first line of `entry` is a shebang that names Node.
+fn node_shebang(entry: &Path) -> bool {
+    use std::io::{BufRead, BufReader, Read};
+    let Ok(file) = std::fs::File::open(entry) else {
+        return false;
+    };
+    let mut line = String::new();
+    if BufReader::new(file.take(256)).read_line(&mut line).is_err() {
+        return false;
+    }
+    line.starts_with("#!")
+        && line
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .any(|part| part == "node")
 }
 
 /// Whether `spelled` sits directly in a `node_modules/.bin` directory inside
