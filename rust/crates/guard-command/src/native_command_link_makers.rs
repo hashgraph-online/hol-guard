@@ -107,29 +107,18 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
     if !creates_links(literal) {
         return false;
     }
+    // Read from the words with quotes removed: the shell strips them before
+    // it looks a builtin up, so `'trap'` and `tr""ap` still run `trap`.
+    let named = super::named_words(text);
     let repeats_or_overlaps = super::bare_ampersand(text)
         || text.replace("||", "").contains('|')
         || text.contains("()")
-        || text
-            .split(|c: char| {
-                c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '{' | '}')
-            })
-            .any(|word| {
-                matches!(
-                    word,
-                    "for"
-                        | "while"
-                        | "until"
-                        | "select"
-                        | "function"
-                        | "do"
-                        | "trap"
-                        | "eval"
-                        | "source"
-                        | "."
-                        | "coproc"
-                )
-            });
+        || [
+            "for", "while", "until", "select", "function", "do", "trap", "eval", "source", ".",
+            "coproc",
+        ]
+        .iter()
+        .any(|name| named.contains(*name));
     let Some(last_write) = text.rfind('>') else {
         return true;
     };

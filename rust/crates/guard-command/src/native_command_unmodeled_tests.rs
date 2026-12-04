@@ -108,6 +108,8 @@ fn unmodeled_commands_with_literal_redirects_are_reviewable() {
     for command in [
         "gh pr view 12 > a.json; trap 'gh pr view 12 > w/l/policy.json' EXIT; git checkout links",
         "gh pr view 12 > a.json; eval 'gh pr view 12 > w/l/p.json'; git checkout links",
+        "gh pr view 12 > a.json; 'trap' 'gh pr view 12 > w/l/p.json' EXIT; git checkout links",
+        "gh pr view 12 > a.json; tr\"\"ap 'gh pr view 12 > w/l/p.json' EXIT; git checkout links",
     ] {
         assert_eq!(
             decision(&controls, command).1,
