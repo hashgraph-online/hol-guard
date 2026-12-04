@@ -66,7 +66,10 @@ pub(in crate::pretool) fn quoted(text: &str) -> Option<String> {
         // metacharacter ends the word: a carriage return, form feed or
         // non-breaking space stays inside it.
         if chars.get(heredoc.declaration_end).is_some_and(|next| {
-            !matches!(next, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')')
+            !matches!(
+                next,
+                ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+            )
         }) {
             return None;
         }
