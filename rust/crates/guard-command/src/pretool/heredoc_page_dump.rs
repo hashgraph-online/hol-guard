@@ -13,7 +13,10 @@
 //! but in one line the dump is proven against the disk before the write lands:
 //! the page is missing, or it still holds what it held before. The line is
 //! split in two at the heredoc's closing delimiter instead, and each half has
-//! to earn a plain allow on its own:
+//! to earn an allow on its own. The rest has to earn a plain allow. The write
+//! may also earn the workspace sandbox's route, which a lone write takes on a
+//! host with the sandbox although the same write followed by plain readers
+//! runs directly:
 //!
 //! - the first line is exactly `cat > PAGE <<'DELIM'` with a quoted
 //!   delimiter, so the body is the literal bytes the file receives, and PAGE
