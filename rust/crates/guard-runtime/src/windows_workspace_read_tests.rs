@@ -166,9 +166,12 @@ fn a_listing_of_one_named_file_prints_its_name() {
 fn a_numeric_unique_sort_keeps_one_line_per_number() {
     let root = tree();
     let base = root.path();
-    fs::write(base.join("n.txt"), "2 b\n1 a\n1 b\n10 c\n").unwrap();
+    fs::write(base.join("n.txt"), "2 b\n1 b\n1 a\n10 c\n").unwrap();
     let (out, _, status) = printed(&run(base, base, &[&["sort", "-nu", "n.txt"]]));
-    assert_eq!((out.as_str(), status), ("1 a\n2 b\n10 c\n", 0));
+    assert_eq!((out.as_str(), status), ("1 b\n2 b\n10 c\n", 0));
+    fs::write(base.join("n.txt"), "2 b\n1 a\n1 b\n10 c\n").unwrap();
+    let (out, _, status) = printed(&run(base, base, &[&["sort", "-nur", "n.txt"]]));
+    assert_eq!((out.as_str(), status), ("10 c\n2 b\n1 a\n", 0));
 }
 
 #[test]
