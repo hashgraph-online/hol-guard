@@ -49,6 +49,11 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
     generate.add_argument(
         "--output", type=Path, required=True, help="New kit directory; existing directories are not overwritten"
     )
+    generate.add_argument(
+        "--artifact-dir",
+        type=Path,
+        help="Secret-provider contribution root; writes manifest, trust binding, fixture, docs and test skeleton",
+    )
     generate.add_argument("--review", type=Path, help="Explicit review bound to this discovery snapshot")
     for name in _METADATA_FLAGS:
         generate.add_argument("--" + name.replace("_", "-"))

@@ -55,6 +55,52 @@ def test_secret_provider_generate_is_default_off_and_value_free(
     assert "fixture-value" not in output.read_text(encoding="utf-8")
 
 
+def test_secret_provider_generate_writes_a_complete_contribution_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    artifact_dir = tmp_path / "contribution"
+    status, result = run(
+        [
+            "generate",
+            "--secret-provider",
+            "--from",
+            "secret-provider",
+            "--slug",
+            "example",
+            "--publisher",
+            "example-org",
+            "--publisher-name",
+            "Example Org",
+            "--name",
+            "Example Secrets",
+            "--output",
+            str(tmp_path / "manifest.json"),
+            "--artifact-dir",
+            str(artifact_dir),
+        ],
+        capsys,
+    )
+    assert status == 0, result
+    expected = {
+        artifact_dir / "contributions" / "secret-providers" / "provider.example.json",
+        artifact_dir / "contracts" / "secret-providers" / "provider.example.trust.v1.json",
+        artifact_dir / "tests" / "fixtures" / "secret-providers" / "provider.example.v1.json",
+        artifact_dir / "docs" / "guard" / "secret-providers" / "example.md",
+        artifact_dir / "tests" / "test_secret_provider_example_conformance.py",
+    }
+    assert set(Path(path) for path in result["artifacts"]) == expected
+    assert expected.issubset({path for path in artifact_dir.rglob("*") if path.is_file()})
+    manifest = json.loads((artifact_dir / "contributions/secret-providers/provider.example.json").read_text())
+    trust = json.loads((artifact_dir / "contracts/secret-providers/provider.example.trust.v1.json").read_text())
+    fixture = json.loads((artifact_dir / "tests/fixtures/secret-providers/provider.example.v1.json").read_text())
+    assert manifest["default_enabled"] is False
+    assert trust["default_enabled"] is False
+    assert trust["local_enablement_required"] is True
+    assert fixture["privacy"]["value_in_outward_response"] is False
+    generated_test = (artifact_dir / "tests/test_secret_provider_example_conformance.py").read_text()
+    assert str(tmp_path) not in generated_test
+
+
 def test_secret_provider_validate_uses_native_conformance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

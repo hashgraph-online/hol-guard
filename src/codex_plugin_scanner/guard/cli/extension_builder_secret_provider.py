@@ -9,6 +9,7 @@ by this generator.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -81,10 +82,141 @@ def generate_secret_provider_manifest(args: argparse.Namespace) -> dict[str, obj
             "shares_connection_credentials": False,
         },
     }
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    _write_new(output, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    return {"generated": True, "secret_provider": True, "provider_id": manifest["id"], "output": str(output)}
+    manifest_text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    artifact_dir = getattr(args, "artifact_dir", None)
+    if artifact_dir is None:
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        _write_new(output, manifest_text)
+        return {"generated": True, "secret_provider": True, "provider_id": manifest["id"], "output": str(output)}
+
+    root = Path(artifact_dir)
+    slug_file = slug.replace(".", "_").replace("-", "_")
+    manifest_path = root / "contributions" / "secret-providers" / f"provider.{slug}.json"
+    trust_path = root / "contracts" / "secret-providers" / f"provider.{slug}.trust.v1.json"
+    fixture_path = root / "tests" / "fixtures" / "secret-providers" / f"provider.{slug}.v1.json"
+    docs_path = root / "docs" / "guard" / "secret-providers" / f"{slug}.md"
+    test_path = root / "tests" / f"test_secret_provider_{slug_file}_conformance.py"
+    fixture_text = _fixture_text(manifest)
+    trust = {
+        "schema": "guard.secret-provider-trust.v1",
+        "provider_id": manifest["id"],
+        "publisher_id": manifest["publisher"]["id"],
+        "manifest_digest": _digest(manifest_text),
+        "schema_version": manifest["schema"],
+        "adapter_version": "secret-provider-template-v1",
+        "status": manifest["status"],
+        "default_enabled": False,
+        "local_enablement_required": True,
+        "supported_capabilities": manifest["capabilities"],
+        "supported_platforms": ["macos", "linux", "windows"],
+        "conformance_digest": _digest(fixture_text),
+    }
+    docs_text = _docs_text(manifest)
+    test_text = _test_text(slug, manifest_path.relative_to(root), fixture_path.relative_to(root))
+    artifacts = {
+        manifest_path: manifest_text,
+        trust_path: json.dumps(trust, indent=2, sort_keys=True) + "\n",
+        fixture_path: fixture_text,
+        docs_path: docs_text,
+        test_path: test_text,
+    }
+    _write_artifacts(artifacts)
+    return {
+        "generated": True,
+        "secret_provider": True,
+        "provider_id": manifest["id"],
+        "output": str(manifest_path),
+        "artifact_dir": str(root),
+        "artifacts": [str(path) for path in artifacts],
+    }
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _fixture_text(manifest: dict[str, object]) -> str:
+    provider_id = str(manifest["id"])
+    path = str(manifest["endpoints"][0]["paths"][0])
+    fixture = {
+        "provider_id": provider_id,
+        "host": "provider.example.test",
+        "reference": f"guard-secret://{provider_id}/example/token#value?version=1",
+        "request": {"method": "GET", "path": path, "query": "version=1"},
+        "response": {
+            "status": 200,
+            "body": {
+                "data": {
+                    "metadata": {"version": 1},
+                    "value": "fixture-value-7",
+                }
+            },
+        },
+        "expected": {"state": "available", "version": "1", "secret_debug": "REDACTED"},
+        "privacy": {"value_in_outward_response": False, "value_in_journal": False},
+    }
+    return json.dumps(fixture, indent=2, sort_keys=True) + "\n"
+
+
+def _docs_text(manifest: dict[str, object]) -> str:
+    provider_id = str(manifest["id"])
+    display_name = str(manifest["display_name"])
+    return f"""# {display_name} provider contribution
+
+This generated contribution is a synthetic starting point for `{provider_id}`. Replace the example
+endpoint and response pointers with the provider's reviewed public contract before submission.
+
+The provider remains disabled by default and requires local administrator enablement. Connection
+credentials are write-only native-store inputs. Secret values never enter agent messages, tool
+results, receipts, telemetry or contribution artifacts.
+
+Run the generated fixture and `hol-guard extensions validate --secret-provider` before opening a
+pull request. Add public setup, privacy, lease, rotation, revocation and disconnect details.
+"""
+
+
+def _test_text(slug: str, manifest_path: Path, fixture_path: Path) -> str:
+    manifest_name = manifest_path.as_posix()
+    fixture_name = fixture_path.as_posix()
+    return f'''"""Synthetic conformance template for provider.{slug}."""
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "{manifest_name}"
+FIXTURE = ROOT / "{fixture_name}"
+
+
+def test_generated_secret_provider_is_default_off_and_value_free() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert manifest["default_enabled"] is False
+    assert manifest["privacy"]["shares_secret_values"] is False
+    assert manifest["privacy"]["shares_connection_credentials"] is False
+    assert fixture["privacy"]["value_in_outward_response"] is False
+    assert fixture["privacy"]["value_in_journal"] is False
+'''
+
+
+def _write_artifacts(artifacts: dict[Path, str]) -> None:
+    created: list[Path] = []
+    try:
+        for path in artifacts:
+            if path.exists() or path.is_symlink():
+                raise BuilderError(
+                    "output_exists",
+                    "A generated provider artifact already exists; choose a new artifact directory.",
+                )
+        for path, text in artifacts.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_new(path, text)
+            created.append(path)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def validate_secret_provider_manifest(manifest: Path) -> dict[str, object]:
