@@ -53,6 +53,9 @@ fn the_rest_of_urllib_is_still_network() {
         "import urllib.parse\nc = compile('import url' + 'lib.request', 'x', 'exec')\n",
         "import urllib.parse\nc = print.__self__.compile('import url' + 'lib.request', 'x', 'exec')\n",
         "import urllib.parse, re as r\nc = r.compile('import url' + 'lib.request', 'x', 'exec')\n",
+        "import urllib.parse, xml.sax.saxutils as s\nu = s.__getattribute__('url' + 'lib')\n",
+        "import urllib.parse, operator, xml.sax.saxutils as s\nu = operator.attrgetter('url' + 'lib')(s)\n",
+        "import urllib.parse, inspect, xml.sax.saxutils as s\nm = dict(inspect.getmembers(s))\n",
     ] {
         assert!(python_network(code), "{code:?}");
     }

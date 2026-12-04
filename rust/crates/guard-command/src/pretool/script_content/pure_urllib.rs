@@ -28,9 +28,11 @@ static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwr
 /// namespace lookup can fetch `urllib.request` once another module loaded it,
 /// and `runpy` or `pkgutil.resolve_name` run or return a module named by a
 /// computed string. Any builtin function's `__self__` is the `builtins`
-/// module, so that name counts too.
+/// module, so that name counts too, as do the other ways to fetch an
+/// attribute by a computed name (`__getattribute__`, `attrgetter`,
+/// `getmembers`) or walk to another object's namespace.
 static DYNAMIC_REACH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|globals|locals|vars|modules|__dict__|__self__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
+    Regex::new(r"\b(?:__import__|import_module|importlib|runpy|pkgutil|resolve_name|getattr|__getattribute__|__getattr__|attrgetter|methodcaller|getmembers|getmodule|__globals__|__subclasses__|__mro__|__bases__|__base__|__loader__|__spec__|globals|locals|vars|modules|__dict__|__self__|__builtins__|builtins|eval|exec|compile)\b").unwrap()
 });
 
 /// `re.compile` builds a pattern, not code, so it alone is set aside before
