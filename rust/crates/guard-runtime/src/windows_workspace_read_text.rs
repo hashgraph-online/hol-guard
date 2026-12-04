@@ -258,14 +258,43 @@ fn head_tail(head: bool, words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Outpu
     output
 }
 
-fn leading_number(line: &[u8]) -> f64 {
-    let text = String::from_utf8_lossy(line);
-    let trimmed = text.trim_start();
-    let end = trimmed
-        .char_indices()
-        .take_while(|(index, c)| c.is_ascii_digit() || *c == '.' || (*index == 0 && *c == '-'))
-        .count();
-    trimmed[..end].parse().unwrap_or(0.0)
+// Compare the leading decimal exactly, without rounding or allocating a key.
+fn leading_number(line: &[u8]) -> (bool, &[u8], &[u8]) {
+    let start = line
+        .iter()
+        .position(|byte| !matches!(*byte, b' ' | b'\t'))
+        .unwrap_or(line.len());
+    let line = &line[start..];
+    let negative = line.starts_with(b"-");
+    let digits = line.strip_prefix(b"-").unwrap_or(line);
+    let end = digits.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let (whole, tail) = digits.split_at(end);
+    let start = whole.iter().position(|&byte| byte != b'0').unwrap_or(whole.len());
+    let whole = &whole[start..];
+    let fraction = tail.strip_prefix(b".").unwrap_or_default();
+    let end = fraction.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let fraction = &fraction[..end];
+    let end = fraction.iter().rposition(|&byte| byte != b'0').map_or(0, |i| i + 1);
+    let fraction = &fraction[..end];
+    (negative && !(whole.is_empty() && fraction.is_empty()), whole, fraction)
+}
+
+fn compare_numbers(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    let (negative_a, whole_a, fraction_a) = leading_number(a);
+    let (negative_b, whole_b, fraction_b) = leading_number(b);
+    let magnitude = || {
+        whole_a
+            .len()
+            .cmp(&whole_b.len())
+            .then_with(|| whole_a.cmp(whole_b))
+            .then_with(|| fraction_a.cmp(fraction_b))
+    };
+    match (negative_a, negative_b) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (true, true) => magnitude().reverse(),
+        (false, false) => magnitude(),
+    }
 }
 
 fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
@@ -293,9 +322,7 @@ fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     };
     all.sort_by(|a, b| {
         let order = if numeric {
-            leading_number(a)
-                .partial_cmp(&leading_number(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
+            compare_numbers(a, b)
         } else {
             std::cmp::Ordering::Equal
         };
@@ -318,7 +345,7 @@ fn sort(words: &[String], stdin: &[u8], ctx: &Ctx<'_>) -> Output {
     // the leading number alone, so `1 a` and `1 b` are one line, as GNU sort
     // prints them.
     if flags.contains('u') && numeric {
-        all.dedup_by(|a, b| leading_number(a) == leading_number(b));
+        all.dedup_by(|a, b| compare_numbers(a, b).is_eq());
     } else if flags.contains('u') {
         all.dedup_by(|a, b| key(a) == key(b));
     }
