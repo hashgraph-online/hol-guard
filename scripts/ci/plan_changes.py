@@ -146,6 +146,17 @@ def _python_requires_platform(path: str) -> bool:
     return any(pattern.match(path) for pattern in _PYTHON_PLATFORM_REQUIRED_GLOBS)
 
 
+def _python_has_focused_test(path: str, *, root: Path) -> bool:
+    stem = Path(path).stem
+    return any((root / "tests").glob(f"test_*{stem}*.py"))
+
+
+def _python_change_requires_platform(path: str, *, root: Path) -> bool:
+    if path.startswith("tests/"):
+        return not Path(path).name.startswith("test_")
+    return path.startswith("src/") and not _python_has_focused_test(path, root=root)
+
+
 def plan(base: str, head: str, *, root: Path) -> Plan:
     raw = subprocess.run(
         ["git", "-C", str(root), "diff", "--raw", "--no-renames", "--diff-filter=ACDMRT", base, head],
@@ -189,6 +200,7 @@ def plan(base: str, head: str, *, root: Path) -> Plan:
             result.platform_required = (
                 not all(_python_reusable(candidate) for candidate in files)
                 or any(_python_requires_platform(candidate) for candidate in files)
+                or any(_python_change_requires_platform(candidate, root=root) for candidate in files)
                 or (any(_platform_reusable(candidate) for candidate in files) and not all_contract)
             )
             result.escalate_reason = reason or f"non-data path: {path}"

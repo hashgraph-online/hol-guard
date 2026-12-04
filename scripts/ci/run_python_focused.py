@@ -16,6 +16,14 @@ def _changed_files(root: Path, base: str, head: str) -> list[str]:
     return [path.decode() for path in output.split(b"\0") if path]
 
 
+def _tests_for_sources(root: Path, sources: list[str]) -> list[str]:
+    selected: set[str] = set()
+    for path in sources:
+        stem = Path(path).stem
+        selected.update(str(candidate.relative_to(root)) for candidate in (root / "tests").glob(f"test_*{stem}*.py"))
+    return sorted(selected)
+
+
 def _run_pytest(root: Path, files: list[str]) -> None:
     command = [sys.executable, "-m", "pytest", "-q", "--tb=short"]
     if files:
@@ -34,10 +42,10 @@ def main() -> int:
     test_files = [path for path in changed if path.startswith("tests/") and path.endswith(".py")]
     for path in source_files:
         py_compile.compile(str(root / path), doraise=True)
-    if source_files:
-        _run_pytest(root, [])
-    elif test_files:
-        _run_pytest(root, test_files)
+    targets = sorted(set(test_files) | set(_tests_for_sources(root, source_files)))
+    if not targets:
+        raise RuntimeError("no focused tests map to the changed Python sources")
+    _run_pytest(root, targets)
     return 0
 
 

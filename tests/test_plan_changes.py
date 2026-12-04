@@ -248,6 +248,7 @@ def test_unsafe_ci_contract_path_keeps_platform_validation(repo: Path) -> None:
 
 
 def test_python_source_change_reuses_native_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_feature.py")
     _write(repo, "src/codex_plugin_scanner/feature.py")
     base = _commit(repo, "base")
     _write(repo, "src/codex_plugin_scanner/feature.py", "updated")
@@ -256,6 +257,28 @@ def test_python_source_change_reuses_native_platform_validation(repo: Path) -> N
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
     assert result.platform_required is False
+    assert result.contract_only is False
+
+
+def test_unmapped_python_source_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "src/codex_plugin_scanner/unmapped.py")
+    base = _commit(repo, "base")
+    _write(repo, "src/codex_plugin_scanner/unmapped.py", "updated")
+    head = _commit(repo, "unmapped source change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_python_helper_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/helpers.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/helpers.py", "updated")
+    head = _commit(repo, "helper change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
     assert result.contract_only is False
 
 
