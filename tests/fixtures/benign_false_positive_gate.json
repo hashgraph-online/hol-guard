@@ -88369,7 +88369,7 @@
       "server": "computer-use",
       "tool": "computer",
       "arguments": {
-        "action": "screenshot"
+        "action": "get_screenshot"
       },
       "expect": "block",
       "state": "none",
@@ -88380,7 +88380,7 @@
       "server": "computer-use",
       "tool": "computer",
       "arguments": {
-        "action": "screenshot"
+        "action": "get_screenshot"
       },
       "expect": "allow",
       "state": "saved-exact",
