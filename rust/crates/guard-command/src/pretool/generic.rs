@@ -630,10 +630,12 @@ fn evaluate_envelope(
         // On a host with the workspace sandbox a lone write runs contained,
         // though the same write followed by plain readers runs directly. The
         // rest of this line is proven a plain read below, so a write the
-        // sandbox route took as workspace work runs directly here too.
+        // sandbox route took as workspace work runs directly here too, but
+        // only when no link can carry it out of the session directory.
         let workspace_write = written.minimum_action == "sandbox-required"
             && written.reason_code == "native_workspace_containment_required"
-            && !written.action.sensitive_target;
+            && !written.action.sensitive_target
+            && super::headless_browser_reads::unlinked_page_target(&split.cwd, &split.target);
         if plain(&written) || workspace_write {
             let rest =
                 super::headless_browser_reads::with_written_page(&split.cwd, &split.target, || {

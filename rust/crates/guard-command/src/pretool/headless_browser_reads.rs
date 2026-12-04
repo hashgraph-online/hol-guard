@@ -206,16 +206,33 @@ fn written_page(path: &str) -> bool {
         let Some((cwd, target)) = slot.as_ref() else {
             return false;
         };
-        let parent = std::path::Path::new(target)
-            .parent()
-            .unwrap_or(std::path::Path::new(""));
         path == format!("{cwd}/{target}")
             && std::fs::symlink_metadata(path)
                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            && std::fs::canonicalize(cwd).is_ok_and(|real_cwd| {
-                std::fs::canonicalize(std::path::Path::new(cwd).join(parent))
-                    .is_ok_and(|real| real == real_cwd.join(parent) && real.is_dir())
-            })
+            && real_page_directory(cwd, target)
+    })
+}
+
+/// Whether a write to `cwd/target` lands where it names: the page's
+/// directory is a real one below `cwd`, reached through no link, and the page
+/// is missing or a regular file, not a link.
+pub(super) fn unlinked_page_target(cwd: &str, target: &str) -> bool {
+    let path = std::path::Path::new(cwd).join(target);
+    let leaf = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata.file_type().is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    leaf && real_page_directory(cwd, target)
+}
+
+/// The page's directory is a real directory below `cwd`, reached through no link.
+fn real_page_directory(cwd: &str, target: &str) -> bool {
+    let parent = std::path::Path::new(target)
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    std::fs::canonicalize(cwd).is_ok_and(|real_cwd| {
+        std::fs::canonicalize(std::path::Path::new(cwd).join(parent))
+            .is_ok_and(|real| real == real_cwd.join(parent) && real.is_dir())
     })
 }
 
