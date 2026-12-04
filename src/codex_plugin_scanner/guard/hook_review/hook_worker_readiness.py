@@ -41,6 +41,14 @@ def _native_wait_for_ack(
     probe_deadline = min(deadline, time.monotonic() + 0.1)
     if probe_deadline <= time.monotonic():
         return None
+    request_id = f"hook-policy-admission-{uuid4().hex}"
+    request: dict[str, object] = {
+        "schema": "guard-hook-policy-admission-request.v1",
+        "request_id": request_id,
+        "resident_failure_streak": resident_failure_streak,
+    }
+    if isinstance(last_error, str):
+        request["last_error"] = last_error
     try:
         status_reader = getattr(publisher, "current_runtime_status", None)
         status = cast(NativeRuntimeStatus | None, status_reader() if callable(status_reader) else None)
@@ -49,14 +57,6 @@ def _native_wait_for_ack(
         timeout_seconds = probe_deadline - time.monotonic()
         if timeout_seconds <= 0:
             return None
-        request_id = f"hook-policy-admission-{uuid4().hex}"
-        request: dict[str, object] = {
-            "schema": "guard-hook-policy-admission-request.v1",
-            "request_id": request_id,
-            "resident_failure_streak": resident_failure_streak,
-        }
-        if isinstance(last_error, str):
-            request["last_error"] = last_error
         response = _resident_request(
             operation="hook_policy_admission",
             request=request,
@@ -81,8 +81,7 @@ def _native_wait_for_ack(
             "hook-policy-admission",
             request,
             output_limit=64 * 1024,
-            timeout_seconds=min(0.1, max(0.0, deadline - time.monotonic())),
-            deadline=deadline,
+            deadline=probe_deadline,
         )
         result = response.get("result") if isinstance(response, dict) else None
         if isinstance(result, dict) and result.get("request_id") == request_id:

@@ -119,6 +119,14 @@ pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
 }
 
 pub(crate) fn evaluate(request: &HookPolicyAdmissionRequestV1) -> Result<Vec<u8>, String> {
+    validate_request(request)?;
+    encode_response(&json!({
+        "schema": RESULT_SCHEMA,
+        "result": admission_result(request),
+    }))
+}
+
+fn validate_request(request: &HookPolicyAdmissionRequestV1) -> Result<(), String> {
     if request.schema != REQUEST_SCHEMA
         || request.request_id.is_empty()
         || request.request_id.len() > 128
@@ -134,14 +142,15 @@ pub(crate) fn evaluate(request: &HookPolicyAdmissionRequestV1) -> Result<Vec<u8>
     {
         return Err("hook_policy_admission_payload_invalid".to_owned());
     }
-    encode_response(&json!({
-        "schema": RESULT_SCHEMA,
-        "result": {
-            "request_id": request.request_id,
-            "reason": reason(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
-            "wait_for_ack": waits_for_ack(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
-        },
-    }))
+    Ok(())
+}
+
+fn admission_result(request: &HookPolicyAdmissionRequestV1) -> Value {
+    json!({
+        "request_id": request.request_id,
+        "reason": reason(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
+        "wait_for_ack": waits_for_ack(request.last_error.as_deref(), request.resident_failure_streak.unwrap_or(0)),
+    })
 }
 
 /// Answer the same bounded posture query without an existing resident.
@@ -150,40 +159,13 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     if input.len() > MAX_INPUT_BYTES {
         return Err("hook_policy_admission_request_too_large".to_owned());
     }
-    let payload: Map<String, Value> = serde_json::from_slice(input)
+    let request: HookPolicyAdmissionRequestV1 = serde_json::from_slice(input)
         .map_err(|_| "hook_policy_admission_request_invalid".to_owned())?;
-    if payload.get("schema").and_then(Value::as_str) != Some(REQUEST_SCHEMA) {
-        return Err("hook_policy_admission_payload_invalid".to_owned());
-    }
-    let request_id = payload
-        .get("request_id")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty() && value.len() <= 128)
-        .ok_or_else(|| "hook_policy_admission_payload_invalid".to_owned())?;
-    let last_error = payload
-        .get("last_error")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty());
-    if last_error.is_some_and(|value| {
-        value.len() > 128 || value.chars().any(|character| character.is_control())
-    }) {
-        return Err("hook_policy_admission_payload_invalid".to_owned());
-    }
-    let streak = payload
-        .get("resident_failure_streak")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    if streak > 1_000_000 {
-        return Err("hook_policy_admission_payload_invalid".to_owned());
-    }
+    validate_request(&request)?;
     Ok(json!({
         "schema": RESULT_SCHEMA,
-        "request_id": request_id,
-        "result": {
-            "request_id": request_id,
-            "reason": reason(last_error, streak),
-            "wait_for_ack": waits_for_ack(last_error, streak),
-        },
+        "request_id": request.request_id,
+        "result": admission_result(&request),
     }))
 }
 
