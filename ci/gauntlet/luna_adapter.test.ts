@@ -249,6 +249,11 @@ test('listed native backends include GPT-6.1 Sol with medium thinking and Respon
   expect(devin).toMatchObject({ provider: 'devin', id: 'swe-2', sse: false });
   expect(thinkingLevel('high', devin.levels)).toBe('high');
   expect(() => thinkingLevel('max', devin.levels)).toThrow();
+  const devstral = nativeBackend('mistral/devstral-latest');
+  expect(devstral).toMatchObject({ provider: 'mistral', id: 'devstral-latest', sse: false });
+  expect(thinkingLevel('medium', devstral.levels)).toBe('medium');
+  expect(() => thinkingLevel('high', devstral.levels)).toThrow();
+  expect(() => nativeBackend('mistral/mistral-large-latest')).toThrow('Unsupported native backend');
   expect(() => thinkingLevel('max')).toThrow();
   expect(() => nativeBackend('openrouter/anything')).toThrow('Unsupported native backend');
 });
