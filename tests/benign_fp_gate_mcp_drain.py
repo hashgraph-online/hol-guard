@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -105,6 +106,8 @@ def drain_report(worker: HookWorker) -> dict[str, object]:
         # Which saved rows and filed browser intents a saved-exact row's lookup could have matched.
         "saved": _saved_rows(worker.store),
         "filed": _filed_intents(worker.store),
+        # The driver ledger: a changed tool schema hash bumps the epoch and ends site grants.
+        "ledger": _driver_ledger(worker.store),
     }
 
 
@@ -139,3 +142,18 @@ def _filed_intents(store: GuardStore) -> list[dict[str, object]]:
             }
         )
     return filed
+
+
+def _driver_ledger(store: GuardStore) -> dict[str, object]:
+    try:
+        with store._connect() as connection:
+            epochs = connection.execute("select driver_key, schema_epoch from guard_browser_driver_ledgers").fetchall()
+            tools = connection.execute(
+                "select driver_key, tool_name, schema_hash from guard_browser_driver_tools order by tool_name"
+            ).fetchall()
+    except sqlite3.Error as error:
+        return {"error": type(error).__name__}
+    return {
+        "epochs": {str(key)[:8]: epoch for key, epoch in epochs},
+        "tools": [f"{str(key)[:8]}:{name}:{str(schema)[:8]}" for key, name, schema in tools],
+    }
