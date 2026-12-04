@@ -73,7 +73,8 @@ pub(super) fn names_system_file(code: &str) -> bool {
 /// hidden directory in it, and not the home directory itself. A checkout
 /// such as `/root/src/app` qualifies; `/root`, `/root/.ssh`, and any
 /// directory under `/var`, `/usr` or `/etc` never do, since those hold
-/// system state the workspace sandbox would expose.
+/// system state the workspace sandbox would expose. Callers also require
+/// the directory to be its own real path ([`real_directory`]).
 fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a str> {
     let cwd = cwd?;
     let parts: Vec<&str> = cwd.split('/').skip(1).collect();
@@ -83,6 +84,28 @@ fn local_root<'a>(cwd: Option<&'a str>, home_dir: Option<&str>) -> Option<&'a st
             .all(|part| !part.is_empty() && !part.starts_with('.'));
     let home = home_dir.is_some_and(|home| home.trim_end_matches('/') == cwd);
     (plain && parts.len() >= 2 && parts[0] == "root" && !home).then_some(cwd)
+}
+
+/// Whether `dir` is its own real path, with no link anywhere in it.
+fn real_directory(dir: &str) -> bool {
+    std::fs::canonicalize(dir).is_ok_and(|real| real == std::path::Path::new(dir))
+}
+
+/// Whether `rest`, a relative path below `local`, passes through no link
+/// that exists now. A link such as `config -> /etc` in the checkout would
+/// make `<local>/config/shadow` open a system file, so such a path keeps
+/// the scan. The walk stops at the first missing component.
+fn without_links(local: &str, rest: &str) -> bool {
+    let mut path = std::path::PathBuf::from(local);
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
+    true
 }
 
 /// Whether `code` names a system file by a literal path that does not lie
@@ -99,7 +122,7 @@ fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
             path == local
                 || path
                     .strip_prefix(local)
-                    .is_some_and(|rest| rest.starts_with('/'))
+                    .is_some_and(|rest| rest.starts_with('/') && without_links(local, rest))
         });
         !inside
             && SYSTEM_ROOT.is_match(path)
@@ -113,7 +136,7 @@ fn names_system_file_outside(code: &str, local: Option<&str>) -> bool {
 }
 
 fn programs_name_system_file(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
-    let local = local_root(context.cwd, context.home_dir);
+    let local = local_root(context.cwd, context.home_dir).filter(|dir| real_directory(dir));
     let modeled = assess_programs(model, context, false).iter().any(|found| {
         found.sources.iter().any(|source| match found.language {
             Some(language) => names_system_file_outside(&without_comments(language, source), local),

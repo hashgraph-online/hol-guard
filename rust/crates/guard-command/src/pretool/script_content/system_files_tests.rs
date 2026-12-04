@@ -180,3 +180,21 @@ fn a_system_state_directory_is_never_read_as_the_checkout() {
         local_root(Some("/var/lib/dpkg"), Some("/root"))
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_checkout_keeps_the_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("lib")).unwrap();
+    std::os::unix::fs::symlink("/etc", root.join("config")).unwrap();
+    let local = root.to_str().unwrap();
+    assert!(!super::without_links(local, "/config/shadow"));
+    assert!(!super::without_links(local, "/config"));
+    assert!(super::without_links(local, "/lib/module.py"));
+    assert!(super::without_links(local, "/missing/file"));
+    assert!(super::real_directory(local));
+    assert!(!super::real_directory(
+        root.join("config").to_str().unwrap()
+    ));
+}
