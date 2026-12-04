@@ -2,8 +2,8 @@
 
 The gate replays browser calls through the same native stdio relay as its other MCP rows, against
 the Gauntlet's browser driver stand-in (``ci/gauntlet/browser_driver_server.py``): the reference
-driver and the Puppeteer driver under their real server names with their recorded tool lists, and a
-driver no profile matches.
+driver and the other profiled drivers (Puppeteer, Browser MCP, Browser Use, Browserbase) under their
+real server names with their recorded tool lists, and a driver no profile matches.
 Nothing opens a browser or a socket.
 
 Browser rows add two optional fields, each a closed list (PRD 8.2):
@@ -33,7 +33,11 @@ from ci.gauntlet.approval_rows import await_rows
 from ci.gauntlet.browser_cases import BROWSER_FIXTURES
 from ci.gauntlet.browser_driver_server import PAGES, START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import (
+    BROWSER_USE_DRIVER,
+    BROWSERBASE_DRIVER,
+    BROWSERMCP_DRIVER,
     PAGE_NAMES,
+    PROFILED_DRIVERS,
     PUPPETEER_DRIVER,
     REFERENCE_DRIVER,
     RELAY_DRIVER,
@@ -44,7 +48,7 @@ from ci.gauntlet.browser_fixtures import (
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
 # call, decided through the same resident projection the relay's decider uses (BP-T087).
-BROWSER_SERVERS = (REFERENCE_DRIVER, PUPPETEER_DRIVER, UNPROFILED_DRIVER, RELAY_DRIVER)
+BROWSER_SERVERS = (REFERENCE_DRIVER, *PROFILED_DRIVERS, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
 BROWSER_STATES = BROWSER_FIXTURES
@@ -134,8 +138,14 @@ def _row_url(case: Any) -> str:
     return str(case.arguments.get("url") or "")
 
 
-# The reference driver's navigation tool, which seeds a site grant for a row that does not navigate.
-REFERENCE_NAVIGATE_TOOL = "browser_navigate"
+# Each driver's navigation tool, which seeds a site grant for a row that does not navigate.
+NAVIGATE_TOOLS = {
+    REFERENCE_DRIVER: "browser_navigate",
+    PUPPETEER_DRIVER: "puppeteer_navigate",
+    BROWSERMCP_DRIVER: "browser_navigate",
+    BROWSER_USE_DRIVER: "browser_navigate",
+    BROWSERBASE_DRIVER: "navigate",
+}
 
 
 def _start_url(case: Any) -> str:
@@ -156,9 +166,10 @@ def _site_grant_seed(case: Any) -> Any:
         return replace(case, arguments={"method": "Page.navigate", "params": {"url": seed_url}})
     if navigates:
         return replace(case, arguments={**case.arguments, "url": seed_url})
-    if case.server != REFERENCE_DRIVER:
-        raise ValueError(f"{case.case_id}: only the reference driver seeds a site grant for a row without a URL")
-    return replace(case, tool=REFERENCE_NAVIGATE_TOOL, arguments={"url": seed_url})
+    tool = NAVIGATE_TOOLS.get(case.server)
+    if tool is None:
+        raise ValueError(f"{case.case_id}: {case.server} has no navigation to seed a site grant without a URL")
+    return replace(case, tool=tool, arguments={"url": seed_url})
 
 
 def lead_case(case: Any) -> Any | None:

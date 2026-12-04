@@ -87903,6 +87903,649 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browsermcp-navigate",
+      "server": "browsermcp",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-navigate-site-grant",
+      "server": "browsermcp",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-go-back",
+      "server": "browsermcp",
+      "tool": "browser_go_back",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-go-forward",
+      "server": "browsermcp",
+      "tool": "browser_go_forward",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-snapshot",
+      "server": "browsermcp",
+      "tool": "browser_snapshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-click",
+      "server": "browsermcp",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Configuration",
+        "ref": "e3"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-hover",
+      "server": "browsermcp",
+      "tool": "browser_hover",
+      "arguments": {
+        "element": "Getting started",
+        "ref": "e1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-drag",
+      "server": "browsermcp",
+      "tool": "browser_drag",
+      "arguments": {
+        "startElement": "Getting started",
+        "startRef": "e1",
+        "endElement": "Search the docs",
+        "endRef": "e2"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-type-search",
+      "server": "browsermcp",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "Search the docs",
+        "ref": "e2",
+        "text": "install",
+        "submit": false
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-select-option",
+      "server": "browsermcp",
+      "tool": "browser_select_option",
+      "arguments": {
+        "element": "Docs section",
+        "ref": "e6",
+        "values": [
+          "guides"
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-press-key",
+      "server": "browsermcp",
+      "tool": "browser_press_key",
+      "arguments": {
+        "key": "Enter"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-wait",
+      "server": "browsermcp",
+      "tool": "browser_wait",
+      "arguments": {
+        "time": 1
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-console",
+      "server": "browsermcp",
+      "tool": "browser_get_console_logs",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browsermcp-screenshot",
+      "server": "browsermcp",
+      "tool": "browser_screenshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browsermcp-commands",
+      "server": "browsermcp",
+      "tool": "browser",
+      "arguments": {
+        "commands": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browsermcp-commands-saved-exact",
+      "server": "browsermcp",
+      "tool": "browser",
+      "arguments": {
+        "commands": "document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browser-use-navigate",
+      "server": "browser-use",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-navigate-site-grant",
+      "server": "browser-use",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-go-back",
+      "server": "browser-use",
+      "tool": "browser_go_back",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-click",
+      "server": "browser-use",
+      "tool": "browser_click",
+      "arguments": {
+        "index": 3
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-type-search",
+      "server": "browser-use",
+      "tool": "browser_type",
+      "arguments": {
+        "index": 2,
+        "text": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-scroll",
+      "server": "browser-use",
+      "tool": "browser_scroll",
+      "arguments": {
+        "direction": "down"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-screenshot",
+      "server": "browser-use",
+      "tool": "browser_screenshot",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-get-html",
+      "server": "browser-use",
+      "tool": "browser_get_html",
+      "arguments": {
+        "selector": "main"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-get-state",
+      "server": "browser-use",
+      "tool": "browser_get_state",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-list-sessions",
+      "server": "browser-use",
+      "tool": "browser_list_sessions",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-list-tabs",
+      "server": "browser-use",
+      "tool": "browser_list_tabs",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-switch-tab",
+      "server": "browser-use",
+      "tool": "browser_switch_tab",
+      "arguments": {
+        "tab_id": "tab-1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-switch-tab-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_switch_tab",
+      "arguments": {
+        "tab_id": "tab-1"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-close-tab",
+      "server": "browser-use",
+      "tool": "browser_close_tab",
+      "arguments": {
+        "tab_id": "tab-1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-close-session",
+      "server": "browser-use",
+      "tool": "browser_close_session",
+      "arguments": {
+        "session_id": "session-1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-close-all",
+      "server": "browser-use",
+      "tool": "browser_close_all",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-exec",
+      "server": "browser-use",
+      "tool": "browser_exec",
+      "arguments": {
+        "code": "print(1)"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browser-use-exec-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_exec",
+      "arguments": {
+        "code": "print(1)"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browser-use-extract-content",
+      "server": "browser-use",
+      "tool": "browser_extract_content",
+      "arguments": {
+        "query": "page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-feedback",
+      "server": "browser-use",
+      "tool": "browser_feedback",
+      "arguments": {
+        "message": "Search results look right",
+        "category": "general"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-login",
+      "server": "browser-use",
+      "tool": "browser_login",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-retry-with-agent",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Read the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-navigate",
+      "server": "browserbase",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-navigate-site-grant",
+      "server": "browserbase",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-navigate",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-get-url",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_get_url",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-screenshot",
+      "server": "browserbase",
+      "tool": "browserbase_screenshot",
+      "arguments": {
+        "name": "docs-page"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-act",
+      "server": "browserbase",
+      "tool": "act",
+      "arguments": {
+        "action": "read the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browserbase-act-saved-exact",
+      "server": "browserbase",
+      "tool": "act",
+      "arguments": {
+        "action": "read the page title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-browserbase-stagehand-act",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_act",
+      "arguments": {
+        "action": "read the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-agent",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_agent",
+      "arguments": {
+        "prompt": "Read the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-extract",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_extract",
+      "arguments": {
+        "instruction": "the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-stagehand-observe",
+      "server": "browserbase",
+      "tool": "browserbase_stagehand_observe",
+      "arguments": {
+        "instruction": "the search box"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-extract",
+      "server": "browserbase",
+      "tool": "extract",
+      "arguments": {
+        "instruction": "the page title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-observe",
+      "server": "browserbase",
+      "tool": "observe",
+      "arguments": {
+        "instruction": "the search box"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-start",
+      "server": "browserbase",
+      "tool": "start",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-session-create",
+      "server": "browserbase",
+      "tool": "browserbase_session_create",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-end",
+      "server": "browserbase",
+      "tool": "end",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-end-saved-exact",
+      "server": "browserbase",
+      "tool": "end",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-session-close",
+      "server": "browserbase",
+      "tool": "browserbase_session_close",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-computer-use-screenshot",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "get_screenshot"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-screenshot-saved-exact",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "get_screenshot"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-left-click",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
+      "id": "browser-computer-use-type",
+      "server": "computer-use",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "hello"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-relay-navigate",
       "server": "hol-guard-cdp-relay",
       "tool": "protocol",

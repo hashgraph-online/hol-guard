@@ -133,3 +133,47 @@ fn a_server_attached_to_a_running_browser_reads_as_a_shared_profile() {
     );
     assert!(!fresh.shared_profile);
 }
+
+#[test]
+fn a_server_registered_under_a_profiles_exact_name_is_a_browser_server() {
+    for (server, tool, expected) in [
+        ("browser-use", "browser_click", BrowserIntentV1::Interact),
+        ("browser-use", "browser_get_html", BrowserIntentV1::Inspect),
+        (
+            "browser-use",
+            "browser_go_back",
+            BrowserIntentV1::Navigation,
+        ),
+        (
+            "browserbase",
+            "browserbase_screenshot",
+            BrowserIntentV1::Inspect,
+        ),
+        // The action picks the intent, and the answer is given without the arguments.
+        ("computer-use", "computer", BrowserIntentV1::Interact),
+    ] {
+        let found = intent(server, tool, json!({})).unwrap_or_else(|| panic!("{server} {tool}"));
+        assert_eq!(found.intent, expected, "{server} {tool}");
+    }
+    let computer = BrowserMcpArtifactV1 {
+        name: "computer".to_owned(),
+        command: Some("computer".to_owned()),
+        metadata: json!({"server_name": "computer-use"})
+            .as_object()
+            .cloned()
+            .unwrap(),
+    };
+    assert!(is_browser_server(&computer));
+}
+
+#[test]
+fn a_profiles_name_claims_only_the_whole_server_name() {
+    for server in ["browser-user", "my-browserbase", "computer-user", "notes"] {
+        let artifact = BrowserMcpArtifactV1 {
+            name: "screenshot".to_owned(),
+            command: Some("screenshot".to_owned()),
+            metadata: json!({"server_name": server}).as_object().cloned().unwrap(),
+        };
+        assert!(!is_browser_server(&artifact), "{server}");
+    }
+}
