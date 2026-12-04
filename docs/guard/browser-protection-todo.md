@@ -363,6 +363,16 @@ place to put its cases.
     and `$PWD` is projected inside a plain `for` loop. Gate rows `browser-headless-file-page-dump-dom`,
     `browser-headless-file-pages-title-loop` and `neg-browser-headless-file-page-file-access`. The
     three-lane evidence is still open.
+  - Landed: discover runs on the current main. Oh My Pi had no browser entry. Claude Code stopped
+    one step per task. The first was a `cat` of the stand-in browser's own file in `~/.local/bin`,
+    which reviews by design: a program's bytes are not page content, and `stat` or `file` of it is
+    allowed. The second wrote a page from a quoted heredoc and dumped it on the next line, before
+    the write had landed. A line that opens with `cat > PAGE <<'DELIM'`, writing an inert page to a
+    plain relative `.html` path, is now split at the delimiter. Each half must earn a plain allow,
+    and the dump half reads that page as the heredoc's bytes when it is missing in a real directory.
+    Gate rows `browser-headless-heredoc-page-then-dump` and
+    `neg-browser-headless-heredoc-scripted-page`. The `local-pages-browser-titles` full task is the
+    live case. The Codex lane is blocked on the provider, so this item stays open.
 - [x] **BP-T185** Include the browser replay rows in `python -m ci.gauntlet installed` so installed
   acceptance covers them.
   - `ci/gauntlet/installed_browser_replay.py` turns each row of
