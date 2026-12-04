@@ -4,8 +4,8 @@ use std::io;
 
 use crate::hook_render_op::unavailable_event;
 use crate::{
-    codex_hook_trust, hook_launch_scan, hook_payload_facts_op, read_stdin_bounded,
-    write_bytes_response, write_json,
+    codex_hook_trust, hook_launch_scan, hook_payload_facts_op, hook_policy_admission_op,
+    read_stdin_bounded, write_bytes_response, write_json,
 };
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
@@ -25,6 +25,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         return Some(
             read_stdin_bounded()
                 .and_then(|bytes| write_json(&hook_payload_facts_op::cli_availability(&bytes)?)),
+        );
+    }
+    if command == hook_policy_admission_op::CLI_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&hook_policy_admission_op::cli(&bytes)?)),
         );
     }
     if command == unavailable_event::CLI_COMMAND {

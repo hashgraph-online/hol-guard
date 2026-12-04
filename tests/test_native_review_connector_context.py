@@ -55,7 +55,9 @@ class _ApprovalStore:
 def _native_request(harness: str, payload: dict[str, object], review: dict[str, object], **_k: object) -> dict:
     """The request the resident builds from the ``review_request`` query, reduced to what these tests read."""
 
-    request_id = review["request_id"]
+    # Queue-row identifiers are now minted by the resident store call.
+    assert review["request_id"] is None
+    request_id = "resident-request"
     tool_input = payload["tool_input"]
     assert isinstance(tool_input, dict)
     return {

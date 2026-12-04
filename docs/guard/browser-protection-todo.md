@@ -662,15 +662,18 @@ transcript in the pull request (after BP-T052).
     Progress: the stand-in serves every tool of the Playwright and Chrome DevTools profiles, and
     the Chrome DevTools driver answers its `list_pages` page probe. Each tool has a reviewed row,
     and each verb has a granted allow row (a site grant for routine verbs, an exact saved
-    approval for the rest), so neither profile has a baseline gap left. The harness built-in
-    profile's tools arrive as harness tools, not MCP calls, so the MCP rows cannot pin them yet.
+    approval for the rest), so neither profile has a baseline gap left.
+    Progress: the harness built-in browser tools (`browser`, `browser_action`, `open_url`,
+    `visit_url`) have hook rows: a reviewed row per action family and protect rows for a key
+    upload, a `javascript:` open and a `file:` visit. Their allow-under-grant gaps stay until site
+    grants cover harness built-ins, which today reach only MCP browser calls.
 - [x] **BP-T059** Extend `scripts/native_slo_contract.py` with the browser decision path. Evidence:
   p95 within 5 ms of the BP-T008 baseline.
   Landed: `browser_decision_gate` fails `--enforce` above 5 ms p95 over the plain MCP call (#8665).
 
 ## Phase 2: sessions, sites, grants
 
-- [ ] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_schema`
+- [x] **BP-T040** Browser session model: `browser_sessions` table through the native `ensure_native_schema`
   chain, with session digest, harness, driver identity hash, profile mode, first and last seen, known
   debugging ports, current origin. Module `rust/crates/guard-runtime/src/browser_session_store.rs`.
   Sessions expire with the harness session or after an idle bound.
@@ -680,8 +683,11 @@ transcript in the pull request (after BP-T052).
   - Landed: expiry when the harness session ends. Claude Code installs a `SessionEnd` hook, and both
     the direct hook lane and the daemon's lifecycle route drop that harness session's browser
     sessions, so its recorded debugging ports stop counting as held.
-  - Open: moving the schema step into the native `ensure_schema` op, which does not exist yet, and a
-    session-end signal for harnesses that send none (they keep the idle bound).
+  - Landed: the native schema chain. `ensure_native_schema` (`guard_store_native_schema.rs`) runs
+    the browser session and provider integration steps as one routed store write, and the daemon
+    runs it once on the home's store when it starts, off its ready path. Each step still runs before
+    its own writes, so a store the chain has not seen keeps working. Harnesses that send no
+    session-end signal keep the two-hour idle bound, which is the item's other expiry route.
 - [x] **BP-T060** Add targets `site-category`, `site`, `site-group`, `session-site` and duration
   `session` to `rust/crates/guard-runtime/src/temporary_mcp_grant.rs` with the selectors in PRD 5.5.
   Extend `guard_store_temporary_mcp.rs` (`covers`, `covered_request_ids`, `resolve_covered`) with
@@ -1308,10 +1314,15 @@ transcript in the pull request (after BP-T052).
     no cached answer and an earlier `danger` left stale, unavailable, rate limited, key refused or
     disabled. A companion test checks the same harness counts the rows a fresh `danger` reviews, so
     a decide step that reviews on `unknown` fails it.
-- [ ] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
+- [x] **BP-T154** First real provider onboarding dry run: with a provider's confirmed API contract,
   author its manifest, run BP-T150 to BP-T152 against a recorded-response fixture, and list every
   place the declarative contract was not enough. Each gap becomes either a contract change or an
   adapter proposal.
+  Landed: [provider-onboarding-dry-run.md](provider-onboarding-dry-run.md). URLhaus and Safe
+  Browsing manifests pass all five conformance checks on 3.62.0a53 only after changes that no
+  longer match the real requests. Nine gaps: seven contract changes (form bodies, nested bodies, a
+  host fact, path syntax, absent-means-ok, strongest-of-array verdicts, single-string reason
+  codes) and two tooling fixes. None needs an adapter.
 
 ## Phase 4: protocol layer
 

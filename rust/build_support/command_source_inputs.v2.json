@@ -618,6 +618,7 @@
       "src/pretool/in_process_scope.rs",
       "src/pretool/inert_environment.rs",
       "src/pretool/inert_tool_settings.rs",
+      "src/pretool/inert_unquoted_heredocs.rs",
       "src/pretool/inplace_edit_reason.rs",
       "src/pretool/install_script_writes.rs",
       "src/pretool/installed_program_path.rs",
