@@ -121,10 +121,11 @@ pub(crate) fn is_typed_parameter(matched: &str, rest_of_line: &str) -> bool {
 /// What may follow a complete annotation: the end of the line, the next
 /// parameter or field, or the close of the list or body. A body opened right
 /// after the type, such as a Swift computed property, may return a literal,
-/// so it counts only while the rest of the line quotes nothing.
+/// so it counts only while the rest of the line quotes nothing and holds no
+/// word shaped like a generated key (`{ get }` passes, `{Kq7…}` does not).
 fn ends_annotation(tail: &str) -> bool {
     if tail.starts_with('{') {
-        return !tail.contains(['"', '\'', '`']);
+        return !quotes_text(tail) && !holds_value_word(tail);
     }
     closes(tail, &[')', ',', ';', '>', ']', '}'])
 }
@@ -148,11 +149,32 @@ fn closes(tail: &str, closers: &[char]) -> bool {
     let rest = tail.trim_start_matches(|c: char| {
         c.is_whitespace() || matches!(c, ')' | ',' | ';' | '>' | ']' | '}')
     });
-    continues_declaration(rest)
-        && !rest.contains(['"', '\'', '`'])
-        && !rest
-            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .any(value_shaped)
+    continues_declaration(rest) && !quotes_text(rest) && !holds_value_word(rest)
+}
+
+fn holds_value_word(text: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(value_shaped)
+}
+
+/// Whether `text` opens a quoted literal. An apostrophe that starts a Rust
+/// lifetime (`&'a str`, `'static`) is not a quote: an identifier follows it
+/// with no closing apostrophe. A character literal such as `'a'` still is.
+fn quotes_text(text: &str) -> bool {
+    if text.contains(['"', '`']) {
+        return true;
+    }
+    text.match_indices('\'').any(|(index, _)| {
+        let after = &text[index + 1..];
+        let name = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let starts_identifier = after
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_');
+        !starts_identifier || after[name..].starts_with('\'')
+    })
 }
 
 /// Keywords that open the next parameter or field of a declaration.

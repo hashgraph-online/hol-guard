@@ -83,6 +83,7 @@ fn a_value_that_runs_on_past_its_type_keeps_the_finding() {
         format!("var apiKey: String {{ return \"{value}\" }}\n"),
         format!("password: string;{value}\n"),
         format!("password: string){value}\n"),
+        format!("password: string{{{value}}}\n"),
     ] {
         assert!(flagged(&line), "{line}");
     }
@@ -103,6 +104,8 @@ fn a_word_after_a_closer_must_continue_the_declaration() {
         format!(" string; // {value}"),
         format!(" string, mode: {value})"),
         " string, label: \"x\")".to_owned(),
+        " string, label: 'x')".to_owned(),
+        format!(" string {{{value}}}"),
     ] {
         assert!(!is_typed_parameter("password:", &rest), "{rest}");
     }
@@ -114,6 +117,9 @@ fn a_word_after_a_closer_must_continue_the_declaration() {
         " string; // bearer value for the API",
         " string, apiKey?: string): Promise<void> {",
         " string }",
+        " &'a str) -> &'a str {",
+        " &'static str,",
+        " String { get }",
     ] {
         assert!(is_typed_parameter("token:", rest), "{rest}");
     }
