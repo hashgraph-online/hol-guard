@@ -202,25 +202,32 @@ def row_counts(store: Any) -> dict[str, int]:
     }
 
 
-def _seeded_review(store: Any, known: set[str], state: str) -> str:
-    """The one review the seed call queued."""
+def _seeded_review(store: Any, before: dict[str, int], state: str) -> str:
+    """The one review the seed call queued.
+
+    Rows of a gate module share one Guard home, so an earlier row may have left the same call
+    pending. The seed then records a second call on that row rather than queuing a new one, and
+    that row is the seed's review.
+    """
     pending = [
         str(row["request_id"])
         for row in store.list_approval_requests(status="pending", limit=500)
-        if isinstance(row, dict) and row.get("request_id") and str(row["request_id"]) not in known
+        if isinstance(row, dict)
+        and row.get("request_id")
+        and int(row.get("dedupe_count") or 1) > before.get(str(row["request_id"]), 0)
     ]
     if len(pending) != 1:
         raise RuntimeError(f"a {state} seed must queue one review, got {len(pending)}")
     return pending[0]
 
 
-def save_exact(store: Any, known: set[str]) -> None:
+def save_exact(store: Any, before: dict[str, int]) -> None:
     """Answer the one review the seed call queued with Always allow for that exact call."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
     apply_approval_resolution(
         store=store,
-        request_id=_seeded_review(store, known, SAVED_EXACT),
+        request_id=_seeded_review(store, before, SAVED_EXACT),
         action="allow",
         scope="artifact",
         workspace=None,
@@ -229,11 +236,11 @@ def save_exact(store: Any, known: set[str]) -> None:
     )
 
 
-def grant_site(store: Any, known: set[str]) -> None:
+def grant_site(store: Any, before: dict[str, int]) -> None:
     """Answer the one review the seed call queued with a one-hour ``site`` grant."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
-    pending = [_seeded_review(store, known, SITE_GRANT)]
+    pending = [_seeded_review(store, before, SITE_GRANT)]
     try:
         apply_approval_resolution(
             store=store,
@@ -312,9 +319,9 @@ def seed_call(
     if case.state == PENDING_SAME_CALL:
         return None, before
     if case.state == SAVED_EXACT:
-        save_exact(store, set(before))
+        save_exact(store, before)
     else:
-        grant_site(store, set(before))
+        grant_site(store, before)
     # The relay verifies a saved row against the integrity state the daemon last published; a row
     # signed after that publish is refused as `rule.ignored.local_integrity` until the next one.
     republish()
