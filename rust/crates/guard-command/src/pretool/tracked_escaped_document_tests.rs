@@ -132,3 +132,54 @@ fn a_repository_search_passes_documents_that_hold_a_backslash() {
     );
     assert_eq!(blocker, Some(PathBuf::from(RUNBOOK)));
 }
+
+#[test]
+fn a_toml_continuation_with_trailing_blanks_still_decodes() {
+    let cases = [
+        ("app-secrets.toml", "kind = \"\"\"Secret\"\"\"\n"),
+        ("app-secrets.toml", "kind = \"\"\"Sec\\  \nret\"\"\"\n"),
+        ("app-secrets.toml", "kind = \"\"\"Sec\\\n   \n  ret\"\"\"\n"),
+        ("app-secrets.toml", "kind = \"\"\"Sec\\\t\r\n\tret\"\"\"\n"),
+    ];
+    for (name, text) in cases {
+        let (_, project) = fixture();
+        assert!(
+            !matches!(classify(&project, name, text), Tracked::Clean),
+            "{name} must keep its review"
+        );
+    }
+}
+
+#[test]
+fn a_key_split_by_toml_continuations_keeps_the_review() {
+    let chunks = [
+        "Qm9vdGgtc2Ftc",
+        "GxlLWtleS1mb3",
+        "ItdGVzdHMtb25",
+        "seS0wMTIzNDU2",
+    ];
+    let joined = format!("kty = \"oct\"\nk = \"\"\"{}\"\"\"\n", chunks.concat());
+    let split = format!(
+        "kty = \"oct\"\nk = \"\"\"{}\"\"\"\n",
+        chunks.join("\\   \n    ")
+    );
+    for text in [joined, split] {
+        let (_, project) = fixture();
+        assert!(!matches!(
+            classify(&project, "signing-key.toml", &text),
+            Tracked::Clean
+        ));
+    }
+}
+
+#[test]
+fn a_written_body_whose_escapes_spell_a_credential_is_unproven() {
+    use crate::pretool::search_scope_tracked::verdicts::escaped_credential;
+    let tail = ["A1b2C3d4E5f6", "G7h8I9j0K1l2", "M3n4O5p6Q7r8"].concat();
+    let escaped = format!("token: \"\\x67hp_{tail}\"\n");
+    assert!(escaped_credential(&escaped));
+    assert!(!escaped_credential(
+        "# Rotation\n\nOn Windows run `scripts\\rotate.ps1`.\n"
+    ));
+    assert!(!escaped_credential("{\"path\": \"C:\\\\tools\"}"));
+}

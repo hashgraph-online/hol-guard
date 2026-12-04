@@ -126,11 +126,13 @@ fn edit_names_secret(map: &serde_json::Map<String, Value>) -> bool {
 }
 
 /// Whether a whole-file body would fail the proof the file on disk is held
-/// to once written: a `Secret` kind, or an escape outside decoded JSON.
+/// to once written: a `Secret` kind, plainly or through an escape, or a
+/// credential that only its decoded YAML or TOML escapes spell.
 fn writes_unproven_body(map: &serde_json::Map<String, Value>) -> bool {
     ["content", "contents"].iter().any(|key| {
-        map.get(*key)
-            .and_then(Value::as_str)
-            .is_some_and(names::secret_object)
+        map.get(*key).and_then(Value::as_str).is_some_and(|text| {
+            names::secret_object(text)
+                || crate::pretool::search_scope_tracked::verdicts::escaped_credential(text)
+        })
     })
 }
