@@ -13,21 +13,15 @@
 //! The hook that admits a chain and the planner that runs it call the same
 //! [`split`], so the runtime never plans a list the classifier did not read.
 use super::contained_wrapper_plan::ContainedOutput;
-use super::sink_peel::{
-    filter_chain, lex, operator, passthrough, python_resolved, sibling_root, stderr_redirect, word,
-    Token, CORE_ARGUMENT_REJECT,
-};
-use std::path::{Component, Path, PathBuf};
+use super::sink_peel::{lex, operator, python_resolved, sibling_root, word, Token};
+use run_step::{bare, run};
+use std::path::{Path, PathBuf};
 
 #[path = "windows_workspace_remove.rs"]
 mod remove;
 
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
-/// The bounds a `--max-old-space-size` option may name, in MiB.
-const HEAP_MEGABYTES: std::ops::RangeInclusive<u32> = 16..=131_072;
-/// Tools whose `node_modules/.bin` shim names a package the planner can run.
-const SHIMMED_TOOLS: &[&str] = &["vite", "eslint", "tsc", "prettier"];
 
 /// How a step is joined to the one before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -677,202 +671,8 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
-fn run(tokens: &[Token], current: &Path, root: &Path) -> Option<Run> {
-    let (command, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
-        Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
-        None => (tokens, None),
-    };
-    let (words, redirect) = stderr_redirect(command);
-    let stages = match filters {
-        Some(filters) => Some(filter_chain(filters).ok()?),
-        None => None,
-    };
-    // `2>/dev/null` is the shell's own and is applied by the sink; a merge
-    // before a filter is the filter's input, and a bare merge is one stream.
-    let stderr = match redirect {
-        Some("2>/dev/null") => Stderr::Discard,
-        Some("2>&1") => Stderr::Merge,
-        _ => Stderr::Keep,
-    };
-    let merged = stderr == Stderr::Merge;
-    let output = stages.map(|stages| output(stages, merged));
-    if words.iter().any(|token| token.1) || words.is_empty() {
-        return None;
-    }
-    let words: Vec<&str> = words.iter().map(word).collect();
-    if words
-        .iter()
-        .any(|word| word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c)))
-    {
-        return None;
-    }
-    let (program, rest) = program(&words, current, root)?;
-    let arguments = rest
-        .iter()
-        .map(|argument| relative_argument(argument, current, root))
-        .collect();
-    Some(Run {
-        cwd: python_resolved(current, current.to_path_buf()),
-        program,
-        arguments,
-        // The merge belongs to the filter that reads it once there is one.
-        stderr: if output.is_some() && merged {
-            Stderr::Keep
-        } else {
-            stderr
-        },
-        output,
-    })
-}
-
-/// The output the sink keeps of a run piped through `stages`.
-fn output(stages: Vec<Vec<String>>, merge_stderr: bool) -> ContainedOutput {
-    let bounded = match stages.as_slice() {
-        [stage] if stage.len() == 2 && matches!(stage[0].as_str(), "head" | "tail") => Some((
-            if stage[0] == "head" { "head" } else { "tail" },
-            stage[1].parse().unwrap_or(0),
-        )),
-        _ => None,
-    };
-    match bounded {
-        Some((kind, count)) => ContainedOutput {
-            kind,
-            count,
-            merge_stderr,
-            ..passthrough()
-        },
-        None => ContainedOutput {
-            kind: "pipe",
-            merge_stderr,
-            stages,
-            ..passthrough()
-        },
-    }
-}
-
-fn program<'a>(
-    words: &'a [&'a str],
-    current: &Path,
-    root: &Path,
-) -> Option<(Program, &'a [&'a str])> {
-    let (first, rest) = words.split_first()?;
-    if bare(first, "node") {
-        let mut runtime_arguments = Vec::new();
-        let mut rest = rest;
-        if let Some((option, tail)) = rest.split_first() {
-            if option.starts_with("--") {
-                heap_option(option)?;
-                runtime_arguments.push((*option).to_owned());
-                rest = tail;
-            }
-        }
-        let (entry, tail) = rest.split_first()?;
-        return Some((
-            Program::Node {
-                runtime_arguments,
-                entry: installed_file(entry, current, root)?,
-            },
-            tail,
-        ));
-    }
-    if bare(first, "bun") {
-        let (entry, tail) = rest.split_first()?;
-        return Some((
-            Program::Bun {
-                entry: installed_file(entry, current, root)?,
-            },
-            tail,
-        ));
-    }
-    // A package's own shim, spelled by path.
-    let shim = installed_file(first, current, root)?;
-    let tool = shim.file_stem()?.to_str()?.to_ascii_lowercase();
-    (shim.parent()?.file_name()? == ".bin"
-        && SHIMMED_TOOLS.contains(&tool.as_str())
-        && shim.extension().is_none())
-    .then_some((Program::Shim { tool }, rest))
-}
-
-/// `first` as the shell finds it on `PATH`: the bare name, with or without
-/// `.exe`, never a path that would name another program.
-fn bare(first: &str, name: &str) -> bool {
-    let lower = first.to_ascii_lowercase();
-    lower == name || lower == format!("{name}.exe")
-}
-
-fn heap_option(argument: &str) -> Option<u32> {
-    let value = argument.strip_prefix("--max-old-space-size=")?;
-    if value.is_empty() || value.len() > 6 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value
-        .parse::<u32>()
-        .ok()
-        .filter(|size| HEAP_MEGABYTES.contains(size))
-}
-
-/// A file a word names that lies inside a `node_modules` directory of `root`.
-fn installed_file(word: &str, current: &Path, root: &Path) -> Option<PathBuf> {
-    let file = std::fs::canonicalize(current.join(word)).ok()?;
-    let inside = file.strip_prefix(root).ok()?;
-    (file.is_file()
-        && inside
-            .components()
-            .any(|part| matches!(part, Component::Normal(name) if name == "node_modules")))
-    .then_some(file)
-}
-
-/// An argument naming a path inside `root` as the path from `current`, which
-/// reads the same file in the private copy of the root. Any other argument is
-/// returned as written.
-fn relative_argument(argument: &str, current: &Path, root: &Path) -> String {
-    let (prefix, path) = match argument.split_once('=') {
-        Some((option, value)) if option.starts_with('-') => (format!("{option}="), value),
-        _ => (String::new(), argument),
-    };
-    let spelled = Path::new(path);
-    if !spelled.is_absolute() {
-        return argument.to_owned();
-    }
-    // `root` is the resolved path, so the argument is resolved the same way;
-    // a path that does not exist yet is resolved through its nearest existing
-    // parent so both carry the same prefix.
-    let named = resolved_with_missing_tail(spelled);
-    let Ok(inside) = named.strip_prefix(root) else {
-        return argument.to_owned();
-    };
-    let Ok(from) = current.strip_prefix(root) else {
-        return argument.to_owned();
-    };
-    let mut relative: PathBuf = from.components().map(|_| Component::ParentDir).collect();
-    relative.push(inside);
-    let text = relative.to_string_lossy().replace('\\', "/");
-    format!("{prefix}{}", if text.is_empty() { "." } else { &text })
-}
-
-/// `path` resolved, with a tail that does not exist yet appended to its
-/// nearest resolved parent. A tail holding `.` or `..` is left as written,
-/// because it cannot be shown to stay where it appears to.
-fn resolved_with_missing_tail(path: &Path) -> PathBuf {
-    if let Ok(found) = std::fs::canonicalize(path) {
-        return found;
-    }
-    let mut tail = Vec::new();
-    let mut parent = path;
-    while let Some(next) = parent.parent() {
-        let Some(name) = parent.file_name() else {
-            return path.to_path_buf();
-        };
-        tail.push(name);
-        if let Ok(found) = std::fs::canonicalize(next) {
-            let mut resolved = found;
-            resolved.extend(tail.iter().rev());
-            return resolved;
-        }
-        parent = next;
-    }
-    path.to_path_buf()
-}
+#[path = "windows_workspace_run.rs"]
+mod run_step;
 
 #[cfg(test)]
 #[path = "windows_workspace_tests.rs"]

@@ -180,3 +180,27 @@ fn an_unmarked_intent_leaves_the_card_alone() {
     assert_eq!(card["site"]["origin"], "https://shop.example.test");
     assert_eq!(card["site"]["left_granted_site"], true);
 }
+
+fn cursor_envelope(command: &str) -> Value {
+    json!({
+        "action_type": "mcp_tool",
+        "tool_name": "browser_navigate",
+        "raw_payload_redacted": {
+            "hook_event_name": "beforeMCPExecution",
+            "command": command,
+            "tool_name": "browser_navigate",
+            "tool_input": {"url": "https://shop.example.com/"},
+        },
+    })
+}
+
+#[test]
+fn a_cursor_call_takes_its_server_from_the_launched_package() {
+    let card = approval_browser_card(&cursor_envelope("npx -y @playwright/mcp@latest"), "cursor")
+        .expect("card");
+    assert_eq!(card["headline"], "Cursor wants to open shop.example.com");
+    let unlisted = cursor_envelope("npx -y @example-org/notes-mcp");
+    assert!(approval_browser_card(&unlisted, "cursor").is_none());
+    let other_harness = cursor_envelope("npx -y @playwright/mcp@latest");
+    assert!(approval_browser_card(&other_harness, "claude-code").is_none());
+}

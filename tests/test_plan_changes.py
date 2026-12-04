@@ -227,6 +227,33 @@ def test_ci_contract_test_change_reuses_platform_validation(repo: Path) -> None:
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
     assert result.platform_required is False
+    assert result.contract_only is True
+
+
+def test_unsafe_ci_contract_path_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    base = _commit(repo, "base")
+    path = repo / "tests/test_ci_cache_contract.py"
+    path.unlink()
+    path.symlink_to("test_ci_other_contract.py")
+    subprocess.run(["git", "-C", str(repo), "add", str(path)], check=True)
+    head = _commit(repo, "unsafe ci contract change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_python_source_change_reuses_native_platform_validation(repo: Path) -> None:
+    _write(repo, "src/codex_plugin_scanner/feature.py")
+    base = _commit(repo, "base")
+    _write(repo, "src/codex_plugin_scanner/feature.py", "updated")
+    head = _commit(repo, "python source change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
 
 
 def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(repo: Path) -> None:
@@ -239,6 +266,7 @@ def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(re
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
     assert result.platform_required is True
+    assert result.contract_only is False
 
 
 def test_policy_renamed_to_listing_escalates(repo: Path) -> None:
