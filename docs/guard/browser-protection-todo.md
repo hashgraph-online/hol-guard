@@ -1391,6 +1391,12 @@ transcript in the pull request (after BP-T052).
     protection guide links the automatic approval pages guide, the approval invariant, ADRs 0017 to
     0019 and both contribution guides.
 - [ ] **BP-T202** Confirm both rollback switches restore prior behavior on a released build.
+  - Found on 3.62.0a47: `HOL_GUARD_PROVIDER_INTEGRATIONS=off` reaches the daemon's provider routes,
+    but nothing read `HOL_GUARD_BROWSER_PROTECTION`, so `browser explain` answered the same with
+    and without `legacy`.
+  - Landed: the browser switch is wired. Under `legacy` the classifier skips the driver profile
+    tables and uses the pattern tables alone, and no site grant is offered, recorded or matched, so
+    only `exact`, `category` and `server` grants apply. Confirm on the next released alpha.
 - [ ] **BP-T203** Run the installed-Guard check on a released alpha for one driver profile and the
   testkit provider flow, and record the Guard version and `browser explain` results.
   - Landed: the driver half, on the released 3.62.0a47 CLI with Guard installed for Claude Code.
